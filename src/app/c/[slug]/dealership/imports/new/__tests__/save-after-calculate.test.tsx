@@ -51,7 +51,7 @@ jest.mock('@/components/providers/CompanyContextProvider', () => ({
     businessType: 'dealership',
     role: 'owner',
     isOwner: true,
-    currency: 'LKR',
+    currency: 'KWD',
     dateFormat: 'DD/MM/YYYY',
     timeFormat: '12h',
   }),
@@ -93,23 +93,14 @@ interface RecordedRequest {
 }
 
 const sampleBreakdown = {
-  cifValueLkr: 7500000,
-  customsImportDuty: 1500000,
-  customsImportDutyRate: 20,
-  surcharge: 750000,
-  surchargeRate: 50,
-  exciseDuty: 2000000,
-  exciseDutyRate: 25,
-  luxuryTax: 300000,
-  luxuryTaxRate: 10,
-  palCharge: 750000,
-  palRate: 10,
-  cessFee: 225000,
-  cessRate: 10,
-  vatAmount: 1953750,
-  vatRate: 15,
-  totalTaxes: 7478750,
-  totalLandedCost: 14978750,
+  currency: 'KWD',
+  cifValueOriginal: '25000.000',
+  cifValueLocal: '7500.000',
+  customsDutyRate: '5.00',
+  customsDuty: '375.000',
+  totalTaxes: '375.000',
+  additionalCosts: '0.000',
+  totalLandedCost: '7875.000',
 }
 
 const CREATED_IMPORT_ID = '11111111-1111-4111-8111-111111111111'
@@ -183,10 +174,10 @@ function setupFetchMock() {
   }) as unknown as typeof fetch
 }
 
-async function fillRequiredCifFields(user: ReturnType<typeof userEvent.setup>, fob = '25000', rate = '300') {
+async function fillRequiredCifFields(user: ReturnType<typeof userEvent.setup>, fob = '25000', rate = '0.3') {
   const fobLabel = screen.getByText('FOB Value *')
   const fobInput = within(fobLabel.parentElement as HTMLElement).getByRole('spinbutton')
-  const rateLabel = screen.getByText('Exchange Rate (to LKR) *')
+  const rateLabel = screen.getByText('Exchange rate (to KWD) *')
   const rateInput = within(rateLabel.parentElement as HTMLElement).getByRole('spinbutton')
 
   await user.type(fobInput, fob)
@@ -207,6 +198,18 @@ afterEach(() => {
 })
 
 describe('NewImportPage save after calculate', () => {
+  it('prefills customs duty rate at 5.00 and sets KWD 0.001 step on amount inputs', () => {
+    render(<NewImportPage />)
+
+    const fobInput = within(screen.getByText('FOB Value *').parentElement as HTMLElement).getByRole('spinbutton')
+    const dutyRateInput = within(screen.getByText('Customs Duty Rate (%)').parentElement as HTMLElement).getByRole('spinbutton')
+    const additionalInput = within(screen.getByText('Additional Costs (KWD)').parentElement as HTMLElement).getByRole('spinbutton')
+
+    expect(fobInput).toHaveAttribute('step', '0.001')
+    expect(additionalInput).toHaveAttribute('step', '0.001')
+    expect(dutyRateInput).toHaveValue(5)
+  })
+
   it('updates the existing import via PUT instead of creating a second record when Save Import follows Calculate Taxes (B-t1)', async () => {
     const user = userEvent.setup({ delay: null })
     render(<NewImportPage />)
@@ -215,7 +218,7 @@ describe('NewImportPage save after calculate', () => {
       expect(recordedRequests.some((r) => r.url === '/api/vehicle-makes')).toBe(true)
     })
 
-    await fillRequiredCifFields(user, '25000', '300')
+    await fillRequiredCifFields(user, '25000', '0.3')
 
     await user.click(screen.getByRole('button', { name: /Calculate Taxes/i }))
 
@@ -238,23 +241,15 @@ describe('NewImportPage save after calculate', () => {
     expect(updatePuts).toHaveLength(1)
 
     const putBody = updatePuts[0].body as Record<string, unknown>
-    expect(putBody.fobValue).toBe(25000)
-    expect(putBody.exchangeRate).toBe(300)
+    expect(putBody.fobValue).toBe('25000')
+    expect(putBody.exchangeRate).toBe('0.3')
     expect(putBody).not.toHaveProperty('status')
     expect(createPosts[0].body).toMatchObject({ status: 'pending' })
-    expect(putBody.customsImportDuty).toBe(sampleBreakdown.customsImportDuty)
-    expect(putBody.customsImportDutyRate).toBe(sampleBreakdown.customsImportDutyRate)
-    expect(putBody.surcharge).toBe(sampleBreakdown.surcharge)
-    expect(putBody.surchargeRate).toBe(sampleBreakdown.surchargeRate)
-    expect(putBody.exciseDuty).toBe(sampleBreakdown.exciseDuty)
-    expect(putBody.exciseDutyRate).toBe(sampleBreakdown.exciseDutyRate)
-    expect(putBody.luxuryTax).toBe(sampleBreakdown.luxuryTax)
-    expect(putBody.luxuryTaxRate).toBe(sampleBreakdown.luxuryTaxRate)
-    expect(putBody.vatAmount).toBe(sampleBreakdown.vatAmount)
-    expect(putBody.vatRate).toBe(sampleBreakdown.vatRate)
-    expect(putBody.palCharge).toBe(sampleBreakdown.palCharge)
-    expect(putBody.cessFee).toBe(sampleBreakdown.cessFee)
+    expect(putBody.cifValueLocal).toBe(sampleBreakdown.cifValueLocal)
+    expect(putBody.customsImportDuty).toBe(sampleBreakdown.customsDuty)
+    expect(putBody.customsImportDutyRate).toBe(sampleBreakdown.customsDutyRate)
     expect(putBody.totalTaxes).toBe(sampleBreakdown.totalTaxes)
+    expect(putBody.additionalCosts).toBe(sampleBreakdown.additionalCosts)
     expect(putBody.totalLandedCost).toBe(sampleBreakdown.totalLandedCost)
 
     expect(mockToast.success).toHaveBeenCalledWith('Import IMP-1 saved successfully')
@@ -272,7 +267,7 @@ describe('NewImportPage save after calculate', () => {
 
     render(<NewImportPage />)
 
-    await fillRequiredCifFields(user, '18000', '310')
+    await fillRequiredCifFields(user, '18000', '0.31')
 
     await user.click(screen.getByRole('button', { name: /Save Import/i }))
 
@@ -296,7 +291,7 @@ describe('NewImportPage save after calculate', () => {
 
     render(<NewImportPage />)
 
-    await fillRequiredCifFields(user, '25000', '300')
+    await fillRequiredCifFields(user, '25000', '0.3')
 
     const calculateBtn = screen.getByRole('button', { name: /Calculate Taxes/i })
     const saveBtn = screen.getByRole('button', { name: /Save Import/i })
@@ -338,7 +333,7 @@ describe('NewImportPage save after calculate', () => {
 
     render(<NewImportPage />)
 
-    await fillRequiredCifFields(user, '25000', '300')
+    await fillRequiredCifFields(user, '25000', '0.3')
 
     const calculateBtn = screen.getByRole('button', { name: /Calculate Taxes/i })
     const saveBtn = screen.getByRole('button', { name: /Save Import/i })
@@ -374,7 +369,7 @@ describe('NewImportPage save after calculate', () => {
 
     render(<NewImportPage />)
 
-    await fillRequiredCifFields(user, '25000', '300')
+    await fillRequiredCifFields(user, '25000', '0.3')
 
     await user.click(screen.getByRole('button', { name: /Calculate Taxes/i }))
 
@@ -412,7 +407,7 @@ describe('NewImportPage save after calculate', () => {
 
     render(<NewImportPage />)
 
-    await fillRequiredCifFields(user, '25000', '300')
+    await fillRequiredCifFields(user, '25000', '0.3')
 
     const calculateBtn = screen.getByRole('button', { name: /Calculate Taxes/i })
     const saveBtn = screen.getByRole('button', { name: /Save Import/i })
@@ -450,7 +445,7 @@ describe('NewImportPage save after calculate', () => {
     const user = userEvent.setup({ delay: null })
     render(<NewImportPage />)
 
-    await fillRequiredCifFields(user, '25000', '300')
+    await fillRequiredCifFields(user, '25000', '0.3')
 
     const calculateBtn = screen.getByRole('button', { name: /Calculate Taxes/i })
     await user.click(calculateBtn)
@@ -485,7 +480,7 @@ describe('NewImportPage save after calculate', () => {
     const user = userEvent.setup({ delay: null })
     render(<NewImportPage />)
 
-    await fillRequiredCifFields(user, '25000', '300')
+    await fillRequiredCifFields(user, '25000', '0.3')
 
     await user.click(screen.getByRole('button', { name: /Calculate Taxes/i }))
     await waitFor(() => {

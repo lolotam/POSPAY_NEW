@@ -1,247 +1,221 @@
-import { addMoney, mulMoney, percentOf, sumMoney } from '@/lib/money'
-import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
-import { toAmountText } from '@/lib/utils/money-values'
 import {
-  DEFAULT_CID_RATES,
-  DEFAULT_SURCHARGE_RATE,
-  DEFAULT_EXCISE_DUTY_RATES,
-  DEFAULT_LUXURY_TAX_RATES,
-  DEFAULT_VAT_RATE,
-  DEFAULT_VAT_CIF_MARKUP,
-  DEFAULT_PAL_RATE,
-  DEFAULT_CESS_RATE,
-} from './tax-rates'
+  compareMoneyExact,
+  currencyDecimals,
+  formatMoney,
+  mulMoney,
+  parseMoneyInput,
+  percentOf,
+  roundDecimal,
+  sumMoney,
+  type MoneyInput,
+} from '@/lib/money'
+import { DEFAULT_CUSTOMS_DUTY_RATE } from './tax-rates'
 
-export interface ImportTaxInput {
-  fobValue: number          // FOB price in original currency
-  freightCost: number       // Freight in original currency
-  insuranceCost: number     // Insurance in original currency
-  exchangeRate: number      // Exchange rate to LKR
-  engineCapacityCc: number  // Engine displacement in CC
-  enginePowerKw?: number    // For electric vehicles
-  fuelType: 'petrol' | 'diesel' | 'hybrid' | 'electric'
-  vehicleType: 'car' | 'suv' | 'van' | 'truck' | 'bus' | 'motorcycle'
-  condition: 'new' | 'used'
-  yearOfManufacture: number
-  // Optional rate overrides (tenant-level customization)
-  overrides?: Partial<TaxRateOverrides>
+export class ImportTaxValidationError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ImportTaxValidationError'
+  }
 }
 
-export interface TaxRateOverrides {
-  cidRate: number
-  surchargeRate: number
-  exciseDutyRate: number
-  luxuryTaxRate: number
-  vatRate: number
-  vatCifMarkup: number
-  palRate: number
-  cessRate: number
+export interface ImportTaxInput {
+  fobValue: MoneyInput
+  freightCost?: MoneyInput
+  insuranceCost?: MoneyInput
+  exchangeRate: MoneyInput
+  customsDutyRate?: MoneyInput
+  additionalCosts?: MoneyInput
+  currency: string
 }
 
 export interface ImportTaxBreakdown {
-  // CIF
-  fobValue: number
-  freightCost: number
-  insuranceCost: number
-  cifValueOriginal: number    // CIF in original currency
-  exchangeRate: number
-  cifValueLkr: number         // CIF in LKR
-  // Taxes
-  customsImportDuty: number
-  customsImportDutyRate: number
-  surcharge: number
-  surchargeRate: number
-  exciseDuty: number
-  exciseDutyRate: number
-  luxuryTax: number
-  luxuryTaxRate: number
-  palCharge: number
-  palRate: number
-  cessFee: number
-  cessRate: number
-  vatBase: number             // Base amount for VAT calculation
-  vatAmount: number
-  vatRate: number
-  // Totals
-  totalTaxes: number
-  additionalCosts: number     // placeholder for port handling, etc.
-  totalLandedCost: number     // CIF(LKR) + totalTaxes
+  currency: string
+  fobValue: string
+  freightCost: string
+  insuranceCost: string
+  cifValueOriginal: string
+  exchangeRate: string
+  cifValueLocal: string
+  customsDutyRate: string
+  customsDuty: string
+  totalTaxes: string
+  additionalCosts: string
+  totalLandedCost: string
 }
 
-/**
- * Get the CID (Customs Import Duty) rate based on vehicle attributes
- */
-function getCidRate(input: ImportTaxInput): number {
-  if (input.overrides?.cidRate !== undefined) return input.overrides.cidRate
+const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
+const DECIMAL_PATTERN = /^([+-]?)(\d*)(?:\.(\d*))?$/
 
-  const { fuelType, condition, vehicleType } = input
-  const key = `${vehicleType === 'suv' ? 'car' : vehicleType}_${fuelType}_${condition}` as keyof typeof DEFAULT_CID_RATES
-
-  return DEFAULT_CID_RATES[key] ?? DEFAULT_CID_RATES.default
-}
-
-/**
- * Get the Excise Duty rate based on engine capacity/power and fuel type
- */
-function getExciseDutyRate(input: ImportTaxInput): number {
-  if (input.overrides?.exciseDutyRate !== undefined) return input.overrides.exciseDutyRate
-
-  const { fuelType, engineCapacityCc, enginePowerKw } = input
-
-  if (fuelType === 'electric') {
-    const kw = enginePowerKw || 0
-    const brackets = DEFAULT_EXCISE_DUTY_RATES.electric
-    for (const bracket of brackets) {
-      if (kw <= bracket.maxKw) return bracket.rate
+function toExactDecimalText(value: MoneyInput, label: string): string {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      throw new ImportTaxValidationError(`${label} must be a finite number`)
     }
-    return brackets[brackets.length - 1].rate
+  } else if (typeof value !== 'string') {
+    throw new ImportTaxValidationError(`${label} must be a number or decimal string`)
   }
 
-  const cc = engineCapacityCc || 0
-  const fuelBrackets = DEFAULT_EXCISE_DUTY_RATES[fuelType] || DEFAULT_EXCISE_DUTY_RATES.petrol
-  for (const bracket of fuelBrackets) {
-    if ('maxCc' in bracket && cc <= bracket.maxCc) return bracket.rate
+  const raw = typeof value === 'string' ? value.trim() : String(value)
+  if (!raw) {
+    throw new ImportTaxValidationError(`${label} is required`)
   }
-  return 0
+
+  const match = EXPONENT_PATTERN.exec(raw)
+  if (!match) return raw
+
+  const sign = match[1] === '-' ? '-' : ''
+  const intPart = match[2]
+  const fracPart = match[3] ?? ''
+  const exponent = Number(match[4])
+  const digits = intPart + fracPart
+  const pointPosition = intPart.length + exponent
+
+  if (pointPosition <= 0) return `${sign}0.${'0'.repeat(-pointPosition)}${digits}`
+  if (pointPosition >= digits.length) return `${sign}${digits}${'0'.repeat(pointPosition - digits.length)}`
+  return `${sign}${digits.slice(0, pointPosition)}.${digits.slice(pointPosition)}`
+}
+
+export function validateImportMoney(
+  value: MoneyInput | undefined,
+  currency: string,
+  label: string,
+  defaultZero = false,
+): string {
+  if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) {
+    if (defaultZero) {
+      const zero = parseMoneyInput('0', currency)
+      return zero.ok ? zero.value : '0'
+    }
+    throw new ImportTaxValidationError(`${label} is required`)
+  }
+
+  const text = toExactDecimalText(value, label)
+  const parsed = parseMoneyInput(text, currency)
+  if (!parsed.ok) {
+    if (parsed.reason === 'too_many_decimals') {
+      throw new ImportTaxValidationError(
+        `${label} cannot have more than ${currencyDecimals(currency)} decimal places for ${currency}`,
+      )
+    }
+    if (parsed.reason === 'out_of_range') {
+      throw new ImportTaxValidationError(`${label} exceeds the maximum allowed amount`)
+    }
+    throw new ImportTaxValidationError(`${label} must be a valid non-negative amount`)
+  }
+
+  if (compareMoneyExact(parsed.value, '0') < 0 || text.trim().startsWith('-')) {
+    throw new ImportTaxValidationError(`${label} cannot be negative`)
+  }
+
+  return parsed.value
+}
+
+export function validateImportExchangeRate(value: MoneyInput): string {
+  const text = toExactDecimalText(value, 'Exchange rate')
+  const match = DECIMAL_PATTERN.exec(text)
+  if (!match) {
+    throw new ImportTaxValidationError('Exchange rate must be a valid positive number')
+  }
+
+  const sign = match[1]
+  const intPart = match[2] ?? ''
+  const fracPart = match[3] ?? ''
+  if (intPart === '' && fracPart === '') {
+    throw new ImportTaxValidationError('Exchange rate must be a valid positive number')
+  }
+  if (sign === '-' || compareMoneyExact(text, '0') <= 0) {
+    throw new ImportTaxValidationError('Exchange rate must be greater than zero')
+  }
+
+  return text
+}
+
+export function validateImportDutyRate(value: MoneyInput | undefined): string {
+  const effective = value === undefined || value === null || (typeof value === 'string' && value.trim() === '')
+    ? DEFAULT_CUSTOMS_DUTY_RATE
+    : value
+
+  const text = toExactDecimalText(effective, 'Customs duty rate')
+  const match = DECIMAL_PATTERN.exec(text)
+  if (!match) {
+    throw new ImportTaxValidationError('Customs duty rate must be a valid percentage')
+  }
+
+  const sign = match[1]
+  const intPart = match[2] ?? ''
+  const fracPart = match[3] ?? ''
+  if (intPart === '' && fracPart === '') {
+    throw new ImportTaxValidationError('Customs duty rate must be a valid percentage')
+  }
+  if (fracPart.length > 2) {
+    throw new ImportTaxValidationError('Customs duty rate cannot have more than 2 decimal places')
+  }
+  if (sign === '-' || compareMoneyExact(text, '0') < 0 || compareMoneyExact(text, '100') > 0) {
+    throw new ImportTaxValidationError('Customs duty rate must be between 0 and 100')
+  }
+
+  return roundDecimal(text, 2)
 }
 
 /**
- * Get the Luxury Tax rate based on CIF value in LKR
- */
-function getLuxuryTaxRate(cifValueLkr: number, overrideRate?: number): number {
-  if (overrideRate !== undefined) return overrideRate
-
-  for (const bracket of DEFAULT_LUXURY_TAX_RATES) {
-    if (cifValueLkr <= bracket.maxCifLkr) return bracket.rate
-  }
-  return DEFAULT_LUXURY_TAX_RATES[DEFAULT_LUXURY_TAX_RATES.length - 1].rate
-}
-
-/**
- * Calculate the full Sri Lanka import tax breakdown for a vehicle
+ * Calculate the GCC customs breakdown for a vehicle import in the company's currency.
  *
- * Calculation order:
- * 1. CIF = FOB + Freight + Insurance (converted to LKR)
- * 2. CID = CIF(LKR) x CID rate
- * 3. Surcharge = CID x surcharge rate
- * 4. Excise Duty = (CIF + CID + Surcharge) x excise rate
- * 5. Luxury Tax = CIF(LKR) x luxury rate
- * 6. PAL = CIF(LKR) x PAL rate
- * 7. CESS = (CID + Surcharge) x CESS rate
- * 8. VAT = (CIF x (100% + markup%) + CID + Surcharge + Excise + Luxury + PAL + CESS) x VAT rate
- * 9. Total Landed Cost = CIF(LKR) + all taxes
+ * Formulas (half-up once per computed line):
+ * 1. CIF (original)   = FOB + Freight + Insurance
+ * 2. CIF (local)      = round(CIF (original) x exchange rate)
+ * 3. Customs Duty     = round(CIF (local) x customs duty rate / 100)
+ * 4. Total Taxes      = Customs Duty
+ * 5. Total Landed Cost = CIF (local) + Customs Duty + Additional Costs
  */
 export function calculateImportTax(input: ImportTaxInput): ImportTaxBreakdown {
-  const overrides = input.overrides || {}
+  if (!input.currency || typeof input.currency !== 'string' || !input.currency.trim()) {
+    throw new ImportTaxValidationError('Company currency is required')
+  }
 
-  // Step 1: CIF calculation (import tax stays in LKR by owner decision 1.2)
-  const cifValueOriginalStr = sumMoney(
-    [toAmountText(input.fobValue), toAmountText(input.freightCost), toAmountText(input.insuranceCost)],
-    PLATFORM_BILLING_CURRENCY,
-  )
-  const cifValueOriginal = input.fobValue + input.freightCost + input.insuranceCost
-  const cifValueLkrStr = mulMoney(cifValueOriginalStr, input.exchangeRate, PLATFORM_BILLING_CURRENCY)
-  const cifValueLkr = Number(cifValueLkrStr)
+  const currency = input.currency.trim()
+  const fobValue = validateImportMoney(input.fobValue, currency, 'FOB value')
+  const freightCost = validateImportMoney(input.freightCost, currency, 'Freight cost', true)
+  const insuranceCost = validateImportMoney(input.insuranceCost, currency, 'Insurance cost', true)
+  const additionalCosts = validateImportMoney(input.additionalCosts, currency, 'Additional costs', true)
+  const exchangeRate = validateImportExchangeRate(input.exchangeRate)
+  const customsDutyRate = validateImportDutyRate(input.customsDutyRate)
 
-  // Step 2: Customs Import Duty (CID)
-  const cidRate = getCidRate(input)
-  const customsImportDutyStr = percentOf(cifValueLkrStr, cidRate, PLATFORM_BILLING_CURRENCY)
-  const customsImportDuty = Number(customsImportDutyStr)
-
-  // Step 3: Surcharge (percentage of CID)
-  const surchargeRate = overrides.surchargeRate ?? DEFAULT_SURCHARGE_RATE
-  const surchargeStr = percentOf(customsImportDutyStr, surchargeRate, PLATFORM_BILLING_CURRENCY)
-  const surcharge = Number(surchargeStr)
-
-  // Step 4: Excise Duty
-  const exciseDutyRate = getExciseDutyRate(input)
-  const exciseBaseStr = sumMoney([cifValueLkrStr, customsImportDutyStr, surchargeStr], PLATFORM_BILLING_CURRENCY)
-  const exciseDutyStr = percentOf(exciseBaseStr, exciseDutyRate, PLATFORM_BILLING_CURRENCY)
-  const exciseDuty = Number(exciseDutyStr)
-
-  // Step 5: Luxury Tax
-  const luxuryTaxRate = getLuxuryTaxRate(cifValueLkr, overrides.luxuryTaxRate)
-  const luxuryTaxStr = percentOf(cifValueLkrStr, luxuryTaxRate, PLATFORM_BILLING_CURRENCY)
-  const luxuryTax = Number(luxuryTaxStr)
-
-  // Step 6: PAL (Ports Authority Levy)
-  const palRate = overrides.palRate ?? DEFAULT_PAL_RATE
-  const palChargeStr = percentOf(cifValueLkrStr, palRate, PLATFORM_BILLING_CURRENCY)
-  const palCharge = Number(palChargeStr)
-
-  // Step 7: CESS
-  const cessRate = overrides.cessRate ?? DEFAULT_CESS_RATE
-  const cessFeeStr = percentOf(addMoney(customsImportDutyStr, surchargeStr, PLATFORM_BILLING_CURRENCY), cessRate, PLATFORM_BILLING_CURRENCY)
-  const cessFee = Number(cessFeeStr)
-
-  // Step 8: VAT
-  const vatRate = overrides.vatRate ?? DEFAULT_VAT_RATE
-  const vatCifMarkup = overrides.vatCifMarkup ?? DEFAULT_VAT_CIF_MARKUP
-  const cifForVatStr = percentOf(cifValueLkrStr, 100 + vatCifMarkup, PLATFORM_BILLING_CURRENCY)
-  const vatBaseStr = sumMoney(
-    [cifForVatStr, customsImportDutyStr, surchargeStr, exciseDutyStr, luxuryTaxStr, palChargeStr, cessFeeStr],
-    PLATFORM_BILLING_CURRENCY,
-  )
-  const vatBase = Number(vatBaseStr)
-  const vatAmountStr = percentOf(vatBaseStr, vatRate, PLATFORM_BILLING_CURRENCY)
-  const vatAmount = Number(vatAmountStr)
-
-  // Step 9: Totals
-  const totalTaxesStr = sumMoney(
-    [customsImportDutyStr, surchargeStr, exciseDutyStr, luxuryTaxStr, palChargeStr, cessFeeStr, vatAmountStr],
-    PLATFORM_BILLING_CURRENCY,
-  )
-  const totalTaxes = Number(totalTaxesStr)
-
-  const totalLandedCost = Number(addMoney(cifValueLkrStr, totalTaxesStr, PLATFORM_BILLING_CURRENCY))
+  const cifValueOriginal = sumMoney([fobValue, freightCost, insuranceCost], currency)
+  const cifValueLocal = mulMoney(cifValueOriginal, exchangeRate, currency)
+  const customsDuty = percentOf(cifValueLocal, customsDutyRate, currency)
+  const totalTaxes = customsDuty
+  const totalLandedCost = sumMoney([cifValueLocal, customsDuty, additionalCosts], currency)
 
   return {
-    fobValue: input.fobValue,
-    freightCost: input.freightCost,
-    insuranceCost: input.insuranceCost,
+    currency,
+    fobValue,
+    freightCost,
+    insuranceCost,
     cifValueOriginal,
-    exchangeRate: input.exchangeRate,
-    cifValueLkr,
-    customsImportDuty,
-    customsImportDutyRate: cidRate,
-    surcharge,
-    surchargeRate,
-    exciseDuty,
-    exciseDutyRate,
-    luxuryTax,
-    luxuryTaxRate,
-    palCharge,
-    palRate,
-    cessFee,
-    cessRate,
-    vatBase,
-    vatAmount,
-    vatRate,
+    exchangeRate,
+    cifValueLocal,
+    customsDutyRate,
+    customsDuty,
     totalTaxes,
-    additionalCosts: 0,
+    additionalCosts,
     totalLandedCost,
   }
 }
 
 /**
- * Format a tax breakdown into a human-readable summary
+ * Format a GCC customs breakdown into a human-readable summary in the company currency.
  */
 export function formatTaxSummary(breakdown: ImportTaxBreakdown): string {
-  const fmt = (value: number) => value.toLocaleString('en-US')
+  const fmt = (value: string) => formatMoney(value, breakdown.currency)
   const lines = [
-    `CIF Value: LKR ${fmt(breakdown.cifValueLkr)}`,
-    `  (FOB: ${fmt(breakdown.fobValue)} x ${breakdown.exchangeRate} + Freight: ${fmt(breakdown.freightCost)} + Insurance: ${fmt(breakdown.insuranceCost)})`,
+    `CIF Value (${breakdown.currency}): ${fmt(breakdown.cifValueLocal)}`,
+    `  (CIF Original: ${breakdown.cifValueOriginal} x ${breakdown.exchangeRate})`,
     ``,
-    `Customs Import Duty (${breakdown.customsImportDutyRate}%): LKR ${fmt(breakdown.customsImportDuty)}`,
-    `Surcharge (${breakdown.surchargeRate}% of CID): LKR ${fmt(breakdown.surcharge)}`,
-    `Excise Duty (${breakdown.exciseDutyRate}%): LKR ${fmt(breakdown.exciseDuty)}`,
-    `Luxury Tax (${breakdown.luxuryTaxRate}%): LKR ${fmt(breakdown.luxuryTax)}`,
-    `PAL (${breakdown.palRate}%): LKR ${fmt(breakdown.palCharge)}`,
-    `CESS (${breakdown.cessRate}%): LKR ${fmt(breakdown.cessFee)}`,
-    `VAT (${breakdown.vatRate}%): LKR ${fmt(breakdown.vatAmount)}`,
+    `Customs Duty (${breakdown.customsDutyRate}%): ${fmt(breakdown.customsDuty)}`,
+    `Additional Costs: ${fmt(breakdown.additionalCosts)}`,
     ``,
-    `Total Taxes: LKR ${fmt(breakdown.totalTaxes)}`,
-    `Total Landed Cost: LKR ${fmt(breakdown.totalLandedCost)}`,
+    `Total Taxes: ${fmt(breakdown.totalTaxes)}`,
+    `Total Landed Cost: ${fmt(breakdown.totalLandedCost)}`,
   ]
   return lines.join('\n')
 }

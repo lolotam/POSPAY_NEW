@@ -11,6 +11,15 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleImportsListSchema, createVehicleImportSchema } from '@/lib/validation/schemas/vehicles'
+import { MoneyRangeError, MoneyScaleError, toDbAmount, type MoneyInput } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import {
+  ImportTaxValidationError,
+  validateImportDutyRate,
+  validateImportExchangeRate,
+  validateImportMoney,
+} from '@/lib/dealership/import-tax-calculator'
+import { DEFAULT_CUSTOMS_DUTY_RATE } from '@/lib/dealership/tax-rates'
 
 // GET all vehicle imports for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -104,6 +113,27 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const toOptionalDbMoney = (value: MoneyInput | null | undefined, label: string) =>
+        value != null
+          ? toDbAmount(validateImportMoney(value, currency, label), currency, { integerDigits: 13 })
+          : null
+
+      const fobValue = toOptionalDbMoney(body.fobValue, 'FOB value')
+      const freightCost = toOptionalDbMoney(body.freightCost, 'Freight cost')
+      const insuranceCost = toOptionalDbMoney(body.insuranceCost, 'Insurance cost')
+      const cifValue = toOptionalDbMoney(body.cifValue, 'CIF value')
+      const exchangeRate = body.exchangeRate != null ? validateImportExchangeRate(body.exchangeRate) : null
+      const cifValueLocal = toOptionalDbMoney(body.cifValueLocal, 'CIF value (local)')
+      const customsImportDuty = toOptionalDbMoney(body.customsImportDuty, 'Customs import duty')
+      const customsImportDutyRate =
+        body.customsImportDutyRate != null
+          ? validateImportDutyRate(body.customsImportDutyRate)
+          : DEFAULT_CUSTOMS_DUTY_RATE
+      const totalTaxes = toOptionalDbMoney(body.totalTaxes, 'Total taxes')
+      const totalLandedCost = toOptionalDbMoney(body.totalLandedCost, 'Total landed cost')
+      const additionalCosts = toOptionalDbMoney(body.additionalCosts, 'Additional costs')
+
       // Auto-generate import number: IM-YYYYMMDD-NNN
       const today = new Date()
       const datePrefix = `IM-${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}-`
@@ -116,27 +146,17 @@ export async function POST(request: NextRequest) {
         vehicleInventoryId: body.vehicleInventoryId || null,
         supplierId: body.supplierId || null,
         purchaseOrderId: body.purchaseOrderId || null,
-        fobValue: body.fobValue != null ? body.fobValue.toString() : null,
-        freightCost: body.freightCost != null ? body.freightCost.toString() : null,
-        insuranceCost: body.insuranceCost != null ? body.insuranceCost.toString() : null,
-        cifValue: body.cifValue != null ? body.cifValue.toString() : null,
+        fobValue,
+        freightCost,
+        insuranceCost,
+        cifValue,
         cifCurrency: body.cifCurrency,
-        exchangeRate: body.exchangeRate != null ? body.exchangeRate.toString() : null,
-        cifValueLkr: body.cifValueLkr != null ? body.cifValueLkr.toString() : null,
-        customsImportDuty: body.customsImportDuty != null ? body.customsImportDuty.toString() : null,
-        customsImportDutyRate: body.customsImportDutyRate != null ? body.customsImportDutyRate.toString() : null,
-        surcharge: body.surcharge != null ? body.surcharge.toString() : null,
-        surchargeRate: body.surchargeRate != null ? body.surchargeRate.toString() : null,
-        exciseDuty: body.exciseDuty != null ? body.exciseDuty.toString() : null,
-        exciseDutyRate: body.exciseDutyRate != null ? body.exciseDutyRate.toString() : null,
-        luxuryTax: body.luxuryTax != null ? body.luxuryTax.toString() : null,
-        luxuryTaxRate: body.luxuryTaxRate != null ? body.luxuryTaxRate.toString() : null,
-        vatAmount: body.vatAmount != null ? body.vatAmount.toString() : null,
-        vatRate: body.vatRate != null ? body.vatRate.toString() : null,
-        palCharge: body.palCharge != null ? body.palCharge.toString() : null,
-        cessFee: body.cessFee != null ? body.cessFee.toString() : null,
-        totalTaxes: body.totalTaxes != null ? body.totalTaxes.toString() : null,
-        totalLandedCost: body.totalLandedCost != null ? body.totalLandedCost.toString() : null,
+        exchangeRate,
+        cifValueLocal,
+        customsImportDuty,
+        customsImportDutyRate,
+        totalTaxes,
+        totalLandedCost,
         hsCode: body.hsCode || null,
         engineCapacityCc: body.engineCapacityCc ?? null,
         enginePowerKw: body.enginePowerKw != null ? body.enginePowerKw.toString() : null,
@@ -151,7 +171,7 @@ export async function POST(request: NextRequest) {
         registrationNo: body.registrationNo || null,
         status: body.status,
         notes: body.notes || null,
-        additionalCosts: body.additionalCosts != null ? body.additionalCosts.toString() : null,
+        additionalCosts,
         additionalCostsBreakdown: body.additionalCostsBreakdown,
         documents: body.documents,
         createdBy: session.user.id,
@@ -167,6 +187,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newImport, { status: 201 })
     })
   } catch (error) {
+    if (
+      error instanceof ImportTaxValidationError ||
+      error instanceof MoneyRangeError ||
+      error instanceof MoneyScaleError
+    ) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     logError('api/vehicle-imports', error)
     return NextResponse.json({ error: 'Failed to create vehicle import' }, { status: 500 })
   }

@@ -1,20 +1,13 @@
 'use client'
 
 import { useState } from 'react'
-import { displayMoney } from '@/lib/utils/money-values'
-
-/**
- * The import tax model is denominated in LKR, not in the tenant currency: the
- * source amounts keep their own currency and the computed ones are in LKR (owner
- * decision 1.2).
- */
-const IMPORT_CURRENCY = 'LKR'
 import Link from 'next/link'
 import { Ship, ExternalLink } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
-import { usePaginatedData } from '@/hooks'
+import { useCurrency, usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { formatMoney } from '@/lib/money'
 
 interface VehicleImport {
   id: string
@@ -24,7 +17,7 @@ interface VehicleImport {
   supplierName: string | null
   vehicleDescription: string | null
   stockNo: string | null
-  cifValueLkr: string | null
+  cifValueLocal: string | null
   totalTaxes: string | null
   totalLandedCost: string | null
   billOfLadingNo: string | null
@@ -56,6 +49,7 @@ const statusLabels: Record<string, string> = {
 
 export default function VehicleImportsPage() {
   const { tenantSlug } = useCompany()
+  const { currency } = useCurrency()
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
   const {
@@ -88,7 +82,7 @@ export default function VehicleImportsPage() {
 
   function formatAmount(value: string | null): string {
     if (!value) return '-'
-    return displayMoney(value, IMPORT_CURRENCY)
+    return formatMoney(value, currency)
   }
 
   function formatDate(value: string | null): string {
@@ -148,7 +142,7 @@ export default function VehicleImportsPage() {
               <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Import No</th>
               <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
               <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Supplier</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">CIF Value (LKR)</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">CIF Value ({currency})</th>
               <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Total Taxes</th>
               <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Landed Cost</th>
               <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
@@ -190,7 +184,7 @@ export default function VehicleImportsPage() {
                     {item.supplierName || '-'}
                   </td>
                   <td className="px-4 py-3 text-end font-mono text-xs sm:text-sm text-pp-fg tabular-nums">
-                    <bdi dir="ltr">{formatAmount(item.cifValueLkr)}</bdi>
+                    <bdi dir="ltr">{formatAmount(item.cifValueLocal)}</bdi>
                   </td>
                   <td className="px-4 py-3 text-end font-mono text-xs sm:text-sm text-pp-fg-soft tabular-nums">
                     <bdi dir="ltr">{formatAmount(item.totalTaxes)}</bdi>

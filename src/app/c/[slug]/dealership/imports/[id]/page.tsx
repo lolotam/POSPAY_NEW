@@ -9,11 +9,12 @@ import {
   MapPin, Hash, FileCheck, AlertCircle
 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
-import { useRealtimeData } from '@/hooks'
+import { useCurrency, useRealtimeData } from '@/hooks'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { toast } from '@/components/ui/toast'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+import { compareMoney, formatMoney } from '@/lib/money'
 
 interface VehicleImport {
   id: string
@@ -27,19 +28,9 @@ interface VehicleImport {
   cifValue: string | null
   cifCurrency: string | null
   exchangeRate: string | null
-  cifValueLkr: string | null
+  cifValueLocal: string | null
   customsImportDuty: string | null
   customsImportDutyRate: string | null
-  surcharge: string | null
-  surchargeRate: string | null
-  exciseDuty: string | null
-  exciseDutyRate: string | null
-  luxuryTax: string | null
-  luxuryTaxRate: string | null
-  vatAmount: string | null
-  vatRate: string | null
-  palCharge: string | null
-  cessFee: string | null
   totalTaxes: string | null
   totalLandedCost: string | null
   hsCode: string | null
@@ -101,6 +92,7 @@ export default function ImportDetailPage({ params }: { params: Promise<{ slug: s
   const { id } = use(params)
   const router = useRouter()
   const { tenantSlug } = useCompany()
+  const { currency } = useCurrency()
 
   const [data, setData] = useState<VehicleImport | null>(null)
   const [documents, setDocuments] = useState<VehicleDocument[]>([])
@@ -169,13 +161,6 @@ export default function ImportDetailPage({ params }: { params: Promise<{ slug: s
     )
   }
 
-  const fob = parseFloat(data.fobValue || '0')
-  const freight = parseFloat(data.freightCost || '0')
-  const insurance = parseFloat(data.insuranceCost || '0')
-  const cif = parseFloat(data.cifValue || '0')
-  const cifLkr = parseFloat(data.cifValueLkr || '0')
-  const totalTaxes = parseFloat(data.totalTaxes || '0')
-  const totalLandedCost = parseFloat(data.totalLandedCost || '0')
   const canDelete = data.status !== 'cleared' && data.status !== 'registered'
 
   return (
@@ -237,7 +222,7 @@ export default function ImportDetailPage({ params }: { params: Promise<{ slug: s
       </div>
 
       {/* Tab Content */}
-      {activeTab === 'overview' && <OverviewTab data={data} fob={fob} freight={freight} insurance={insurance} cif={cif} cifLkr={cifLkr} totalTaxes={totalTaxes} totalLandedCost={totalLandedCost} />}
+      {activeTab === 'overview' && <OverviewTab data={data} companyCurrency={currency} />}
       {activeTab === 'documents' && <DocumentsTab documents={documents} importId={id} tenantSlug={tenantSlug} />}
       {activeTab === 'timeline' && <TimelineTab data={data} />}
 
@@ -274,23 +259,19 @@ export default function ImportDetailPage({ params }: { params: Promise<{ slug: s
 // --- Overview Tab ---
 function OverviewTab({
   data,
-  fob,
-  freight,
-  insurance,
-  cif,
-  cifLkr,
-  totalTaxes,
-  totalLandedCost,
+  companyCurrency,
 }: {
   data: VehicleImport
-  fob: number
-  freight: number
-  insurance: number
-  cif: number
-  cifLkr: number
-  totalTaxes: number
-  totalLandedCost: number
+  companyCurrency: string
 }) {
+  const cifCurrency = data.cifCurrency || 'USD'
+  const cifValueLocal = data.cifValueLocal || '0'
+  const customsDuty = data.customsImportDuty || '0'
+  const additionalCosts = data.additionalCosts || '0'
+  const totalTaxes = data.totalTaxes || '0'
+  const totalLandedCost = data.totalLandedCost || '0'
+  const hasCalculation = data.totalLandedCost != null || data.customsImportDuty != null
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Left Column */}
@@ -303,30 +284,30 @@ function OverviewTab({
           </div>
           <div className="p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <ValueCard label="FOB Value" value={fob} currency={data.cifCurrency || 'USD'} />
-              <ValueCard label="Freight" value={freight} currency={data.cifCurrency || 'USD'} />
-              <ValueCard label="Insurance" value={insurance} currency={data.cifCurrency || 'USD'} />
+              <ValueCard label="FOB Value" value={data.fobValue} currency={cifCurrency} />
+              <ValueCard label="Freight" value={data.freightCost} currency={cifCurrency} />
+              <ValueCard label="Insurance" value={data.insuranceCost} currency={cifCurrency} />
             </div>
             <hr className="border-pp-border" />
             <div className="flex justify-between items-center">
-              <span className="text-sm text-pp-fg-muted">CIF Value ({data.cifCurrency || 'USD'})</span>
+              <span className="text-sm text-pp-fg-muted">CIF Value ({cifCurrency})</span>
               <span className="font-semibold text-pp-fg tabular-nums">
-                <bdi dir="ltr">{cif.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi>
+                <bdi dir="ltr">{formatMoney(data.cifValue || '0', cifCurrency)}</bdi>
               </span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-sm text-pp-fg-muted">
-                Exchange Rate
+                Exchange rate (to {companyCurrency})
               </span>
               <span className="text-sm text-pp-fg-soft tabular-nums">
-                1 {data.cifCurrency || 'USD'} = LKR <bdi dir="ltr">{parseFloat(data.exchangeRate || '0').toLocaleString(undefined, { maximumFractionDigits: 6 })}</bdi>
+                1 {cifCurrency} = {companyCurrency} <bdi dir="ltr">{data.exchangeRate || '0'}</bdi>
               </span>
             </div>
             <div className="p-3 bg-pp-info-soft rounded border border-pp-info/30">
               <div className="flex justify-between items-center">
-                <span className="text-sm font-medium text-pp-fg-soft">CIF Value (LKR)</span>
+                <span className="text-sm font-medium text-pp-fg-soft">CIF Value ({companyCurrency})</span>
                 <span className="text-lg font-bold text-pp-info tabular-nums">
-                  LKR <bdi dir="ltr">{cifLkr.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi>
+                  <bdi dir="ltr">{formatMoney(cifValueLocal, companyCurrency)}</bdi>
                 </span>
               </div>
             </div>
@@ -372,57 +353,46 @@ function OverviewTab({
 
       {/* Right Column */}
       <div className="space-y-6">
-        {/* Tax Breakdown */}
+        {/* Customs Breakdown */}
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
             <FileText size={18} className="text-pp-warning" />
-            <h2 className="text-base font-semibold text-pp-fg">Tax Breakdown</h2>
+            <h2 className="text-base font-semibold text-pp-fg">Customs Breakdown</h2>
           </div>
           <div className="p-4">
-            {totalTaxes > 0 ? (
+            {hasCalculation ? (
               <div className="space-y-3">
-                <TaxRow
-                  label="Customs Import Duty (CID)"
-                  rate={data.customsImportDutyRate}
-                  amount={data.customsImportDuty}
-                />
-                <TaxRow
-                  label="Surcharge"
-                  rate={data.surchargeRate}
-                  amount={data.surcharge}
-                  rateNote="of CID"
-                />
-                <TaxRow
-                  label="Excise Duty"
-                  rate={data.exciseDutyRate}
-                  amount={data.exciseDuty}
-                />
-                <TaxRow
-                  label="Luxury Tax"
-                  rate={data.luxuryTaxRate}
-                  amount={data.luxuryTax}
-                />
-                <TaxRow
-                  label="PAL (Port Authority Levy)"
-                  rate={null}
-                  amount={data.palCharge}
-                />
-                <TaxRow
-                  label="CESS"
-                  rate={null}
-                  amount={data.cessFee}
-                />
-                <TaxRow
-                  label="VAT"
-                  rate={data.vatRate}
-                  amount={data.vatAmount}
-                />
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-pp-fg-soft">CIF ({companyCurrency})</span>
+                  <span className="text-pp-fg font-medium tabular-nums">
+                    <bdi dir="ltr">{formatMoney(cifValueLocal, companyCurrency)}</bdi>
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-pp-fg-soft">
+                    Customs Duty
+                    {data.customsImportDutyRate != null && (
+                      <span className="ms-1 text-xs text-pp-fg-muted">
+                        ({data.customsImportDutyRate}%)
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-pp-fg font-medium tabular-nums">
+                    <bdi dir="ltr">{formatMoney(customsDuty, companyCurrency)}</bdi>
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-pp-fg-soft">Additional Costs</span>
+                  <span className="text-pp-fg font-medium tabular-nums">
+                    <bdi dir="ltr">{formatMoney(additionalCosts, companyCurrency)}</bdi>
+                  </span>
+                </div>
 
                 <hr className="border-pp-border" />
                 <div className="flex justify-between items-center font-semibold text-sm">
                   <span className="text-pp-fg-soft">Total Taxes</span>
                   <span className="text-pp-danger tabular-nums">
-                    LKR <bdi dir="ltr">{totalTaxes.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi>
+                    <bdi dir="ltr">{formatMoney(totalTaxes, companyCurrency)}</bdi>
                   </span>
                 </div>
               </div>
@@ -442,11 +412,11 @@ function OverviewTab({
           <div className="text-center">
             <p className="text-sm font-medium text-pp-fg-muted uppercase tracking-wider">Total Landed Cost</p>
             <p className="text-3xl font-bold text-pp-success mt-2 tabular-nums">
-              LKR <bdi dir="ltr">{totalLandedCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi>
+              <bdi dir="ltr">{formatMoney(totalLandedCost, companyCurrency)}</bdi>
             </p>
-            {cifLkr > 0 && totalTaxes > 0 && (
+            {data.cifValueLocal != null && hasCalculation && (
               <p className="text-xs text-pp-fg-muted mt-2" dir="ltr">
-                CIF LKR <bdi dir="ltr">{cifLkr.toLocaleString()}</bdi> + Taxes LKR <bdi dir="ltr">{totalTaxes.toLocaleString()}</bdi>
+                CIF <bdi dir="ltr">{formatMoney(cifValueLocal, companyCurrency)}</bdi> + Customs Duty <bdi dir="ltr">{formatMoney(customsDuty, companyCurrency)}</bdi> + Additional Costs <bdi dir="ltr">{formatMoney(additionalCosts, companyCurrency)}</bdi>
               </p>
             )}
           </div>
@@ -697,37 +667,17 @@ function InfoField({
   )
 }
 
-function ValueCard({ label, value, currency }: { label: string; value: number; currency: string }) {
+function ValueCard({ label, value, currency }: { label: string; value: string | null; currency: string }) {
+  const hasPositiveValue = value != null && value !== '' && compareMoney(value, '0', currency) > 0
   return (
     <div className="bg-pp-surface-2 rounded p-3">
       <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{label}</div>
       <div className="text-sm font-bold text-pp-fg mt-1 tabular-nums">
-        {value > 0
-          ? <>{currency} <bdi dir="ltr">{value.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi></>
+        {hasPositiveValue
+          ? <bdi dir="ltr">{formatMoney(value, currency)}</bdi>
           : '-'
         }
       </div>
-    </div>
-  )
-}
-
-function TaxRow({ label, rate, amount, rateNote }: { label: string; rate: string | null; amount: string | null; rateNote?: string }) {
-  const amountNum = parseFloat(amount || '0')
-  const rateNum = rate ? parseFloat(rate) : null
-
-  return (
-    <div className="flex justify-between items-center text-sm">
-      <span className="text-pp-fg-soft">
-        {label}
-        {rateNum !== null && (
-          <span className="ms-1 text-xs text-pp-fg-muted">
-            ({rateNum}%{rateNote ? ` ${rateNote}` : ''})
-          </span>
-        )}
-      </span>
-      <span className="text-pp-fg font-medium tabular-nums">
-        LKR <bdi dir="ltr">{amountNum.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi>
-      </span>
     </div>
   )
 }

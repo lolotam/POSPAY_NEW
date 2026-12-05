@@ -3,15 +3,18 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { vehicleImports } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
-import { calculateImportTax } from '@/lib/dealership/import-tax-calculator'
+import { calculateImportTax, ImportTaxValidationError } from '@/lib/dealership/import-tax-calculator'
+import { DEFAULT_CUSTOMS_DUTY_RATE } from '@/lib/dealership/tax-rates'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { calculateImportTaxSchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { MoneyRangeError, MoneyScaleError, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
-// POST - Calculate import taxes and save results to the import record
+// POST - Calculate GCC customs duty and save results to the import record
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -36,64 +39,72 @@ export async function POST(
         return NextResponse.json({ error: 'Not found' }, { status: 404 })
       }
 
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Use values from body (form) or fall back to existing record values
-      const fobValue = body.fobValue ?? parseFloat(record.fobValue ?? '0')
-      const freightCost = body.freightCost ?? parseFloat(record.freightCost ?? '0')
-      const insuranceCost = body.insuranceCost ?? parseFloat(record.insuranceCost ?? '0')
-      const exchangeRate = body.exchangeRate ?? parseFloat(record.exchangeRate ?? '1')
-      const engineCapacityCc = body.engineCapacityCc ?? record.engineCapacityCc ?? 0
-      const enginePowerKw = body.enginePowerKw ?? undefined
+      const fobValue = body.fobValue ?? record.fobValue ?? undefined
+      const freightCost = body.freightCost ?? record.freightCost ?? '0'
+      const insuranceCost = body.insuranceCost ?? record.insuranceCost ?? '0'
+      const exchangeRate = body.exchangeRate ?? record.exchangeRate ?? ''
+      const customsDutyRate =
+        body.customsDutyRate ??
+        body.customsImportDutyRate ??
+        record.customsImportDutyRate ??
+        DEFAULT_CUSTOMS_DUTY_RATE
+      const additionalCosts = body.additionalCosts ?? record.additionalCosts ?? '0'
 
       const breakdown = calculateImportTax({
-        fobValue,
+        fobValue: fobValue as string | number,
         freightCost,
         insuranceCost,
         exchangeRate,
-        engineCapacityCc,
-        enginePowerKw,
-        fuelType: body.fuelType,
-        vehicleType: body.vehicleType,
-        condition: body.condition,
-        yearOfManufacture: body.yearOfManufacture ?? record.yearOfManufacture ?? new Date().getFullYear(),
-        overrides: body.overrides,
+        customsDutyRate,
+        additionalCosts,
+        currency,
       })
 
-      // Save calculated values back to the import record
+      // Save calculated values back to the import record and null out legacy Sri Lankan columns
       const [updated] = await db.update(vehicleImports).set({
-        fobValue: breakdown.fobValue.toString(),
-        freightCost: breakdown.freightCost.toString(),
-        insuranceCost: breakdown.insuranceCost.toString(),
-        cifValue: breakdown.cifValueOriginal.toString(),
-        exchangeRate: breakdown.exchangeRate.toString(),
-        cifValueLkr: breakdown.cifValueLkr.toString(),
-        customsImportDuty: breakdown.customsImportDuty.toString(),
-        customsImportDutyRate: breakdown.customsImportDutyRate.toString(),
-        surcharge: breakdown.surcharge.toString(),
-        surchargeRate: breakdown.surchargeRate.toString(),
-        exciseDuty: breakdown.exciseDuty.toString(),
-        exciseDutyRate: breakdown.exciseDutyRate.toString(),
-        luxuryTax: breakdown.luxuryTax.toString(),
-        luxuryTaxRate: breakdown.luxuryTaxRate.toString(),
-        vatAmount: breakdown.vatAmount.toString(),
-        vatRate: breakdown.vatRate.toString(),
-        palCharge: breakdown.palCharge.toString(),
-        cessFee: breakdown.cessFee.toString(),
-        totalTaxes: breakdown.totalTaxes.toString(),
-        totalLandedCost: breakdown.totalLandedCost.toString(),
-        engineCapacityCc,
-        enginePowerKw: enginePowerKw?.toString() || null,
+        fobValue: toDbAmount(breakdown.fobValue, currency, { integerDigits: 13 }),
+        freightCost: toDbAmount(breakdown.freightCost, currency, { integerDigits: 13 }),
+        insuranceCost: toDbAmount(breakdown.insuranceCost, currency, { integerDigits: 13 }),
+        cifValue: toDbAmount(breakdown.cifValueOriginal, currency, { integerDigits: 13 }),
+        exchangeRate: breakdown.exchangeRate,
+        cifValueLocal: toDbAmount(breakdown.cifValueLocal, currency, { integerDigits: 13 }),
+        customsImportDuty: toDbAmount(breakdown.customsDuty, currency, { integerDigits: 13 }),
+        customsImportDutyRate: breakdown.customsDutyRate,
+        surcharge: null,
+        surchargeRate: null,
+        exciseDuty: null,
+        exciseDutyRate: null,
+        luxuryTax: null,
+        luxuryTaxRate: null,
+        vatAmount: null,
+        vatRate: null,
+        palCharge: null,
+        cessFee: null,
+        totalTaxes: toDbAmount(breakdown.totalTaxes, currency, { integerDigits: 13 }),
+        additionalCosts: toDbAmount(breakdown.additionalCosts, currency, { integerDigits: 13 }),
+        totalLandedCost: toDbAmount(breakdown.totalLandedCost, currency, { integerDigits: 13 }),
         updatedAt: new Date(),
       }).where(eq(vehicleImports.id, id)).returning()
 
       logAndBroadcast(session.user.tenantId, 'vehicle-import', 'updated', id, {
         userId: session.user.id,
         entityName: record.importNo,
-        description: `Calculated import taxes for ${record.importNo}`,
+        description: `Calculated customs duty for ${record.importNo}`,
       })
 
       return NextResponse.json({ import: updated, breakdown })
     })
   } catch (error) {
+    if (
+      error instanceof ImportTaxValidationError ||
+      error instanceof MoneyRangeError ||
+      error instanceof MoneyScaleError
+    ) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     logError('api/vehicle-imports/[id]/calculate-tax', error)
     return NextResponse.json({ error: 'Failed to calculate taxes' }, { status: 500 })
   }
