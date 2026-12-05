@@ -42,7 +42,7 @@ REVOKE INSERT, UPDATE, DELETE ON TABLE
   "pricing_tiers",
   "rate_limit_attempts",
   "staff_invites",
-  "subscription_payments",
+  "plan_price_history",
   "subscription_plans",
   "subscriptions",
   "super_admins",
