@@ -10,14 +10,15 @@
 
 /** The statements, in order; each takes the subscription id as $1. */
 export const DETACH_BILLING_HISTORY_SQL: readonly string[] = [
+  // One statement, so no notification can slip in between the cancel and the detach
   `UPDATE payhere_transactions
-      SET status = 'cancelled',
-          status_message = 'Cancelled: the company was deleted',
+      SET subscription_id = NULL,
+          status = CASE WHEN status = 'pending' THEN 'cancelled'::payhere_transaction_status ELSE status END,
+          status_message = CASE WHEN status = 'pending' THEN 'Cancelled: the company was deleted' ELSE status_message END,
           updated_at = now()
-    WHERE subscription_id = $1 AND status = 'pending'`,
+    WHERE subscription_id = $1`,
   'UPDATE credit_transactions SET subscription_id = NULL WHERE subscription_id = $1',
   'UPDATE payment_deposits SET subscription_id = NULL WHERE subscription_id = $1',
-  'UPDATE payhere_transactions SET subscription_id = NULL WHERE subscription_id = $1',
 ]
 
 interface QueryClient {

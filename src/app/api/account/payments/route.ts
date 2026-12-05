@@ -58,6 +58,14 @@ export async function POST(request: NextRequest) {
       isWalletDeposit,
     } = parsed.data
 
+    // A wallet top-up is paid into the wallet only: it cannot also pay a subscription or company
+    if (isWalletDeposit && (subscriptionId || pendingCompanyId)) {
+      return NextResponse.json(
+        { error: 'A wallet deposit cannot also be for a subscription or a pending company' },
+        { status: 400 }
+      )
+    }
+
     // For subscription payments (not wallet, not pending company), validate subscriptionId
     if (!isWalletDeposit && !subscriptionId && !pendingCompanyId) {
       return NextResponse.json(

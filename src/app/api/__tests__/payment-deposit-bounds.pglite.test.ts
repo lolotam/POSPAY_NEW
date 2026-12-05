@@ -500,4 +500,22 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
     const deposit = await testDb.query.paymentDeposits.findFirst({ where: eq(schema.paymentDeposits.id, DEPOSIT_ID) })
     expect(deposit?.status).toBe('pending')
   })
+
+  test('POST refuses a wallet deposit that is also for a subscription and inserts no row', async () => {
+    await seedTenantAndSubscription(new Date(Date.now() + 10 * 86_400_000))
+
+    const res = await submitDeposit(
+      buildPostRequest({
+        subscriptionId: SUBSCRIPTION_ID,
+        isWalletDeposit: true,
+        amount: 20,
+        depositDate: new Date().toISOString().slice(0, 10),
+        periodMonths: 1,
+      })
+    )
+
+    expect(res!.status).toBe(400)
+    const rows = await testDb.select().from(schema.paymentDeposits)
+    expect(rows).toHaveLength(0)
+  })
 })

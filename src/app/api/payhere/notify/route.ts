@@ -74,9 +74,11 @@ export async function POST(request: NextRequest) {
     // A cancelled checkout (by the customer, or by migration 0134 when billing moved to KWD)
     // is final: reopening it would bring back its wallet reservation. A success that still
     // arrives for one is logged for manual review and changes nothing.
-    if (transaction.status === 'cancelled') {
+    // A checkout detached from a deleted company (no subscription, no pending company) is final
+    // too: there is nothing left to apply a payment to.
+    if (transaction.status === 'cancelled' || (!transaction.subscriptionId && !transaction.pendingCompanyId)) {
       if (status === 'success') {
-        logError('api/payhere/notify', new Error(`success notification for cancelled order ${orderId}: manual review`))
+        logError('api/payhere/notify', new Error(`success notification for cancelled or detached order ${orderId}: manual review`))
       }
       return NextResponse.json({ status: 'ok' })
     }
@@ -122,11 +124,8 @@ export async function POST(request: NextRequest) {
           // Re-checked here, not only on the earlier read: a checkout cancelled in between
           // (by migration 0134, say) stays cancelled.
           notInArray(payhereTransactions.status, [...TERMINAL_STATUSES]),
-          // A checkout detached from a deleted company is never made pending again: a pending
-          // row would hold wallet credit for a plan that no longer exists.
-          status === 'pending'
-            ? sql`(${payhereTransactions.subscriptionId} IS NOT NULL OR ${payhereTransactions.pendingCompanyId} IS NOT NULL)`
-            : undefined,
+          // ...and a checkout detached in between (its company was deleted) is left alone
+          sql`(${payhereTransactions.subscriptionId} IS NOT NULL OR ${payhereTransactions.pendingCompanyId} IS NOT NULL)`,
         ))
         .returning({ id: payhereTransactions.id })
 

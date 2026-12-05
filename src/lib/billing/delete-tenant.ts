@@ -32,6 +32,11 @@ import { eq, sql } from 'drizzle-orm'
 
 export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
   await db.transaction(async (tx) => {
+    // Lock order: tenant, then its subscriptions, before any billing row (the same order as the
+    // company DELETE route and deposit approval), so a concurrent approval cannot deadlock.
+    await tx.execute(sql`SELECT id FROM tenants WHERE id = ${tenantId} FOR UPDATE`)
+    await tx.execute(sql`SELECT id FROM subscriptions WHERE tenant_id = ${tenantId} FOR UPDATE`)
+
     // 1. Inspection data
     await tx.delete(inspectionPhotos).where(
       sql`${inspectionPhotos.inspectionId} IN (SELECT id FROM ${vehicleInspections} WHERE tenant_id = ${tenantId})`
@@ -157,10 +162,9 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     // company: detach them from its subscription instead of deleting them
     // (the same statements as detachBillingHistory, for every subscription of the tenant)
     const tenantSubscriptionIds = sql`(SELECT id FROM subscriptions WHERE tenant_id = ${tenantId})`
-    await tx.execute(sql`UPDATE payhere_transactions SET status = 'cancelled', status_message = 'Cancelled: the company was deleted', updated_at = now() WHERE subscription_id IN ${tenantSubscriptionIds} AND status = 'pending'`)
+    await tx.execute(sql`UPDATE payhere_transactions SET subscription_id = NULL, status = CASE WHEN status = 'pending' THEN 'cancelled'::payhere_transaction_status ELSE status END, status_message = CASE WHEN status = 'pending' THEN 'Cancelled: the company was deleted' ELSE status_message END, updated_at = now() WHERE subscription_id IN ${tenantSubscriptionIds}`)
     await tx.execute(sql`UPDATE credit_transactions SET subscription_id = NULL WHERE subscription_id IN ${tenantSubscriptionIds}`)
     await tx.execute(sql`UPDATE payment_deposits SET subscription_id = NULL WHERE subscription_id IN ${tenantSubscriptionIds}`)
-    await tx.execute(sql`UPDATE payhere_transactions SET subscription_id = NULL WHERE subscription_id IN ${tenantSubscriptionIds}`)
 
     // 24. Subscriptions
     await tx.delete(subscriptions).where(eq(subscriptions.tenantId, tenantId))
