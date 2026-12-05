@@ -278,7 +278,7 @@ export default function SettingsPage() {
                 Free
               </span>
               <p className="text-sm text-gray-500 mt-2">
-                free forever
+                first month free, then subscribe
               </p>
             </div>
             <button className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors">

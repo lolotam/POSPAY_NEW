@@ -380,7 +380,7 @@ export default function SettingsPage() {
                   Free
                 </span>
                 <p className="text-sm text-pp-fg-muted mt-2">
-                  free forever
+                  first month free, then subscribe
                 </p>
               </div>
               <Button

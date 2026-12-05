@@ -890,7 +890,7 @@ function NewCompanyForm() {
         ) : (
           <span className="flex items-center justify-center gap-2">
             <Sparkles className="w-4 h-4 text-green-500" />
-            Your first business is completely free forever. No credit card required.
+            Your first business is free for one month, then subscribe. No credit card required to start.
           </span>
         )}
       </div>
