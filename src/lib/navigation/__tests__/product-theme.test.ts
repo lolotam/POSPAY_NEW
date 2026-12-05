@@ -160,6 +160,30 @@ const ROUTE_CASES: RouteCase[] = [
     expected: false,
   },
   {
+    label: '/account/companies/new with flag on',
+    host: 'localhost:3000',
+    pathname: '/account/companies/new',
+    enabled: true,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
+    label: '/account with flag off',
+    host: 'localhost:3000',
+    pathname: '/account',
+    enabled: false,
+    baseDomain: 'localhost',
+    expected: false,
+  },
+  {
+    label: '/accounts with flag on',
+    host: 'localhost:3000',
+    pathname: '/accounts',
+    enabled: true,
+    baseDomain: 'localhost',
+    expected: false,
+  },
+  {
     label: '/sys-controller with flag on',
     host: 'localhost:3000',
     pathname: '/sys-controller',
@@ -420,12 +444,12 @@ const ROUTE_CASES: RouteCase[] = [
     expected: false,
   },
   {
-    label: 'app /account is not a landing path',
+    label: 'app /account is a product path, not a landing path',
     host: 'localhost:3000',
     pathname: '/account',
     enabled: true,
     baseDomain: 'localhost',
-    expected: false,
+    expected: true,
   },
 
   // Hosts with flag enabled and baseDomain localhost

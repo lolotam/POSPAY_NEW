@@ -156,9 +156,11 @@ function isTenantWorkspacePath(pathname: string): boolean {
   return pathname.slice('/c/'.length).split('/')[0].length > 0
 }
 
-/** Tenant workspace and super admin routes. */
+/** Tenant workspace, account portal and super admin routes. */
 function isProductPath(pathname: string): boolean {
   if (isTenantWorkspacePath(pathname)) return true
+  // The account portal joined the scope on 2026-12-05 (owner decision)
+  if (pathname === '/account' || pathname.startsWith('/account/')) return true
   return pathname === '/sys-control' || pathname.startsWith('/sys-control/')
 }
 
@@ -190,7 +192,7 @@ function isTenantHost(
  * - `/design-system` always does: the preview needs the theme to be reviewable.
  * - A landing path does when the host is not a tenant host, whatever the flag
  *   says: the landing site is built with the PosPay tokens.
- * - `/c/<slug>` and `/sys-control` do when the flag is on.
+ * - `/c/<slug>`, `/account` and `/sys-control` do when the flag is on.
  * - A tenant subdomain does when the flag is on, whatever the path, so a
  *   cashier can open `tenant.<base-domain>/pos` directly.
  *
@@ -199,7 +201,7 @@ function isTenantHost(
  * the landing site there, so the landing paths carry the scope whatever the
  * flag says and no other path of that host is scoped.
  *
- * Segment boundaries decide: `/cars` and `/sys-controller` are not product
+ * Segment boundaries decide: `/cars`, `/accounts` and `/sys-controller` are not product
  * paths, and `www.<base-domain>` is a reserved subdomain, not a tenant.
  */
 export function isPospayThemeRoute(input: {
@@ -305,6 +307,8 @@ export function buildThemeBootScript(config: {
       if (pathname.indexOf('/c/') === 0 && pathname.slice(3).split('/')[0].length > 0) {
         scoped = true;
       } else if (pathname === '/sys-control' || pathname.indexOf('/sys-control/') === 0) {
+        scoped = true;
+      } else if (pathname === '/account' || pathname.indexOf('/account/') === 0) {
         scoped = true;
       } else {
         scoped = isTenant;
