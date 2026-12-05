@@ -122,7 +122,7 @@ describe('BulkPriceUpdatePage', () => {
     expect(addButton).not.toBeDisabled()
     await user.click(addButton)
 
-    expect(screen.getByText('1 items queued')).toBeInTheDocument()
+    expect(await screen.findByText('1 items queued')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Apply Updates' }))
 
@@ -174,7 +174,7 @@ describe('BulkPriceUpdatePage', () => {
     expect(screen.getByText('Brake Pad')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Clear All' }))
-    expect(screen.getByText('0 items queued')).toBeInTheDocument()
+    expect(await screen.findByText('0 items queued')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Apply Updates' })).not.toBeInTheDocument()
   })
 })

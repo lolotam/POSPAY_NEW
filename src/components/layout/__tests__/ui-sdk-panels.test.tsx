@@ -144,17 +144,16 @@ beforeEach(() => {
 
 describe('AlertBell on ui-sdk Popover', () => {
   it('opens the panel on the trigger and closes it with Escape', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     render(<AlertBell />)
 
     const trigger = screen.getByRole('button', { name: 'AI Alerts' })
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
 
     await user.click(trigger)
-    await waitFor(() => {
-      expect(screen.getByText('AI Alerts')).toBeInTheDocument()
-    })
-    expect(screen.getByText('Slow sales on Tuesday')).toBeInTheDocument()
+    // The alert list arrives from fetch after the panel opens; wait for it before asserting the heading.
+    expect(await screen.findByText('Slow sales on Tuesday')).toBeInTheDocument()
+    expect(screen.getByText('AI Alerts')).toBeInTheDocument()
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
 
     await user.keyboard('{Escape}')
@@ -164,7 +163,7 @@ describe('AlertBell on ui-sdk Popover', () => {
   })
 
   it('closes on outside click and returns focus to trigger on Escape from inside', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     render(
       <div>
         <div data-testid="outside">Outside</div>
@@ -194,7 +193,7 @@ describe('AlertBell on ui-sdk Popover', () => {
   })
 
   it('keeps the legacy panel surface and viewport-capped classes', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     render(<AlertBell />)
 
     await user.click(screen.getByRole('button', { name: 'AI Alerts' }))
@@ -242,7 +241,7 @@ describe('usePanelAlign RTL alignment', () => {
 
 describe('CompanySwitcher on ui-sdk Menu', () => {
   it('lists the companies and navigates to the dashboard', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     ;(global.fetch as jest.Mock).mockResolvedValue({
       ok: true,
       json: async () => [
@@ -271,7 +270,7 @@ describe('CompanySwitcher on ui-sdk Menu', () => {
   })
 
   it('closes on outside click, returns focus to trigger on Escape, and exposes group chevron rotation', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     ;(global.fetch as jest.Mock).mockResolvedValue({
       ok: true,
       json: async () => [
@@ -314,7 +313,7 @@ describe('CompanySwitcher on ui-sdk Menu', () => {
 
 describe('ThemeToggle on ui-sdk Menu', () => {
   it('shows the radio items, overrides SDK min-width for w-36, closes on outside click, and returns focus on Escape', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onThemeChange = jest.fn()
     render(
       <div>
@@ -358,7 +357,7 @@ describe('ThemeToggle on ui-sdk Menu', () => {
 
 describe('GlobalSearch on ui-sdk Autocomplete', () => {
   it('focuses the field through the owner ref, supports ArrowDown then Enter navigation, and caps panel height', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const inputRef = { current: null as HTMLInputElement | null }
     ;(global.fetch as jest.Mock).mockResolvedValue({
       ok: true,
@@ -393,7 +392,7 @@ describe('GlobalSearch on ui-sdk Autocomplete', () => {
   })
 
   it('keeps a single Ctrl+K owner inside TenantShell and ignores Ctrl+K when disableShortcut is set', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const inputRef = { current: null as HTMLInputElement | null }
     const { unmount } = render(
       <div>
