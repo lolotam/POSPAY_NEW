@@ -24,6 +24,28 @@ type PgQueryConfig = {
 }
 
 let pglite: PGliteType
+const queryLog: string[] = []
+let poolLocked = false
+const poolWaiters: Array<() => void> = []
+
+function acquirePoolSlot(): Promise<void> {
+  if (!poolLocked) {
+    poolLocked = true
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => {
+    poolWaiters.push(resolve)
+  })
+}
+
+function releasePoolSlot() {
+  const next = poolWaiters.shift()
+  if (next) {
+    next()
+  } else {
+    poolLocked = false
+  }
+}
 
 const fakeClient = {
   async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
@@ -31,6 +53,7 @@ const fakeClient = {
     const params =
       values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
     const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
+    queryLog.push(text)
 
     const res = await pglite.query(
       text,
@@ -49,7 +72,21 @@ const fakeClient = {
 }
 
 const fakePool = {
-  connect: async () => fakeClient,
+  // PGlite is single-session, so serialize pooled checkouts across concurrent withTenant calls
+  connect: async () => {
+    await acquirePoolSlot()
+    let released = false
+    return {
+      query: (queryOrText: string | PgQueryConfig, values?: unknown[]) =>
+        fakeClient.query(queryOrText, values),
+      release: () => {
+        if (!released) {
+          released = true
+          releasePoolSlot()
+        }
+      },
+    }
+  },
   query: (queryOrText: string | PgQueryConfig, values?: unknown[]) =>
     fakeClient.query(queryOrText, values),
 }
@@ -175,6 +212,7 @@ describe('Print settings optimistic concurrency (PGlite)', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks()
+    queryLog.length = 0
     process.env.DATABASE_APP_ROLE = 'app_user'
     mockAuthWithCompany.mockResolvedValue(
       buildAdminSession(ADMIN_A_ID, 'admin-a@example.com', 'Admin A')
@@ -190,11 +228,11 @@ describe('Print settings optimistic concurrency (PGlite)', () => {
     }
   })
 
-  it('returns defaults without updatedAt when no own row exists, and returns updatedAt after PUT creates the row', async () => {
+  it('returns defaults with updatedAt none when no own row exists, and returns updatedAt after PUT creates the row', async () => {
     const initialGet = await getPrintSettings()
     expect(initialGet.status).toBe(200)
     expect(await initialGet.json()).toEqual(DEFAULT_PRINT_SETTINGS)
-    expect(initialGet.headers.get('X-Settings-Updated-At')).toBeNull()
+    expect(initialGet.headers.get('X-Settings-Updated-At')).toBe('none')
 
     const putRes = await putPrintSettings(
       makePutRequest({
@@ -202,16 +240,96 @@ describe('Print settings optimistic concurrency (PGlite)', () => {
           copies: 2,
           margins: { top: 6, right: 6, bottom: 6, left: 6 },
         },
+        expectedUpdatedAt: 'none',
       })
     )
     expect(putRes.status).toBe(200)
     const putUpdatedAt = putRes.headers.get('X-Settings-Updated-At')
     expect(putUpdatedAt).toBeTruthy()
+    expect(putUpdatedAt).not.toBe('none')
     expect(Number.isNaN(new Date(putUpdatedAt!).getTime())).toBe(false)
 
     const getAfter = await getPrintSettings()
     expect(getAfter.status).toBe(200)
     expect(getAfter.headers.get('X-Settings-Updated-At')).toBe(putUpdatedAt)
+  })
+
+  it('rejects second first-save with expectedUpdatedAt none after another admin creates the row (T1)', async () => {
+    // Both A and B open when no own row exists and see 'none'
+    mockAuthWithCompany.mockResolvedValue(
+      buildAdminSession(ADMIN_A_ID, 'admin-a@example.com', 'Admin A')
+    )
+    const getA = await getPrintSettings()
+    expect(getA.headers.get('X-Settings-Updated-At')).toBe('none')
+
+    mockAuthWithCompany.mockResolvedValue(
+      buildAdminSession(ADMIN_B_ID, 'admin-b@example.com', 'Admin B')
+    )
+    const getB = await getPrintSettings()
+    expect(getB.headers.get('X-Settings-Updated-At')).toBe('none')
+
+    // Admin A saves first with 'none' -> 200
+    mockAuthWithCompany.mockResolvedValue(
+      buildAdminSession(ADMIN_A_ID, 'admin-a@example.com', 'Admin A')
+    )
+    const putARes = await putPrintSettings(
+      makePutRequest({
+        receipt: { copies: 3 },
+        expectedUpdatedAt: 'none',
+      })
+    )
+    expect(putARes.status).toBe(200)
+    const u1 = putARes.headers.get('X-Settings-Updated-At')!
+
+    // Admin B saves with 'none' -> 409 and A's change is preserved
+    mockAuthWithCompany.mockResolvedValue(
+      buildAdminSession(ADMIN_B_ID, 'admin-b@example.com', 'Admin B')
+    )
+    const putBRes = await putPrintSettings(
+      makePutRequest({
+        receipt: { copies: 5 },
+        expectedUpdatedAt: 'none',
+      })
+    )
+    expect(putBRes.status).toBe(409)
+    expect(await putBRes.json()).toEqual({
+      error: CONFLICT_ERROR,
+      updatedAt: u1,
+    })
+
+    const row = await readOwnSettingRow()
+    expect(row).not.toBeNull()
+    expect(JSON.parse(row!.value).receipt.copies).toBe(3)
+  })
+
+  it('serializes concurrent first saves with expectedUpdatedAt none so one succeeds and one returns 409 (T2)', async () => {
+    queryLog.length = 0
+    const [resA, resB] = await Promise.all([
+      putPrintSettings(
+        makePutRequest({
+          receipt: { copies: 2 },
+          expectedUpdatedAt: 'none',
+        })
+      ),
+      putPrintSettings(
+        makePutRequest({
+          invoice: { copies: 4 },
+          expectedUpdatedAt: 'none',
+        })
+      ),
+    ])
+
+    const statuses = [resA.status, resB.status].sort((a, b) => a - b)
+    expect(statuses).toEqual([200, 409])
+
+    const advisoryLockQueries = queryLog.filter((q) => q.includes('pg_advisory_xact_lock'))
+    expect(advisoryLockQueries.length).toBeGreaterThanOrEqual(2)
+
+    const rows = await pglite.query<{ id: string }>(
+      `SELECT id FROM settings WHERE key = 'print_settings' AND tenant_id = $1`,
+      [TENANT_A_ID]
+    )
+    expect(rows.rows).toHaveLength(1)
   })
 
   it('rejects stale concurrent edit with 409 and preserves the newer saved changes', async () => {
@@ -275,10 +393,52 @@ describe('Print settings optimistic concurrency (PGlite)', () => {
     expect(row).not.toBeNull()
     const stored = JSON.parse(row!.value)
     expect(stored.receipt).toEqual({
+      ...DEFAULT_PRINT_SETTINGS.receipt,
       copies: 3,
       margins: { top: 7, right: 7, bottom: 7, left: 7 },
     })
     expect(stored.invoice).toEqual(DEFAULT_PRINT_SETTINGS.invoice)
+  })
+
+  it('rejects PUT when expectedUpdatedAt is 1ms earlier or 1ms later than stored updatedAt (T3)', async () => {
+    const seedRes = await putPrintSettings(makePutRequest({ expectedUpdatedAt: 'none' }))
+    expect(seedRes.status).toBe(200)
+    const storedIso = seedRes.headers.get('X-Settings-Updated-At')!
+    const storedMs = new Date(storedIso).getTime()
+
+    const earlierRes = await putPrintSettings(
+      makePutRequest({
+        receipt: { copies: 2 },
+        expectedUpdatedAt: new Date(storedMs - 1).toISOString(),
+      })
+    )
+    expect(earlierRes.status).toBe(409)
+
+    const laterRes = await putPrintSettings(
+      makePutRequest({
+        receipt: { copies: 2 },
+        expectedUpdatedAt: new Date(storedMs + 1).toISOString(),
+      })
+    )
+    expect(laterRes.status).toBe(409)
+
+    const exactRes = await putPrintSettings(
+      makePutRequest({
+        receipt: { copies: 2 },
+        expectedUpdatedAt: storedIso,
+      })
+    )
+    expect(exactRes.status).toBe(200)
+  })
+
+  it('rejects PUT with an ISO expectedUpdatedAt when no own row exists', async () => {
+    const res = await putPrintSettings(
+      makePutRequest({
+        receipt: { copies: 2 },
+        expectedUpdatedAt: '2026-12-05T01:00:00.000Z',
+      })
+    )
+    expect(res.status).toBe(409)
   })
 
   it('succeeds and keeps both edits after Admin B reloads and retries with U1', async () => {
@@ -321,10 +481,12 @@ describe('Print settings optimistic concurrency (PGlite)', () => {
     expect(putBRes.status).toBe(200)
     const saved = await putBRes.json()
     expect(saved.receipt).toEqual({
+      ...DEFAULT_PRINT_SETTINGS.receipt,
       copies: 3,
       margins: { top: 7, right: 7, bottom: 7, left: 7 },
     })
     expect(saved.invoice).toEqual({
+      ...DEFAULT_PRINT_SETTINGS.invoice,
       copies: 4,
       margins: { top: 12, right: 12, bottom: 12, left: 12 },
     })
@@ -332,10 +494,12 @@ describe('Print settings optimistic concurrency (PGlite)', () => {
     const row = await readOwnSettingRow()
     const stored = JSON.parse(row!.value)
     expect(stored.receipt).toEqual({
+      ...DEFAULT_PRINT_SETTINGS.receipt,
       copies: 3,
       margins: { top: 7, right: 7, bottom: 7, left: 7 },
     })
     expect(stored.invoice).toEqual({
+      ...DEFAULT_PRINT_SETTINGS.invoice,
       copies: 4,
       margins: { top: 12, right: 12, bottom: 12, left: 12 },
     })
@@ -346,6 +510,10 @@ describe('Print settings optimistic concurrency (PGlite)', () => {
       copies: 3,
       margins: { top: 14, right: 15, bottom: 16, left: 17 },
     }
+    const expectedSalesOrder = {
+      ...DEFAULT_PRINT_SETTINGS.sales_order,
+      ...salesOrderUpdate,
+    }
 
     const putRes = await putPrintSettings(
       makePutRequest({
@@ -354,15 +522,94 @@ describe('Print settings optimistic concurrency (PGlite)', () => {
     )
     expect(putRes.status).toBe(200)
     const putJson = await putRes.json()
-    expect(putJson.sales_order).toEqual(salesOrderUpdate)
+    expect(putJson.sales_order).toEqual(expectedSalesOrder)
 
     const row = await readOwnSettingRow()
-    expect(JSON.parse(row!.value).sales_order).toEqual(salesOrderUpdate)
+    expect(JSON.parse(row!.value).sales_order).toEqual(expectedSalesOrder)
 
     const getRes = await getPrintSettings()
     expect(getRes.status).toBe(200)
     const getJson = await getRes.json()
-    expect(getJson.sales_order).toEqual(salesOrderUpdate)
+    expect(getJson.sales_order).toEqual(expectedSalesOrder)
+  })
+
+  it('preserves display fields on partial update, heals legacy rows on GET, round-trips paperSize, and enforces MAX_COPIES (T4)', async () => {
+    // Save full receipt and invoice display fields
+    const firstPut = await putPrintSettings(
+      makePutRequest({
+        receipt: {
+          paperSize: 'a4',
+          orientation: 'landscape',
+          showHeader: false,
+          copies: 1,
+        },
+        invoice: {
+          paperSize: 'thermal_80mm',
+          copies: 3,
+        },
+        expectedUpdatedAt: 'none',
+      })
+    )
+    expect(firstPut.status).toBe(200)
+    const u1 = firstPut.headers.get('X-Settings-Updated-At')!
+
+    // Partial update of receipt copies preserves paperSize/orientation/showHeader and invoice
+    const partialPut = await putPrintSettings(
+      makePutRequest({
+        receipt: { copies: 2 },
+        expectedUpdatedAt: u1,
+      })
+    )
+    expect(partialPut.status).toBe(200)
+    const partialJson = await partialPut.json()
+    expect(partialJson.receipt.paperSize).toBe('a4')
+    expect(partialJson.receipt.orientation).toBe('landscape')
+    expect(partialJson.receipt.showHeader).toBe(false)
+    expect(partialJson.receipt.copies).toBe(2)
+    expect(partialJson.invoice.paperSize).toBe('thermal_80mm')
+    expect(partialJson.invoice.copies).toBe(3)
+    const u2 = partialPut.headers.get('X-Settings-Updated-At')!
+
+    // copies = 20 is accepted; copies = 21 is rejected
+    const maxCopiesRes = await putPrintSettings(
+      makePutRequest({
+        receipt: { copies: 20 },
+        expectedUpdatedAt: u2,
+      })
+    )
+    expect(maxCopiesRes.status).toBe(200)
+    expect((await maxCopiesRes.json()).receipt.copies).toBe(20)
+    const u3 = maxCopiesRes.headers.get('X-Settings-Updated-At')!
+
+    const overMaxRes = await putPrintSettings(
+      makePutRequest({
+        receipt: { copies: 21 },
+        expectedUpdatedAt: u3,
+      })
+    )
+    expect(overMaxRes.status).toBe(400)
+
+    // Raw legacy row stored without paperSize heals with defaults on GET
+    await pglite.query('DELETE FROM settings')
+    await pglite.query(
+      `INSERT INTO settings (tenant_id, key, value, type)
+       VALUES ($1, 'print_settings', $2, 'json')`,
+      [
+        TENANT_A_ID,
+        JSON.stringify({
+          receipt: { copies: 2, margins: { top: 6, right: 6, bottom: 6, left: 6 } },
+        }),
+      ]
+    )
+
+    const healedGet = await getPrintSettings()
+    expect(healedGet.status).toBe(200)
+    const healedJson = await healedGet.json()
+    expect(healedJson.receipt).toEqual({
+      ...DEFAULT_PRINT_SETTINGS.receipt,
+      copies: 2,
+      margins: { top: 6, right: 6, bottom: 6, left: 6 },
+    })
   })
 
   it('writes nothing to value or updatedAt when returning 409', async () => {

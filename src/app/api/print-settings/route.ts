@@ -14,12 +14,61 @@ const PRINT_SETTINGS_KEY = 'print_settings'
 const SETTINGS_UPDATED_AT_HEADER = 'X-Settings-Updated-At'
 const CONFLICT_MESSAGE = 'Print settings were changed by someone else. Reload to see the latest settings.'
 
+type PartialPrintDocSettings = Partial<Omit<PrintSettings, 'margins'>> & {
+  margins?: Partial<PrintSettings['margins']>
+}
+type PartialDocumentPrintSettings = Partial<Record<keyof DocumentPrintSettings, PartialPrintDocSettings>>
+
 function jsonWithUpdatedAt(data: DocumentPrintSettings, updatedAt?: Date | string | null) {
   const response = NextResponse.json(data)
-  if (updatedAt) {
-    response.headers.set(SETTINGS_UPDATED_AT_HEADER, new Date(updatedAt).toISOString())
-  }
+  response.headers.set(
+    SETTINGS_UPDATED_AT_HEADER,
+    updatedAt ? new Date(updatedAt).toISOString() : 'none'
+  )
   return response
+}
+
+function mergeDocSettings(
+  defaults: PrintSettings,
+  stored?: PartialPrintDocSettings,
+  incoming?: PartialPrintDocSettings
+): PrintSettings {
+  const mergedMargins = {
+    ...defaults.margins,
+    ...stored?.margins,
+    ...incoming?.margins,
+  }
+  const merged: PrintSettings = {
+    ...defaults,
+    ...stored,
+    ...incoming,
+    margins: {
+      top: Math.max(0, Math.min(MAX_MARGIN, mergedMargins.top)),
+      right: Math.max(0, Math.min(MAX_MARGIN, mergedMargins.right)),
+      bottom: Math.max(0, Math.min(MAX_MARGIN, mergedMargins.bottom)),
+      left: Math.max(0, Math.min(MAX_MARGIN, mergedMargins.left)),
+    },
+  }
+  return {
+    ...merged,
+    copies: Math.max(1, Math.min(MAX_COPIES, merged.copies || 1)),
+  }
+}
+
+function mergeAllPrintSettings(
+  stored?: PartialDocumentPrintSettings,
+  incoming?: PartialDocumentPrintSettings
+): DocumentPrintSettings {
+  return {
+    receipt: mergeDocSettings(DEFAULT_PRINT_SETTINGS.receipt, stored?.receipt, incoming?.receipt),
+    work_order: mergeDocSettings(DEFAULT_PRINT_SETTINGS.work_order, stored?.work_order, incoming?.work_order),
+    estimate: mergeDocSettings(DEFAULT_PRINT_SETTINGS.estimate, stored?.estimate, incoming?.estimate),
+    invoice: mergeDocSettings(DEFAULT_PRINT_SETTINGS.invoice, stored?.invoice, incoming?.invoice),
+    purchase_order: mergeDocSettings(DEFAULT_PRINT_SETTINGS.purchase_order, stored?.purchase_order, incoming?.purchase_order),
+    purchase_invoice: mergeDocSettings(DEFAULT_PRINT_SETTINGS.purchase_invoice, stored?.purchase_invoice, incoming?.purchase_invoice),
+    stock_transfer: mergeDocSettings(DEFAULT_PRINT_SETTINGS.stock_transfer, stored?.stock_transfer, incoming?.stock_transfer),
+    sales_order: mergeDocSettings(DEFAULT_PRINT_SETTINGS.sales_order, stored?.sales_order, incoming?.sales_order),
+  }
 }
 
 // GET print settings
@@ -42,12 +91,9 @@ export async function GET() {
 
       if (result?.value) {
         try {
-          const parsed = JSON.parse(result.value) as DocumentPrintSettings
-          // Merge with defaults to ensure all fields exist
-          return jsonWithUpdatedAt({
-            ...DEFAULT_PRINT_SETTINGS,
-            ...parsed,
-          }, ownUpdatedAt)
+          const parsed = JSON.parse(result.value) as PartialDocumentPrintSettings
+          // Merge per document with defaults so rows missing display fields heal on read
+          return jsonWithUpdatedAt(mergeAllPrintSettings(parsed), ownUpdatedAt)
         } catch {
           return jsonWithUpdatedAt(DEFAULT_PRINT_SETTINGS, ownUpdatedAt)
         }
@@ -75,24 +121,15 @@ export async function PUT(request: NextRequest) {
     const parsed = await validateBody(request, updatePrintSettingsSchema)
     if (!parsed.success) return parsed.response
     const { expectedUpdatedAt, ...rawBody } = parsed.data
-    const body = rawBody as Partial<DocumentPrintSettings>
+    const body = rawBody as PartialDocumentPrintSettings
 
-    // Validate and clamp settings
-    function validateSettings(s: PrintSettings): PrintSettings {
-      return {
-        ...s,
-        copies: Math.max(1, Math.min(MAX_COPIES, s.copies || 1)),
-        margins: {
-          top: Math.max(0, Math.min(MAX_MARGIN, s.margins?.top ?? 10)),
-          right: Math.max(0, Math.min(MAX_MARGIN, s.margins?.right ?? 10)),
-          bottom: Math.max(0, Math.min(MAX_MARGIN, s.margins?.bottom ?? 10)),
-          left: Math.max(0, Math.min(MAX_MARGIN, s.margins?.left ?? 10)),
-        },
-      }
-    }
-
-    // withTenant runs inside a single transaction, so FOR UPDATE holds the row lock until commit
+    // withTenant runs inside a single transaction, so the advisory lock and FOR UPDATE hold until commit
     return await withTenant(session.user.tenantId, async (db) => {
+      // Serialize concurrent first-save inserts for this tenant before checking existing row
+      await db.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext('print_settings_' || ${session.user.tenantId}))`
+      )
+
       // Own row only: RLS also exposes shared rows, which this tenant cannot update
       const [existing] = await db
         .select()
@@ -100,49 +137,49 @@ export async function PUT(request: NextRequest) {
         .where(and(eq(settings.key, PRINT_SETTINGS_KEY), eq(settings.tenantId, session.user.tenantId)))
         .for('update')
 
-      if (existing && expectedUpdatedAt) {
-        const clientTime = new Date(expectedUpdatedAt).getTime()
-        const serverTime = new Date(existing.updatedAt).getTime()
-        if (serverTime > clientTime) {
+      if (expectedUpdatedAt !== undefined) {
+        if (expectedUpdatedAt === 'none') {
+          if (existing) {
+            return NextResponse.json(
+              {
+                error: CONFLICT_MESSAGE,
+                updatedAt: new Date(existing.updatedAt).toISOString(),
+              },
+              { status: 409 }
+            )
+          }
+        } else if (
+          !existing ||
+          new Date(existing.updatedAt).getTime() !== new Date(expectedUpdatedAt).getTime()
+        ) {
           return NextResponse.json(
             {
               error: CONFLICT_MESSAGE,
-              updatedAt: new Date(existing.updatedAt).toISOString(),
+              updatedAt: existing ? new Date(existing.updatedAt).toISOString() : null,
             },
             { status: 409 }
           )
         }
       }
 
-      let storedSettings: Partial<DocumentPrintSettings> = {}
+      let storedSettings: PartialDocumentPrintSettings = {}
       if (existing?.value) {
         try {
-          storedSettings = JSON.parse(existing.value) as Partial<DocumentPrintSettings>
+          storedSettings = JSON.parse(existing.value) as PartialDocumentPrintSettings
         } catch {
           storedSettings = {}
         }
       }
 
       // Skip undefined keys so partial updates preserve stored document types
-      const definedBody: Partial<DocumentPrintSettings> = {}
+      const definedBody: PartialDocumentPrintSettings = {}
       for (const key of Object.keys(DEFAULT_PRINT_SETTINGS) as (keyof DocumentPrintSettings)[]) {
         if (body[key] !== undefined) {
           definedBody[key] = body[key]
         }
       }
 
-      // Merge defaults, stored row, and request updates before clamping each document type
-      const merged = { ...DEFAULT_PRINT_SETTINGS, ...storedSettings, ...definedBody }
-      const newSettings: DocumentPrintSettings = {
-        receipt: validateSettings(merged.receipt),
-        work_order: validateSettings(merged.work_order),
-        estimate: validateSettings(merged.estimate),
-        invoice: validateSettings(merged.invoice),
-        purchase_order: validateSettings(merged.purchase_order),
-        purchase_invoice: validateSettings(merged.purchase_invoice),
-        stock_transfer: validateSettings(merged.stock_transfer),
-        sales_order: validateSettings(merged.sales_order),
-      }
+      const newSettings = mergeAllPrintSettings(storedSettings, definedBody)
 
       // Advance updatedAt by at least 1ms so same-millisecond concurrent saves still conflict
       const nextUpdatedAt = existing

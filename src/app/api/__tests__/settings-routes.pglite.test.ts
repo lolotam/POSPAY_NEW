@@ -164,6 +164,8 @@ const ROUTE_CASES: SettingsRouteCase[] = [
     expectedPutStoredValue: {
       ...DEFAULT_PRINT_SETTINGS,
       receipt: {
+        // A save keeps the display fields it does not change (paper size, orientation, ...).
+        ...DEFAULT_PRINT_SETTINGS.receipt,
         copies: 2,
         margins: { top: 6, right: 6, bottom: 6, left: 6 },
       },
