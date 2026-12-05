@@ -37,6 +37,7 @@ export interface NumberCardBlock extends BaseBlock {
     href: string
     icon: string
     prefix?: string
+    money?: boolean
   }
 }
 
