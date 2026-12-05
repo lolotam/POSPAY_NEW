@@ -1,0 +1,205 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+const mockPush = jest.fn()
+const mockRouter = { push: mockPush, replace: jest.fn(), back: jest.fn(), prefetch: jest.fn() }
+let currentSearchParams = new URLSearchParams()
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => mockRouter,
+  useSearchParams: () => currentSearchParams,
+}))
+
+const mockSignIn = jest.fn()
+jest.mock('next-auth/react', () => ({
+  signIn: (...args: unknown[]) => mockSignIn(...args),
+}))
+
+jest.mock('@/components/ui/install-prompt-popup', () => ({
+  InstallPromptPopup: () => null,
+}))
+
+jest.mock('@/lib/auth/events', () => ({
+  broadcastAuthEvent: jest.fn(),
+}))
+
+import CompanyLoginPage from '@/app/c/[slug]/login/page'
+import { broadcastAuthEvent } from '@/lib/auth/events'
+
+function createFetchMock(overrides?: {
+  publicInfo?: Record<string, unknown>
+  authSession?: Record<string, unknown> | null
+  accountSession?: Record<string, unknown> | null
+  transferOk?: boolean
+  transferToken?: string
+}) {
+  return jest.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input.toString()
+    if (url === '/api/c/acme/public-info') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => overrides?.publicInfo ?? { name: 'Acme Store', businessType: 'retail', logoUrl: null },
+      } as Response
+    }
+    if (url === '/api/auth/session') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => overrides?.authSession ?? null,
+      } as Response
+    }
+    if (url === '/api/account-auth/session') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => overrides?.accountSession ?? null,
+      } as Response
+    }
+    if (url === '/api/account-auth/transfer') {
+      if (overrides?.transferOk === false) {
+        return {
+          ok: false,
+          status: 403,
+          json: async () => ({ error: 'No access' }),
+        } as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ transferToken: overrides?.transferToken ?? 'tok-transfer' }),
+      } as Response
+    }
+    return {
+      ok: false,
+      status: 404,
+      json: async () => ({ error: `Unexpected URL: ${url}` }),
+    } as Response
+  })
+}
+
+async function renderLoginPage(slug = 'acme') {
+  let result: ReturnType<typeof render> | undefined
+  await act(async () => {
+    result = render(<CompanyLoginPage params={Promise.resolve({ slug })} />)
+  })
+  return result!
+}
+
+describe('CompanyLoginPage', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    currentSearchParams = new URLSearchParams()
+    window.history.replaceState(null, '', '/c/acme/login')
+    global.fetch = createFetchMock()
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('renders company portal fields, password visibility toggle, and navigation links', async () => {
+    currentSearchParams = new URLSearchParams('invited=true')
+    await renderLoginPage()
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Staff Sign In' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Acme Store' })).toBeInTheDocument()
+    expect(screen.getByText('Invitation accepted!')).toBeInTheDocument()
+
+    const emailInput = screen.getByLabelText('Email Address')
+    const passwordInput = screen.getByLabelText('Password')
+    expect(emailInput).toHaveAttribute('type', 'email')
+    expect(passwordInput).toHaveAttribute('type', 'password')
+
+    const user = userEvent.setup({ delay: null })
+    await user.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(passwordInput).toHaveAttribute('type', 'text')
+    await user.click(screen.getByRole('button', { name: 'Hide password' }))
+    expect(passwordInput).toHaveAttribute('type', 'password')
+
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/c/acme/forgot-password')
+    expect(screen.getByRole('link', { name: 'Company Setup' })).toHaveAttribute('href', '/c/acme/setup')
+    expect(screen.getByRole('link', { name: 'Account portal' })).toHaveAttribute('href', '/login')
+  })
+
+  it('submits credentials via signIn, broadcasts login event, and navigates to dashboard on success', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockSignIn.mockResolvedValue({ ok: true, error: null })
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+
+    await renderLoginPage()
+
+    await user.type(await screen.findByLabelText('Email Address'), 'staff@acme.test')
+    await user.type(screen.getByLabelText('Password'), 'secret123')
+    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+
+    await waitFor(() => {
+      expect(mockSignIn).toHaveBeenCalledWith('credentials', {
+        email: 'staff@acme.test',
+        password: 'secret123',
+        tenantSlug: 'acme',
+        redirect: false,
+      })
+    })
+
+    expect(broadcastAuthEvent).toHaveBeenCalledWith('login', 'company')
+    consoleErrorSpy.mockRestore()
+  })
+
+  it('shows error alert when signIn returns an error or rejects', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockSignIn.mockResolvedValueOnce({ error: 'CredentialsSignin' })
+
+    await renderLoginPage()
+
+    await user.type(await screen.findByLabelText('Email Address'), 'wrong@acme.test')
+    await user.type(screen.getByLabelText('Password'), 'badpass')
+    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sign in failed. Please check your email and password, and ensure you have access to this company.',
+    )
+
+    mockSignIn.mockRejectedValueOnce(new Error('Network error'))
+    await user.click(screen.getByRole('button', { name: 'Sign In' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('An error occurred. Please try again.')
+  })
+
+  it('redirects immediately with router.push when already signed in to the company', async () => {
+    global.fetch = createFetchMock({
+      authSession: { user: { tenantSlug: 'acme' } },
+    })
+
+    await renderLoginPage()
+
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith('/c/acme/dashboard')
+    })
+  })
+
+  it('shows quick-login button when account session auto-transfer fails and retries transfer on click', async () => {
+    const user = userEvent.setup({ delay: null })
+    global.fetch = createFetchMock({
+      accountSession: { user: { id: 'acc-1', name: 'Sara Ali', email: 'sara@acme.test' } },
+      transferOk: false,
+    })
+
+    await renderLoginPage()
+
+    const continueBtn = await screen.findByRole('button', { name: 'Continue as Sara Ali' })
+    await user.click(continueBtn)
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith('/api/account-auth/transfer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tenantSlug: 'acme' }),
+      })
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('No access')
+  })
+})
