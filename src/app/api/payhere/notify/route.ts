@@ -135,8 +135,11 @@ export async function POST(request: NextRequest) {
         if (status === 'success') {
           const [current] = await tx.select({ status: payhereTransactions.status, subscriptionId: payhereTransactions.subscriptionId, pendingCompanyId: payhereTransactions.pendingCompanyId })
             .from(payhereTransactions).where(eq(payhereTransactions.id, transaction.id))
-          // A row that is already 'success' was applied by a concurrent delivery: nothing to review
-          if (current && current.status !== 'success' && !current.subscriptionId && !current.pendingCompanyId) {
+          // 'success', 'charged_back' and 'refunded' mean a concurrent delivery already applied the
+          // payment: nothing to review. A cancelled or detached row means the payment was never applied.
+          const alreadyApplied = current && ['success', 'charged_back', 'refunded'].includes(current.status)
+          if (current && !alreadyApplied
+            && (current.status === 'cancelled' || (!current.subscriptionId && !current.pendingCompanyId))) {
             logError('api/payhere/notify', new Error(`success notification for cancelled or detached order ${orderId}: manual review`))
           }
         }
