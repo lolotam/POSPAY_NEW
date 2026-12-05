@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { accountAuth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
 import { payhereTransactions } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
@@ -12,12 +13,20 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${baseUrl}/account?error=missing_order`)
   }
 
-  // Check transaction status
+  // WSR-011: the status of an order is shown only to the account that placed it.
+  // Without a session the account page asks the user to sign in, and no status is sent.
+  const session = await accountAuth()
+  const accountId = session?.user?.accountId
+  if (!accountId) {
+    return NextResponse.redirect(`${baseUrl}/account`)
+  }
+
+  // Another account's order gets the same answer as an unknown order id.
   const transaction = await db.query.payhereTransactions.findFirst({
     where: eq(payhereTransactions.orderId, orderId),
   })
 
-  if (!transaction) {
+  if (!transaction || transaction.accountId !== accountId) {
     return NextResponse.redirect(`${baseUrl}/account?error=transaction_not_found`)
   }
 

@@ -1,15 +1,12 @@
 import { PoolClient } from 'pg'
 import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres'
 import * as schema from './schema'
-import { getSharedPool } from './pool'
+import { getSharedPool, getTenantPool } from './pool'
+import { assertUnprivilegedLogin } from './login-checks'
 
 // Use a more flexible type that works with both Pool and PoolClient
 export type TenantDb = NodePgDatabase<typeof schema>
 
-// Reuse the shared pool from pool.ts (single pool for the entire app)
-function getPool() {
-  return getSharedPool()
-}
 
 /**
  * Get the application role name for RLS enforcement.
@@ -37,12 +34,16 @@ function validateRoleName(role: string): boolean {
 }
 
 // Only a successful check is remembered, so a misconfigured role keeps failing
-// every call instead of being waved through after the first attempt.
+// every call instead of being waved through after the first attempt. It is remembered for
+// a short time only, so a role change made while the app runs is noticed within that time.
+const LOGIN_CHECK_TTL_MS = 5 * 60 * 1000
 let verifiedAppRole: string | undefined
+let verifiedUntil = 0
 
 /** Test-only: forget the cached production role check. */
 export function __resetAppRoleCheckForTests(): void {
   verifiedAppRole = undefined
+  verifiedUntil = 0
 }
 
 /**
@@ -57,7 +58,7 @@ async function switchToAppRole(client: PoolClient, appRole: string): Promise<voi
   }
   await client.query(`SET LOCAL ROLE ${appRole}`)
 
-  if (process.env.NODE_ENV !== 'production' || verifiedAppRole === appRole) return
+  if (process.env.NODE_ENV !== 'production' || (verifiedAppRole === appRole && Date.now() < verifiedUntil)) return
 
   const { rows } = await client.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
     'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user'
@@ -73,7 +74,9 @@ async function switchToAppRole(client: PoolClient, appRole: string): Promise<voi
       `DATABASE_APP_ROLE "${appRole}" is a superuser or has BYPASSRLS, so RLS would not be enforced. Use a plain role.`
     )
   }
+  await assertUnprivilegedLogin(client)
   verifiedAppRole = appRole
+  verifiedUntil = Date.now() + LOGIN_CHECK_TTL_MS
 }
 
 /**
@@ -118,7 +121,7 @@ export async function withTenant<T>(
   callback: (db: TenantDb) => Promise<T>
 ): Promise<T> {
   const appRole = resolveAppRole()
-  const client = await getPool().connect()
+  const client = await getTenantPool().connect()
 
   try {
     return await runInTransaction(
@@ -162,7 +165,7 @@ export async function withTenantTransaction<T>(
   callback: (db: TenantDb, client: PoolClient) => Promise<T>
 ): Promise<T> {
   const appRole = resolveAppRole()
-  const client = await getPool().connect()
+  const client = await getTenantPool().connect()
 
   try {
     return await runInTransaction(
@@ -185,7 +188,8 @@ export async function withTenantTransaction<T>(
 }
 
 /**
- * Execute database operations WITHOUT tenant context (bypasses RLS).
+ * Execute database operations WITHOUT tenant context (bypasses RLS), on the
+ * privileged login (DATABASE_PRIVILEGED_URL).
  *
  * USE ONLY FOR:
  * - Super admin operations (sys-control routes)
@@ -215,15 +219,15 @@ export async function closeAllPools(): Promise<void> {
 export async function withoutTenant<T>(
   callback: (db: TenantDb) => Promise<T>
 ): Promise<T> {
-  const client = await getPool().connect()
+  const client = await getSharedPool().connect()
 
   try {
     return await runInTransaction(
       client,
       async () => {
-        // Reset role to superuser so RLS is bypassed entirely.
-        // Pool connections may retain app_user role from leaked SET LOCAL ROLE
-        // if a previous transaction didn't clean up properly.
+        // The privileged pool (DATABASE_PRIVILEGED_URL) bypasses RLS as the owner login.
+        // RESET ROLE also undoes a role leaked by a previous transaction on this
+        // connection (outside production both pools can be the same one).
         await client.query('RESET ROLE')
         await client.query(`RESET app.tenant_id`)
       },

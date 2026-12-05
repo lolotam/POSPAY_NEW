@@ -20,7 +20,7 @@ function readRequiredEnv(name: string): string {
 }
 
 async function createSuperAdmin() {
-  const databaseUrl = readRequiredEnv('DATABASE_URL');
+  const databaseUrl = process.env.DATABASE_PRIVILEGED_URL || readRequiredEnv('DATABASE_URL');
   const email = readRequiredEnv('SUPER_ADMIN_EMAIL').trim().toLowerCase();
   const password = readRequiredEnv('SUPER_ADMIN_PASSWORD');
   const fullName = process.env.SUPER_ADMIN_NAME || 'Super Admin';

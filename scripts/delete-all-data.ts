@@ -5,7 +5,7 @@ const { Pool } = pg;
 
 async function deleteAllData() {
   const pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
+    connectionString: process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL,
   });
 
   console.log('Deleting all data from database...');

@@ -64,6 +64,7 @@ const fakePool = {
 
 jest.mock('../pool', () => ({
   getSharedPool: () => fakePool,
+  getTenantPool: () => fakePool,
   closeSharedPool: jest.fn(),
 }))
 

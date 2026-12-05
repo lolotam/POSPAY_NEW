@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { Client } from 'pg';
 
 async function run() {
-  const DATABASE_URL = process.env.DATABASE_URL_ADMIN || process.env.DATABASE_URL;
+  const DATABASE_URL = process.env.DATABASE_URL_ADMIN || process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL;
   if (!DATABASE_URL) {
     throw new Error('DATABASE_URL or DATABASE_URL_ADMIN environment variable is required');
   }

@@ -17,7 +17,7 @@ async function main() {
     throw new Error('Set DATABASE_URL before running this script.');
   }
   const client = new Client({
-    connectionString: process.env.DATABASE_URL
+    connectionString: process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL
   });
 
   try {

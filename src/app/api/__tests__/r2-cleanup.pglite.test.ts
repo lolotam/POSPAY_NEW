@@ -141,6 +141,7 @@ jest.mock('@aws-sdk/client-s3', () => ({
 
 jest.mock('@/lib/db/pool', () => ({
   getSharedPool: () => fakePool,
+  getTenantPool: () => fakePool,
   closeSharedPool: jest.fn(),
 }))
 

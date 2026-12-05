@@ -10,6 +10,7 @@ import { wsManager } from './src/lib/websocket/server'
 import type { EntityType } from './src/lib/websocket/events'
 import { logError } from './src/lib/ai/error-logger'
 import { isValidInternalSecret } from './src/lib/security/internal-secret'
+import { verifyDatabaseLogins } from './src/lib/db/login-checks'
 
 // Validate and set default environment variables for Railway
 if (!process.env.NEXTAUTH_URL && process.env.RAILWAY_PUBLIC_URL) {
@@ -39,6 +40,15 @@ if (!process.env.INTERNAL_API_SECRET) {
 
 if (!process.env.DATABASE_URL) {
   console.error('[Server] ERROR: DATABASE_URL is required')
+  process.exit(1)
+}
+
+// WSR-004: tenant queries use DATABASE_URL (pospay_tenant), everything else the owner login.
+if (
+  process.env.NODE_ENV === 'production' &&
+  (!process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_PRIVILEGED_URL === process.env.DATABASE_URL)
+) {
+  console.error('[Server] FATAL: DATABASE_PRIVILEGED_URL is required in production and must be a different login from DATABASE_URL')
   process.exit(1)
 }
 
@@ -274,7 +284,10 @@ function handleSSE(req: IncomingMessage, res: ServerResponse): boolean {
   return true
 }
 
-app.prepare().then(() => {
+app.prepare().then(async () => {
+  // WSR-004: refuse to serve when the two database logins are not what they claim to be.
+  await verifyDatabaseLogins()
+
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     try {
       // Handle SSE connections first (before Next.js)

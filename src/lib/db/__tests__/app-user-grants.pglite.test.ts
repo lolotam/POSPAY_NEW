@@ -1,0 +1,160 @@
+/** @jest-environment node */
+import fs from 'node:fs'
+import path from 'node:path'
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { createMigratedPglite } from '../test-support/replay-migrations'
+
+// WSR-005. app_user (and the pospay_tenant login, which inherits it) may write only the
+// tables tenant code writes. Platform tables (no tenant_id) and the five tenant tables
+// exempt from RLS are written by the privileged login or by SECURITY DEFINER functions.
+// 0073 grants writes on every future table by default, so a new table fails here until
+// it is either a tenant table under RLS or added below with the tenant route that writes it.
+
+const RLS_EXEMPT_TENANT_TABLES = [
+  'account_sessions',
+  'account_tenants',
+  'subscription_payments',
+  'subscriptions',
+  'tenant_usage',
+]
+
+/** Table -> writes app_user keeps, each needed by a route running inside withTenant. */
+const TENANT_PATH_WRITES: Record<string, string[]> = {
+  tenants: ['UPDATE'], // api/tenant PUT, api/settings/logo
+  collection_files: ['DELETE', 'INSERT'], // api/collections/[id]/files
+  account_tenants: ['UPDATE'], // api/users/[id] keeps isActive in sync
+}
+
+const WRITES = ['INSERT', 'UPDATE', 'DELETE'] as const
+
+let pglite: PGliteType
+
+beforeAll(async () => {
+  pglite = await createMigratedPglite()
+}, 120000)
+
+afterAll(async () => {
+  await pglite.close()
+})
+
+async function restrictedTables(): Promise<string[]> {
+  const res = await pglite.query<{ table_name: string }>(`
+    SELECT t.table_name FROM information_schema.tables t
+    WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE'
+      AND (NOT EXISTS (
+             SELECT 1 FROM information_schema.columns c
+             WHERE c.table_schema = 'public' AND c.table_name = t.table_name AND c.column_name = 'tenant_id')
+           OR t.table_name = ANY($1))
+    ORDER BY t.table_name`, [RLS_EXEMPT_TENANT_TABLES])
+  return res.rows.map((r) => r.table_name)
+}
+
+async function appUserWrites(table: string): Promise<string[]> {
+  const granted: string[] = []
+  for (const privilege of WRITES) {
+    const res = await pglite.query<{ ok: boolean }>(
+      'SELECT has_table_privilege($1, $2, $3) AS ok',
+      ['app_user', `public."${table}"`, privilege]
+    )
+    if (res.rows[0].ok) granted.push(privilege)
+  }
+  return granted.sort()
+}
+
+/** The DO block of migration 0138 that refuses to let PUBLIC keep CREATE on schema public. */
+function schemaPublicGuardStatement(): string {
+  const file = path.join(process.cwd(), 'drizzle', '0138_tenant_login_and_app_user_grants.sql')
+  const statements = fs
+    .readFileSync(file, 'utf8')
+    .split('--> statement-breakpoint')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const guard = statements.find((s) => s.includes('DO $$') && s.includes('grantee = 0'))
+  if (!guard) throw new Error('No schema public guard DO block found in migration 0138')
+  return guard
+}
+
+describe('app_user write grants (WSR-005)', () => {
+  it('writes only the platform and RLS-exempt tables that tenant routes need', async () => {
+    const actual: Record<string, string[]> = {}
+    for (const table of await restrictedTables()) {
+      const writes = await appUserWrites(table)
+      if (writes.length > 0) actual[table] = writes
+    }
+
+    const expected = Object.fromEntries(
+      Object.entries(TENANT_PATH_WRITES).map(([t, w]) => [t, [...w].sort()])
+    )
+    expect(actual).toEqual(expected)
+  })
+
+  it('holds no effective TRUNCATE, TRIGGER or REFERENCES on any table (TRUNCATE ignores RLS)', async () => {
+    const res = await pglite.query<{ role_name: string; table_name: string; privilege_type: string }>(`
+      SELECT r.role_name, t.table_name, p.privilege_type
+      FROM (VALUES ('app_user'), ('pospay_tenant')) AS r(role_name)
+      CROSS JOIN information_schema.tables t
+      CROSS JOIN (VALUES ('TRUNCATE'), ('TRIGGER'), ('REFERENCES')) AS p(privilege_type)
+      WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE'
+        AND has_table_privilege(r.role_name::name, format('public.%I', t.table_name), p.privilege_type)
+      ORDER BY 1, 2, 3`)
+
+    expect(res.rows).toEqual([])
+  })
+
+  it('gives neither app_user nor pospay_tenant CREATE on schema public', async () => {
+    const res = await pglite.query<{ role_name: string; can_create: boolean }>(`
+      SELECT r.role_name, has_schema_privilege(r.role_name::name, 'public', 'CREATE') AS can_create
+      FROM (VALUES ('app_user'), ('pospay_tenant')) AS r(role_name)
+      ORDER BY 1`)
+
+    expect(res.rows).toEqual([
+      { role_name: 'app_user', can_create: false },
+      { role_name: 'pospay_tenant', can_create: false },
+    ])
+  })
+
+  it('lets only the privileged login call SECURITY DEFINER functions, each with a pinned search_path', async () => {
+    const res = await pglite.query<{ sig: string; app_exec: boolean; public_exec: boolean; config: string[] | null }>(`
+      SELECT p.oid::regprocedure::text AS sig,
+             has_function_privilege('app_user', p.oid, 'EXECUTE') AS app_exec,
+             EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                     WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE') AS public_exec,
+             p.proconfig AS config
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.prosecdef
+      ORDER BY 1`)
+
+    expect(res.rows.length).toBeGreaterThan(0)
+    for (const fn of res.rows) {
+      expect({ sig: fn.sig, app_exec: fn.app_exec, public_exec: fn.public_exec }).toEqual({ sig: fn.sig, app_exec: false, public_exec: false })
+      expect({ sig: fn.sig, config: fn.config }).toEqual({ sig: fn.sig, config: ['search_path=public, pg_temp'] })
+    }
+  })
+
+  it('refuses to continue when PUBLIC still has CREATE on schema public', async () => {
+    const guard = schemaPublicGuardStatement()
+
+    await pglite.exec('GRANT CREATE ON SCHEMA public TO PUBLIC;')
+    try {
+      await expect(pglite.exec(guard)).rejects.toThrow(/REVOKE CREATE ON SCHEMA public FROM PUBLIC/)
+
+      await pglite.exec('REVOKE CREATE ON SCHEMA public FROM PUBLIC;')
+      await expect(pglite.exec(guard)).resolves.toBeDefined()
+    } finally {
+      await pglite.exec('REVOKE CREATE ON SCHEMA public FROM PUBLIC;')
+    }
+  })
+
+  it('defines pospay_tenant as a plain member of app_user that cannot log in until deploy sets a password', async () => {
+    const res = await pglite.query<{
+      rolsuper: boolean; rolbypassrls: boolean; rolcanlogin: boolean; rolcreaterole: boolean; member: boolean
+    }>(`
+      SELECT rolsuper, rolbypassrls, rolcanlogin, rolcreaterole,
+             pg_has_role('pospay_tenant', 'app_user', 'MEMBER') AS member
+      FROM pg_roles WHERE rolname = 'pospay_tenant'`)
+
+    expect(res.rows).toEqual([
+      { rolsuper: false, rolbypassrls: false, rolcanlogin: false, rolcreaterole: false, member: true },
+    ])
+  })
+})
