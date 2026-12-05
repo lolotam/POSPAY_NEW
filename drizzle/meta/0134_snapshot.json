@@ -1,6 +1,6 @@
 {
-  "id": "73798806-69eb-4276-b046-3f80f97ba625",
-  "prevId": "c72b6f82-ff35-422b-98b3-5d16fb6f4115",
+  "id": "648488c2-0f98-4e24-86a7-27b1fc0df69f",
+  "prevId": "e02fe1ba-0ca4-49a7-b2d2-123ce823c674",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -33070,8 +33070,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cif_value_lkr": {
-          "name": "cif_value_lkr",
+        "cif_value_local": {
+          "name": "cif_value_local",
           "type": "numeric(16, 3)",
           "primaryKey": false,
           "notNull": false
