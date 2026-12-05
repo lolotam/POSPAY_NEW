@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { ChevronRight, Home } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -55,6 +56,7 @@ export function ModuleWorkspace({
   shortcuts,
   linkGroups,
 }: ModuleWorkspaceProps) {
+  const t = useTranslations('layout')
   const params = useParams()
   const slug = params.slug as string
 
@@ -67,9 +69,9 @@ export function ModuleWorkspace({
           className="flex items-center gap-1 hover:text-gray-700 transition-colors"
         >
           <Home className="w-3.5 h-3.5" />
-          <span>Home</span>
+          <span>{t('moduleWorkspace.home')}</span>
         </Link>
-        <ChevronRight className="w-3.5 h-3.5" />
+        <ChevronRight className="w-3.5 h-3.5 rtl:-scale-x-100" />
         <span className="text-gray-900 dark:text-white font-medium">{title}</span>
       </nav>
 
@@ -88,7 +90,7 @@ export function ModuleWorkspace({
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
         <div className="px-6 py-3 border-b border-gray-100 dark:border-gray-700">
           <h2 className="text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
-            Shortcuts
+            {t('moduleWorkspace.shortcuts')}
           </h2>
         </div>
         <div className="p-6">
@@ -102,7 +104,7 @@ export function ModuleWorkspace({
                   className={`relative flex flex-col items-center justify-center p-4 rounded-2xl border ${colorScheme.shortcutBg} ${colorScheme.shortcutBorder} ${colorScheme.shortcutHover} transition-all duration-200 group hover:shadow-lg hover:-translate-y-0.5`}
                 >
                   {shortcut.badge !== undefined && shortcut.badge > 0 && (
-                    <span className="absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1.5 bg-red-500 text-white text-xs font-bold rounded-full flex items-center justify-center shadow-md">
+                    <span className="absolute -top-2 -end-2 min-w-[22px] h-[22px] px-1.5 bg-red-500 text-white text-xs font-bold rounded-full flex items-center justify-center shadow-md">
                       {shortcut.badge > 99 ? '99+' : shortcut.badge}
                     </span>
                   )}
@@ -146,7 +148,7 @@ export function ModuleWorkspace({
                     <span className="group-hover:text-gray-900 dark:group-hover:text-white transition-colors">
                       {item.label}
                     </span>
-                    <ChevronRight className="w-4 h-4 text-gray-300 dark:text-gray-600 group-hover:text-gray-500 transition-colors" />
+                    <ChevronRight className="w-4 h-4 text-gray-300 dark:text-gray-600 group-hover:text-gray-500 transition-colors rtl:-scale-x-100" />
                   </Link>
                 </li>
               ))}

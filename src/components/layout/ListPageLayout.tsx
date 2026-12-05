@@ -2,6 +2,7 @@
 
 import { ReactNode, useState } from 'react'
 import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 import { Home, ChevronRight, Plus, RefreshCw, Search, X, Filter } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useIsMobile } from '@/hooks/useResponsive'
@@ -36,10 +37,12 @@ export function ListPageLayout({
   search,
   setSearch,
   onRefresh,
-  searchPlaceholder = 'Search...',
+  searchPlaceholder,
   filterContent,
   children,
 }: ListPageLayoutProps) {
+  const t = useTranslations('layout')
+  const resolvedSearchPlaceholder = searchPlaceholder ?? t('listPage.searchPlaceholder')
   const { tenantSlug } = useCompany()
   const isMobile = useIsMobile()
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
@@ -60,13 +63,13 @@ export function ListPageLayout({
           <Link 
             href={`/c/${tenantSlug}/dashboard`} 
             className="hover:text-[var(--primary)] flex-shrink-0 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center"
-            aria-label="Dashboard"
+            aria-label={t('listPage.dashboard')}
           >
             <Home size={14} />
           </Link>
           {!isMobile && (
             <>
-              <ChevronRight size={14} className="flex-shrink-0" />
+              <ChevronRight size={14} className="flex-shrink-0 rtl:-scale-x-100" />
               <Link 
                 href={resolvedModuleHref} 
                 className="hover:text-[var(--primary)] truncate max-w-[120px] min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 max-xl:inline-flex max-xl:items-center"
@@ -76,7 +79,7 @@ export function ListPageLayout({
               </Link>
             </>
           )}
-          <ChevronRight size={14} className="flex-shrink-0" />
+          <ChevronRight size={14} className="flex-shrink-0 rtl:-scale-x-100" />
           <span 
             className="text-gray-900 dark:text-white font-medium truncate"
             title={title}
@@ -107,7 +110,7 @@ export function ListPageLayout({
                 className="flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] xl:min-h-0 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors flex-shrink-0"
               >
                 <Filter size={14} />
-                Filter
+                {t('listPage.filter')}
               </button>
             )}
           </div>
@@ -155,7 +158,7 @@ export function ListPageLayout({
                 )}
               >
                 <RefreshCw size={14} />
-                Refresh
+                {t('listPage.refresh')}
               </button>
             </div>
           )}
@@ -166,17 +169,17 @@ export function ListPageLayout({
               isMobile ? "w-full" : "flex-1 max-w-md"
             )}>
               <Search 
-                className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" 
+                className="absolute start-3 top-1/2 transform -translate-y-1/2 text-gray-400" 
                 size={isMobile ? 18 : 16} 
               />
               <input
                 type="text"
-                placeholder={searchPlaceholder}
+                placeholder={resolvedSearchPlaceholder}
                 value={search || ''}
                 onChange={(e) => setSearch(e.target.value)}
                 className={cn(
-                  "w-full pl-10 pr-4 min-h-[44px] xl:min-h-0 border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-[var(--primary)] focus:border-[var(--primary)] dark:bg-gray-700 dark:text-white dark:placeholder-gray-400",
-                  isMobile ? "py-3 text-base" : "py-1 text-sm pl-9"
+                  "w-full ps-10 pe-4 min-h-[44px] xl:min-h-0 border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-[var(--primary)] focus:border-[var(--primary)] dark:bg-gray-700 dark:text-white dark:placeholder-gray-400",
+                  isMobile ? "py-3 text-base" : "py-1 text-sm ps-9"
                 )}
               />
             </div>
@@ -206,15 +209,16 @@ export function ListPageLayout({
                 />
               )}
               <div className={cn(
-                "fixed top-0 left-0 h-full w-[280px] max-w-[85vw] bg-white dark:bg-gray-800 z-50 transform transition-transform duration-300 ease-out shadow-xl",
-                mobileFilterOpen ? "translate-x-0" : "-translate-x-full"
+                "fixed top-0 start-0 h-full w-[280px] max-w-[85vw] bg-white dark:bg-gray-800 z-50 transform transition-transform duration-300 ease-out shadow-xl",
+                mobileFilterOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full"
               )}>
                 <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
                   <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-                    Filters
+                    {t('listPage.filters')}
                   </h2>
                   <button
                     onClick={() => setMobileFilterOpen(false)}
+                    aria-label={t('listPage.closeFilters')}
                     className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300"
                   >
                     <X size={20} />

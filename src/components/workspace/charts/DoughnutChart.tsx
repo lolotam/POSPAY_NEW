@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useMemo, useState } from 'react'
+import { useTranslations } from 'next-intl'
 
 const DEFAULT_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ef4444', '#06b6d4', '#f97316', '#ec4899']
 
@@ -58,6 +59,7 @@ function describeArc(
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export default function DoughnutChart({ labels, datasets, height = 300, color = 'blue' }: ChartProps) {
+  const t = useTranslations('workspace')
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
 
   const dataset = datasets[0]
@@ -81,7 +83,7 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
         endAngle: currentAngle + sliceAngle,
         percentage,
         value,
-        label: labels[i] || `Item ${i + 1}`,
+        label: labels[i] || t('charts.itemFallback', { index: i + 1 }),
         color: dataset.colors?.[i] || DEFAULT_COLORS[i % DEFAULT_COLORS.length],
         index: i,
       })
@@ -90,7 +92,7 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
     })
 
     return { segments: result, total }
-  }, [dataset, labels])
+  }, [dataset, labels, t])
 
   if (!labels.length || !datasets.length || segments.length === 0) {
     return (
@@ -98,7 +100,7 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
         style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
         className="text-sm text-pp-fg-muted"
       >
-        No data available
+        {t('blocks.noData')}
       </div>
     )
   }
@@ -186,7 +188,7 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
             fontSize={11}
             fontWeight={400}
           >
-            Total
+            {t('charts.total')}
           </text>
           <text
             x={cx}

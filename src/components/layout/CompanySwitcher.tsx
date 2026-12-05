@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Building2, ChevronDown, Check, Settings } from 'lucide-react'
 import {
   Menu,
@@ -54,6 +55,7 @@ export function CompanySwitcher({
   onOpenChange,
   onOpenChangeComplete,
 }: CompanySwitcherProps) {
+  const t = useTranslations('layout')
   const { data: session } = useSession()
   const router = useRouter()
   const [internalOpen, setInternalOpen] = useState(false)
@@ -189,7 +191,7 @@ export function CompanySwitcher({
         <div className="p-2">
           <MenuGroup>
             <MenuGroupLabel className="text-xs font-medium text-gray-500 dark:text-gray-400 px-2 py-1">
-              Switch Company
+              {t('companySwitcher.title')}
             </MenuGroupLabel>
             <div className="max-h-64 overflow-y-auto">
               {companies.map((company) => {
@@ -203,7 +205,7 @@ export function CompanySwitcher({
                     disabled={isDisabled || switching === company.id}
                     onSelect={() => !isDisabled && handleSwitchCompany(company)}
                     className={cn(
-                      'w-full flex items-center gap-3 px-2 py-2 rounded text-left transition-colors',
+                      'w-full flex items-center gap-3 px-2 py-2 rounded text-start transition-colors',
                       isCurrent
                         ? 'bg-[#e8f0fe] dark:bg-blue-900/30'
                         : isDisabled
@@ -237,10 +239,10 @@ export function CompanySwitcher({
           <MenuItem
             value="account"
             onSelect={handleGoToAccount}
-            className="w-full flex items-center gap-2 px-2 py-2 rounded text-left data-highlighted:bg-[#f8f9fa] dark:data-highlighted:bg-gray-700 transition-colors"
+            className="w-full flex items-center gap-2 px-2 py-2 rounded text-start data-highlighted:bg-[#f8f9fa] dark:data-highlighted:bg-gray-700 transition-colors"
           >
             <Settings className="w-4 h-4 text-gray-500 dark:text-gray-400" />
-            <span className="text-sm text-gray-700 dark:text-gray-300">Manage Companies</span>
+            <span className="text-sm text-gray-700 dark:text-gray-300">{t('companySwitcher.manage')}</span>
           </MenuItem>
         </div>
       </MenuContent>

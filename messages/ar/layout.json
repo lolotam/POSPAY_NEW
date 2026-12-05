@@ -1,0 +1,82 @@
+{
+  "search": {
+    "placeholder": "بحث... (⌘K)",
+    "label": "بحث",
+    "clear": "مسح البحث",
+    "searching": "جارٍ البحث...",
+    "noResults": "لم يتم العثور على نتائج لـ \"{query}\"",
+    "resultsCount": "{count, plural, zero {لا توجد نتائج} one {نتيجة واحدة} two {نتيجتان} few {{countText} نتائج} many {{countText} نتيجة} other {{countText} نتيجة}}",
+    "types": {
+      "customer": "عميل",
+      "vehicle": "مركبة",
+      "work_order": "أمر عمل",
+      "estimate": "تقدير تأمين",
+      "sale": "فاتورة",
+      "item": "صنف",
+      "supplier": "مورد",
+      "category": "فئة",
+      "purchase_order": "أمر شراء",
+      "page": "صفحة"
+    }
+  },
+  "listPage": {
+    "searchPlaceholder": "بحث...",
+    "dashboard": "لوحة التحكم",
+    "filter": "تصفية",
+    "refresh": "تحديث",
+    "filters": "عوامل التصفية",
+    "closeFilters": "إغلاق عوامل التصفية"
+  },
+  "companySwitcher": {
+    "title": "تبديل الشركة",
+    "manage": "إدارة الشركات"
+  },
+  "alertBell": {
+    "title": "تنبيهات الذكاء الاصطناعي",
+    "viewAllLogs": "عرض كل السجلات",
+    "empty": "لا توجد تنبيهات بعد",
+    "view": "عرض",
+    "dismiss": "إغلاق التنبيه",
+    "justNow": "الآن",
+    "minutesAgo": "منذ {count} د",
+    "hoursAgo": "منذ {count} س",
+    "daysAgo": "منذ {count} ي"
+  },
+  "banner": {
+    "dismiss": "إغلاق"
+  },
+  "storageBanner": {
+    "database": "قاعدة البيانات",
+    "file": "الملفات",
+    "warning": "مساحة تخزين {storageType} وصلت إلى {percent}% — يُفضّل الترقية قريباً.",
+    "critical": "مساحة تخزين {storageType} وصلت إلى {percent}% — أوشكت على الامتلاء. قم بالترقية لتجنّب توقف الخدمة.",
+    "blocked": "تم بلوغ الحد الأقصى لمساحة تخزين {storageType} — تم إيقاف إضافة سجلات جديدة. قم بالترقية الآن للمتابعة.",
+    "upgradePlan": "ترقية الخطة"
+  },
+  "trialBanner": {
+    "endsToday": "تنتهي خطتك اليوم!",
+    "endsTomorrow": "تنتهي خطتك غداً!",
+    "daysLeft": "{count, plural, zero {تنتهي خطتك اليوم} one {متبقٍ يوم واحد في خطتك} two {متبقٍ يومان في خطتك} few {متبقٍ {countText} أيام في خطتك} many {متبقٍ {countText} يوماً في خطتك} other {متبقٍ {countText} يوم في خطتك}}",
+    "upgradeHint": "- قم بالترقية الآن للاحتفاظ بجميع بياناتك وميزاتك.",
+    "upgradeNow": "ترقية الآن"
+  },
+  "controlPanel": {
+    "breadcrumb": "مسار التنقل",
+    "previousPage": "الصفحة السابقة",
+    "nextPage": "الصفحة التالية",
+    "listView": "عرض القائمة",
+    "kanbanView": "عرض كانبان",
+    "searchPlaceholder": "بحث..."
+  },
+  "moduleWorkspace": {
+    "home": "الرئيسية",
+    "shortcuts": "الاختصارات"
+  },
+  "accountLayout": {
+    "title": "حسابي",
+    "companies": "الشركات",
+    "billing": "الفوترة",
+    "profile": "الملف الشخصي",
+    "logout": "تسجيل الخروج"
+  }
+}

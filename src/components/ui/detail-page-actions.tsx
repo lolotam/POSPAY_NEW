@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { Button } from './button'
 import { ConfirmDialog, type DialogVariant } from './dialog'
 import { cn } from '@/lib/utils'
@@ -47,6 +48,7 @@ const variantMap: Record<ActionVariant, 'default' | 'destructive' | 'outline' | 
 }
 
 export function DetailPageActions({ actions, className }: DetailPageActionsProps) {
+  const t = useTranslations('ui')
   const [confirmState, setConfirmState] = useState<{
     isOpen: boolean
     action: ActionConfig | null
@@ -137,7 +139,7 @@ export function DetailPageActions({ actions, className }: DetailPageActionsProps
           title={confirmState.action.confirmation.title}
           message={confirmState.action.confirmation.message}
           confirmText={confirmState.action.confirmation.confirmText || confirmState.action.label}
-          cancelText={confirmState.action.confirmation.cancelText || 'Cancel'}
+          cancelText={confirmState.action.confirmation.cancelText || t('dialog.cancel')}
           variant={confirmState.action.confirmation.variant || 'default'}
           processing={confirmState.processing}
         />

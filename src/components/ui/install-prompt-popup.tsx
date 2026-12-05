@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
+import { useTranslations } from 'next-intl'
 import { Download, X, Share, Bookmark, ExternalLink, Globe } from 'lucide-react'
 import { useInstallPrompt } from '@/hooks/useInstallPrompt'
 import { Button } from './button'
@@ -20,6 +21,7 @@ function getIsIOSSafari() {
 }
 
 export function InstallPromptPopup() {
+  const t = useTranslations('ui')
   const { isInstalled, isIOS, install, canInstall } = useInstallPrompt()
   const isStandalone = useSyncExternalStore(subscribeNoop, getIsStandalone, () => false)
   const isSafari = useSyncExternalStore(subscribeNoop, getIsIOSSafari, () => false)
@@ -65,7 +67,7 @@ export function InstallPromptPopup() {
           variant="ghost"
           size="icon"
           onClick={handleDismiss}
-          aria-label="Dismiss install prompt"
+          aria-label={t('installPrompt.dismiss')}
           className="absolute top-2 end-2 min-h-[44px] min-w-[44px] xl:min-h-8 xl:min-w-8 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-md"
         >
           <X size={16} aria-hidden="true" />
@@ -79,27 +81,31 @@ export function InstallPromptPopup() {
 
           <div className="flex-1 min-w-0">
             <h3 className="text-pp-sm font-semibold text-pp-fg pe-8">
-              Install PosPay
+              {t('installPrompt.title')}
             </h3>
 
             {isIOS && isSafari ? (
               <p className="text-pp-xs text-pp-fg-muted mt-1 leading-relaxed">
-                Tap <Share size={12} className="inline text-pp-fg-soft mx-0.5" aria-hidden="true" /> then
-                <span className="text-pp-fg font-medium"> &quot;Add to Home Screen&quot;</span>
+                {t.rich('installPrompt.iosSafari', {
+                  icon: () => <Share size={12} className="inline text-pp-fg-soft mx-0.5" aria-hidden="true" />,
+                  action: (chunks) => <span className="text-pp-fg font-medium">{chunks}</span>,
+                })}
               </p>
             ) : isIOS && !isSafari ? (
               <div className="mt-1.5 space-y-2">
                 <div className="flex items-start gap-2">
                   <Globe size={13} className="text-pp-success mt-0.5 flex-shrink-0" aria-hidden="true" />
                   <p className="text-pp-xs text-pp-fg-muted leading-relaxed">
-                    Open in <span className="text-pp-fg font-medium">Safari</span> to install this app on your home screen
+                    {t.rich('installPrompt.iosOther', {
+                      browser: (chunks) => <span className="text-pp-fg font-medium">{chunks}</span>,
+                    })}
                   </p>
                 </div>
               </div>
             ) : canInstall ? (
               <>
                 <p className="text-pp-xs text-pp-fg-muted mt-1">
-                  Quick access from your home screen
+                  {t('installPrompt.subtitle')}
                 </p>
                 <Button
                   type="button"
@@ -107,7 +113,7 @@ export function InstallPromptPopup() {
                   fullWidth
                   className="mt-3 min-h-[44px] xl:min-h-8 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover text-pp-xs font-semibold rounded-pp-md"
                 >
-                  Install App
+                  {t('installPrompt.installButton')}
                 </Button>
               </>
             ) : (
@@ -115,13 +121,17 @@ export function InstallPromptPopup() {
                 <div className="flex items-start gap-2">
                   <Bookmark size={13} className="text-pp-success mt-0.5 flex-shrink-0" aria-hidden="true" />
                   <p className="text-pp-xs text-pp-fg-muted leading-relaxed">
-                    <span className="text-pp-fg font-medium">Bookmark</span> this page for quick access
+                    {t.rich('installPrompt.bookmarkHint', {
+                      action: (chunks) => <span className="text-pp-fg font-medium">{chunks}</span>,
+                    })}
                   </p>
                 </div>
                 <div className="flex items-start gap-2">
                   <ExternalLink size={13} className="text-pp-success mt-0.5 flex-shrink-0" aria-hidden="true" />
                   <p className="text-pp-xs text-pp-fg-muted leading-relaxed">
-                    <span className="text-pp-fg font-medium">Create a shortcut</span> from your browser menu
+                    {t.rich('installPrompt.shortcutHint', {
+                      action: (chunks) => <span className="text-pp-fg font-medium">{chunks}</span>,
+                    })}
                   </p>
                 </div>
               </div>

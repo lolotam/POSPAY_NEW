@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import dynamic from 'next/dynamic'
+import { useTranslations } from 'next-intl'
 import {
   Dialog,
   DialogBackdrop,
@@ -16,30 +17,35 @@ import { Button } from './button'
 
 // Lazy-load heavy viewer components (zero impact on initial page load)
 const ExcelViewer = dynamic(() => import('@/components/viewers/ExcelViewer'), {
-  loading: () => <ViewerLoading message="Loading spreadsheet viewer..." />,
+  loading: () => <ViewerLoading messageKey="loadingSpreadsheet" />,
   ssr: false,
 })
 
 const DocxViewer = dynamic(() => import('@/components/viewers/DocxViewer'), {
-  loading: () => <ViewerLoading message="Loading document viewer..." />,
+  loading: () => <ViewerLoading messageKey="loadingDocument" />,
   ssr: false,
 })
 
 const VideoPlayer = dynamic(() => import('@/components/viewers/VideoPlayer'), {
-  loading: () => <ViewerLoading message="Loading video player..." />,
+  loading: () => <ViewerLoading messageKey="loadingVideo" />,
   ssr: false,
 })
 
 const TextViewer = dynamic(() => import('@/components/viewers/TextViewer'), {
-  loading: () => <ViewerLoading message="Loading text viewer..." />,
+  loading: () => <ViewerLoading messageKey="loadingText" />,
   ssr: false,
 })
 
-function ViewerLoading({ message }: { message: string }) {
+function ViewerLoading({
+  messageKey,
+}: {
+  messageKey: 'loadingSpreadsheet' | 'loadingDocument' | 'loadingVideo' | 'loadingText'
+}) {
+  const t = useTranslations('ui')
   return (
     <div className="flex flex-col items-center justify-center text-pp-fg">
       <div className="w-10 h-10 border-4 border-pp-border border-t-pp-fg rounded-full animate-spin mb-4" />
-      <p className="text-sm text-pp-fg-muted">{message}</p>
+      <p className="text-sm text-pp-fg-muted">{t(`viewer.${messageKey}`)}</p>
     </div>
   )
 }
@@ -130,6 +136,7 @@ function getThumbnailIcon(attachment: Attachment) {
 }
 
 export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 }: DocumentViewerProps) {
+  const t = useTranslations('ui')
   const [currentIndex, setCurrentIndex] = useState(initialIndex)
   const [zoom, setZoom] = useState(1)
   const [rotation, setRotation] = useState(0)
@@ -169,12 +176,18 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     }
 
+    const isRtl =
+      getComputedStyle(e.currentTarget).direction === 'rtl' ||
+      e.currentTarget.closest('[dir]')?.getAttribute('dir')?.toLowerCase() === 'rtl'
+
     switch (e.key) {
       case 'ArrowLeft':
-        goToPrevious()
+        if (isRtl) goToNext()
+        else goToPrevious()
         break
       case 'ArrowRight':
-        goToNext()
+        if (isRtl) goToPrevious()
+        else goToNext()
         break
       case '+':
       case '=':
@@ -225,7 +238,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
               </DialogTitle>
               <p className="text-sm text-pp-fg-muted truncate">
                 {formatFileSize(currentAttachment.fileSize)}
-                {currentAttachment.uploadedByUser && ` • Uploaded by ${currentAttachment.uploadedByUser.fullName}`}
+                {currentAttachment.uploadedByUser && ` • ${t('viewer.uploadedBy', { name: currentAttachment.uploadedByUser.fullName })}`}
                 {currentAttachment.createdAt && ` • ${formatDate(currentAttachment.createdAt)}`}
               </p>
             </div>
@@ -240,8 +253,8 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                   variant="ghost"
                   size="icon"
                   onClick={handleZoomOut}
-                  aria-label="Zoom out"
-                  title="Zoom out (-)"
+                  aria-label={t('viewer.zoomOut')}
+                  title={t('viewer.zoomOutShortcut')}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
                 >
                   <ZoomOut size={20} aria-hidden="true" />
@@ -252,8 +265,8 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                   variant="ghost"
                   size="icon"
                   onClick={handleZoomIn}
-                  aria-label="Zoom in"
-                  title="Zoom in (+)"
+                  aria-label={t('viewer.zoomIn')}
+                  title={t('viewer.zoomInShortcut')}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
                 >
                   <ZoomIn size={20} aria-hidden="true" />
@@ -263,8 +276,8 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                   variant="ghost"
                   size="icon"
                   onClick={handleRotate}
-                  aria-label="Rotate"
-                  title="Rotate"
+                  aria-label={t('viewer.rotate')}
+                  title={t('viewer.rotate')}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
                 >
                   <RotateCw size={20} aria-hidden="true" />
@@ -278,8 +291,8 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
               variant="ghost"
               size="icon"
               onClick={handleDownload}
-              aria-label="Download"
-              title="Download"
+              aria-label={t('viewer.download')}
+              title={t('viewer.download')}
               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
             >
               <Download size={20} aria-hidden="true" />
@@ -292,8 +305,8 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
             variant="ghost"
             size="icon"
             onClick={() => onClose()}
-            aria-label="Close"
-            title="Close (Esc)"
+            aria-label={t('viewer.close')}
+            title={t('viewer.closeShortcut')}
             className="order-2 md:order-3 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 ms-2 text-pp-fg hover:bg-pp-surface-3"
           >
             <X size={24} aria-hidden="true" />
@@ -311,7 +324,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                 size="icon"
                 onClick={goToPrevious}
                 disabled={currentIndex === 0}
-                aria-label="Previous attachment"
+                aria-label={t('viewer.previous')}
                 className="absolute start-4 top-1/2 -translate-y-1/2 p-3 h-auto w-auto rounded-full bg-pp-surface-3 text-pp-fg hover:bg-pp-surface-2 transition z-20"
               >
                 <ChevronLeft size={32} aria-hidden="true" className="rtl:-scale-x-100" />
@@ -322,7 +335,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                 size="icon"
                 onClick={goToNext}
                 disabled={currentIndex === attachments.length - 1}
-                aria-label="Next attachment"
+                aria-label={t('viewer.next')}
                 className="absolute end-4 top-1/2 -translate-y-1/2 p-3 h-auto w-auto rounded-full bg-pp-surface-3 text-pp-fg hover:bg-pp-surface-2 transition z-20"
               >
                 <ChevronRight size={32} aria-hidden="true" className="rtl:-scale-x-100" />
@@ -432,14 +445,14 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
           {viewerType === 'unsupported' && (
             <div className="text-center text-pp-fg">
               <FileText size={64} className="mx-auto mb-4 text-pp-fg-muted" aria-hidden="true" />
-              <p className="text-lg mb-2">Cannot preview this file type</p>
+              <p className="text-lg mb-2">{t('viewer.unsupported')}</p>
               <p className="text-pp-fg-muted mb-4">{currentAttachment.fileType}</p>
               <Button
                 type="button"
                 onClick={handleDownload}
                 className="min-h-[44px] xl:min-h-0 px-4 py-2"
               >
-                Download File
+                {t('viewer.downloadFile')}
               </Button>
             </div>
           )}
@@ -457,7 +470,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                     type="button"
                     variant="ghost"
                     onClick={() => setCurrentIndex(index)}
-                    aria-label={`Show ${attachment.fileName}`}
+                    aria-label={t('viewer.showAttachment', { fileName: attachment.fileName })}
                     aria-current={index === currentIndex ? 'true' : undefined}
                     className={`flex-shrink-0 w-16 h-16 p-0 rounded overflow-hidden border-2 transition ${
                       index === currentIndex
@@ -484,7 +497,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
               })}
             </div>
             <p className="text-center text-pp-fg-muted text-sm mt-2">
-              {currentIndex + 1} of {attachments.length}
+              {t('viewer.pageOf', { current: currentIndex + 1, total: attachments.length })}
             </p>
           </div>
         )}

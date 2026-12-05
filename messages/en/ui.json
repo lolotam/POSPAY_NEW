@@ -1,0 +1,191 @@
+{
+  "badge": {
+    "remove": "Remove"
+  },
+  "status": {
+    "draft": "Draft",
+    "pending": "Pending",
+    "submitted": "Submitted",
+    "approved": "Approved",
+    "inProgress": "In Progress",
+    "completed": "Completed",
+    "cancelled": "Cancelled",
+    "onHold": "On Hold",
+    "overdue": "Overdue",
+    "paid": "Paid",
+    "partial": "Partial",
+    "unpaid": "Unpaid",
+    "active": "Active",
+    "inactive": "Inactive"
+  },
+  "select": {
+    "searchPlaceholder": "Search...",
+    "selectPlaceholder": "Select...",
+    "createNew": "Create new",
+    "clearSelection": "Clear selection",
+    "toggleOptions": "Toggle options",
+    "searching": "Searching...",
+    "loading": "Loading...",
+    "resultsCount": "{countText} results",
+    "noResults": "No results found",
+    "noItems": "No items found",
+    "typeToSearch": "Type to search..."
+  },
+  "connection": {
+    "connected": "Connected",
+    "connectedTitle": "Real-time updates active",
+    "connecting": "Connecting...",
+    "connectingTitle": "Connecting to real-time server",
+    "reconnecting": "Reconnecting...",
+    "reconnectingTitle": "Reconnecting to real-time server",
+    "offline": "Offline",
+    "offlineTitle": "Real-time updates unavailable (using polling)",
+    "offlineDotTitle": "Offline (using polling)"
+  },
+  "dialog": {
+    "closeDialog": "Close dialog",
+    "closeDrawer": "Close drawer",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "processing": "Processing...",
+    "ok": "OK",
+    "save": "Save",
+    "saving": "Saving...",
+    "deleteTitle": "Delete Item",
+    "deleteConfirm": "Delete",
+    "deleteMessageNamed": "Are you sure you want to delete \"{itemName}\"? This action cannot be undone.",
+    "deleteMessageUnnamed": "Are you sure you want to delete this item? This action cannot be undone."
+  },
+  "comments": {
+    "tabs": {
+      "comments": "Comments",
+      "activity": "Activity"
+    },
+    "placeholder": "Add a comment...",
+    "addLabel": "Add a comment",
+    "send": "Send comment",
+    "empty": "No comments yet",
+    "unknownUser": "Unknown",
+    "delete": "Delete comment",
+    "noActivity": "No activity recorded",
+    "addFailed": "Failed to add comment",
+    "deleteFailed": "Failed to delete comment"
+  },
+  "viewer": {
+    "loadingSpreadsheet": "Loading spreadsheet viewer...",
+    "loadingDocument": "Loading document viewer...",
+    "loadingVideo": "Loading video player...",
+    "loadingText": "Loading text viewer...",
+    "uploadedBy": "Uploaded by {name}",
+    "zoomOut": "Zoom out",
+    "zoomOutShortcut": "Zoom out (-)",
+    "zoomIn": "Zoom in",
+    "zoomInShortcut": "Zoom in (+)",
+    "rotate": "Rotate",
+    "download": "Download",
+    "close": "Close",
+    "closeShortcut": "Close (Esc)",
+    "previous": "Previous attachment",
+    "next": "Next attachment",
+    "unsupported": "Cannot preview this file type",
+    "downloadFile": "Download File",
+    "showAttachment": "Show {fileName}",
+    "pageOf": "{current} of {total}"
+  },
+  "grid": {
+    "addRow": "Add Row",
+    "emptyMessage": "No items. Click \"Add Row\" to add one.",
+    "groupItemCount": "{countText} items",
+    "deleteRow": "Delete row",
+    "unsavedChanges": "{count, plural, one {{countText} unsaved change} other {{countText} unsaved changes}}",
+    "pendingDeletions": "{count, plural, one {{countText} pending deletion} other {{countText} pending deletions}}",
+    "discard": "Discard",
+    "saveChanges": "Save Changes"
+  },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "defaultMessage": "An unexpected error occurred while rendering this section.",
+    "tryAgain": "Try Again"
+  },
+  "form": {
+    "optional": "(optional)"
+  },
+  "installPrompt": {
+    "dismiss": "Dismiss install prompt",
+    "title": "Install PosPay",
+    "iosSafari": "Tap <icon></icon> then <action>\"Add to Home Screen\"</action>",
+    "iosOther": "Open in <browser>Safari</browser> to install this app on your home screen",
+    "subtitle": "Quick access from your home screen",
+    "installButton": "Install App",
+    "bookmarkHint": "<action>Bookmark</action> this page for quick access",
+    "shortcutHint": "<action>Create a shortcut</action> from your browser menu"
+  },
+  "loading": {
+    "default": "Loading..."
+  },
+  "logoUpload": {
+    "uploadFailed": "Failed to upload logo",
+    "uploadHttpFailed": "Upload failed",
+    "uploadSuccess": "Logo uploaded successfully!",
+    "invalidType": "Invalid file type. Allowed: PNG, JPEG, WebP",
+    "fileTooLarge": "File too large. Maximum {maxSizeMB}MB",
+    "removeSuccess": "Logo removed successfully!",
+    "removeFailed": "Failed to remove logo",
+    "previewAlt": "Logo preview",
+    "dropzoneTitle": "Drag & drop or click to upload",
+    "dropzoneFormats": "PNG, JPEG, WebP • Max {maxSizeMB}MB",
+    "dropzoneResizeHint": "Image will be automatically resized to max 500px",
+    "clearFile": "Clear selected file",
+    "readyToUpload": "Ready to upload",
+    "uploading": "Uploading...",
+    "uploadButton": "Upload Logo",
+    "removeButton": "Remove Logo",
+    "chooseDifferent": "Choose Different File",
+    "helpLine1": "• Logo will appear on invoices, receipts, and reports",
+    "helpLine2": "• Recommended: Square image, transparent background, at least 200×200 pixels"
+  },
+  "pageHeader": {
+    "breadcrumb": "Breadcrumb",
+    "back": "Back",
+    "backToList": "Back to list",
+    "tabs": "Tabs"
+  },
+  "pagination": {
+    "label": "Pagination",
+    "firstPage": "First page",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "lastPage": "Last page",
+    "perPage": "Per page:"
+  },
+  "sectionCard": {
+    "copyToClipboard": "Copy to clipboard"
+  },
+  "theme": {
+    "toggle": "Toggle theme",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
+  "timeline": {
+    "byUser": "by {name}",
+    "empty": "No activity yet",
+    "label": "Activity",
+    "showMore": "Show {countText} more",
+    "posting": "Posting...",
+    "post": "Post",
+    "noRecent": "No recent activity",
+    "viewAll": "View all activity"
+  },
+  "toast": {
+    "dismiss": "Dismiss notification"
+  },
+  "warehouse": {
+    "placeholder": "Select warehouse",
+    "none": "None",
+    "default": "Default",
+    "empty": "No warehouses available",
+    "setFailed": "Failed to set warehouse",
+    "networkError": "Network error. Please try again."
+  }
+}

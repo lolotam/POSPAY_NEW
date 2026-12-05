@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useCallback, useRef, useEffect } from 'react'
-import { X, Plus, Check, RotateCcw, GripVertical, Maximize2 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { X, Plus, Check, RotateCcw, GripVertical, Maximize2, ArrowLeft } from 'lucide-react'
 import type { WorkspaceConfig, WorkspaceBlock, WorkspaceBlockType, MetricValues } from '@/lib/workspace/types'
 import { getIcon } from './icon-map'
 import { getMetricKeys, getChartKeys, getQuickListKeys } from './add-block-options'
@@ -41,7 +42,8 @@ interface ResizeState {
   startX: number
   startColSpan: number
   colUnit: number
-  blockLeft: number
+  startEdge: number
+  isRtl: boolean
 }
 
 // --- Helpers ---
@@ -63,7 +65,10 @@ function getColSpanClass(colSpan?: number): string {
   return classes[colSpan] || ''
 }
 
-function getBlockLabel(block: WorkspaceBlock): string {
+function getBlockLabel(
+  block: WorkspaceBlock,
+  t: ReturnType<typeof useTranslations<'workspace'>>,
+): string {
   switch (block.type) {
     case 'heading':
       return block.data.text
@@ -72,7 +77,10 @@ function getBlockLabel(block: WorkspaceBlock): string {
     case 'number_card':
       return block.data.label
     case 'shortcut':
-      return `${block.data.shortcuts.length} shortcuts`
+      return t('customizer.blockLabels.shortcuts', {
+        count: block.data.shortcuts.length,
+        countText: String(block.data.shortcuts.length),
+      })
     case 'chart':
       return block.data.title
     case 'quick_list':
@@ -80,7 +88,7 @@ function getBlockLabel(block: WorkspaceBlock): string {
     case 'card':
       return block.data.title
     case 'spacer':
-      return `Spacer (${block.data.height || 16}px)`
+      return t('customizer.blockLabels.spacer', { height: block.data.height || 16 })
     case 'settings_content':
       return block.data.section.replace(/_/g, ' ')
     default:
@@ -101,6 +109,7 @@ export function WorkspaceCustomizer({
   colorScheme = 'blue',
   renderSettingsContent,
 }: WorkspaceCustomizerProps) {
+  const t = useTranslations('workspace')
   const [blocks, setBlocks] = useState<WorkspaceBlock[]>([...config.blocks])
   const [showAddPanel, setShowAddPanel] = useState(false)
   const [dragState, setDragState] = useState<DragState>({
@@ -193,7 +202,11 @@ export function WorkspaceCustomizer({
       const blockEl = (e.currentTarget as HTMLElement).parentElement
       if (!blockEl) return
 
-      const blockLeft = blockEl.getBoundingClientRect().left
+      const isRtl =
+        getComputedStyle(gridEl).direction === 'rtl' ||
+        gridEl.closest('[dir]')?.getAttribute('dir')?.toLowerCase() === 'rtl'
+      const rect = blockEl.getBoundingClientRect()
+      const startEdge = isRtl ? rect.right : rect.left
       const currentColSpan = blocks[idx].colSpan || 12
 
       setResizeState({
@@ -201,7 +214,8 @@ export function WorkspaceCustomizer({
         startX: e.clientX,
         startColSpan: currentColSpan,
         colUnit,
-        blockLeft,
+        startEdge,
+        isRtl,
       })
       setResizingColSpan(currentColSpan)
 
@@ -215,10 +229,10 @@ export function WorkspaceCustomizer({
     (e: React.PointerEvent) => {
       if (!resizeState) return
 
-      const { blockLeft, colUnit } = resizeState
+      const { startEdge, isRtl, colUnit } = resizeState
       const mouseX = e.clientX
-      const widthFromLeft = mouseX - blockLeft
-      let newColSpan = Math.round(widthFromLeft / colUnit)
+      const widthFromStart = isRtl ? startEdge - mouseX : mouseX - startEdge
+      let newColSpan = Math.round(widthFromStart / colUnit)
       newColSpan = Math.max(2, Math.min(12, newColSpan))
 
       setResizingColSpan(newColSpan)
@@ -286,14 +300,14 @@ export function WorkspaceCustomizer({
           }
           return (
             <div className="p-4 bg-pp-surface-2 rounded border border-dashed border-pp-border text-sm text-pp-fg-muted">
-              Settings: {block.data.section.replace(/_/g, ' ')}
+              {t('customizer.settingsSection', { section: block.data.section.replace(/_/g, ' ') })}
             </div>
           )
         default:
           return null
       }
     },
-    [metrics, metricsLoading, colorScheme, basePath, renderSettingsContent]
+    [metrics, metricsLoading, colorScheme, basePath, renderSettingsContent, t]
   )
 
   // --- Render ---
@@ -307,10 +321,10 @@ export function WorkspaceCustomizer({
           <Icon className="w-5 h-5 text-pp-primary" />
           <div>
             <h2 className="font-semibold text-pp-info">
-              Customize {config.title}
+              {t('customizer.title', { title: config.title })}
             </h2>
             <p className="text-sm text-pp-primary">
-              Drag to reorder, resize edges, or remove blocks.
+              {t('customizer.subtitle')}
             </p>
           </div>
         </div>
@@ -320,21 +334,21 @@ export function WorkspaceCustomizer({
             className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Reset
+            {t('customizer.reset')}
           </button>
           <button
             onClick={onCancel}
             className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
           >
             <X className="w-3.5 h-3.5" />
-            Cancel
+            {t('customizer.cancel')}
           </button>
           <button
             onClick={() => onSave(blocks)}
             className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Check className="w-3.5 h-3.5" />
-            Save
+            {t('customizer.save')}
           </button>
         </div>
       </div>
@@ -383,11 +397,11 @@ export function WorkspaceCustomizer({
                       onDragStart={(e) => handleDragStart(e, index)}
                       onDragEnd={handleDragEnd}
                       className="flex items-center gap-1 px-1.5 py-0.5 bg-pp-surface/90 rounded shadow-sm border border-pp-border cursor-grab active:cursor-grabbing"
-                      title="Drag to reorder"
+                      title={t('customizer.dragToReorder')}
                     >
                       <GripVertical className="w-3.5 h-3.5 text-pp-fg-muted" />
                       <span className="text-[10px] font-medium text-pp-fg-muted max-w-[120px] truncate">
-                        {getBlockLabel(block)}
+                        {getBlockLabel(block, t)}
                       </span>
                     </div>
 
@@ -395,20 +409,19 @@ export function WorkspaceCustomizer({
                     <button
                       onClick={() => removeBlock(index)}
                       className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 bg-pp-surface/90 rounded shadow-sm border border-pp-border text-pp-fg-muted hover:text-pp-danger hover:border-pp-danger transition-colors"
-                      title="Remove block"
+                      title={t('customizer.removeBlock')}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
 
-                {/* Resize handle - right edge in both directions: handleResizeMove measures from the block's left edge */}
-                {/* eslint-disable-next-line custom-rules/no-raw-palette -- physical on purpose: the drag maths below is pointer x minus the block left edge */}
-                <div className="absolute top-0 -right-1 w-3 h-full cursor-col-resize opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center z-10"
+                {/* Resize handle on the block's trailing edge */}
+                <div className="absolute top-0 -end-1 w-3 h-full cursor-col-resize opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center z-10"
                   onPointerDown={(e) => handleResizeStart(e, index)}
                   onPointerMove={handleResizeMove}
                   onPointerUp={handleResizeEnd}
-                  title="Drag to resize"
+                  title={t('customizer.dragToResize')}
                 >
                   <div className="w-1 h-8 bg-pp-info rounded-full" />
                 </div>
@@ -444,7 +457,7 @@ export function WorkspaceCustomizer({
           className="min-h-[44px] xl:min-h-0 w-full flex items-center justify-center gap-2 p-4 border-2 border-dashed border-pp-border rounded-md text-pp-fg-muted hover:border-pp-info hover:text-pp-info hover:bg-pp-info-soft/50 transition-colors"
         >
           <Plus className="w-5 h-5" />
-          <span className="text-sm font-medium">Add Block</span>
+          <span className="text-sm font-medium">{t('customizer.addBlock')}</span>
         </button>
       ) : (
         <AddBlockPanel onAdd={addBlock} onClose={() => setShowAddPanel(false)} />
@@ -463,6 +476,7 @@ interface AddBlockPanelProps {
 }
 
 function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
+  const t = useTranslations('workspace')
   const [selectedType, setSelectedType] = useState<WorkspaceBlockType | null>(null)
 
   // Form state for different block types
@@ -478,14 +492,14 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
   const [colSpan, setColSpan] = useState(12)
 
   const blockTypes: Array<{ type: WorkspaceBlockType; label: string; description: string }> = [
-    { type: 'number_card', label: 'Number Card', description: 'Displays a metric value with icon' },
-    { type: 'chart', label: 'Chart', description: 'Bar, line, pie, or doughnut chart' },
-    { type: 'quick_list', label: 'Quick List', description: 'Recent records table' },
-    { type: 'shortcut', label: 'Shortcuts', description: 'Grid of navigation shortcuts' },
-    { type: 'card', label: 'Link Group', description: 'List of navigation links' },
-    { type: 'heading', label: 'Heading', description: 'Section heading text' },
-    { type: 'paragraph', label: 'Paragraph', description: 'Description text' },
-    { type: 'spacer', label: 'Spacer', description: 'Empty space between blocks' },
+    { type: 'number_card', label: t('customizer.addPanel.types.number_card.label'), description: t('customizer.addPanel.types.number_card.description') },
+    { type: 'chart', label: t('customizer.addPanel.types.chart.label'), description: t('customizer.addPanel.types.chart.description') },
+    { type: 'quick_list', label: t('customizer.addPanel.types.quick_list.label'), description: t('customizer.addPanel.types.quick_list.description') },
+    { type: 'shortcut', label: t('customizer.addPanel.types.shortcut.label'), description: t('customizer.addPanel.types.shortcut.description') },
+    { type: 'card', label: t('customizer.addPanel.types.card.label'), description: t('customizer.addPanel.types.card.description') },
+    { type: 'heading', label: t('customizer.addPanel.types.heading.label'), description: t('customizer.addPanel.types.heading.description') },
+    { type: 'paragraph', label: t('customizer.addPanel.types.paragraph.label'), description: t('customizer.addPanel.types.paragraph.description') },
+    { type: 'spacer', label: t('customizer.addPanel.types.spacer.label'), description: t('customizer.addPanel.types.spacer.description') },
   ]
 
   const handleAdd = () => {
@@ -538,7 +552,7 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
   return (
     <div className="bg-pp-surface border border-pp-border rounded-md p-4 space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="font-semibold text-sm">Add Block</h3>
+        <h3 className="font-semibold text-sm">{t('customizer.addPanel.title')}</h3>
         <button onClick={onClose} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 hover:bg-pp-surface-2 rounded">
           <X className="w-4 h-4" />
         </button>
@@ -562,50 +576,51 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
         <div className="space-y-3">
           <button
             onClick={() => setSelectedType(null)}
-            className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-xs text-pp-primary hover:underline"
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1 text-xs text-pp-primary hover:underline"
           >
-            &larr; Back to block types
+            <ArrowLeft className="w-3.5 h-3.5 rtl:-scale-x-100" />
+            {t('customizer.addPanel.backToTypes')}
           </button>
 
           {/* Number Card config */}
           {selectedType === 'number_card' && (
             <>
               <div>
-                <label className="block text-xs font-medium text-pp-fg-soft mb-1">Metric</label>
+                <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.metric')}</label>
                 <select value={metricKey} onChange={(e) => setMetricKey(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm">
-                  <option value="">Select metric...</option>
+                  <option value="">{t('customizer.addPanel.selectMetric')}</option>
                   {metricOptions.map((k) => <option key={k} value={k}>{k.replace(/_/g, ' ')}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-pp-fg-soft mb-1">Label</label>
-                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder="Card label" />
+                <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.label')}</label>
+                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder={t('customizer.addPanel.cardLabel')} />
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">Color</label>
+                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.color')}</label>
                   <select value={color} onChange={(e) => setColor(e.target.value)} className="w-full px-2 py-2 border border-pp-border-strong rounded text-sm">
-                    {colorOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+                    {colorOptions.map((c) => <option key={c} value={c}>{t(`customizer.addPanel.colors.${c}` as Parameters<typeof t>[0])}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">Icon</label>
+                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.icon')}</label>
                   <select value={icon} onChange={(e) => setIcon(e.target.value)} className="w-full px-2 py-2 border border-pp-border-strong rounded text-sm">
                     {iconOptions.map((i) => <option key={i} value={i}>{i}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">Width</label>
+                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.width')}</label>
                   <select value={colSpan} onChange={(e) => setColSpan(Number(e.target.value))} className="w-full px-2 py-2 border border-pp-border-strong rounded text-sm">
-                    <option value={3}>3 cols</option>
-                    <option value={4}>4 cols</option>
-                    <option value={6}>6 cols</option>
-                    <option value={12}>Full</option>
+                    <option value={3}>{t('customizer.addPanel.cols', { count: 3 })}</option>
+                    <option value={4}>{t('customizer.addPanel.cols', { count: 4 })}</option>
+                    <option value={6}>{t('customizer.addPanel.cols', { count: 6 })}</option>
+                    <option value={12}>{t('customizer.addPanel.fullWidth')}</option>
                   </select>
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-pp-fg-soft mb-1">Link (href)</label>
+                <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.linkHref')}</label>
                 <input value={href} onChange={(e) => setHref(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder="/items" />
               </div>
             </>
@@ -615,39 +630,39 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
           {selectedType === 'chart' && (
             <>
               <div>
-                <label className="block text-xs font-medium text-pp-fg-soft mb-1">Chart Data</label>
+                <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.chartData')}</label>
                 <select value={chartKey} onChange={(e) => setChartKey(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm">
-                  <option value="">Select chart...</option>
+                  <option value="">{t('customizer.addPanel.selectChart')}</option>
                   {chartOptions.map((k) => <option key={k} value={k}>{k.replace(/_/g, ' ')}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-pp-fg-soft mb-1">Title</label>
-                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder="Chart title" />
+                <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.titleField')}</label>
+                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder={t('customizer.addPanel.chartTitle')} />
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">Type</label>
+                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.type')}</label>
                   <select value={chartType} onChange={(e) => setChartType(e.target.value as typeof chartType)} className="w-full px-2 py-2 border border-pp-border-strong rounded text-sm">
-                    <option value="bar">Bar</option>
-                    <option value="line">Line</option>
-                    <option value="pie">Pie</option>
-                    <option value="doughnut">Doughnut</option>
+                    <option value="bar">{t('customizer.addPanel.chartTypes.bar')}</option>
+                    <option value="line">{t('customizer.addPanel.chartTypes.line')}</option>
+                    <option value="pie">{t('customizer.addPanel.chartTypes.pie')}</option>
+                    <option value="doughnut">{t('customizer.addPanel.chartTypes.doughnut')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">Color</label>
+                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.color')}</label>
                   <select value={color} onChange={(e) => setColor(e.target.value)} className="w-full px-2 py-2 border border-pp-border-strong rounded text-sm">
-                    {colorOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+                    {colorOptions.map((c) => <option key={c} value={c}>{t(`customizer.addPanel.colors.${c}` as Parameters<typeof t>[0])}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">Width</label>
+                  <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.width')}</label>
                   <select value={colSpan} onChange={(e) => setColSpan(Number(e.target.value))} className="w-full px-2 py-2 border border-pp-border-strong rounded text-sm">
-                    <option value={4}>4 cols</option>
-                    <option value={6}>6 cols</option>
-                    <option value={8}>8 cols</option>
-                    <option value={12}>Full</option>
+                    <option value={4}>{t('customizer.addPanel.cols', { count: 4 })}</option>
+                    <option value={6}>{t('customizer.addPanel.cols', { count: 6 })}</option>
+                    <option value={8}>{t('customizer.addPanel.cols', { count: 8 })}</option>
+                    <option value={12}>{t('customizer.addPanel.fullWidth')}</option>
                   </select>
                 </div>
               </div>
@@ -658,25 +673,25 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
           {selectedType === 'quick_list' && (
             <>
               <div>
-                <label className="block text-xs font-medium text-pp-fg-soft mb-1">List Data</label>
+                <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.listData')}</label>
                 <select value={listKey} onChange={(e) => setListKey(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm">
-                  <option value="">Select list...</option>
+                  <option value="">{t('customizer.addPanel.selectList')}</option>
                   {listOptions.map((k) => <option key={k} value={k}>{k.replace(/_/g, ' ')}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-pp-fg-soft mb-1">Title</label>
-                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder="List title" />
+                <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.titleField')}</label>
+                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder={t('customizer.addPanel.listTitle')} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-pp-fg-soft mb-1">View All Link</label>
+                <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.viewAllLink')}</label>
                 <input value={href} onChange={(e) => setHref(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder="/sales" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-pp-fg-soft mb-1">Width</label>
+                <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.width')}</label>
                 <select value={colSpan} onChange={(e) => setColSpan(Number(e.target.value))} className="w-full px-2 py-2 border border-pp-border-strong rounded text-sm">
-                  <option value={6}>6 cols</option>
-                  <option value={12}>Full</option>
+                  <option value={6}>{t('customizer.addPanel.cols', { count: 6 })}</option>
+                  <option value={12}>{t('customizer.addPanel.fullWidth')}</option>
                 </select>
               </div>
             </>
@@ -685,27 +700,27 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
           {/* Heading / Paragraph config */}
           {(selectedType === 'heading' || selectedType === 'paragraph') && (
             <div>
-              <label className="block text-xs font-medium text-pp-fg-soft mb-1">Text</label>
-              <input value={text} onChange={(e) => setText(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder="Enter text..." />
+              <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.text')}</label>
+              <input value={text} onChange={(e) => setText(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder={t('customizer.addPanel.enterText')} />
             </div>
           )}
 
           {/* Spacer - no config needed */}
           {selectedType === 'spacer' && (
-            <p className="text-sm text-pp-fg-muted">Adds a 16px spacer between blocks.</p>
+            <p className="text-sm text-pp-fg-muted">{t('customizer.addPanel.spacerHint')}</p>
           )}
 
           {/* Shortcuts and Cards start empty, user can edit them later */}
           {(selectedType === 'shortcut' || selectedType === 'card') && (
             <p className="text-sm text-pp-fg-muted">
-              {selectedType === 'shortcut' ? 'Creates an empty shortcuts block. Edit shortcuts after saving.' : 'Creates an empty link group. Add links after saving.'}
+              {selectedType === 'shortcut' ? t('customizer.addPanel.shortcutHint') : t('customizer.addPanel.cardHint')}
             </p>
           )}
 
           {selectedType === 'card' && (
             <div>
-              <label className="block text-xs font-medium text-pp-fg-soft mb-1">Title</label>
-              <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder="Group title" />
+              <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.titleField')}</label>
+              <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm" placeholder={t('customizer.addPanel.groupTitle')} />
             </div>
           )}
 
@@ -714,13 +729,13 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
               onClick={() => setSelectedType(null)}
               className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-3 py-1.5 text-sm text-pp-fg-soft border border-pp-border rounded hover:bg-pp-surface-2"
             >
-              Back
+              {t('customizer.addPanel.back')}
             </button>
             <button
               onClick={handleAdd}
               className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-1.5 text-sm font-medium text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover"
             >
-              Add
+              {t('customizer.addPanel.add')}
             </button>
           </div>
         </div>

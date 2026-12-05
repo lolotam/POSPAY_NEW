@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Timeline as SdkTimeline,
   TimelineConnector as SdkTimelineConnector,
@@ -98,6 +99,7 @@ interface TimelineItemProps {
 }
 
 function TimelineItem({ item, isLast = false, showLine = true }: TimelineItemProps) {
+  const t = useTranslations('ui')
   const Icon = typeIcons[item.type] || Circle
   const colorClass = typeColors[item.type] || typeColors.default
 
@@ -118,7 +120,11 @@ function TimelineItem({ item, isLast = false, showLine = true }: TimelineItemPro
             colorClass
           )}
         >
-          <Icon size={14} aria-hidden="true" />
+          <Icon
+            size={14}
+            className={item.type === 'status_change' ? 'rtl:-scale-x-100' : undefined}
+            aria-hidden="true"
+          />
         </SdkTimelineMarker>
         {showLine && !isLast && (
           <SdkTimelineConnector className="w-0.5 flex-1 min-h-4 bg-pp-border mt-1" />
@@ -156,7 +162,9 @@ function TimelineItem({ item, isLast = false, showLine = true }: TimelineItemPro
                 {item.metadata.oldValue && (
                   <>
                     <span className="line-through">{item.metadata.oldValue}</span>
-                    {' → '}
+                    {' '}
+                    <span className="inline-block rtl:-scale-x-100">→</span>
+                    {' '}
                   </>
                 )}
                 <span className="text-pp-fg-soft">{item.metadata.newValue}</span>
@@ -169,7 +177,7 @@ function TimelineItem({ item, isLast = false, showLine = true }: TimelineItemPro
             </SdkTimelineTime>
             {item.user && (
               <p className="text-pp-xs text-pp-fg-muted">
-                by {item.user.name}
+                {t('timeline.byUser', { name: item.user.name })}
               </p>
             )}
           </div>
@@ -196,8 +204,10 @@ export function Timeline({
   className,
   showLine = true,
   maxItems,
-  emptyMessage = 'No activity yet',
+  emptyMessage,
 }: TimelineProps) {
+  const t = useTranslations('ui')
+  const resolvedEmptyMessage = emptyMessage ?? t('timeline.empty')
   const displayItems = maxItems ? items.slice(0, maxItems) : items
   const hasMore = maxItems && items.length > maxItems
 
@@ -205,14 +215,14 @@ export function Timeline({
     return (
       <div className={cn('text-center py-8', className)}>
         <Clock size={24} className="mx-auto text-pp-fg-muted mb-2" aria-hidden="true" />
-        <p className="text-pp-sm text-pp-fg-muted">{emptyMessage}</p>
+        <p className="text-pp-sm text-pp-fg-muted">{resolvedEmptyMessage}</p>
       </div>
     )
   }
 
   return (
     <div className={className}>
-      <SdkTimeline aria-label="Activity" className="flex flex-col">
+      <SdkTimeline aria-label={t('timeline.label')} className="flex flex-col">
         {displayItems.map((item, index) => (
           <TimelineItem
             key={item.id}
@@ -228,7 +238,10 @@ export function Timeline({
             type="button"
             className="text-pp-sm text-pp-accent hover:text-pp-accent-hover min-h-[44px] xl:min-h-0 px-2"
           >
-            Show {items.length - (maxItems || 0)} more
+            {(() => {
+              const remaining = items.length - (maxItems || 0)
+              return t('timeline.showMore', { count: remaining, countText: String(remaining) })
+            })()}
           </button>
         </div>
       )}
@@ -252,9 +265,11 @@ export function ActivityFeed({
   items,
   onAddComment,
   className,
-  placeholder = 'Add a comment...',
+  placeholder,
   showCommentInput = true,
 }: ActivityFeedProps) {
+  const t = useTranslations('ui')
+  const resolvedPlaceholder = placeholder ?? t('comments.placeholder')
   const [comment, setComment] = React.useState('')
   const [isSubmitting, setIsSubmitting] = React.useState(false)
 
@@ -281,7 +296,7 @@ export function ActivityFeed({
               type="text"
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder={placeholder}
+              placeholder={resolvedPlaceholder}
               disabled={isSubmitting}
               className="flex-1 min-w-0 min-h-[44px] xl:min-h-0 px-3 py-2 text-pp-sm border border-pp-border-strong rounded-pp-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:opacity-50"
             />
@@ -290,7 +305,7 @@ export function ActivityFeed({
               disabled={!comment.trim() || isSubmitting}
               className="min-h-[44px] xl:min-h-0 px-4 py-2 text-pp-sm font-medium text-pp-primary-fg bg-pp-primary rounded-pp-md hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              {isSubmitting ? 'Posting...' : 'Post'}
+              {isSubmitting ? t('timeline.posting') : t('timeline.post')}
             </button>
           </div>
         </form>
@@ -321,12 +336,13 @@ export interface ActivityListProps {
 }
 
 export function ActivityList({ items, className, maxItems = 10 }: ActivityListProps) {
+  const t = useTranslations('ui')
   const displayItems = items.slice(0, maxItems)
 
   if (items.length === 0) {
     return (
       <div className={cn('text-center py-4 text-pp-sm text-pp-fg-muted', className)}>
-        No recent activity
+        {t('timeline.noRecent')}
       </div>
     )
   }
@@ -360,7 +376,7 @@ export function ActivityList({ items, className, maxItems = 10 }: ActivityListPr
             type="button"
             className="text-pp-sm text-pp-accent hover:text-pp-accent-hover min-h-[44px] xl:min-h-0 px-2"
           >
-            View all activity
+            {t('timeline.viewAll')}
           </button>
         </li>
       )}

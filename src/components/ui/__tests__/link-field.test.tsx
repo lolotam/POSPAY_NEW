@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 beforeAll(() => {
@@ -55,7 +56,7 @@ describe('LinkField on ui-sdk Combobox', () => {
     const fetchOptions = jest.fn().mockResolvedValue([opt1])
     const onChange = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <LinkField
         value=""
         onChange={onChange}
@@ -98,7 +99,7 @@ describe('LinkField on ui-sdk Combobox', () => {
     const user = userEvent.setup({ delay: null })
     const fetchOptions = jest.fn().mockResolvedValue([{ value: '1', label: 'Filter' }])
 
-    const { container, rerender } = render(
+    const { container, rerender } = renderWithIntl(
       <div data-testid="wrapper">
         <LinkField
           value="1"
@@ -169,7 +170,7 @@ describe('LinkField on ui-sdk Combobox', () => {
       .mockReturnValueOnce(secondTypedDeferred.promise)
       .mockRejectedValueOnce(fetchErr)
 
-    render(
+    renderWithIntl(
       <LinkField
         value=""
         onChange={jest.fn()}
@@ -248,7 +249,7 @@ describe('LinkField on ui-sdk Combobox', () => {
     const onChange = jest.fn()
     const onCreateNew = jest.fn()
 
-    render(
+    renderWithIntl(
       <LinkField
         value=""
         onChange={onChange}
@@ -322,7 +323,7 @@ describe('LinkField on ui-sdk Combobox', () => {
       .mockReturnValueOnce(firstDeferred.promise)
       .mockReturnValueOnce(secondDeferred.promise)
 
-    render(
+    renderWithIntl(
       <LinkField
         value=""
         onChange={jest.fn()}
@@ -383,7 +384,7 @@ describe('LinkField on ui-sdk Combobox', () => {
     const fetchOptions = jest.fn().mockResolvedValue([opt1])
     const onChange = jest.fn()
 
-    render(
+    renderWithIntl(
       <LinkField
         value="item-1"
         displayValue="Brake Pad"
@@ -447,7 +448,7 @@ describe('LinkField on ui-sdk Combobox', () => {
       )
     }
 
-    render(<Controlled />)
+    renderWithIntl(<Controlled />)
     const input = screen.getByRole('combobox') as HTMLInputElement
 
     // Select a row
@@ -508,7 +509,7 @@ describe('LinkField on ui-sdk Combobox', () => {
       )
     }
 
-    render(<Controlled />)
+    renderWithIntl(<Controlled />)
     const input = screen.getByRole('combobox') as HTMLInputElement
 
     await user.click(screen.getByRole('button', { name: 'Toggle options' }))
@@ -559,7 +560,7 @@ describe('LinkField on ui-sdk Combobox', () => {
       )
     }
 
-    render(<Controlled />)
+    renderWithIntl(<Controlled />)
     const input = screen.getByRole('combobox') as HTMLInputElement
 
     await user.click(screen.getByRole('button', { name: 'Toggle options' }))
@@ -587,7 +588,7 @@ describe('LinkField on ui-sdk Combobox', () => {
       .mockImplementation(async (query: string) => (query === 'Oil Change' ? [oil] : []))
     const onCreateNew = jest.fn()
 
-    render(
+    renderWithIntl(
       <LinkField
         value=""
         onChange={jest.fn()}
@@ -629,7 +630,7 @@ describe('LinkField on ui-sdk Combobox', () => {
       const onChange = jest.fn()
       const onCreateNew = jest.fn()
 
-      render(
+      renderWithIntl(
         <LinkField
           value=""
           onChange={onChange}
@@ -666,7 +667,7 @@ describe('LinkField on ui-sdk Combobox', () => {
       const user = userEvent.setup({ delay: null })
       const fetchOptions = jest.fn().mockResolvedValue([{ value: '1', label: 'Alpha' }])
 
-      render(
+      renderWithIntl(
         <div>
           <LinkField value="" onChange={jest.fn()} fetchOptions={fetchOptions} />
           <button type="button">After</button>

@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 jest.mock('next/dynamic', () => ({
@@ -202,7 +203,7 @@ function Probe() {
 describe('DocumentViewer', () => {
   it('renders nothing when closed, when there are no attachments and when the index is out of range', () => {
     const onClose = jest.fn()
-    const { container, rerender } = render(
+    const { container, rerender } = renderWithIntl(
       <DocumentViewer isOpen={false} onClose={onClose} attachments={attachments} />,
     )
     expect(container).toBeEmptyDOMElement()
@@ -217,7 +218,7 @@ describe('DocumentViewer', () => {
 
   it('opens on the default index and on an explicit index', async () => {
     const onClose = jest.fn()
-    const { unmount } = render(
+    const { unmount } = renderWithIntl(
       <DocumentViewer isOpen onClose={onClose} attachments={attachments} />,
     )
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
@@ -225,14 +226,14 @@ describe('DocumentViewer', () => {
     expect(screen.getByText('1 of 3')).toBeInTheDocument()
     unmount()
 
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} initialIndex={1} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} initialIndex={1} />)
     expect(await screen.findByRole('heading', { name: 'report.pdf' })).toBeInTheDocument()
     expect(screen.getByText('2 of 3')).toBeInTheDocument()
   })
 
   it('navigates with Left and Right inside the popup and stays bounded at both ends', async () => {
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
     await screen.findByRole('dialog')
 
     pressKeyOnPopup('ArrowRight')
@@ -258,9 +259,33 @@ describe('DocumentViewer', () => {
     expect(screen.getByRole('heading', { name: 'photo.png' })).toBeInTheDocument()
   })
 
+  it('reverses Left and Right arrow navigation when the dialog direction is RTL', async () => {
+    const prevDir = document.documentElement.dir
+    document.documentElement.dir = 'rtl'
+    try {
+      renderWithIntl(<DocumentViewer isOpen onClose={jest.fn()} attachments={attachments} />, {
+        locale: 'ar',
+      })
+      await screen.findByRole('dialog')
+
+      const closeButton = screen.getByRole('button', { name: 'إغلاق' })
+      fireEvent.keyDown(closeButton, { key: 'ArrowLeft' })
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { name: 'report.pdf' })).toBeInTheDocument(),
+      )
+
+      fireEvent.keyDown(closeButton, { key: 'ArrowRight' })
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { name: 'photo.png' })).toBeInTheDocument(),
+      )
+    } finally {
+      document.documentElement.dir = prevDir
+    }
+  })
+
   it('does not navigate from a window keydown', async () => {
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
     await screen.findByRole('dialog')
 
     fireEvent.keyDown(window, { key: 'ArrowRight' })
@@ -270,7 +295,7 @@ describe('DocumentViewer', () => {
   it('selects an attachment from the thumbnail strip', async () => {
     const user = userEvent.setup({ delay: null })
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
     await screen.findByRole('dialog')
 
     await user.click(screen.getByRole('button', { name: 'Show report.pdf' }))
@@ -281,7 +306,7 @@ describe('DocumentViewer', () => {
   it('closes with zero arguments from the close button and from Escape inside the popup', async () => {
     const user = userEvent.setup({ delay: null })
     const onClose = jest.fn()
-    const first = render(<Harness onClose={onClose} />)
+    const first = renderWithIntl(<Harness onClose={onClose} />)
     const dialog = await screen.findByRole('dialog')
 
     await user.click(within(dialog).getByRole('button', { name: 'Close' }))
@@ -290,7 +315,7 @@ describe('DocumentViewer', () => {
     first.unmount()
 
     onClose.mockClear()
-    const second = render(<Harness onClose={onClose} />)
+    const second = renderWithIntl(<Harness onClose={onClose} />)
     const reopened = await screen.findByRole('dialog')
     within(reopened).getByRole('button', { name: 'Close' }).focus()
     await user.keyboard('{Escape}')
@@ -306,7 +331,7 @@ describe('DocumentViewer', () => {
   it('zooms in 0.25 steps and stops at 300%', async () => {
     const user = userEvent.setup({ delay: null })
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
     await screen.findByRole('dialog')
 
     expect(screen.getByText('100%')).toBeInTheDocument()
@@ -327,7 +352,7 @@ describe('DocumentViewer', () => {
   it('zooms out 0.25 steps and stops at 50%', async () => {
     const user = userEvent.setup({ delay: null })
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
     await screen.findByRole('dialog')
 
     const zoomOut = screen.getByRole('button', { name: 'Zoom out' })
@@ -347,7 +372,7 @@ describe('DocumentViewer', () => {
   it('rotates in 90 degree steps modulo 360', async () => {
     const user = userEvent.setup({ delay: null })
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
     await screen.findByRole('dialog')
 
     const rotate = screen.getByRole('button', { name: 'Rotate' })
@@ -362,7 +387,7 @@ describe('DocumentViewer', () => {
   it('resets zoom and rotation when the index changes', async () => {
     const user = userEvent.setup({ delay: null })
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
     await screen.findByRole('dialog')
 
     await user.click(screen.getByRole('button', { name: 'Rotate' }))
@@ -384,7 +409,7 @@ describe('DocumentViewer', () => {
 
   it('shows the thumbnail until the full image loads', async () => {
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
     await screen.findByRole('dialog')
 
     // The progressive thumbnail and the footer strip both use the thumbnail path.
@@ -398,7 +423,7 @@ describe('DocumentViewer', () => {
 
   it('renders the PDF with its toolbar fragment', async () => {
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} initialIndex={1} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} initialIndex={1} />)
 
     const frame = await screen.findByTitle('report.pdf')
     expect(frame).toHaveAttribute('src', '/files/report.pdf#toolbar=1&navpanes=0')
@@ -406,7 +431,7 @@ describe('DocumentViewer', () => {
 
   it('routes by MIME first and by extension second, and passes props to the lazy viewers', async () => {
     const onClose = jest.fn()
-    const { unmount } = render(
+    const { unmount } = renderWithIntl(
       <DocumentViewer isOpen onClose={onClose} attachments={lazyAttachments} />,
     )
     expect(await screen.findByTestId('docx-viewer')).toHaveTextContent('/files/book.docx')
@@ -419,13 +444,13 @@ describe('DocumentViewer', () => {
     expect(await screen.findByTestId('text-viewer')).toHaveTextContent('"mode":"text"')
     unmount()
 
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} initialIndex={2} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} initialIndex={2} />)
     expect(await screen.findByTestId('excel-viewer')).toHaveTextContent('/files/sheet.xlsx')
   })
 
   it('lets a spreadsheet viewer keep its own shortcuts while arrows still navigate', async () => {
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} initialIndex={2} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} initialIndex={2} />)
     await screen.findByTestId('excel-viewer')
 
     // The key must reach document unhandled, otherwise the sub-viewer never sees Ctrl+F.
@@ -455,7 +480,7 @@ describe('DocumentViewer', () => {
   it('wraps Tab and Shift+Tab inside the dialog', async () => {
     const user = userEvent.setup({ delay: null })
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
     const dialog = await screen.findByRole('dialog')
 
     const focusables = within(dialog)
@@ -486,7 +511,7 @@ describe('DocumentViewer', () => {
       filePath: '/files/archive.zip',
       createdAt: '2026-01-01T00:00:00.000Z',
     }
-    render(<DocumentViewer isOpen onClose={onClose} attachments={[zip]} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={[zip]} />)
     expect(await screen.findByText('Cannot preview this file type')).toBeInTheDocument()
 
     const captured: { href?: string; download?: string } = {}
@@ -505,7 +530,7 @@ describe('DocumentViewer', () => {
 
   it('shows the category and description of the current attachment', async () => {
     const onClose = jest.fn()
-    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
+    renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
     await screen.findByRole('dialog')
 
     expect(screen.getByText('Damage')).toBeInTheDocument()
@@ -521,7 +546,7 @@ describe('DocumentViewerProvider', () => {
       useDocumentViewer()
       return null
     }
-    expect(() => render(<Outside />)).toThrow(
+    expect(() => renderWithIntl(<Outside />)).toThrow(
       'useDocumentViewer must be used within a DocumentViewerProvider',
     )
     errorSpy.mockRestore()
@@ -529,7 +554,7 @@ describe('DocumentViewerProvider', () => {
 
   it('starts closed, opens at the default and at an explicit index, closes and reopens', async () => {
     const user = userEvent.setup({ delay: null })
-    render(
+    renderWithIntl(
       <DocumentViewerProvider>
         <Probe />
       </DocumentViewerProvider>,

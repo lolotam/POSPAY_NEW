@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Search, X, User, Car, Wrench, FileText, ShoppingCart, Package, Loader2, Truck, FolderOpen, ClipboardList, Navigation } from 'lucide-react'
 import {
   Autocomplete,
@@ -53,19 +54,6 @@ const typeIcons: Record<string, React.ReactNode> = {
   page: <Navigation size={16} className="text-rose-500" />,
 }
 
-const typeLabels: Record<string, string> = {
-  customer: 'Customer',
-  vehicle: 'Vehicle',
-  work_order: 'Work Order',
-  estimate: 'Estimate',
-  sale: 'Invoice',
-  item: 'Item',
-  supplier: 'Supplier',
-  category: 'Category',
-  purchase_order: 'Purchase Order',
-  page: 'Page',
-}
-
 /** The key of a result, so two results of different kinds never collide. */
 function resultKey(result: SearchResult): string {
   return `${result.type}-${result.id}`
@@ -108,6 +96,7 @@ export function GlobalSearch({
   onPopupOpenChange,
   labels,
 }: GlobalSearchProps = {}) {
+  const t = useTranslations('layout')
   const router = useRouter()
   const [query, setQuery] = useState('')
   const [internalPanelOpen, setInternalPanelOpen] = useState(false)
@@ -244,19 +233,19 @@ export function GlobalSearch({
           className={
             variant === 'shell'
               ? 'absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted'
-              : 'absolute left-3 top-1/2 -translate-y-1/2 text-white/40'
+              : 'absolute start-3 top-1/2 -translate-y-1/2 text-white/40'
           }
         />
         <AutocompleteInput
           ref={fieldRef}
           type="text"
-          placeholder={labels?.placeholder ?? 'Search... (⌘K)'}
-          aria-label={labels?.search ?? 'Search'}
+          placeholder={labels?.placeholder ?? t('search.placeholder')}
+          aria-label={labels?.search ?? t('search.label')}
           onFocus={() => setPanelOpen(true)}
           className={cn(
             variant === 'shell'
               ? 'w-full ps-9 pe-8 py-1.5 text-[13px] rounded bg-pp-surface border border-pp-border focus:outline-none focus:ring-1 focus:ring-pp-ring/40 focus:border-pp-border-strong text-pp-fg placeholder-pp-fg-muted transition-colors'
-              : 'w-full pl-9 pr-8 py-1.5 text-[13px] rounded bg-white/10 border border-white/10 focus:outline-none focus:ring-1 focus:ring-white/30 focus:bg-white/15 text-white placeholder-white/40 transition-colors',
+              : 'w-full ps-9 pe-8 py-1.5 text-[13px] rounded bg-white/10 border border-white/10 focus:outline-none focus:ring-1 focus:ring-white/30 focus:bg-white/15 text-white placeholder-white/40 transition-colors',
             // The autocomplete field brings its own height, padding and
             // border. The legacy field had its own.
             'h-auto',
@@ -264,11 +253,11 @@ export function GlobalSearch({
           )}
         />
         <AutocompleteClear
-          aria-label={labels?.clear ?? 'Clear search'}
+          aria-label={labels?.clear ?? t('search.clear')}
           className={
             variant === 'shell'
               ? "absolute end-3 top-1/2 -translate-y-1/2 text-pp-fg-muted hover:text-pp-fg after:absolute after:-inset-[14px] after:content-['']"
-              : 'absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70'
+              : 'absolute end-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70'
           }
         >
           <X size={16} />
@@ -287,11 +276,11 @@ export function GlobalSearch({
             state.loading ? (
               <div className="p-4 text-center text-gray-500 dark:text-gray-400">
                 <Loader2 size={20} className="animate-spin mx-auto mb-2" />
-                <p className="text-sm">Searching...</p>
+                <p className="text-sm">{t('search.searching')}</p>
               </div>
             ) : (
               <div className="p-4 text-center text-gray-500 dark:text-gray-400">
-                <p className="text-sm">No results found for &quot;{state.query}&quot;</p>
+                <p className="text-sm">{t('search.noResults', { query: state.query })}</p>
               </div>
             )
           )}
@@ -299,18 +288,21 @@ export function GlobalSearch({
         <AutocompleteList>
           {!loading && results ? (
             <p className="px-3 py-1 text-xs text-gray-400 dark:text-gray-500 font-medium">
-              {results.totalCount} result{results.totalCount !== 1 ? 's' : ''} found
+              {t('search.resultsCount', { count: results.totalCount, countText: String(results.totalCount) })}
             </p>
           ) : null}
           {!loading
-            ? allResults.map((result) => (
+            ? allResults.map((result) => {
+              const hasKnownType = Object.hasOwn(typeIcons, result.type)
+              const typeKey = `search.types.${result.type}` as Parameters<typeof t.has>[0]
+              return (
               <AutocompleteItem
                 key={resultKey(result)}
                 value={resultKey(result)}
                 label={result.title}
-                className="w-full px-3 py-2 flex items-center gap-3 data-highlighted:bg-gray-50 dark:data-highlighted:bg-gray-700 text-left"
+                className="w-full px-3 py-2 flex items-center gap-3 data-highlighted:bg-gray-50 dark:data-highlighted:bg-gray-700 text-start"
               >
-                <span className="flex-shrink-0">{typeIcons[result.type]}</span>
+                <span className="flex-shrink-0">{hasKnownType ? typeIcons[result.type] : null}</span>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{result.title}</p>
                   {result.subtitle && (
@@ -318,10 +310,11 @@ export function GlobalSearch({
                   )}
                 </div>
                 <span className="text-xs text-gray-400 dark:text-gray-500 flex-shrink-0">
-                  {typeLabels[result.type]}
+                  {hasKnownType && t.has(typeKey) ? t(typeKey) : result.type}
                 </span>
               </AutocompleteItem>
-            ))
+              )
+            })
             : null}
         </AutocompleteList>
       </AutocompleteContent>

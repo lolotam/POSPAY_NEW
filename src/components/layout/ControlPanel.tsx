@@ -2,6 +2,7 @@
 
 import { ReactNode } from 'react'
 import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 import { ChevronLeft, ChevronRight, Search, List, LayoutGrid } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -20,8 +21,9 @@ interface BreadcrumbsProps {
 }
 
 export function Breadcrumbs({ items, className }: BreadcrumbsProps) {
+  const t = useTranslations('layout')
   return (
-    <nav className={cn('flex items-center gap-1 text-sm min-w-0', className)} aria-label="Breadcrumb">
+    <nav className={cn('flex items-center gap-1 text-sm min-w-0', className)} aria-label={t('controlPanel.breadcrumb')}>
       {items.map((item, index) => {
         const isLast = index === items.length - 1
         return (
@@ -62,6 +64,7 @@ interface PagerProps {
 }
 
 export function Pager({ page, pageSize, total, onPageChange, className }: PagerProps) {
+  const t = useTranslations('layout')
   const start = Math.min((page - 1) * pageSize + 1, total)
   const end = Math.min(page * pageSize, total)
   const totalPages = Math.ceil(total / pageSize)
@@ -77,21 +80,21 @@ export function Pager({ page, pageSize, total, onPageChange, className }: PagerP
         onClick={() => onPageChange(page - 1)}
         disabled={!hasPrev}
         className="p-1 rounded hover:bg-[#f8f9fa] dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-        aria-label="Previous page"
+        aria-label={t('controlPanel.previousPage')}
       >
-        <ChevronLeft size={16} />
+        <ChevronLeft size={16} className="rtl:-scale-x-100" />
       </button>
       <span className="tabular-nums whitespace-nowrap text-xs font-medium">
-        {start}-{end} / {total}
+        <bdi dir="ltr">{start}-{end} / {total}</bdi>
       </span>
       <button
         type="button"
         onClick={() => onPageChange(page + 1)}
         disabled={!hasNext}
         className="p-1 rounded hover:bg-[#f8f9fa] dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-        aria-label="Next page"
+        aria-label={t('controlPanel.nextPage')}
       >
-        <ChevronRight size={16} />
+        <ChevronRight size={16} className="rtl:-scale-x-100" />
       </button>
     </div>
   )
@@ -110,6 +113,7 @@ interface ViewSwitcherProps {
 }
 
 export function ViewSwitcher({ mode, onModeChange, className }: ViewSwitcherProps) {
+  const t = useTranslations('layout')
   return (
     <div className={cn('flex items-center border border-[#dee2e6] dark:border-gray-600 rounded overflow-hidden', className)}>
       <button
@@ -121,7 +125,7 @@ export function ViewSwitcher({ mode, onModeChange, className }: ViewSwitcherProp
             ? 'bg-[#0d6efd] text-white'
             : 'bg-white text-[#6c757d] hover:bg-[#f8f9fa] dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700'
         )}
-        aria-label="List view"
+        aria-label={t('controlPanel.listView')}
       >
         <List size={14} />
       </button>
@@ -129,12 +133,12 @@ export function ViewSwitcher({ mode, onModeChange, className }: ViewSwitcherProp
         type="button"
         onClick={() => onModeChange('kanban')}
         className={cn(
-          'p-1.5 transition-colors border-l border-[#dee2e6] dark:border-gray-600',
+          'p-1.5 transition-colors border-s border-[#dee2e6] dark:border-gray-600',
           mode === 'kanban'
             ? 'bg-[#0d6efd] text-white'
             : 'bg-white text-[#6c757d] hover:bg-[#f8f9fa] dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700'
         )}
-        aria-label="Kanban view"
+        aria-label={t('controlPanel.kanbanView')}
       >
         <LayoutGrid size={14} />
       </button>
@@ -183,7 +187,7 @@ export function ControlPanel({
   breadcrumbs,
   searchValue,
   onSearchChange,
-  searchPlaceholder = 'Search...',
+  searchPlaceholder,
   viewMode,
   onViewModeChange,
   pager,
@@ -191,6 +195,8 @@ export function ControlPanel({
   className,
   children,
 }: ControlPanelProps) {
+  const t = useTranslations('layout')
+  const resolvedSearchPlaceholder = searchPlaceholder ?? t('controlPanel.searchPlaceholder')
   return (
     <div className={cn(
       'flex items-center gap-3 px-4 py-2 bg-white dark:bg-gray-800 border-b border-[#dee2e6] dark:border-gray-700 min-h-[44px] flex-wrap',
@@ -209,13 +215,13 @@ export function ControlPanel({
         {/* Search */}
         {onSearchChange && (
           <div className="relative">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#adb5bd]" />
+            <Search size={14} className="absolute start-2.5 top-1/2 -translate-y-1/2 text-[#adb5bd]" />
             <input
               type="text"
               value={searchValue || ''}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={searchPlaceholder}
-              className="h-7 pl-8 pr-3 text-xs border border-[#ced4da] dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-[#212529] dark:text-gray-200 placeholder-[#adb5bd] focus:outline-none focus:ring-1 focus:ring-[#0d6efd] focus:border-[#86b7fe] w-44"
+              placeholder={resolvedSearchPlaceholder}
+              className="h-7 ps-8 pe-3 text-xs border border-[#ced4da] dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-[#212529] dark:text-gray-200 placeholder-[#adb5bd] focus:outline-none focus:ring-1 focus:ring-[#0d6efd] focus:border-[#86b7fe] w-44"
             />
           </div>
         )}

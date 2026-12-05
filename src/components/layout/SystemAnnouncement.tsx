@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { X, Info, AlertTriangle, AlertCircle } from 'lucide-react'
 
 interface Announcement {
@@ -25,6 +26,7 @@ const typeStyles = {
 }
 
 export function SystemAnnouncement() {
+  const t = useTranslations('layout')
   const [announcement, setAnnouncement] = useState<Announcement | null>(null)
   const [dismissed, setDismissed] = useState(false)
 
@@ -70,7 +72,7 @@ export function SystemAnnouncement() {
         <button
           onClick={handleDismiss}
           className="p-1 hover:bg-white/20 rounded transition-colors flex-shrink-0"
-          aria-label="Dismiss"
+          aria-label={t('banner.dismiss')}
         >
           <X className="w-4 h-4" />
         </button>

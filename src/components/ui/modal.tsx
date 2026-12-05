@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useInsertionEffect, useRef, useState } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Dialog as SdkDialog,
   DialogBackdrop as SdkDialogBackdrop,
@@ -214,6 +215,7 @@ export function Modal({
   className,
   disableAnimation = false,
 }: ModalProps) {
+  const t = useTranslations('ui')
   const {
     setContentRef,
     closeButtonRef,
@@ -273,7 +275,7 @@ export function Modal({
             <SdkDialogClose
               ref={closeButtonRef}
               className="absolute top-2 end-2 inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-8 xl:min-w-8 border-0 bg-transparent p-1 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-sm transition-colors"
-              aria-label="Close dialog"
+              aria-label={t('dialog.closeDialog')}
             >
               <X size={18} className="size-[18px]" aria-hidden="true" />
             </SdkDialogClose>
@@ -373,6 +375,7 @@ export function Drawer({
   footer,
   className,
 }: DrawerProps) {
+  const t = useTranslations('ui')
   const {
     setContentRef,
     closeButtonRef,
@@ -418,7 +421,7 @@ export function Drawer({
             <SdkDrawerClose
               ref={closeButtonRef}
               className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-8 xl:min-w-8 border-0 bg-transparent p-1 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-sm transition-colors"
-              aria-label="Close drawer"
+              aria-label={t('dialog.closeDrawer')}
             >
               <X size={18} className="size-[18px]" aria-hidden="true" />
             </SdkDrawerClose>

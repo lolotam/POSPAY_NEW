@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   FileInput,
   FileInputDropzone,
@@ -40,6 +41,7 @@ export function LogoUpload({
   accept = 'image/png,image/jpeg,image/jpg,image/webp',
   autoUpload = false,
 }: LogoUploadProps) {
+  const t = useTranslations('ui')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [fileInputController] = useState(() => createFileInputController())
@@ -135,16 +137,16 @@ export function LogoUpload({
 
       if (!response.ok) {
         const error = await response.json()
-        throw new Error(error.error || 'Upload failed')
+        throw new Error(error.error || t('logoUpload.uploadHttpFailed'))
       }
 
       const data = await response.json()
       onLogoUploaded(data.logoUrl)
       setSelectedFile(null)
-      toast.success('Logo uploaded successfully!')
+      toast.success(t('logoUpload.uploadSuccess'))
     } catch (error) {
       console.error('Logo upload error:', error)
-      toast.error(error instanceof Error ? error.message : 'Failed to upload logo')
+      toast.error(error instanceof Error ? error.message : t('logoUpload.uploadFailed'))
     }
   }
 
@@ -156,7 +158,7 @@ export function LogoUpload({
     // Validate file type
     const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
     if (!allowedTypes.includes(file.type)) {
-      toast.error('Invalid file type. Allowed: PNG, JPEG, WebP')
+      toast.error(t('logoUpload.invalidType'))
       return
     }
 
@@ -174,7 +176,7 @@ export function LogoUpload({
         })
       } catch (error) {
         console.error('Failed to resize image:', error)
-        toast.error(`File too large. Maximum ${maxSizeMB}MB`)
+        toast.error(t('logoUpload.fileTooLarge', { maxSizeMB }))
         return
       }
     }
@@ -202,13 +204,13 @@ export function LogoUpload({
         setSelectedFile(null)
         setPreviewUrl(null)
         onLogoRemoved?.()
-        toast.success('Logo removed successfully!')
+        toast.success(t('logoUpload.removeSuccess'))
       } else {
-        throw new Error('Failed to remove logo')
+        throw new Error(t('logoUpload.removeFailed'))
       }
     } catch (error) {
       console.error('Logo removal error:', error)
-      toast.error('Failed to remove logo')
+      toast.error(t('logoUpload.removeFailed'))
     }
   }
 
@@ -232,7 +234,7 @@ export function LogoUpload({
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
                 src={previewUrl}
-                alt="Logo preview"
+                alt={t('logoUpload.previewAlt')}
                 className="w-full h-full object-contain p-2"
               />
             ) : selectedFile ? (
@@ -268,13 +270,13 @@ export function LogoUpload({
           >
             <Upload size={28} className="mx-auto mb-3 text-pp-fg-muted" aria-hidden="true" />
             <p className="text-pp-sm font-medium text-pp-fg-soft mb-1">
-              Drag &amp; drop or click to upload
+              {t('logoUpload.dropzoneTitle')}
             </p>
             <p className="text-pp-xs text-pp-fg-muted">
-              PNG, JPEG, WebP • Max {maxSizeMB}MB
+              {t('logoUpload.dropzoneFormats', { maxSizeMB })}
             </p>
             <p className="text-pp-xs text-pp-fg-muted mt-1">
-              Image will be automatically resized to max 500px
+              {t('logoUpload.dropzoneResizeHint')}
             </p>
           </FileInputDropzone>
 
@@ -291,7 +293,7 @@ export function LogoUpload({
                 <button
                   type="button"
                   onClick={() => setSelectedFile(null)}
-                  aria-label="Clear selected file"
+                  aria-label={t('logoUpload.clearFile')}
                   className="text-pp-fg-muted hover:text-pp-danger min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center rounded-pp-sm shrink-0"
                   disabled={uploading}
                 >
@@ -299,7 +301,7 @@ export function LogoUpload({
                 </button>
               </div>
               <div className="mt-1 text-pp-xs text-pp-fg-muted">
-                {formatSize(selectedFile.size)} • Ready to upload
+                {formatSize(selectedFile.size)} • {t('logoUpload.readyToUpload')}
               </div>
             </div>
           )}
@@ -316,12 +318,12 @@ export function LogoUpload({
                 {uploading ? (
                   <>
                     <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                    Uploading...
+                    {t('logoUpload.uploading')}
                   </>
                 ) : (
                   <>
                     <Upload size={14} aria-hidden="true" />
-                    Upload Logo
+                    {t('logoUpload.uploadButton')}
                   </>
                 )}
               </button>
@@ -335,7 +337,7 @@ export function LogoUpload({
                 className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-danger-soft text-pp-danger rounded-pp-md hover:opacity-90 transition-colors text-pp-sm font-medium flex items-center gap-2 disabled:opacity-50"
               >
                 <X size={14} aria-hidden="true" />
-                Remove Logo
+                {t('logoUpload.removeButton')}
               </button>
             )}
 
@@ -344,15 +346,15 @@ export function LogoUpload({
                 className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-2 text-pp-fg-soft border border-pp-border rounded-pp-md hover:bg-pp-surface-3 hover:text-pp-fg transition-colors text-pp-sm font-medium flex items-center gap-2"
               >
                 <Crop size={14} aria-hidden="true" />
-                Choose Different File
+                {t('logoUpload.chooseDifferent')}
               </FileInputTrigger>
             )}
           </div>
 
           {/* Help Text */}
           <div className="text-pp-xs text-pp-fg-muted">
-            <p className="mb-1">• Logo will appear on invoices, receipts, and reports</p>
-            <p>• Recommended: Square image, transparent background, at least 200×200 pixels</p>
+            <p className="mb-1">{t('logoUpload.helpLine1')}</p>
+            <p>{t('logoUpload.helpLine2')}</p>
           </div>
         </FileInput>
       </div>

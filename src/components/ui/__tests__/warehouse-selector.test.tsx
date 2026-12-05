@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook, screen, waitFor } from '@testing-library/react'
+import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 beforeAll(() => {
@@ -61,7 +62,7 @@ describe('WarehouseSelector on ui-sdk Select', () => {
     const fetchMock = jest.fn().mockReturnValueOnce(deferred.promise)
     global.fetch = fetchMock
 
-    render(
+    renderWithIntl(
       <WarehouseSelector
         value={null}
         onChange={jest.fn()}
@@ -99,7 +100,7 @@ describe('WarehouseSelector on ui-sdk Select', () => {
     })
     const onChange = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <WarehouseSelector value={null} onChange={onChange} />,
     )
 
@@ -135,7 +136,7 @@ describe('WarehouseSelector on ui-sdk Select', () => {
     global.fetch = fetchMock
     const onChange = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <WarehouseSelector
         value={null}
         onChange={onChange}
@@ -169,7 +170,7 @@ describe('WarehouseSelector on ui-sdk Select', () => {
     })
     const onChange = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <WarehouseSelector value={null} onChange={onChange} required />,
     )
 
@@ -201,7 +202,7 @@ describe('WarehouseSelector on ui-sdk Select', () => {
       json: async () => twoWarehouses,
     })
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <WarehouseSelector
         value={null}
         onChange={jest.fn()}
@@ -234,7 +235,7 @@ describe('WarehouseSelector on ui-sdk Select', () => {
     global.fetch = fetchMock
     const onChange = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <WarehouseSelector value={null} onChange={onChange} required />,
     )
 
@@ -276,7 +277,7 @@ describe('WarehouseSelector on ui-sdk Select', () => {
     })
     const onChange = jest.fn()
 
-    render(
+    renderWithIntl(
       <WarehouseSelector
         value={null}
         onChange={onChange}
@@ -303,7 +304,7 @@ describe('WarehouseSelector on ui-sdk Select', () => {
       .mockResolvedValueOnce({ ok: false, status: 503 })
       .mockRejectedValueOnce(new Error('Network down'))
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <WarehouseSelector value={null} onChange={jest.fn()} />,
     )
 
@@ -342,7 +343,9 @@ describe('WarehouseSelector on ui-sdk Select', () => {
         json: async () => ({ profile: { warehouse: twoWarehouses[1] } }),
       })
 
-    const { result } = renderHook(() => useUserWarehouse())
+    const { result } = renderHook(() => useUserWarehouse(), {
+      wrapper: ({ children }) => <IntlTestProvider>{children}</IntlTestProvider>,
+    })
     await waitFor(() => {
       expect(result.current.warehouse?.name).toBe('Main Warehouse')
     })
@@ -364,7 +367,7 @@ describe('WarehouseSelector on ui-sdk Select', () => {
       })
       const onChange = jest.fn()
 
-      const { rerender } = render(
+      const { rerender } = renderWithIntl(
         <WarehouseSelector value={null} onChange={onChange} required />,
       )
 

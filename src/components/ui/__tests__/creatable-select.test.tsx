@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 beforeAll(() => {
@@ -42,7 +43,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
     ]
     const onChange = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <CreatableSelect options={options} value="" onChange={onChange} placeholder="Select vehicle" />,
     )
 
@@ -63,7 +64,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
 
   it('filters synchronously, updates label when options rerender, and shows empty copy', async () => {
     const user = userEvent.setup({ delay: null })
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <CreatableSelect options={[]} value="t1" onChange={jest.fn()} placeholder="Select type" />,
     )
 
@@ -102,7 +103,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
       { value: 'a2', label: 'Beta' },
     ]
 
-    render(
+    renderWithIntl(
       <CreatableSelect
         options={options}
         value=""
@@ -129,7 +130,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
     ]
     const onChange = jest.fn()
 
-    render(
+    renderWithIntl(
       <CreatableSelect options={options} value="v1" onChange={onChange} placeholder="Select vehicle" />,
     )
 
@@ -162,7 +163,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
       { value: '2', label: 'محمد' },
     ]
 
-    render(
+    renderWithIntl(
       <CreatableSelect
         options={options}
         value=""
@@ -212,7 +213,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
       const onChange = jest.fn()
       const onCreateNew = jest.fn()
 
-      render(
+      renderWithIntl(
         <CreatableSelect
           options={options}
           value=""
@@ -261,7 +262,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
       const onChange = jest.fn()
       const onCreateNew = jest.fn()
 
-      render(
+      renderWithIntl(
         <CreatableSelect
           options={options}
           value=""

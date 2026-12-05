@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { create } from 'zustand'
 import {
   Toast as SdkToast,
@@ -11,7 +12,6 @@ import {
 } from '@ui-sdk/react/toast'
 import { X, CheckCircle, AlertCircle, AlertTriangle, Info } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { usePanelAlign } from '@/lib/ui/use-panel-align'
 
 type ToastType = 'success' | 'error' | 'warning' | 'info'
 
@@ -173,19 +173,19 @@ function ToastExpiryTimer({
 }
 
 export function ToastContainer() {
+  const t = useTranslations('ui')
   const toasts = useToastStore((state) => state.toasts)
   const removeToast = useToastStore((state) => state.removeToast)
-  const align = usePanelAlign('legacy', 'right', 'end')
   const durationById = new Map(toasts.map((t) => [t.id, t.duration]))
 
   return (
     <SdkToastRegion
       toaster={sdkToaster}
       side="bottom"
-      align={align}
+      align="end"
       expanded
       maxVisible={Number.MAX_SAFE_INTEGER}
-      className="fixed bottom-4 right-4 left-auto m-0 w-[calc(100vw-2rem)] max-w-sm z-[100] pointer-events-none"
+      className="fixed bottom-4 end-4 start-auto m-0 w-[calc(100vw-2rem)] max-w-sm z-[100] pointer-events-none"
     >
       {(item) => {
         const toastType = (item.type in iconMap ? item.type : 'info') as ToastType
@@ -206,7 +206,7 @@ export function ToastContainer() {
               className="m-0 flex-1 text-xs font-medium"
             />
             <SdkToastClose
-              aria-label="Dismiss notification"
+              aria-label={t('toast.dismiss')}
               onMouseDown={(e) => e.preventDefault()}
               className="relative h-auto w-auto p-0.5 text-current hover:text-current hover:bg-black/5 rounded transition-colors"
             >

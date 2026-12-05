@@ -1,0 +1,143 @@
+{
+  "shortcutPicker": {
+    "title": "Add Shortcuts",
+    "searchPlaceholder": "Search pages...",
+    "noPages": "No pages found",
+    "clear": "Clear",
+    "all": "All",
+    "selectedCount": "{count, plural, one {{countText} shortcut selected} other {{countText} shortcuts selected}}",
+    "cancel": "Cancel",
+    "save": "Save Shortcuts"
+  },
+  "renderer": {
+    "notFound": "Workspace not found",
+    "refresh": "Refresh",
+    "customize": "Customize"
+  },
+  "customizer": {
+    "title": "Customize {title}",
+    "subtitle": "Drag to reorder, resize edges, or remove blocks.",
+    "reset": "Reset",
+    "cancel": "Cancel",
+    "save": "Save",
+    "dragToReorder": "Drag to reorder",
+    "removeBlock": "Remove block",
+    "dragToResize": "Drag to resize",
+    "addBlock": "Add Block",
+    "settingsSection": "Settings: {section}",
+    "blockLabels": {
+      "shortcuts": "{countText} shortcuts",
+      "spacer": "Spacer ({height}px)"
+    },
+    "addPanel": {
+      "title": "Add Block",
+      "backToTypes": "Back to block types",
+      "metric": "Metric",
+      "selectMetric": "Select metric...",
+      "label": "Label",
+      "cardLabel": "Card label",
+      "color": "Color",
+      "icon": "Icon",
+      "width": "Width",
+      "cols": "{count} cols",
+      "fullWidth": "Full",
+      "linkHref": "Link (href)",
+      "chartData": "Chart Data",
+      "selectChart": "Select chart...",
+      "titleField": "Title",
+      "chartTitle": "Chart title",
+      "type": "Type",
+      "chartTypes": {
+        "bar": "Bar",
+        "line": "Line",
+        "pie": "Pie",
+        "doughnut": "Doughnut"
+      },
+      "listData": "List Data",
+      "selectList": "Select list...",
+      "listTitle": "List title",
+      "viewAllLink": "View All Link",
+      "text": "Text",
+      "enterText": "Enter text...",
+      "spacerHint": "Adds a 16px spacer between blocks.",
+      "shortcutHint": "Creates an empty shortcuts block. Edit shortcuts after saving.",
+      "cardHint": "Creates an empty link group. Add links after saving.",
+      "groupTitle": "Group title",
+      "back": "Back",
+      "add": "Add",
+      "types": {
+        "number_card": {
+          "label": "Number Card",
+          "description": "Displays a metric value with icon"
+        },
+        "chart": {
+          "label": "Chart",
+          "description": "Bar, line, pie, or doughnut chart"
+        },
+        "quick_list": {
+          "label": "Quick List",
+          "description": "Recent records table"
+        },
+        "shortcut": {
+          "label": "Shortcuts",
+          "description": "Grid of navigation shortcuts"
+        },
+        "card": {
+          "label": "Link Group",
+          "description": "List of navigation links"
+        },
+        "heading": {
+          "label": "Heading",
+          "description": "Section heading text"
+        },
+        "paragraph": {
+          "label": "Paragraph",
+          "description": "Description text"
+        },
+        "spacer": {
+          "label": "Spacer",
+          "description": "Empty space between blocks"
+        }
+      },
+      "colors": {
+        "blue": "blue",
+        "green": "green",
+        "red": "red",
+        "purple": "purple",
+        "amber": "amber",
+        "violet": "violet",
+        "emerald": "emerald",
+        "slate": "slate"
+      }
+    }
+  },
+  "blocks": {
+    "noData": "No data available",
+    "viewAll": "View All",
+    "noRecords": "No records found",
+    "shortcuts": "Shortcuts",
+    "add": "Add",
+    "status": {
+      "completed": "Completed",
+      "paid": "Paid",
+      "active": "Active",
+      "confirmed": "Confirmed",
+      "scheduled": "Scheduled",
+      "submitted": "Submitted",
+      "pending": "Pending",
+      "draft": "Draft",
+      "in_progress": "In Progress",
+      "under_review": "Under Review",
+      "approved": "Approved",
+      "cancelled": "Cancelled",
+      "void": "Void",
+      "rejected": "Rejected",
+      "arrived": "Arrived",
+      "invoiced": "Invoiced"
+    }
+  },
+  "charts": {
+    "total": "Total",
+    "itemFallback": "Item {index}"
+  }
+}

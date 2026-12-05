@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useWebSocketContext } from '@/components/providers/WebSocketProvider'
 import { Wifi, WifiOff, RefreshCw } from 'lucide-react'
 
@@ -17,6 +18,7 @@ export function ConnectionStatus({
   size = 'sm',
   className = '',
 }: ConnectionStatusProps) {
+  const t = useTranslations('ui')
   const { status } = useWebSocketContext()
 
   const sizeClasses = {
@@ -40,30 +42,30 @@ export function ConnectionStatus({
         return {
           color: 'bg-pp-success',
           icon: <Wifi size={iconSize} className="text-pp-success" />,
-          label: 'Connected',
-          title: 'Real-time updates active',
+          label: t('connection.connected'),
+          title: t('connection.connectedTitle'),
         }
       case 'connecting':
         return {
           color: 'bg-pp-warning animate-pulse',
           icon: <RefreshCw size={iconSize} className="text-pp-warning animate-spin" />,
-          label: 'Connecting...',
-          title: 'Connecting to real-time server',
+          label: t('connection.connecting'),
+          title: t('connection.connectingTitle'),
         }
       case 'reconnecting':
         return {
           color: 'bg-pp-warning animate-pulse',
           icon: <RefreshCw size={iconSize} className="text-pp-warning animate-spin" />,
-          label: 'Reconnecting...',
-          title: 'Reconnecting to real-time server',
+          label: t('connection.reconnecting'),
+          title: t('connection.reconnectingTitle'),
         }
       case 'disconnected':
       default:
         return {
           color: 'bg-pp-fg-muted',
           icon: <WifiOff size={iconSize} className="text-pp-fg-muted" />,
-          label: 'Offline',
-          title: 'Real-time updates unavailable (using polling)',
+          label: t('connection.offline'),
+          title: t('connection.offlineTitle'),
         }
     }
   }
@@ -91,6 +93,7 @@ export function ConnectionDot({
 }: {
   className?: string
 }) {
+  const t = useTranslations('ui')
   const { status } = useWebSocketContext()
 
   const getColor = () => {
@@ -109,14 +112,14 @@ export function ConnectionDot({
   const getTitle = () => {
     switch (status) {
       case 'connected':
-        return 'Real-time updates active'
+        return t('connection.connectedTitle')
       case 'connecting':
-        return 'Connecting...'
+        return t('connection.connecting')
       case 'reconnecting':
-        return 'Reconnecting...'
+        return t('connection.reconnecting')
       case 'disconnected':
       default:
-        return 'Offline (using polling)'
+        return t('connection.offlineDotTitle')
     }
   }
 

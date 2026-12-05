@@ -1,0 +1,82 @@
+{
+  "search": {
+    "placeholder": "Search... (⌘K)",
+    "label": "Search",
+    "clear": "Clear search",
+    "searching": "Searching...",
+    "noResults": "No results found for \"{query}\"",
+    "resultsCount": "{count, plural, one {{countText} result found} other {{countText} results found}}",
+    "types": {
+      "customer": "Customer",
+      "vehicle": "Vehicle",
+      "work_order": "Work Order",
+      "estimate": "Estimate",
+      "sale": "Invoice",
+      "item": "Item",
+      "supplier": "Supplier",
+      "category": "Category",
+      "purchase_order": "Purchase Order",
+      "page": "Page"
+    }
+  },
+  "listPage": {
+    "searchPlaceholder": "Search...",
+    "dashboard": "Dashboard",
+    "filter": "Filter",
+    "refresh": "Refresh",
+    "filters": "Filters",
+    "closeFilters": "Close filters"
+  },
+  "companySwitcher": {
+    "title": "Switch Company",
+    "manage": "Manage Companies"
+  },
+  "alertBell": {
+    "title": "AI Alerts",
+    "viewAllLogs": "View all logs",
+    "empty": "No alerts yet",
+    "view": "View",
+    "dismiss": "Dismiss alert",
+    "justNow": "Just now",
+    "minutesAgo": "{count}m ago",
+    "hoursAgo": "{count}h ago",
+    "daysAgo": "{count}d ago"
+  },
+  "banner": {
+    "dismiss": "Dismiss"
+  },
+  "storageBanner": {
+    "database": "Database",
+    "file": "File",
+    "warning": "{storageType} storage at {percent}% — consider upgrading soon.",
+    "critical": "{storageType} storage at {percent}% — almost full. Upgrade to avoid disruptions.",
+    "blocked": "{storageType} storage limit reached — new records are blocked. Upgrade now to continue.",
+    "upgradePlan": "Upgrade Plan"
+  },
+  "trialBanner": {
+    "endsToday": "Your plan ends today!",
+    "endsTomorrow": "Your plan ends tomorrow!",
+    "daysLeft": "{count, plural, one {{countText} day left on your plan} other {{countText} days left on your plan}}",
+    "upgradeHint": "- Upgrade now to keep all your data and features.",
+    "upgradeNow": "Upgrade Now"
+  },
+  "controlPanel": {
+    "breadcrumb": "Breadcrumb",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "listView": "List view",
+    "kanbanView": "Kanban view",
+    "searchPlaceholder": "Search..."
+  },
+  "moduleWorkspace": {
+    "home": "Home",
+    "shortcuts": "Shortcuts"
+  },
+  "accountLayout": {
+    "title": "My Account",
+    "companies": "Companies",
+    "billing": "Billing",
+    "profile": "Profile",
+    "logout": "Logout"
+  }
+}

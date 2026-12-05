@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { EditableGrid, type ColumnDef } from '@/components/ui/editable-grid'
 import type { LinkFieldOption } from '@/components/ui/link-field'
@@ -56,7 +57,7 @@ describe('EditableGrid — keyboard navigation and callbacks', () => {
         { key: 'name', label: 'Name', type: 'text' },
       ]
 
-      render(
+      renderWithIntl(
         <EditableGrid
           columns={columns}
           data={[{ id: '1', name: 'Original' }]}
@@ -121,7 +122,7 @@ describe('EditableGrid — keyboard navigation and callbacks', () => {
         { id: '2', secret: 's2', name: 'Row2Name', locked: 'L2', qty: 20 },
       ]
 
-      render(<EditableGrid columns={columns} data={data} onChange={onChange} />)
+      renderWithIntl(<EditableGrid columns={columns} data={data} onChange={onChange} />)
 
       // Click Row1Name (visible col 0)
       await user.click(screen.getByText('Row1Name'))
@@ -169,7 +170,7 @@ describe('EditableGrid — keyboard navigation and callbacks', () => {
         { id: '2', name: 'R2', qty: 22 },
       ]
 
-      render(<EditableGrid columns={columns} data={data} onChange={jest.fn()} />)
+      renderWithIntl(<EditableGrid columns={columns} data={data} onChange={jest.fn()} />)
 
       await user.click(screen.getByText('11'))
       expect(screen.getByRole('spinbutton')).toHaveValue(11)
@@ -200,7 +201,7 @@ describe('EditableGrid — keyboard navigation and callbacks', () => {
         { id: '2', name: 'Second', qty: 22, category: 'b' },
       ]
 
-      render(<EditableGrid columns={columns} data={data} onChange={jest.fn()} />)
+      renderWithIntl(<EditableGrid columns={columns} data={data} onChange={jest.fn()} />)
 
       // Text column: plain ArrowDown stays on First; Alt+ArrowDown moves to Second; bounded at last row; Alt+ArrowUp returns
       await user.click(screen.getByText('First'))
@@ -247,7 +248,7 @@ describe('EditableGrid — keyboard navigation and callbacks', () => {
         { key: 'locked', label: 'Locked', type: 'text', editable: false },
       ]
 
-      const { rerender } = render(
+      const { rerender } = renderWithIntl(
         <EditableGrid
           columns={columns}
           data={[
@@ -323,7 +324,7 @@ describe('EditableGrid — keyboard navigation and callbacks', () => {
         )
       }
 
-      render(<Wrapper />)
+      renderWithIntl(<Wrapper />)
 
       await user.click(screen.getByText('5'))
       const input = screen.getByRole('spinbutton')
@@ -393,7 +394,7 @@ describe('EditableGrid — keyboard navigation and callbacks', () => {
         )
       }
 
-      render(<Wrapper />)
+      renderWithIntl(<Wrapper />)
 
       // Select option
       await user.click(screen.getByRole('button', { name: 'Toggle options' }))

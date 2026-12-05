@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Combobox,
   ComboboxClear,
@@ -43,13 +44,16 @@ export function LinkField({
   onChange,
   fetchOptions,
   onCreateNew,
-  placeholder = 'Select...',
-  createLabel = 'Create new',
+  placeholder,
+  createLabel,
   disabled = false,
   className = '',
   displayValue,
   autoFocus = false,
 }: LinkFieldProps) {
+  const t = useTranslations('ui')
+  const resolvedPlaceholder = placeholder ?? t('select.selectPlaceholder')
+  const resolvedCreateLabel = createLabel ?? t('select.createNew')
   const [controller] = useState(() => createComboboxController<string>())
   const [fieldEl, setFieldEl] = useState<HTMLDivElement | null>(null)
   const [isOpen, setIsOpen] = useState(false)
@@ -398,21 +402,21 @@ export function LinkField({
         >
           <Search size={14} className="text-pp-fg-muted flex-shrink-0" aria-hidden="true" />
           <ComboboxInput
-            aria-label={placeholder}
-            placeholder={selectedLabel || placeholder}
+            aria-label={resolvedPlaceholder}
+            placeholder={selectedLabel || resolvedPlaceholder}
             autoFocus={autoFocus}
             className="flex-1 min-w-0 min-h-[44px] xl:min-h-0 bg-transparent outline-none border-0 p-0 text-pp-sm max-md:text-[16px] text-pp-fg placeholder:text-pp-fg-muted disabled:cursor-not-allowed"
           />
 
           <div className="flex items-center gap-0.5 flex-shrink-0">
             <ComboboxClear
-              aria-label="Clear selection"
+              aria-label={t('select.clearSelection')}
               className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-surface-2 rounded-pp-sm text-pp-fg-muted hover:text-pp-fg transition-colors"
             >
               <X size={14} aria-hidden="true" />
             </ComboboxClear>
             <ComboboxTrigger
-              aria-label="Toggle options"
+              aria-label={t('select.toggleOptions')}
               className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-fg bg-transparent border-0 rounded-pp-sm"
             >
               <ChevronDown
@@ -443,17 +447,17 @@ export function LinkField({
               state.loading ? (
                 <>
                   <Loader2 size={16} className="animate-spin text-pp-fg-muted" aria-hidden="true" />
-                  <span className="ms-2 text-pp-sm text-pp-fg-muted">Loading...</span>
+                  <span className="ms-2 text-pp-sm text-pp-fg-muted">{t('select.loading')}</span>
                 </>
               ) : (
-                `${options.length} results`
+                t('select.resultsCount', { count: options.length, countText: String(options.length) })
               )
             }
           </ComboboxStatus>
 
           {!loading && options.length === 0 ? (
             <div className="py-3 px-3 text-pp-sm text-pp-fg-muted text-center">
-              {search ? 'No results found' : 'No items found'}
+              {search ? t('select.noResults') : t('select.noItems')}
             </div>
           ) : null}
 
@@ -497,7 +501,7 @@ export function LinkField({
               >
                 <Plus size={14} aria-hidden="true" />
                 <span>
-                  {createLabel}
+                  {resolvedCreateLabel}
                   {search && `: "${search}"`}
                 </span>
               </ComboboxItem>

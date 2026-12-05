@@ -1,0 +1,191 @@
+{
+  "badge": {
+    "remove": "إزالة"
+  },
+  "status": {
+    "draft": "مسودة",
+    "pending": "قيد الانتظار",
+    "submitted": "مرسل",
+    "approved": "معتمد",
+    "inProgress": "قيد التنفيذ",
+    "completed": "مكتمل",
+    "cancelled": "ملغى",
+    "onHold": "معلّق",
+    "overdue": "متأخر",
+    "paid": "مدفوع",
+    "partial": "مدفوع جزئياً",
+    "unpaid": "غير مدفوع",
+    "active": "نشط",
+    "inactive": "غير نشط"
+  },
+  "select": {
+    "searchPlaceholder": "بحث...",
+    "selectPlaceholder": "اختر...",
+    "createNew": "إنشاء جديد",
+    "clearSelection": "مسح الاختيار",
+    "toggleOptions": "عرض الخيارات",
+    "searching": "جارٍ البحث...",
+    "loading": "جارٍ التحميل...",
+    "resultsCount": "{count, plural, zero {لا توجد نتائج} one {نتيجة واحدة} two {نتيجتان} few {{countText} نتائج} many {{countText} نتيجة} other {{countText} نتيجة}}",
+    "noResults": "لم يتم العثور على نتائج",
+    "noItems": "لم يتم العثور على أصناف",
+    "typeToSearch": "اكتب للبحث..."
+  },
+  "connection": {
+    "connected": "متصل",
+    "connectedTitle": "التحديثات الفورية نشطة",
+    "connecting": "جارٍ الاتصال...",
+    "connectingTitle": "جارٍ الاتصال بخادم التحديثات الفورية",
+    "reconnecting": "إعادة الاتصال...",
+    "reconnectingTitle": "جارٍ إعادة الاتصال بخادم التحديثات الفورية",
+    "offline": "غير متصل",
+    "offlineTitle": "التحديثات الفورية غير متاحة (يتم التحديث دورياً)",
+    "offlineDotTitle": "غير متصل (تحديث دوري)"
+  },
+  "dialog": {
+    "closeDialog": "إغلاق النافذة",
+    "closeDrawer": "إغلاق اللوحة",
+    "confirm": "تأكيد",
+    "cancel": "إلغاء",
+    "processing": "جارٍ التنفيذ...",
+    "ok": "حسناً",
+    "save": "حفظ",
+    "saving": "جارٍ الحفظ...",
+    "deleteTitle": "حذف العنصر",
+    "deleteConfirm": "حذف",
+    "deleteMessageNamed": "هل أنت متأكد من حذف \"{itemName}\"؟ لا يمكن التراجع عن هذا الإجراء.",
+    "deleteMessageUnnamed": "هل أنت متأكد من حذف هذا العنصر؟ لا يمكن التراجع عن هذا الإجراء."
+  },
+  "comments": {
+    "tabs": {
+      "comments": "التعليقات",
+      "activity": "النشاط"
+    },
+    "placeholder": "أضف تعليقاً...",
+    "addLabel": "إضافة تعليق",
+    "send": "إرسال التعليق",
+    "empty": "لا توجد تعليقات بعد",
+    "unknownUser": "غير معروف",
+    "delete": "حذف التعليق",
+    "noActivity": "لا يوجد نشاط مسجّل",
+    "addFailed": "تعذّر إضافة التعليق",
+    "deleteFailed": "تعذّر حذف التعليق"
+  },
+  "viewer": {
+    "loadingSpreadsheet": "جارٍ تحميل عارض الجداول...",
+    "loadingDocument": "جارٍ تحميل عارض المستندات...",
+    "loadingVideo": "جارٍ تحميل مشغّل الفيديو...",
+    "loadingText": "جارٍ تحميل عارض النصوص...",
+    "uploadedBy": "تم الرفع بواسطة {name}",
+    "zoomOut": "تصغير",
+    "zoomOutShortcut": "تصغير (-)",
+    "zoomIn": "تكبير",
+    "zoomInShortcut": "تكبير (+)",
+    "rotate": "تدوير",
+    "download": "تنزيل",
+    "close": "إغلاق",
+    "closeShortcut": "إغلاق (Esc)",
+    "previous": "المرفق السابق",
+    "next": "المرفق التالي",
+    "unsupported": "لا يمكن معاينة هذا النوع من الملفات",
+    "downloadFile": "تنزيل الملف",
+    "showAttachment": "عرض {fileName}",
+    "pageOf": "{current} من {total}"
+  },
+  "grid": {
+    "addRow": "إضافة صف",
+    "emptyMessage": "لا توجد أصناف. اضغط «إضافة صف» لإضافة صنف.",
+    "groupItemCount": "{count, plural, zero {لا توجد أصناف} one {صنف واحد} two {صنفان} few {{countText} أصناف} many {{countText} صنفاً} other {{countText} صنف}}",
+    "deleteRow": "حذف الصف",
+    "unsavedChanges": "{count, plural, zero {لا توجد تعديلات غير محفوظة} one {تعديل واحد غير محفوظ} two {تعديلان غير محفوظين} few {{countText} تعديلات غير محفوظة} many {{countText} تعديلاً غير محفوظ} other {{countText} تعديل غير محفوظ}}",
+    "pendingDeletions": "{count, plural, zero {لا توجد عمليات حذف معلّقة} one {عملية حذف معلّقة واحدة} two {عمليتا حذف معلّقتان} few {{countText} عمليات حذف معلّقة} many {{countText} عملية حذف معلّقة} other {{countText} عملية حذف معلّقة}}",
+    "discard": "تجاهل",
+    "saveChanges": "حفظ التعديلات"
+  },
+  "errorBoundary": {
+    "title": "حدث خطأ ما",
+    "defaultMessage": "حدث خطأ غير متوقع أثناء عرض هذا القسم.",
+    "tryAgain": "إعادة المحاولة"
+  },
+  "form": {
+    "optional": "(اختياري)"
+  },
+  "installPrompt": {
+    "dismiss": "إغلاق إشعار التثبيت",
+    "title": "تثبيت PosPay",
+    "iosSafari": "اضغط على <icon></icon> ثم <action>«إضافة إلى الشاشة الرئيسية»</action>",
+    "iosOther": "افتح في <browser>Safari</browser> لتثبيت التطبيق على شاشتك الرئيسية",
+    "subtitle": "وصول سريع من شاشتك الرئيسية",
+    "installButton": "تثبيت التطبيق",
+    "bookmarkHint": "<action>أضف إلى المفضلة</action> للوصول السريع إلى هذه الصفحة",
+    "shortcutHint": "<action>أنشئ اختصاراً</action> من قائمة المتصفح"
+  },
+  "loading": {
+    "default": "جارٍ التحميل..."
+  },
+  "logoUpload": {
+    "uploadFailed": "تعذّر رفع الشعار",
+    "uploadHttpFailed": "فشل الرفع",
+    "uploadSuccess": "تم رفع الشعار بنجاح!",
+    "invalidType": "نوع الملف غير مدعوم. الأنواع المسموحة: PNG، JPEG، WebP",
+    "fileTooLarge": "حجم الملف كبير جداً. الحد الأقصى {maxSizeMB} ميجابايت",
+    "removeSuccess": "تمت إزالة الشعار بنجاح!",
+    "removeFailed": "تعذّرت إزالة الشعار",
+    "previewAlt": "معاينة الشعار",
+    "dropzoneTitle": "اسحب الملف وأفلته هنا أو اضغط للرفع",
+    "dropzoneFormats": "PNG، JPEG، WebP • الحد الأقصى {maxSizeMB} ميجابايت",
+    "dropzoneResizeHint": "سيتم تصغير الصورة تلقائياً إلى حد أقصى 500 بكسل",
+    "clearFile": "مسح الملف المحدد",
+    "readyToUpload": "جاهز للرفع",
+    "uploading": "جارٍ الرفع...",
+    "uploadButton": "رفع الشعار",
+    "removeButton": "إزالة الشعار",
+    "chooseDifferent": "اختيار ملف آخر",
+    "helpLine1": "• سيظهر الشعار على الفواتير والإيصالات والتقارير",
+    "helpLine2": "• يُنصح بصورة مربعة ذات خلفية شفافة بدقة لا تقل عن 200×200 بكسل"
+  },
+  "pageHeader": {
+    "breadcrumb": "مسار التنقل",
+    "back": "رجوع",
+    "backToList": "العودة إلى القائمة",
+    "tabs": "التبويبات"
+  },
+  "pagination": {
+    "label": "ترقيم الصفحات",
+    "firstPage": "الصفحة الأولى",
+    "previousPage": "الصفحة السابقة",
+    "nextPage": "الصفحة التالية",
+    "lastPage": "الصفحة الأخيرة",
+    "perPage": "في الصفحة:"
+  },
+  "sectionCard": {
+    "copyToClipboard": "نسخ إلى الحافظة"
+  },
+  "theme": {
+    "toggle": "تغيير المظهر",
+    "light": "فاتح",
+    "dark": "داكن",
+    "system": "حسب الجهاز"
+  },
+  "timeline": {
+    "byUser": "بواسطة {name}",
+    "empty": "لا يوجد نشاط بعد",
+    "label": "النشاط",
+    "showMore": "عرض المزيد ({countText})",
+    "posting": "جارٍ النشر...",
+    "post": "نشر",
+    "noRecent": "لا يوجد نشاط حديث",
+    "viewAll": "عرض كل النشاط"
+  },
+  "toast": {
+    "dismiss": "إغلاق الإشعار"
+  },
+  "warehouse": {
+    "placeholder": "اختر المستودع",
+    "none": "بدون",
+    "default": "الافتراضي",
+    "empty": "لا توجد مستودعات متاحة",
+    "setFailed": "تعذّر تعيين المستودع",
+    "networkError": "خطأ في الشبكة. يرجى المحاولة مرة أخرى."
+  }
+}

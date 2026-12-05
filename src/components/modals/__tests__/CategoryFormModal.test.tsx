@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 // Importing `@/hooks` barrel transitively evaluates `usePermission` -> `next-auth/react` (ESM) & `next/server`.

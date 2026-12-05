@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useMemo, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { Modal, ModalBody, ModalFooter } from '@/components/ui/modal'
 import { Search, ChevronDown, ChevronRight } from 'lucide-react'
 import { getIcon } from './icon-map'
@@ -34,6 +35,7 @@ export function ShortcutPickerModal({
   role,
   isModuleEnabled,
 }: ShortcutPickerModalProps) {
+  const t = useTranslations('workspace')
   const [search, setSearch] = useState('')
   const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set())
 
@@ -162,7 +164,7 @@ export function ShortcutPickerModal({
   const hasChanges = addedCount !== 0 || removedCount !== 0
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Add Shortcuts" size="lg">
+    <Modal isOpen={isOpen} onClose={onClose} title={t('shortcutPicker.title')} size="lg">
       <ModalBody>
         {/* Search */}
         <div className="relative">
@@ -172,7 +174,7 @@ export function ShortcutPickerModal({
           />
           <input
             type="text"
-            placeholder="Search pages..."
+            placeholder={t('shortcutPicker.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full ps-9 pe-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-1 focus:ring-pp-ring"
@@ -184,7 +186,7 @@ export function ShortcutPickerModal({
         <div className="max-h-[400px] overflow-y-auto -mx-1 px-1 space-y-1">
           {filteredCatalog.length === 0 ? (
             <div className="text-center py-8 text-sm text-pp-fg-muted">
-              No pages found
+              {t('shortcutPicker.noPages')}
             </div>
           ) : (
             filteredCatalog.map((group) => {
@@ -231,7 +233,7 @@ export function ShortcutPickerModal({
                       }}
                       className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-xs text-pp-info hover:underline px-1.5 py-0.5 rounded hover:bg-pp-info-soft transition-colors"
                     >
-                      {allSelected ? 'Clear' : 'All'}
+                      {allSelected ? t('shortcutPicker.clear') : t('shortcutPicker.all')}
                     </button>
                   </button>
 
@@ -302,7 +304,9 @@ export function ShortcutPickerModal({
 
         {/* Selection summary */}
         <div className="flex items-center justify-between text-xs text-pp-fg-muted pt-1">
-          <span>{selectedHrefs.size} shortcut{selectedHrefs.size !== 1 ? 's' : ''} selected</span>
+          <span>
+            {t('shortcutPicker.selectedCount', { count: selectedHrefs.size, countText: String(selectedHrefs.size) })}
+          </span>
           {hasChanges && (
             <span>
               {addedCount > 0 && (
@@ -322,14 +326,14 @@ export function ShortcutPickerModal({
           onClick={onClose}
           className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded-md hover:bg-pp-surface-2"
         >
-          Cancel
+          {t('shortcutPicker.cancel')}
         </button>
         <button
           onClick={handleSave}
           disabled={!hasChanges}
           className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded-md hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          Save Shortcuts
+          {t('shortcutPicker.save')}
         </button>
       </ModalFooter>
     </Modal>

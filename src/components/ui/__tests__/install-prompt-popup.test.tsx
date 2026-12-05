@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 const mockInstall = jest.fn()
@@ -34,7 +35,7 @@ describe('InstallPromptPopup', () => {
   })
 
   it('appears after 2000ms delay with logical anchoring and does not steal focus', () => {
-    render(
+    renderWithIntl(
       <div>
         <button type="button">Keep Focus</button>
         <InstallPromptPopup />
@@ -70,7 +71,7 @@ describe('InstallPromptPopup', () => {
       canInstall: false,
     })
 
-    render(<InstallPromptPopup />)
+    renderWithIntl(<InstallPromptPopup />)
     expect(screen.queryByText('Install PosPay')).toBeNull()
   })
 
@@ -86,7 +87,7 @@ describe('InstallPromptPopup', () => {
       canInstall: true,
     })
 
-    const { rerender } = render(<InstallPromptPopup />)
+    const { rerender } = renderWithIntl(<InstallPromptPopup />)
     expect(screen.getByText(/Add to Home Screen/i)).toBeInTheDocument()
 
     Object.defineProperty(navigator, 'userAgent', {
@@ -102,7 +103,7 @@ describe('InstallPromptPopup', () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
     mockInstall.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
 
-    render(<InstallPromptPopup />)
+    renderWithIntl(<InstallPromptPopup />)
     act(() => {
       jest.advanceTimersByTime(2000)
     })
@@ -132,7 +133,7 @@ describe('InstallPromptPopup', () => {
       canInstall: false,
     })
 
-    render(<InstallPromptPopup />)
+    renderWithIntl(<InstallPromptPopup />)
     act(() => {
       jest.advanceTimersByTime(2000)
     })

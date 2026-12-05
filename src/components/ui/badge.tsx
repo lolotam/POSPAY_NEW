@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { useLocale, useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
 import { getStatusColor } from '@/lib/ui/tokens'
 
@@ -59,6 +60,7 @@ export function Badge({
   children,
   ...props
 }: BadgeProps) {
+  const t = useTranslations('ui')
   return (
     <span
       className={cn(
@@ -90,7 +92,8 @@ export function Badge({
             e.stopPropagation()
             onRemove()
           }}
-          className="ml-0.5 hover:bg-black/10 dark:hover:bg-white/10 rounded-full p-0.5"
+          aria-label={t('badge.remove')}
+          className="ms-0.5 hover:bg-black/10 dark:hover:bg-white/10 rounded-full p-0.5"
         >
           <svg
             className="w-3 h-3"
@@ -120,6 +123,23 @@ export interface StatusBadgeProps extends Omit<BadgeProps, 'variant'> {
   showDot?: boolean
 }
 
+const STATUS_KEY_MAP: Record<string, string> = {
+  draft: 'draft',
+  pending: 'pending',
+  submitted: 'submitted',
+  approved: 'approved',
+  in_progress: 'inProgress',
+  completed: 'completed',
+  cancelled: 'cancelled',
+  on_hold: 'onHold',
+  overdue: 'overdue',
+  paid: 'paid',
+  partial: 'partial',
+  unpaid: 'unpaid',
+  active: 'active',
+  inactive: 'inactive',
+}
+
 /**
  * StatusBadge automatically maps status strings to appropriate colors
  * Supports: draft, pending, submitted, approved, in_progress, completed,
@@ -132,13 +152,23 @@ export function StatusBadge({
   size = 'md',
   ...props
 }: StatusBadgeProps) {
+  const locale = useLocale()
+  const t = useTranslations('ui')
   const colors = getStatusColor(status)
 
+  const normalized = status.toLowerCase().replace(/[- ]/g, '_')
+  const mappedKey = Object.hasOwn(STATUS_KEY_MAP, normalized)
+    ? STATUS_KEY_MAP[normalized]
+    : undefined
   // Format status for display (e.g., "in_progress" -> "In Progress")
-  const displayStatus = status
+  const fallbackStatus = status
     .split(/[_-]/)
     .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
     .join(' ')
+  const displayStatus =
+    mappedKey && locale !== 'en'
+      ? t(`status.${mappedKey}` as Parameters<typeof t>[0])
+      : fallbackStatus
 
   return (
     <span

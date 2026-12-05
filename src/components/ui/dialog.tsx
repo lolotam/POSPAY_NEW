@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { useCallback, useEffect, useInsertionEffect, useRef, useState } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Dialog as SdkDialog,
   DialogBackdrop as SdkDialogBackdrop,
@@ -203,6 +204,7 @@ function DialogBase({
   initialFocusRef,
   preventClose = false,
 }: InternalDialogProps) {
+  const t = useTranslations('ui')
   const { setContentRef, initialFocus, resolveFinalFocus } = useDialogLifecycle(
     isOpen,
     initialFocusRef,
@@ -258,7 +260,7 @@ function DialogBase({
             {showCloseButton && (
               <SdkDialogClose
                 className="h-auto w-auto border-0 bg-transparent p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
-                aria-label="Close dialog"
+                aria-label={t('dialog.closeDialog')}
               >
                 <X size={18} className="size-[18px]" aria-hidden="true" />
               </SdkDialogClose>
@@ -348,13 +350,16 @@ export function ConfirmDialog({
   onConfirm,
   title,
   message,
-  confirmText = 'Confirm',
-  cancelText = 'Cancel',
+  confirmText,
+  cancelText,
   variant = 'danger',
   processing = false,
   loading = false,
   icon,
 }: ConfirmDialogProps) {
+  const t = useTranslations('ui')
+  const resolvedConfirmText = confirmText ?? t('dialog.confirm')
+  const resolvedCancelText = cancelText ?? t('dialog.cancel')
   const isProcessing = processing || loading
   const cancelButtonRef = useRef<HTMLButtonElement>(null)
   const config = variantConfig[variant]
@@ -395,7 +400,7 @@ export function ConfirmDialog({
           disabled={isProcessing}
           className="h-auto px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
-          {cancelText}
+          {resolvedCancelText}
         </SdkButton>
         <SdkButton
           type="button"
@@ -410,7 +415,7 @@ export function ConfirmDialog({
             config.buttonClass,
           )}
         >
-          {isProcessing ? 'Processing...' : confirmText}
+          {isProcessing ? t('dialog.processing') : resolvedConfirmText}
         </SdkButton>
       </DialogFooter>
     </DialogBase>
@@ -451,9 +456,11 @@ export function AlertDialog({
   title,
   message,
   variant = 'info',
-  buttonText = 'OK',
+  buttonText,
   icon,
 }: AlertDialogProps) {
+  const t = useTranslations('ui')
+  const resolvedButtonText = buttonText ?? t('dialog.ok')
   const dialogVariant = alertVariantMap[variant] || 'info'
   const config = variantConfig[dialogVariant]
   const Icon = alertIconMap[variant] || Info
@@ -486,7 +493,7 @@ export function AlertDialog({
             config.buttonClass,
           )}
         >
-          {buttonText}
+          {resolvedButtonText}
         </SdkButton>
       </DialogFooter>
     </Dialog>
@@ -519,13 +526,16 @@ export function FormDialog({
   title,
   size = 'lg',
   children,
-  submitText = 'Save',
-  cancelText = 'Cancel',
+  submitText,
+  cancelText,
   processing = false,
   submitDisabled = false,
   showFooter = true,
   className,
 }: FormDialogProps) {
+  const t = useTranslations('ui')
+  const resolvedSubmitText = submitText ?? t('dialog.save')
+  const resolvedCancelText = cancelText ?? t('dialog.cancel')
   const handleSubmit = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault()
@@ -562,7 +572,7 @@ export function FormDialog({
               disabled={processing}
               className="h-auto px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              {cancelText}
+              {resolvedCancelText}
             </SdkButton>
             <SdkButton
               type="submit"
@@ -571,7 +581,7 @@ export function FormDialog({
               disabled={processing || submitDisabled}
               className="h-auto border-0 px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
             >
-              {processing ? 'Saving...' : submitText}
+              {processing ? t('dialog.saving') : resolvedSubmitText}
             </SdkButton>
           </DialogFooter>
         )}
@@ -597,22 +607,23 @@ export function DeleteDialog({
   isOpen,
   onClose,
   onConfirm,
-  title = 'Delete Item',
+  title,
   itemName,
   processing = false,
 }: DeleteDialogProps) {
+  const t = useTranslations('ui')
   return (
     <ConfirmDialog
       isOpen={isOpen}
       onClose={onClose}
       onConfirm={onConfirm}
-      title={title}
+      title={title ?? t('dialog.deleteTitle')}
       message={
         itemName
-          ? `Are you sure you want to delete "${itemName}"? This action cannot be undone.`
-          : 'Are you sure you want to delete this item? This action cannot be undone.'
+          ? t('dialog.deleteMessageNamed', { itemName })
+          : t('dialog.deleteMessageUnnamed')
       }
-      confirmText="Delete"
+      confirmText={t('dialog.deleteConfirm')}
       variant="danger"
       processing={processing}
     />

@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useMemo, useState } from 'react'
+import { useTranslations } from 'next-intl'
 
 const DEFAULT_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ef4444', '#06b6d4', '#f97316', '#ec4899']
 
@@ -48,6 +49,7 @@ function describeArc(cx: number, cy: number, r: number, startAngle: number, endA
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export default function PieChart({ labels, datasets, height = 300, color = 'blue' }: ChartProps) {
+  const t = useTranslations('workspace')
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
 
   const dataset = datasets[0]
@@ -71,7 +73,7 @@ export default function PieChart({ labels, datasets, height = 300, color = 'blue
         endAngle: currentAngle + sliceAngle,
         percentage,
         value,
-        label: labels[i] || `Item ${i + 1}`,
+        label: labels[i] || t('charts.itemFallback', { index: i + 1 }),
         color: dataset.colors?.[i] || DEFAULT_COLORS[i % DEFAULT_COLORS.length],
         index: i,
       })
@@ -80,7 +82,7 @@ export default function PieChart({ labels, datasets, height = 300, color = 'blue
     })
 
     return result
-  }, [dataset, labels])
+  }, [dataset, labels, t])
 
   if (!labels.length || !datasets.length || segments.length === 0) {
     return (
@@ -88,7 +90,7 @@ export default function PieChart({ labels, datasets, height = 300, color = 'blue
         style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
         className="text-sm text-pp-fg-muted"
       >
-        No data available
+        {t('blocks.noData')}
       </div>
     )
   }

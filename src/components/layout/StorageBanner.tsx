@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { X, HardDrive, ArrowRight, AlertTriangle } from 'lucide-react'
 
 interface StorageBannerProps {
@@ -14,6 +15,7 @@ interface StorageQuota {
 }
 
 export function StorageBanner({ companySlug }: StorageBannerProps) {
+  const t = useTranslations('layout')
   const [quota, setQuota] = useState<StorageQuota | null>(null)
   const [dismissed, setDismissed] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -54,20 +56,20 @@ export function StorageBanner({ companySlug }: StorageBannerProps) {
   }
 
   const maxPercent = Math.max(quota.dbPercent, quota.filePercent)
-  const storageType = quota.dbPercent >= quota.filePercent ? 'Database' : 'File'
+  const storageType = quota.dbPercent >= quota.filePercent ? t('storageBanner.database') : t('storageBanner.file')
 
   const bannerConfig = {
     warning: {
       bg: 'bg-blue-600',
-      message: `${storageType} storage at ${Math.round(maxPercent)}% — consider upgrading soon.`,
+      message: t('storageBanner.warning', { storageType, percent: Math.round(maxPercent) }),
     },
     critical: {
       bg: 'bg-orange-500',
-      message: `${storageType} storage at ${Math.round(maxPercent)}% — almost full. Upgrade to avoid disruptions.`,
+      message: t('storageBanner.critical', { storageType, percent: Math.round(maxPercent) }),
     },
     blocked: {
       bg: 'bg-red-600',
-      message: `${storageType} storage limit reached — new records are blocked. Upgrade now to continue.`,
+      message: t('storageBanner.blocked', { storageType }),
     },
   }
 
@@ -90,13 +92,13 @@ export function StorageBanner({ companySlug }: StorageBannerProps) {
             href={`${process.env.NEXT_PUBLIC_APP_DOMAIN ? `https://${process.env.NEXT_PUBLIC_APP_DOMAIN}` : ''}/account/plans`}
             className="inline-flex items-center gap-1 px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white text-sm font-medium rounded transition-colors"
           >
-            Upgrade Plan
-            <ArrowRight className="w-4 h-4" />
+            {t('storageBanner.upgradePlan')}
+            <ArrowRight className="w-4 h-4 rtl:-scale-x-100" />
           </a>
           <button
             onClick={handleDismiss}
             className="p-1 hover:bg-white/20 rounded transition-colors"
-            aria-label="Dismiss"
+            aria-label={t('banner.dismiss')}
           >
             <X className="w-4 h-4" />
           </button>

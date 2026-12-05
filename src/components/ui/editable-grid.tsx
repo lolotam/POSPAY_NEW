@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useCallback, useEffect, KeyboardEvent } from 'react'
+import { useTranslations } from 'next-intl'
 import { Plus, Trash2, ChevronDown, ChevronRight, Save, RotateCcw, Check } from 'lucide-react'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { cn } from '@/lib/utils'
@@ -117,6 +118,7 @@ function EditableCell<T extends Record<string, unknown>>({
   onEndEdit,
   inputRef,
 }: EditableCellProps<T>) {
+  const t = useTranslations('ui')
   const [localValue, setLocalValue] = useState(value)
   // For link columns, initialize displayValue from the current cell value (e.g. serviceName, itemName)
   // so that existing rows loaded from the API show their display text instead of the placeholder.
@@ -222,7 +224,7 @@ function EditableCell<T extends Record<string, unknown>>({
           disabled && 'opacity-50 cursor-not-allowed'
         )}
       >
-        <option value="">{column.placeholder || 'Select...'}</option>
+        <option value="">{column.placeholder || t('select.selectPlaceholder')}</option>
         {column.options.map((opt) => (
           <option key={opt.value} value={opt.value}>{opt.label}</option>
         ))}
@@ -353,8 +355,8 @@ export function EditableGrid<T extends Record<string, unknown>>({
   showRowNumbers = true,
   showDeleteButton = true,
   showAddButton = true,
-  addButtonLabel = 'Add Row',
-  emptyMessage = 'No items. Click "Add Row" to add one.',
+  addButtonLabel,
+  emptyMessage,
   disabled = false,
   loading = false,
   footerTotals,
@@ -366,8 +368,11 @@ export function EditableGrid<T extends Record<string, unknown>>({
   onSaveChanges,
   dirtyRowIds: externalDirtyRowIds,
   onDirtyChange,
-  businessType,
+  businessType: _businessType,
 }: EditableGridProps<T>) {
+  const t = useTranslations('ui')
+  const resolvedAddButtonLabel = addButtonLabel ?? t('grid.addRow')
+  const resolvedEmptyMessage = emptyMessage ?? t('grid.emptyMessage')
   const [editingCell, setEditingCell] = useState<{ row: number; col: number } | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   const [newRowIds, setNewRowIds] = useState<Set<string>>(new Set())
@@ -678,7 +683,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                   colSpan={visibleColumns.length + (showRowNumbers ? 1 : 0) + (showDeleteButton ? 1 : 0)}
                   className="px-4 py-8 text-center text-pp-fg-muted"
                 >
-                  {emptyMessage}
+                  {resolvedEmptyMessage}
                 </td>
               </tr>
             ) : groupedData ? (
@@ -706,7 +711,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                             )}
                             {groupHeader ? groupHeader(groupValue, rows.map(r => r.row)) : groupValue}
                             <span className="text-xs text-pp-fg-muted">
-                              ({rows.length} items)
+                              ({t('grid.groupItemCount', { count: rows.length, countText: String(rows.length) })})
                             </span>
                           </Button>
                         </td>
@@ -757,8 +762,8 @@ export function EditableGrid<T extends Record<string, unknown>>({
                               size="icon"
                               onClick={() => handleDeleteRow(originalIndex)}
                               disabled={disabled || loading}
-                              aria-label="Delete row"
-                              title="Delete row"
+                              aria-label={t('grid.deleteRow')}
+                              title={t('grid.deleteRow')}
                               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
                             >
                               <Trash2 size={14} aria-hidden="true" />
@@ -827,8 +832,8 @@ export function EditableGrid<T extends Record<string, unknown>>({
                           size="icon"
                           onClick={() => handleDeleteRow(rowIndex)}
                           disabled={disabled || loading}
-                          aria-label="Delete row"
-                          title="Delete row"
+                          aria-label={t('grid.deleteRow')}
+                          title={t('grid.deleteRow')}
                           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
                         >
                           <Trash2 size={14} aria-hidden="true" />
@@ -887,7 +892,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                 className="min-h-[44px] xl:min-h-0 px-3 text-sm text-pp-accent hover:bg-pp-accent-soft hover:text-pp-accent"
               >
                 <Plus size={16} aria-hidden="true" />
-                {addButtonLabel}
+                {resolvedAddButtonLabel}
               </Button>
             )}
           </div>
@@ -896,9 +901,13 @@ export function EditableGrid<T extends Record<string, unknown>>({
           {manualSave && hasDirtyRows && (
             <div className="flex items-center gap-2">
               <span className="text-xs text-pp-warning">
-                {dirtyRowIds.size > 0 && `${dirtyRowIds.size} unsaved ${dirtyRowIds.size === 1 ? 'change' : 'changes'}`}
+                {dirtyRowIds.size > 0 && t('grid.unsavedChanges', { count: dirtyRowIds.size, countText: String(dirtyRowIds.size) })}
                 {dirtyRowIds.size > 0 && pendingDeletions.size > 0 && ', '}
-                {pendingDeletions.size > 0 && <span className="text-pp-danger">{pendingDeletions.size} pending {pendingDeletions.size === 1 ? 'deletion' : 'deletions'}</span>}
+                {pendingDeletions.size > 0 && (
+                  <span className="text-pp-danger">
+                    {t('grid.pendingDeletions', { count: pendingDeletions.size, countText: String(pendingDeletions.size) })}
+                  </span>
+                )}
               </span>
               <Button
                 type="button"
@@ -908,7 +917,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                 className="min-h-[44px] xl:min-h-0 px-3 text-sm text-pp-fg-soft hover:bg-pp-surface-3 hover:text-pp-fg"
               >
                 <RotateCcw size={14} aria-hidden="true" />
-                Discard
+                {t('grid.discard')}
               </Button>
               <Button
                 type="button"
@@ -918,7 +927,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                 className="min-h-[44px] xl:min-h-0 px-3 text-sm"
               >
                 <Save size={14} aria-hidden="true" />
-                Save Changes
+                {t('grid.saveChanges')}
               </Button>
             </div>
           )}

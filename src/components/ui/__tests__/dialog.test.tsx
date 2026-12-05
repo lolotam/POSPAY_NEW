@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
@@ -127,7 +128,7 @@ describe('dialog module exports, aliases, and layout helpers', () => {
   })
 
   it('renders DialogContent and DialogFooter with expected classes and custom className', () => {
-    render(
+    renderWithIntl(
       <>
         <DialogContent className="custom-content">
           <span>Body text</span>
@@ -154,7 +155,7 @@ describe('dialog module exports, aliases, and layout helpers', () => {
 
 describe('base Dialog on ui-sdk Dialog', () => {
   it('resolves two titled dialogs independently with unique title/description IDs and dialog role', () => {
-    render(
+    renderWithIntl(
       <>
         <Dialog
           isOpen
@@ -193,7 +194,7 @@ describe('base Dialog on ui-sdk Dialog', () => {
   })
 
   it('shows description only when truthy and no children, hides header when title/X omitted, and keeps Tailwind surface', () => {
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <Dialog
         isOpen
         onClose={jest.fn()}
@@ -248,7 +249,7 @@ describe('base Dialog on ui-sdk Dialog', () => {
     const onClose = jest.fn()
     const onUnmount = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <Dialog isOpen onClose={onClose} title="Dismissal">
         <StatefulChild onUnmount={onUnmount} />
       </Dialog>,
@@ -332,7 +333,7 @@ describe('base Dialog on ui-sdk Dialog', () => {
       )
     }
 
-    render(<BaseHarness />)
+    renderWithIntl(<BaseHarness />)
     const opener = screen.getByRole('button', { name: 'Open Base' })
     await user.click(opener)
 
@@ -390,7 +391,7 @@ describe('ConfirmDialog, ConfirmModal, and DeleteDialog', () => {
       )
     }
 
-    render(<ConfirmHarness />)
+    renderWithIntl(<ConfirmHarness />)
     const opener = screen.getByRole('button', { name: 'Trigger Confirm' })
     await user.click(opener)
 
@@ -439,7 +440,7 @@ describe('ConfirmDialog, ConfirmModal, and DeleteDialog', () => {
       { processing: true, loading: true },
     ]
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <AliasConfirmModal
         isOpen
         onClose={onClose}
@@ -488,7 +489,7 @@ describe('ConfirmDialog, ConfirmModal, and DeleteDialog', () => {
     const onConfirm = jest.fn()
     const onClose = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <DeleteDialog isOpen onClose={onClose} onConfirm={onConfirm} />,
     )
 
@@ -525,7 +526,7 @@ describe('AlertDialog and AlertModal', () => {
     const user = userEvent.setup()
     const onClose = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <AliasAlertModal
         isOpen
         onClose={onClose}
@@ -603,7 +604,7 @@ describe('FormDialog', () => {
       capturedTarget = e.target
     })
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <FormDialog
         isOpen
         onClose={onClose}
@@ -742,7 +743,7 @@ describe('ConfirmDialog stacked as a sibling over Modal', () => {
       )
     }
 
-    const { rerender } = render(<ModalWithSiblingConfirm busyConfirm={false} />)
+    const { rerender } = renderWithIntl(<ModalWithSiblingConfirm busyConfirm={false} />)
     const modalOpener = screen.getByRole('button', { name: 'Open Transfer Modal' })
     await user.click(modalOpener)
 
