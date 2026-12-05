@@ -31,19 +31,28 @@ export function PrintPreview({
   const [loading, setLoading] = useState(true)
   const contentRef = useRef<HTMLDivElement>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Remember updatedAt from the dialog's load so concurrent edits since open are caught
+  const updatedAtRef = useRef<string | null>(null)
+  // Keep one PUT in flight at a time so queued edits always carry the latest returned token
+  const inFlightRef = useRef(false)
+  const queuedSettingsRef = useRef<PrintSettings | null>(null)
 
-  const loadSettings = useCallback(async () => {
+  const loadSettings = useCallback(async (): Promise<boolean> => {
     setLoading(true)
     try {
       const res = await fetch('/api/print-settings')
       if (res.ok) {
+        updatedAtRef.current = res.headers?.get('X-Settings-Updated-At') || null
         const allSettings = await res.json()
         if (allSettings[documentType]) {
           setSettings(allSettings[documentType])
         }
+        return true
       }
+      return false
     } catch (error) {
       console.error('Failed to load print settings:', error)
+      return false
     } finally {
       setLoading(false)
     }
@@ -54,7 +63,11 @@ export function PrintPreview({
       loadSettings()
     }
     return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = null
+      }
+      queuedSettingsRef.current = null
     }
   }, [isOpen, loadSettings])
 
@@ -71,28 +84,66 @@ export function PrintPreview({
   // Debounced save (500ms)
   function debouncedSave(newSettings: PrintSettings) {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-    saveTimerRef.current = setTimeout(() => saveSettings(newSettings), 500)
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null
+      void saveSettings(newSettings)
+    }, 500)
   }
 
   async function saveSettings(newSettings: PrintSettings) {
-    try {
-      const res = await fetch('/api/print-settings')
-      const allSettings = res.ok ? await res.json() : DEFAULT_PRINT_SETTINGS
+    if (inFlightRef.current) {
+      queuedSettingsRef.current = newSettings
+      return
+    }
 
-      const saveRes = await fetch('/api/print-settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...allSettings,
-          [documentType]: newSettings
+    inFlightRef.current = true
+    queuedSettingsRef.current = newSettings
+    try {
+      while (queuedSettingsRef.current) {
+        const nextSettings = queuedSettingsRef.current
+        queuedSettingsRef.current = null
+
+        const payload: Record<string, unknown> = {
+          [documentType]: nextSettings,
+        }
+        if (updatedAtRef.current) {
+          payload.expectedUpdatedAt = updatedAtRef.current
+        }
+
+        const saveRes = await fetch('/api/print-settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
         })
-      })
-      if (!saveRes.ok) {
-        toast.error('Failed to save print settings')
+        if (saveRes.status === 409) {
+          // Drop queued edits so stale local changes never overwrite after reload
+          queuedSettingsRef.current = null
+          if (saveTimerRef.current) {
+            clearTimeout(saveTimerRef.current)
+            saveTimerRef.current = null
+          }
+          const data = await saveRes.json().catch(() => ({}))
+          toast.error(data.error || 'Print settings were changed by someone else. Reload to see the latest settings.')
+          const reloaded = await loadSettings()
+          if (!reloaded) {
+            toast.error('Could not reload print settings')
+          }
+          return
+        }
+        if (saveRes.ok) {
+          const nextUpdatedAt = saveRes.headers?.get('X-Settings-Updated-At') || null
+          if (nextUpdatedAt) {
+            updatedAtRef.current = nextUpdatedAt
+          }
+        } else {
+          toast.error('Failed to save print settings')
+        }
       }
     } catch (error) {
       console.error('Failed to save print settings:', error)
       toast.error('Failed to save print settings')
+    } finally {
+      inFlightRef.current = false
     }
   }
 

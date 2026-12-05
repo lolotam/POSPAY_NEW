@@ -3,6 +3,7 @@ import {
   emailSchema, passwordSchema, userRoleSchema, businessTypeSchema,
   optimisticLockSchema,
 } from './common'
+import { MAX_COPIES, MAX_MARGIN, PAPER_SIZES, type PaperSize } from '@/lib/print/types'
 
 // PUT /api/users/[id]
 export const updateUserSchema = z.object({
@@ -31,16 +32,30 @@ export const updateTenantSchema = z.object({
 })
 
 // PUT /api/print-settings
+const paperSizeValues = Object.keys(PAPER_SIZES) as [PaperSize, ...PaperSize[]]
+
 const marginsSchema = z.object({
-  top: z.coerce.number().min(0).max(50),
-  right: z.coerce.number().min(0).max(50),
-  bottom: z.coerce.number().min(0).max(50),
-  left: z.coerce.number().min(0).max(50),
+  top: z.coerce.number().min(0).max(MAX_MARGIN).optional(),
+  right: z.coerce.number().min(0).max(MAX_MARGIN).optional(),
+  bottom: z.coerce.number().min(0).max(MAX_MARGIN).optional(),
+  left: z.coerce.number().min(0).max(MAX_MARGIN).optional(),
+})
+
+const watermarkSchema = z.object({
+  text: z.string().max(100),
+  opacity: z.coerce.number().min(0).max(1),
+  rotation: z.coerce.number().min(-360).max(360),
 })
 
 const printDocSettingsSchema = z.object({
-  copies: z.coerce.number().int().min(1).max(5).optional(),
+  paperSize: z.enum(paperSizeValues).optional(),
+  orientation: z.enum(['portrait', 'landscape']).optional(),
+  copies: z.coerce.number().int().min(1).max(MAX_COPIES).optional(),
   margins: marginsSchema.optional(),
+  showHeader: z.boolean().optional(),
+  showFooter: z.boolean().optional(),
+  showLogo: z.boolean().optional(),
+  watermark: watermarkSchema.nullable().optional(),
 }).optional()
 
 export const updatePrintSettingsSchema = z.object({
@@ -51,6 +66,8 @@ export const updatePrintSettingsSchema = z.object({
   purchase_order: printDocSettingsSchema,
   purchase_invoice: printDocSettingsSchema,
   stock_transfer: printDocSettingsSchema,
+  sales_order: printDocSettingsSchema,
+  expectedUpdatedAt: z.union([z.string().datetime(), z.literal('none')]).optional(),
 })
 
 // PUT /api/sms-settings

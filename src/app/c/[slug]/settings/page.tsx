@@ -71,6 +71,7 @@ export default function SettingsPage() {
   const [loadingPrintSettings, setLoadingPrintSettings] = useState(true)
   const [savingPrintSettings, setSavingPrintSettings] = useState(false)
   const [expandedDoc, setExpandedDoc] = useState<DocumentType | null>(null)
+  const printUpdatedAtRef = useRef<string | null>(null)
 
 
 
@@ -89,49 +90,79 @@ export default function SettingsPage() {
     fetchTenantSettings()
   }, [])
 
-  useEffect(() => {
-    loadPrintSettings()
-  }, [])
-
-  async function loadPrintSettings() {
+  const loadPrintSettings = useCallback(async (): Promise<boolean> => {
     setLoadingPrintSettings(true)
     try {
       const res = await fetch('/api/print-settings')
       if (res.ok) {
+        printUpdatedAtRef.current = res.headers?.get('X-Settings-Updated-At') || null
         const data = await res.json()
         setPrintSettings(data)
+        return true
       }
+      return false
     } catch (err) {
       console.error('Failed to load print settings:', err)
+      return false
     } finally {
       setLoadingPrintSettings(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    loadPrintSettings()
+  }, [loadPrintSettings])
 
   const pendingSettingsRef = useRef<DocumentPrintSettings | null>(null)
+  const printSaveInFlightRef = useRef(false)
 
   const savePrintSettingsToServer = useCallback(async () => {
-    const settings = pendingSettingsRef.current
-    if (!settings) return
+    if (printSaveInFlightRef.current || !pendingSettingsRef.current) return
 
+    printSaveInFlightRef.current = true
     setSavingPrintSettings(true)
     try {
-      const res = await fetch('/api/print-settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings),
-      })
-      if (res.ok) {
-        toast.success('Print settings saved')
-      } else {
-        toast.error('Failed to save print settings')
+      while (pendingSettingsRef.current) {
+        const settings = pendingSettingsRef.current
+        pendingSettingsRef.current = null
+
+        const payload: Record<string, unknown> = { ...settings }
+        if (printUpdatedAtRef.current) {
+          payload.expectedUpdatedAt = printUpdatedAtRef.current
+        }
+        const res = await fetch('/api/print-settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        if (res.status === 409) {
+          pendingSettingsRef.current = null
+          const data = await res.json().catch(() => ({}))
+          toast.error(data.error || 'Print settings were changed by someone else. Reload to see the latest settings.')
+          const reloaded = await loadPrintSettings()
+          if (!reloaded) {
+            toast.error('Could not reload print settings')
+          }
+          return
+        } else if (res.ok) {
+          const nextUpdatedAt = res.headers?.get('X-Settings-Updated-At') || null
+          if (nextUpdatedAt) {
+            printUpdatedAtRef.current = nextUpdatedAt
+          }
+          if (!pendingSettingsRef.current) {
+            toast.success('Print settings saved')
+          }
+        } else {
+          toast.error('Failed to save print settings')
+        }
       }
     } catch {
       toast.error('Error saving print settings')
     } finally {
+      printSaveInFlightRef.current = false
       setSavingPrintSettings(false)
     }
-  }, [])
+  }, [loadPrintSettings])
 
   const debouncedSave = useDebounce(savePrintSettingsToServer, 800)
 
