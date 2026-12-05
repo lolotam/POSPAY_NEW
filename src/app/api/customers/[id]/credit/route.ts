@@ -96,7 +96,7 @@ export async function POST(
     const { id: customerId } = paramsParsed.data
     const parsed = await validateBody(request, customerCreditSchema)
     if (!parsed.success) return parsed.response
-    const { amount, type, notes, referenceType, referenceId } = parsed.data
+    const { amount, type, notes } = parsed.data
 
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
@@ -130,7 +130,7 @@ export async function POST(
 
         // Calculate new balance based on type (using locked row's balance)
         let newBalanceStr: string
-        if (type === 'add' || type === 'refund' || type === 'overpayment') {
+        if (type === 'add' || type === 'refund') {
           newBalanceStr = addMoney(currentBalanceStr, absAmountStr, currency)
         } else if (type === 'use') {
           if (compareMoney(absAmountStr, currentBalanceStr, currency) > 0) {
@@ -150,15 +150,15 @@ export async function POST(
           })
           .where(eq(customers.id, customerId))
 
-        // Create credit transaction record
+        // Create credit transaction record (manual adjustments cannot forge sale/overpayment references)
         const [transaction] = await tx.insert(customerCreditTransactions).values({
           tenantId: session!.user.tenantId,
           customerId,
           type,
           amount: toDbAmount(absAmountStr, currency, { integerDigits: 11 }),
           balanceAfter: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
-          referenceType,
-          referenceId: referenceId || null,
+          referenceType: 'manual',
+          referenceId: null,
           notes: notes || null,
           createdBy: session!.user.id,
         }).returning()
@@ -168,7 +168,7 @@ export async function POST(
           await postCustomerCreditToGL(tx, session!.user.tenantId, {
             transactionId: transaction.id,
             customerId,
-            type: type as 'add' | 'refund' | 'overpayment' | 'use' | 'adjustment',
+            type: type as 'add' | 'refund' | 'use' | 'adjustment',
             amount: Number(transactionAmountStr),
             notes: notes || undefined,
           })

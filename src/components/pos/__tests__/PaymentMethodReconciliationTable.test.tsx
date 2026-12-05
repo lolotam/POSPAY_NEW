@@ -1,0 +1,112 @@
+import { render, screen, within } from '@testing-library/react'
+import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
+import {
+  PaymentMethodReconciliationTable,
+  type PaymentMethodBreakdown,
+} from '@/components/pos/PaymentMethodReconciliationTable'
+
+const KWD_COMPANY: CompanyContext = {
+  tenantId: 'tenant-1',
+  tenantSlug: 'test-shop',
+  tenantName: 'Test Shop',
+  businessType: 'retail',
+  role: 'owner',
+  isOwner: true,
+  currency: 'KWD',
+  dateFormat: 'DD/MM/YYYY',
+  timeFormat: '12h',
+}
+
+function renderTable(
+  breakdown: PaymentMethodBreakdown,
+  actualAmounts: Record<string, number>,
+) {
+  return render(
+    <CompanyContextProvider value={KWD_COMPANY}>
+      <PaymentMethodReconciliationTable
+        breakdown={breakdown}
+        actualAmounts={actualAmounts}
+        readOnly
+      />
+    </CompanyContextProvider>,
+  )
+}
+
+describe('PaymentMethodReconciliationTable', () => {
+  it('renders rows and computes total variance only for openingBalances methods when non-empty', () => {
+    const breakdown: PaymentMethodBreakdown = {
+      openingBalances: { cash: 10, card: 0 },
+      salesByMethod: {
+        cash: { sales: 5, returns: 0, netSales: 5, transactionCount: 1 },
+        card: { sales: 6.125, returns: 0, netSales: 6.125, transactionCount: 1 },
+        bank_transfer: { sales: 25, returns: 0, netSales: 25, transactionCount: 1 },
+        credit: { sales: 0, returns: 0, netSales: 0, transactionCount: 0 },
+        gift_card: { sales: 0, returns: 0, netSales: 0, transactionCount: 0 },
+      },
+      expectedAmounts: {
+        cash: 15,
+        card: 6.125,
+        bank_transfer: 25,
+        credit: 0,
+        gift_card: 0,
+      },
+      varianceByMethod: { cash: 0, card: 0, bank_transfer: 0, credit: 0, gift_card: 0 },
+      totalVariance: 0,
+    }
+
+    renderTable(breakdown, { cash: 15, card: 6.125, bank_transfer: 0 })
+
+    const tbody = screen.getAllByRole('rowgroup')[1]
+    const bodyRows = within(tbody).getAllByRole('row')
+    expect(bodyRows).toHaveLength(2)
+    expect(within(tbody).getByText('Cash')).toBeInTheDocument()
+    expect(within(tbody).getByText('Card')).toBeInTheDocument()
+    expect(within(tbody).queryByText('Bank Transfer')).not.toBeInTheDocument()
+    expect(within(tbody).queryByText('Store Credit')).not.toBeInTheDocument()
+
+    // Variance is 0.000 (bank_transfer's 25 is NOT counted in total variance)
+    const tfoot = screen.getAllByRole('rowgroup')[2]
+    expect(within(tfoot).getByText('0.000')).toBeInTheDocument()
+  })
+
+  it('falls back to cash alone with opening 0 when openingBalances is empty', () => {
+    const breakdown: PaymentMethodBreakdown = {
+      openingBalances: {},
+      salesByMethod: {
+        cash: { sales: 0, returns: 0, netSales: 0, transactionCount: 0 },
+        card: { sales: 6.125, returns: 0, netSales: 6.125, transactionCount: 1 },
+        bank_transfer: { sales: 25, returns: 0, netSales: 25, transactionCount: 1 },
+        credit: { sales: 7, returns: 0, netSales: 7, transactionCount: 1 },
+        gift_card: { sales: 0, returns: 0, netSales: 0, transactionCount: 0 },
+      },
+      expectedAmounts: {
+        cash: 0,
+        card: 6.125,
+        bank_transfer: 25,
+        credit: 0,
+        gift_card: 0,
+      },
+      varianceByMethod: { cash: 0, card: 0, bank_transfer: 0, credit: 0, gift_card: 0 },
+      totalVariance: 0,
+    }
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <PaymentMethodReconciliationTable
+          breakdown={breakdown}
+          actualAmounts={{}}
+          readOnly={false}
+        />
+      </CompanyContextProvider>,
+    )
+
+    const tbody = screen.getAllByRole('rowgroup')[1]
+    const bodyRows = within(tbody).getAllByRole('row')
+    expect(bodyRows).toHaveLength(1)
+    expect(within(tbody).getByText('Cash')).toBeInTheDocument()
+    expect(within(tbody).getByRole('spinbutton')).toBeInTheDocument()
+    expect(within(tbody).queryByText('Card')).not.toBeInTheDocument()
+    expect(within(tbody).queryByText('Bank Transfer')).not.toBeInTheDocument()
+    expect(within(tbody).queryByText('Store Credit')).not.toBeInTheDocument()
+  })
+})

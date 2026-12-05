@@ -4,7 +4,328 @@
  */
 
 import type { PaymentMethod } from '@/lib/db/schema'
-import { displayMoney } from '@/lib/utils/money-values'
+import {
+  absMoney,
+  addMoney,
+  compareMoney,
+  isZeroMoney,
+  roundMoney,
+  subMoney,
+  sumMoney,
+} from '@/lib/money'
+import { displayMoney, toAmountText } from '@/lib/utils/money-values'
+
+export interface ShiftPaymentRowInput {
+  method: string
+  amount: string
+  voidedAt?: Date | string | null
+}
+
+export interface ShiftRefundRowInput {
+  method: string
+  amount: string
+}
+
+export interface ShiftSaleInput {
+  status: string
+  isReturn: boolean
+  total: string
+  paidAmount: string
+  paymentMethod: string | null
+  payments: readonly ShiftPaymentRowInput[]
+  refunds?: readonly ShiftRefundRowInput[]
+  creditedOverpayment?: string | null
+}
+
+export interface ComputeShiftKeptInput {
+  sales: readonly ShiftSaleInput[]
+  currency: string
+}
+
+export interface ShiftMethodTotals {
+  sales: string
+  returns: string
+  netSales: string
+  transactionCount: number
+}
+
+export interface ShiftKeptResult {
+  keptByMethod: Record<string, string>
+  methodTotals: Record<string, ShiftMethodTotals>
+  totalSales: string
+  totalReturns: string
+  netSales: string
+  transactionCount: number
+}
+
+const ALL_SHIFT_PAYMENT_METHODS: readonly PaymentMethod[] = [
+  'cash',
+  'card',
+  'bank_transfer',
+  'credit',
+  'gift_card',
+]
+
+/**
+ * Compute the money actually kept in the drawer per payment method for a POS shift,
+ * along with shift-level sales/returns/net totals and non-void transaction count.
+ *
+ * All arithmetic uses exact decimal strings via `@/lib/money` at the tenant currency's decimals.
+ */
+export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKeptResult {
+  const { sales, currency } = input
+  const zero = roundMoney('0', currency)
+
+  const keptByMethod: Record<string, string> = {}
+  const methodTotals: Record<string, ShiftMethodTotals> = {}
+
+  const ensureMethod = (method: string) => {
+    if (!(method in keptByMethod)) {
+      keptByMethod[method] = zero
+    }
+    if (!(method in methodTotals)) {
+      methodTotals[method] = {
+        sales: zero,
+        returns: zero,
+        netSales: zero,
+        transactionCount: 0,
+      }
+    }
+  }
+
+  for (const method of ALL_SHIFT_PAYMENT_METHODS) {
+    ensureMethod(method)
+  }
+
+  let totalSales = zero
+  let totalReturns = zero
+  let transactionCount = 0
+
+  for (const sale of sales) {
+    if (sale.status === 'void') {
+      continue
+    }
+
+    transactionCount += 1
+
+    if (sale.isReturn) {
+      totalReturns = addMoney(totalReturns, absMoney(sale.total, currency), currency)
+    } else {
+      totalSales = addMoney(totalSales, roundMoney(sale.total, currency), currency)
+    }
+
+    const saleKeptByMethod: Record<string, string> = {}
+    const addSaleKept = (method: string, amount: string) => {
+      // Store credit is not money in the drawer
+      if (method === 'credit') return
+      ensureMethod(method)
+      saleKeptByMethod[method] = addMoney(saleKeptByMethod[method] ?? zero, amount, currency)
+    }
+
+    const activePayments = sale.payments.filter((p) => !p.voidedAt)
+
+    if (sale.isReturn) {
+      if (activePayments.length > 0) {
+        for (const payment of activePayments) {
+          addSaleKept(payment.method, roundMoney(payment.amount, currency))
+        }
+      } else if (sale.refunds && sale.refunds.length > 0) {
+        for (const refund of sale.refunds) {
+          if (refund.method && refund.method !== 'credit') {
+            addSaleKept(refund.method, subMoney(zero, absMoney(refund.amount, currency), currency))
+          }
+        }
+      }
+    } else if (sale.payments.length > 0) {
+      for (const payment of activePayments) {
+        addSaleKept(payment.method, roundMoney(payment.amount, currency))
+      }
+
+      const totalPaymentRows = sumMoney(
+        activePayments.map((p) => roundMoney(p.amount, currency)),
+        currency
+      )
+      const creditedOverpayment = sale.creditedOverpayment
+        ? roundMoney(sale.creditedOverpayment, currency)
+        : zero
+      const rawChange = subMoney(
+        subMoney(totalPaymentRows, roundMoney(sale.total, currency), currency),
+        creditedOverpayment,
+        currency
+      )
+      if (compareMoney(rawChange, zero, currency) > 0) {
+        addSaleKept('cash', subMoney(zero, rawChange, currency))
+      }
+    } else if (sale.paymentMethod && sale.paymentMethod !== 'credit') {
+      addSaleKept(sale.paymentMethod, roundMoney(sale.paidAmount, currency))
+    }
+
+    for (const [method, amount] of Object.entries(saleKeptByMethod)) {
+      keptByMethod[method] = addMoney(keptByMethod[method], amount, currency)
+
+      const cmp = compareMoney(amount, zero, currency)
+      if (cmp > 0) {
+        methodTotals[method].sales = addMoney(methodTotals[method].sales, amount, currency)
+      } else if (cmp < 0) {
+        methodTotals[method].returns = addMoney(
+          methodTotals[method].returns,
+          absMoney(amount, currency),
+          currency
+        )
+      }
+      methodTotals[method].netSales = addMoney(methodTotals[method].netSales, amount, currency)
+      if (!isZeroMoney(amount, currency)) {
+        methodTotals[method].transactionCount += 1
+      }
+    }
+  }
+
+  return {
+    keptByMethod,
+    methodTotals,
+    totalSales,
+    totalReturns,
+    netSales: subMoney(totalSales, totalReturns, currency),
+    transactionCount,
+  }
+}
+
+/**
+ * Group credited overpayment rows by sale ID and sum each sale's overpayment
+ * using exact decimal arithmetic. Only rows whose customerId matches the sale's
+ * customerId (when the sale has a customer) are counted.
+ */
+export function sumCreditedOverpaymentsBySaleId(
+  rows: ReadonlyArray<{ referenceId: string | null; customerId: string | null; amount: string | number }>,
+  currency: string,
+  saleCustomerById: ReadonlyMap<string, string | null>,
+): Map<string, string> {
+  const grouped = new Map<string, string[]>()
+  for (const row of rows) {
+    if (!row.referenceId) continue
+    const saleCustomerId = saleCustomerById.get(row.referenceId)
+    if (!saleCustomerId || row.customerId !== saleCustomerId) continue
+    const list = grouped.get(row.referenceId) ?? []
+    list.push(toAmountText(row.amount))
+    grouped.set(row.referenceId, list)
+  }
+
+  const result = new Map<string, string>()
+  for (const [saleId, amounts] of grouped) {
+    result.set(saleId, sumMoney(amounts, currency))
+  }
+  return result
+}
+
+/**
+ * Sum opening balances per payment method using exact decimal arithmetic so duplicate
+ * opening balance rows of the same method are summed and each method appears once.
+ */
+export function sumOpeningBalancesByMethod(
+  balances: ReadonlyArray<{ paymentMethod: string | null; openingAmount: string | number }>,
+  currency: string,
+): {
+  methods: PaymentMethod[]
+  textMap: Record<string, string>
+  numberMap: Record<PaymentMethod, number>
+} {
+  const methods: PaymentMethod[] = []
+  const textMap: Record<string, string> = {}
+
+  for (const balance of balances) {
+    const method = balance.paymentMethod as PaymentMethod
+    if (!method) continue
+    const openingText = roundMoney(toAmountText(balance.openingAmount), currency)
+    if (method in textMap) {
+      textMap[method] = addMoney(textMap[method], openingText, currency)
+    } else {
+      textMap[method] = openingText
+      methods.push(method)
+    }
+  }
+
+  const numberMap = {} as Record<PaymentMethod, number>
+  for (const method of methods) {
+    numberMap[method] = Number(textMap[method])
+  }
+
+  return { methods, textMap, numberMap }
+}
+
+/**
+ * Reconciled payment methods for a shift: the shift's opening-balance methods,
+ * or `['cash']` when no opening balances were recorded (a POS shift always has a cash drawer).
+ */
+export function resolveReconciledMethods(openingMethods: readonly string[]): string[] {
+  return openingMethods.length > 0 ? [...openingMethods] : ['cash']
+}
+
+/**
+ * Resolve opening balances for reconciliation: sums duplicate opening-balance rows per method,
+ * and falls back to `cash` with opening `0` when the shift has no opening balances.
+ */
+export function resolveShiftOpeningBalances(
+  balances: ReadonlyArray<{ paymentMethod: string | null; openingAmount: string | number }>,
+  currency: string,
+): {
+  methods: PaymentMethod[]
+  textMap: Record<string, string>
+  numberMap: Record<PaymentMethod, number>
+} {
+  const summed = sumOpeningBalancesByMethod(balances, currency)
+  if (summed.methods.length > 0) {
+    return summed
+  }
+
+  const zeroText = roundMoney('0', currency)
+  return {
+    methods: ['cash'],
+    textMap: { cash: zeroText },
+    numberMap: { cash: 0 } as Record<PaymentMethod, number>,
+  }
+}
+
+/**
+ * Group refund rows by saleId.
+ */
+export function groupRefundsBySaleId(
+  rows: ReadonlyArray<{ saleId: string; method: string; amount: string | number }>,
+): Map<string, ShiftRefundRowInput[]> {
+  const grouped = new Map<string, ShiftRefundRowInput[]>()
+  for (const row of rows) {
+    const list = grouped.get(row.saleId) ?? []
+    list.push({
+      method: row.method,
+      amount: toAmountText(row.amount),
+    })
+    grouped.set(row.saleId, list)
+  }
+  return grouped
+}
+
+/**
+ * Group payment rows by saleId.
+ */
+export function groupPaymentsBySaleId(
+  rows: ReadonlyArray<{
+    saleId: string
+    method: string
+    amount: string | number
+    voidedAt: Date | string | null
+  }>,
+): Map<string, ShiftPaymentRowInput[]> {
+  const grouped = new Map<string, ShiftPaymentRowInput[]>()
+  for (const row of rows) {
+    const list = grouped.get(row.saleId) ?? []
+    list.push({
+      method: row.method,
+      amount: toAmountText(row.amount),
+      voidedAt: row.voidedAt,
+    })
+    grouped.set(row.saleId, list)
+  }
+  return grouped
+}
 
 export interface PaymentMethodTotal {
   paymentMethod: PaymentMethod

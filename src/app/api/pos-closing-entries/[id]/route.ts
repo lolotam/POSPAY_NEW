@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
 import { posClosingEntries, posOpeningEntries, posClosingReconciliation } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { reverseGLEntries } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -54,7 +54,6 @@ export async function GET(
           },
           user: { columns: { id: true, fullName: true, email: true, role: true } },
           submittedByUser: { columns: { id: true, fullName: true, email: true, role: true } },
-          reconciliation: true,
         },
       })
 
@@ -62,16 +61,26 @@ export async function GET(
         return NextResponse.json({ error: 'Closing entry not found' }, { status: 404 })
       }
 
+      // Read reconciliation rows directly instead of through a JSON relation so wide
+      // numeric(16,3) amounts keep every fil without float truncation.
+      const reconciliationRows = await db
+        .select()
+        .from(posClosingReconciliation)
+        .where(and(
+          eq(posClosingReconciliation.tenantId, session.user.tenantId),
+          eq(posClosingReconciliation.closingEntryId, entry.id),
+        ))
+
       // Add variance calculations. The difference is exact: the counted cash and the
       // expected cash are compared at the currency's decimals, not as floats.
-      const reconciliationWithVariance = entry.reconciliation.map(rec => ({
+      const reconciliationWithVariance = reconciliationRows.map(rec => ({
         ...rec,
         difference: Number(subMoney(rec.actualAmount, rec.expectedAmount, currency)),
       }))
 
       const totalVariance = Number(
         sumMoney(
-          reconciliationWithVariance.map(rec => subMoney(rec.actualAmount, rec.expectedAmount, currency)),
+          reconciliationRows.map(rec => subMoney(rec.actualAmount, rec.expectedAmount, currency)),
           currency
         )
       )
@@ -193,7 +202,7 @@ export async function PUT(
 
     // Fetch updated entry after transaction
     const updated = await withTenant(result.tenantId, async (db) => {
-      return db.query.posClosingEntries.findFirst({
+      const entry = await db.query.posClosingEntries.findFirst({
         where: eq(posClosingEntries.id, id),
         with: {
           openingEntry: {
@@ -204,9 +213,17 @@ export async function PUT(
           posProfile: true,
           user: { columns: { id: true, fullName: true, email: true, role: true } },
           submittedByUser: { columns: { id: true, fullName: true, email: true, role: true } },
-          reconciliation: true,
         },
       })
+      if (!entry) return null
+      const reconciliation = await db
+        .select()
+        .from(posClosingReconciliation)
+        .where(and(
+          eq(posClosingReconciliation.tenantId, result.tenantId),
+          eq(posClosingReconciliation.closingEntryId, id),
+        ))
+      return { ...entry, reconciliation }
     })
 
     logAndBroadcast(result.tenantId, 'pos-closing', 'updated', id)
