@@ -91,3 +91,35 @@ describe('clearLocaleCookie', () => {
     expect(document.cookie).not.toContain('pp_locale=en')
   })
 })
+
+describe('LanguageMenuGroup', () => {
+  // ui-sdk positions an open menu with browser APIs jsdom lacks.
+  beforeAll(() => {
+    const perf = performance as unknown as { getEntriesByType?: () => unknown[] }
+    perf.getEntriesByType ??= () => []
+    const proto = Element.prototype as unknown as Record<string, unknown>
+    proto.getAnimations ??= () => []
+    proto.checkVisibility ??= () => true
+    const g = globalThis as unknown as Record<string, unknown>
+    g.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} }
+    const css = (g.CSS ??= {}) as Record<string, unknown>
+    css.supports ??= () => false
+  })
+
+  it('marks the current language as checked inside an open menu', async () => {
+    const { Menu, MenuContent, MenuTrigger } = await import('@ui-sdk/react/menu')
+    const { LanguageMenuGroup } = await import('../LanguageSwitch')
+    renderWithIntl(
+      <Menu defaultOpen>
+        <MenuTrigger>open</MenuTrigger>
+        <MenuContent>
+          <LanguageMenuGroup />
+        </MenuContent>
+      </Menu>,
+      { locale: 'ar' },
+    )
+    const arabic = await screen.findByRole('menuitemradio', { name: 'العربية' })
+    expect(arabic).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('menuitemradio', { name: 'English' })).toHaveAttribute('aria-checked', 'false')
+  })
+})

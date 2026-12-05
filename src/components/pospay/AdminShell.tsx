@@ -306,7 +306,7 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
   const drawerContent = (
     <div className="flex h-full flex-col bg-pp-surface">
       <div className="flex items-center gap-[8px] border-b border-pp-border px-[12px] py-[10px]">
-        <span className="truncate text-pp-md font-semibold text-pp-fg">Admin</span>
+        <span className="truncate text-pp-md font-semibold text-pp-fg">{tNav('admin')}</span>
         <DrawerClose
           aria-label={tNav('closeNavigation')}
           className="ms-auto flex size-[44px] shrink-0 items-center justify-center rounded-pp-md text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg"
@@ -344,7 +344,7 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
     <Drawer open={drawerOpen} onOpenChange={(open) => setDrawerOpen(open)} side="start">
       <DrawerBackdrop className="bg-[color:var(--pp-overlay)]" />
       <DrawerContent className="h-full max-h-none w-[300px] max-w-[85vw] gap-0 border-0 border-e border-pp-border bg-pp-surface p-0">
-        <DrawerTitle className="sr-only">Navigation</DrawerTitle>
+        <DrawerTitle className="sr-only">{tNav('adminNavigation')}</DrawerTitle>
         {drawerContent}
       </DrawerContent>
 

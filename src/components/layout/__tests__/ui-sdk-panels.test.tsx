@@ -1,5 +1,6 @@
 import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
 
 // jsdom has no Web Animations API and no performance entries; the ui-sdk
 // presence layer and the alert fetching code ask for them.
@@ -408,7 +409,7 @@ describe('GlobalSearch on ui-sdk Autocomplete', () => {
     unmount()
 
     const preventDefaultSpy = jest.spyOn(KeyboardEvent.prototype, 'preventDefault')
-    render(
+    renderWithIntl(
       <TenantShell
         tenantName="Acme Retail"
         userEmail="owner@acme.test"
@@ -425,7 +426,7 @@ describe('GlobalSearch on ui-sdk Autocomplete', () => {
     // focus immediately before the drawer settled, and preventDefault would fire twice.
     await user.click(screen.getByRole('button', { name: 'Open navigation' }))
     await waitFor(() => {
-      expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
     })
 
     preventDefaultSpy.mockClear()
@@ -433,7 +434,7 @@ describe('GlobalSearch on ui-sdk Autocomplete', () => {
     expect(preventDefaultSpy).toHaveBeenCalledTimes(1)
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
+      expect(screen.queryByRole('dialog', { name: 'Module navigation' })).toBeNull()
       expect(document.activeElement).toBe(shellInput)
     })
     preventDefaultSpy.mockRestore()

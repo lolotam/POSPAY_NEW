@@ -2,7 +2,7 @@
   "toggleSidebar": "إظهار القائمة الجانبية أو إخفاؤها",
   "openAppSwitcher": "فتح مبدّل التطبيقات",
   "search": "بحث",
-  "searchPlaceholder": "بحث...",
+  "searchPlaceholder": "بحث... (⌘K)",
   "staffChat": "محادثة الموظفين",
   "reportBug": "الإبلاغ عن مشكلة",
   "reportBugShortcut": "الإبلاغ عن مشكلة (Ctrl+Shift+B)",
@@ -30,6 +30,8 @@
   "breadcrumb": "مسار التنقل",
   "admin": "الإدارة",
   "adminNavigation": "قائمة الإدارة",
+  "clearSearch": "مسح البحث",
+  "theme": "تغيير المظهر",
   "labels": {
     "aiIntelligence": "الذكاء الاصطناعي",
     "accounting": "المحاسبة",

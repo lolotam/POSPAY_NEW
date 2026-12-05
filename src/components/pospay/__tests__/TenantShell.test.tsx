@@ -491,7 +491,7 @@ describe('TenantShell', () => {
 
       await user.click(screen.getByRole('button', { name: 'Open navigation' }))
       await waitFor(() => {
-        expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument()
+        expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
       })
 
       change(() =>
@@ -502,7 +502,7 @@ describe('TenantShell', () => {
         ),
       )
       await waitFor(() => {
-        expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
+        expect(screen.queryByRole('dialog', { name: 'Module navigation' })).toBeNull()
       })
     })
 

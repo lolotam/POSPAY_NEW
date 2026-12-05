@@ -31,6 +31,32 @@ function setLocaleCookie(value: string, maxAge: number, hostname: string): void 
   document.cookie = parts.join('; ')
 }
 
+/** Marks, for this tab, that the user picked the language themselves. */
+const CHOSEN_KEY = 'pp_locale_chosen'
+
+export function markLocaleChosen(): void {
+  try {
+    sessionStorage.setItem(CHOSEN_KEY, '1')
+  } catch {
+    // Without storage the choice still holds until the next sign-in.
+  }
+}
+
+/**
+ * On sign-in, keeps a language picked in this tab (on the sign-in page) and
+ * drops any other, so the account's saved language takes over.
+ */
+export function settleLocaleOnSignIn(): void {
+  let chosen = false
+  try {
+    chosen = sessionStorage.getItem(CHOSEN_KEY) === '1'
+    sessionStorage.removeItem(CHOSEN_KEY)
+  } catch {
+    chosen = false
+  }
+  if (!chosen) clearLocaleCookie()
+}
+
 export function readLocaleCookie(cookieString = document.cookie): string | null {
   const match = cookieString.split(/;\s*/).find((part) => part.startsWith(`${LOCALE_COOKIE}=`))
   return match ? match.slice(LOCALE_COOKIE.length + 1) : null

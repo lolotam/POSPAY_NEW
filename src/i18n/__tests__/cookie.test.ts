@@ -1,4 +1,4 @@
-import { clearLocaleCookie, readLocaleCookie, writeLocaleCookie } from '../cookie'
+import { clearLocaleCookie, markLocaleChosen, readLocaleCookie, writeLocaleCookie } from '../cookie'
 import { broadcastAuthEvent } from '@/lib/auth/events'
 
 /** Captures what the code assigns to document.cookie (jsdom drops foreign domains). */
@@ -42,11 +42,34 @@ describe('locale cookie', () => {
     expect(readLocaleCookie('theme=dark')).toBeNull()
   })
 
-  it('is cleared by every company sign-out, and kept by an account sign-out', () => {
+  it.each(['company', 'account'] as const)('is cleared by a %s sign-out', (scope) => {
     document.cookie = 'pp_locale=ar; path=/'
-    broadcastAuthEvent('logout', 'account')
+    broadcastAuthEvent('logout', scope)
+    expect(readLocaleCookie()).toBeNull()
+  })
+
+  it('drops a language left by the previous user on sign-in', () => {
+    sessionStorage.clear()
+    document.cookie = 'pp_locale=ar; path=/'
+    broadcastAuthEvent('login', 'company')
+    expect(readLocaleCookie()).toBeNull()
+  })
+
+  it('keeps a language picked on the sign-in page, once', () => {
+    document.cookie = 'pp_locale=ar; path=/'
+    markLocaleChosen()
+    broadcastAuthEvent('login', 'company')
     expect(readLocaleCookie()).toBe('ar')
-    broadcastAuthEvent('logout', 'company')
-    expect(readLocaleCookie()).not.toBe('ar')
+    expect(sessionStorage.getItem('pp_locale_chosen')).toBeNull()
+  })
+
+  it('still clears the cookie when local storage is blocked', () => {
+    document.cookie = 'pp_locale=en; path=/'
+    const spy = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+    expect(() => broadcastAuthEvent('logout', 'company')).not.toThrow()
+    spy.mockRestore()
+    expect(readLocaleCookie()).toBeNull()
   })
 })

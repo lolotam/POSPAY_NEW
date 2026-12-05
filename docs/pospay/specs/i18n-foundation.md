@@ -263,10 +263,11 @@ Where these differ from the sections above, these win.
 - **Default is English for now** (owner, 2026-12-05). `DEFAULT_LOCALE` is `'en'` until station 2.3
   has translated the sales and POS screens; then it turns to `'ar'` in one line (A1). Before that,
   untranslated English screens would render right to left.
-- **Sign-in does not write the cookie; sign-out clears it** (PM, 2026-12-05). With no cookie, the request
-  reads the signed-in account's language and `AppLocale` caches it. The product default is never cached,
-  so it cannot hide an account's language. Signing out of the company app clears the cookie, so a shared
-  till goes back to each user's own language.
+- **Sign-in and sign-out reset the cookie** (PM, 2026-12-05; review). Every sign-out, company or account
+  (button, expiry, idle), clears it, and every sign-in drops a language the previous user left unless it
+  was picked on that sign-in page. With no cookie the request reads the signed-in account's language and
+  `AppLocale` caches it; the product default is never cached. This all runs in `broadcastAuthEvent`.
+  A session that expires while the tab is closed is covered by the next sign-in, not by the sign-out.
 - **Registration saves the visitor's language** into `accounts.language` (PM, 2026-12-05).
 - **The company app's switch writes the cookie only.** `PUT /api/account/preferences` acts on the account
   session, which can belong to someone else on the same browser, so the company shell never calls it.

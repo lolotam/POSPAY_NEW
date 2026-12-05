@@ -2,7 +2,7 @@
   "toggleSidebar": "Toggle sidebar",
   "openAppSwitcher": "Open app switcher",
   "search": "Search",
-  "searchPlaceholder": "Search...",
+  "searchPlaceholder": "Search... (⌘K)",
   "staffChat": "Staff Chat",
   "reportBug": "Report Bug",
   "reportBugShortcut": "Report a bug (Ctrl+Shift+B)",
@@ -30,6 +30,8 @@
   "breadcrumb": "Breadcrumb",
   "admin": "Admin",
   "adminNavigation": "Admin navigation",
+  "clearSearch": "Clear search",
+  "theme": "Toggle theme",
   "labels": {
     "aiIntelligence": "AI Intelligence",
     "accounting": "Accounting",

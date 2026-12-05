@@ -1,4 +1,4 @@
-import { clearLocaleCookie } from '@/i18n/cookie'
+import { clearLocaleCookie, settleLocaleOnSignIn } from '@/i18n/cookie'
 // Cross-tab authentication event utilities
 // Uses localStorage events for instant cross-tab communication
 
@@ -31,17 +31,26 @@ export function broadcastAuthEvent(type: AuthEventType, scope: AuthScope): void 
     timestamp: Date.now(),
   }
 
-  // Set to trigger storage event in other tabs
-  localStorage.setItem(getEventKey(scope), JSON.stringify(event))
+  // The language cookie first, so blocked storage below cannot skip it.
+  // Every sign-in and sign-out passes here: a sign-out forgets the language,
+  // and a sign-in drops a language the previous user left behind, so the
+  // account's own language applies. A choice made on the sign-in page stays.
+  if (type === 'login') settleLocaleOnSignIn()
+  else clearLocaleCookie()
 
-  // Set a persistent flag for focus-based detection
-  if (type === 'login') {
-    localStorage.setItem(getSessionFlagKey(scope), 'true')
-  } else {
-    localStorage.removeItem(getSessionFlagKey(scope))
-    // Every company sign-out (button, expiry, idle) passes here; forgetting the
-    // language keeps a shared till from handing it to the next user.
-    if (scope === 'company') clearLocaleCookie()
+  try {
+    // Set to trigger storage event in other tabs
+    localStorage.setItem(getEventKey(scope), JSON.stringify(event))
+
+    // Set a persistent flag for focus-based detection
+    if (type === 'login') {
+      localStorage.setItem(getSessionFlagKey(scope), 'true')
+    } else {
+      localStorage.removeItem(getSessionFlagKey(scope))
+    }
+  } catch {
+    // Private mode or a full store: other tabs miss the event, but the
+    // sign-in or sign-out itself goes on.
   }
 }
 

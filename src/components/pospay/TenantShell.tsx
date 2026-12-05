@@ -22,6 +22,7 @@ import {
   MenuGroup,
   MenuGroupLabel,
   MenuItem,
+  MenuItemIndicator,
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
@@ -38,6 +39,7 @@ import {
   MessageCircle,
   MoreVertical,
   PanelLeft,
+  Check,
   Search,
   Settings,
   User,
@@ -563,6 +565,7 @@ export function TenantShell({
   const railFooter = (
     <>
       <AlertBell
+        label={tNav('aiAlerts')}
         variant="shell"
         panelSide="up"
         className="size-[44px] p-0 xl:size-[36px]"
@@ -724,6 +727,7 @@ export function TenantShell({
       )}
     >
       <GlobalSearch
+        labels={{ placeholder: tNav('searchPlaceholder'), search: tNav('search'), clear: tNav('clearSearch') }}
         inputRef={searchFieldRef}
         autoFocus={searchOpen}
         disableShortcut
@@ -776,9 +780,24 @@ export function TenantShell({
             </MenuItem>
             <MenuSeparator />
             <MenuRadioGroup value={theme} onValueChange={(value) => changeTheme(value as ThemeChoice)}>
-              <MenuRadioItem className="min-h-[44px]" value="light">{tNav('themeLight')}</MenuRadioItem>
-              <MenuRadioItem className="min-h-[44px]" value="dark">{tNav('themeDark')}</MenuRadioItem>
-              <MenuRadioItem className="min-h-[44px]" value="system">{tNav('themeSystem')}</MenuRadioItem>
+              <MenuRadioItem className="min-h-[44px]" value="light">
+                <MenuItemIndicator keepMounted>
+                  <Check aria-hidden="true" className="size-[14px]" />
+                </MenuItemIndicator>
+                {tNav('themeLight')}
+              </MenuRadioItem>
+              <MenuRadioItem className="min-h-[44px]" value="dark">
+                <MenuItemIndicator keepMounted>
+                  <Check aria-hidden="true" className="size-[14px]" />
+                </MenuItemIndicator>
+                {tNav('themeDark')}
+              </MenuRadioItem>
+              <MenuRadioItem className="min-h-[44px]" value="system">
+                <MenuItemIndicator keepMounted>
+                  <Check aria-hidden="true" className="size-[14px]" />
+                </MenuItemIndicator>
+                {tNav('themeSystem')}
+              </MenuRadioItem>
             </MenuRadioGroup>
             <MenuSeparator />
             <MenuGroup>
@@ -819,6 +838,7 @@ export function TenantShell({
         </Button>
         <ThemeToggle
           onThemeChange={handleThemeChange}
+          labels={{ toggle: tNav('theme'), light: tNav('themeLight'), dark: tNav('themeDark'), system: tNav('themeSystem') }}
           variant="shell"
           className="size-[44px] p-0 xl:size-[36px]"
           open={openPanels.theme}
@@ -896,6 +916,7 @@ export function TenantShell({
         {/* The real bell keeps the count, the list and its actions on a phone. */}
         <div className="flex min-h-[44px] items-center gap-[8px] px-[8px]">
           <AlertBell
+        label={tNav('aiAlerts')}
             variant="shell"
             panelSide="up"
             panelClassName="w-[280px]"
@@ -988,7 +1009,7 @@ export function TenantShell({
       >
         <DrawerBackdrop className="bg-black/40" />
         <DrawerContent className="h-full max-h-none w-[300px] max-w-[85vw] gap-0 border-0 border-e border-pp-border bg-pp-surface p-0">
-          <DrawerTitle className="sr-only">Navigation</DrawerTitle>
+          <DrawerTitle className="sr-only">{tNav('moduleNavigation')}</DrawerTitle>
           {drawerContent}
         </DrawerContent>
 

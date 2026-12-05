@@ -92,6 +92,8 @@ interface GlobalSearchProps {
   onOpenChangeComplete?: (open: boolean) => void
   /** Reports whether the suggestions popup is actually open in the top layer. */
   onPopupOpenChange?: (open: boolean) => void
+  /** Translated texts of the field; English by default. */
+  labels?: { placeholder?: string; search?: string; clear?: string }
 }
 
 export function GlobalSearch({
@@ -104,6 +106,7 @@ export function GlobalSearch({
   onOpenChange,
   onOpenChangeComplete,
   onPopupOpenChange,
+  labels,
 }: GlobalSearchProps = {}) {
   const router = useRouter()
   const [query, setQuery] = useState('')
@@ -240,19 +243,19 @@ export function GlobalSearch({
           size={16}
           className={
             variant === 'shell'
-              ? 'absolute left-3 top-1/2 -translate-y-1/2 text-pp-fg-muted'
+              ? 'absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted'
               : 'absolute left-3 top-1/2 -translate-y-1/2 text-white/40'
           }
         />
         <AutocompleteInput
           ref={fieldRef}
           type="text"
-          placeholder="Search... (⌘K)"
-          aria-label="Search"
+          placeholder={labels?.placeholder ?? 'Search... (⌘K)'}
+          aria-label={labels?.search ?? 'Search'}
           onFocus={() => setPanelOpen(true)}
           className={cn(
             variant === 'shell'
-              ? 'w-full pl-9 pr-8 py-1.5 text-[13px] rounded bg-pp-surface border border-pp-border focus:outline-none focus:ring-1 focus:ring-pp-ring/40 focus:border-pp-border-strong text-pp-fg placeholder-pp-fg-muted transition-colors'
+              ? 'w-full ps-9 pe-8 py-1.5 text-[13px] rounded bg-pp-surface border border-pp-border focus:outline-none focus:ring-1 focus:ring-pp-ring/40 focus:border-pp-border-strong text-pp-fg placeholder-pp-fg-muted transition-colors'
               : 'w-full pl-9 pr-8 py-1.5 text-[13px] rounded bg-white/10 border border-white/10 focus:outline-none focus:ring-1 focus:ring-white/30 focus:bg-white/15 text-white placeholder-white/40 transition-colors',
             // The autocomplete field brings its own height, padding and
             // border. The legacy field had its own.
@@ -261,10 +264,10 @@ export function GlobalSearch({
           )}
         />
         <AutocompleteClear
-          aria-label="Clear search"
+          aria-label={labels?.clear ?? 'Clear search'}
           className={
             variant === 'shell'
-              ? "absolute right-3 top-1/2 -translate-y-1/2 text-pp-fg-muted hover:text-pp-fg after:absolute after:-inset-[14px] after:content-['']"
+              ? "absolute end-3 top-1/2 -translate-y-1/2 text-pp-fg-muted hover:text-pp-fg after:absolute after:-inset-[14px] after:content-['']"
               : 'absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70'
           }
         >
