@@ -1,7 +1,7 @@
 import { CONTACT_EMAILS } from '@/lib/config/contact'
 // System-level email transport for OTP and system emails
 // Independent of tenant email settings
-// Uses Resend API (retailsmarterp.com verified domain)
+// Uses Resend API (pospay.systems verified domain)
 
 /** Escape HTML entities to prevent XSS in email templates */
 function escapeHtml(s: string): string {
@@ -37,7 +37,7 @@ export async function sendSystemEmail(options: {
   }
 
   const senderEmail = CONTACT_EMAILS.noreply
-  const senderName = process.env.NEXT_PUBLIC_APP_NAME || 'Retail Smart POS'
+  const senderName = process.env.NEXT_PUBLIC_APP_NAME || 'PosPay System'
 
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -70,7 +70,7 @@ export async function sendStaffInviteEmail(options: {
   role: string
   inviteUrl: string
 }) {
-  const appName = process.env.NEXT_PUBLIC_APP_NAME || 'Retail Smart POS'
+  const appName = process.env.NEXT_PUBLIC_APP_NAME || 'PosPay System'
   const { email, inviterName, companyName, role, inviteUrl } = options
 
   // Escape user-provided values to prevent HTML injection in emails
@@ -147,7 +147,7 @@ export async function sendStaffInviteEmail(options: {
 }
 
 export async function sendOtpEmail(email: string, otp: string) {
-  const appName = process.env.NEXT_PUBLIC_APP_NAME || 'Retail Smart POS'
+  const appName = process.env.NEXT_PUBLIC_APP_NAME || 'PosPay System'
   const digits = otp.split('')
 
   return sendSystemEmail({

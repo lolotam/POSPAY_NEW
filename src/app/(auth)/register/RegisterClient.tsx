@@ -126,7 +126,7 @@ export default function RegisterClient() {
 
             {/* App mockup preview */}
             <div className="my-6 rounded-md overflow-hidden shadow-2xl shadow-black/30 border border-white/20">
-              <MockBrowserFrame url="app.retailsmarterp.com/dashboard">
+              <MockBrowserFrame url="app.pospay.systems/dashboard">
                 <div className="max-h-[220px] overflow-hidden">
                   <MockDashboard />
                 </div>

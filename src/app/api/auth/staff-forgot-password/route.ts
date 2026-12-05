@@ -138,7 +138,7 @@ export async function POST(request: NextRequest) {
     const resetUrl = `${appUrl}/c/${tenant.slug}/forgot-password?token=${token}`
 
     // Send password reset email
-    const appName = process.env.NEXT_PUBLIC_APP_NAME || 'Retail Smart POS'
+    const appName = process.env.NEXT_PUBLIC_APP_NAME || 'PosPay System'
     const safeName = escapeHtml(user.fullName || '')
     const safeTenantName = escapeHtml(tenant.name)
     const safeSubjectTenantName = tenant.name.replace(/[\r\n]+/g, ' ')

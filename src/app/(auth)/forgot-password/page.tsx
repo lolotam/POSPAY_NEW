@@ -3,7 +3,7 @@ import ForgotPasswordClient from './ForgotPasswordClient'
 
 export const metadata: Metadata = {
   title: 'Forgot Password - PosPay System',
-  description: 'Reset your RetailSmart ERP account password. Enter your email address and we\'ll send you instructions to create a new password.',
+  description: 'Reset your PosPay System account password. Enter your email address and we\'ll send you instructions to create a new password.',
   openGraph: {
     title: 'Forgot Password | PosPay System',
     description: 'Reset your account password securely.',

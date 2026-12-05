@@ -1247,7 +1247,7 @@ export default function SettingsPage() {
                 type="text"
                 value={contactInfo.companyName}
                 onChange={(e) => setContactInfo({ ...contactInfo, companyName: e.target.value })}
-                placeholder="Retail Smart ERP"
+                placeholder="PosPay System"
                 className={FIELD_CLASS}
               />
             </div>

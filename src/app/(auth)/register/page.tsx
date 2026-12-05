@@ -3,8 +3,8 @@ import RegisterClient from './RegisterClient'
 
 export const metadata: Metadata = {
   title: 'Create Account - PosPay System',
-  description: 'Create your free RetailSmart ERP account. AI-powered POS & business management with unlimited users. Free forever — no credit card needed.',
-  keywords: ['register', 'create account', 'free POS', 'RetailSmart ERP', 'sign up'],
+  description: 'Create your free PosPay System account. AI-powered POS & business management with unlimited users. Free forever — no credit card needed.',
+  keywords: ['register', 'create account', 'free POS', 'PosPay System', 'sign up'],
   openGraph: {
     title: 'Create Free Account | PosPay System',
     description: 'Your first company is free forever. AI-powered POS with unlimited users, all features included. No credit card needed.',

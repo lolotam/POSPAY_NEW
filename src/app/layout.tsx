@@ -20,22 +20,22 @@ const inter = Inter({
 // Arabic text uses the "PosPay Arabic" face declared in pospay-theme.css.
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://www.retailsmarterp.com'),
+  metadataBase: new URL('https://pospay.systems'),
   title: {
     default: 'PosPay System - AI-Powered POS & Business Management',
     template: '%s | PosPay System',
   },
   description: 'AI-powered cloud POS and ERP for retail, restaurants, supermarkets, and auto service. Unlimited users, unlimited transactions. Free to start.',
   keywords: ['POS system', 'point of sale', 'ERP software', 'retail management', 'restaurant POS', 'supermarket POS', 'auto service management', 'inventory management', 'AI business', 'cloud POS', 'free POS'],
-  authors: [{ name: 'RetailSmart ERP' }],
-  creator: 'RetailSmart ERP',
-  publisher: 'RetailSmart ERP Pvt. Ltd.',
+  authors: [{ name: 'PosPay System' }],
+  creator: 'PosPay System',
+  publisher: 'PosPay System',
   formatDetection: { email: false, address: false, telephone: false },
   openGraph: {
     type: 'website',
     locale: 'en_US',
-    url: 'https://www.retailsmarterp.com',
-    siteName: 'RetailSmart ERP',
+    url: 'https://pospay.systems',
+    siteName: 'PosPay System',
     title: 'PosPay System - AI-Powered POS & Business Management',
     description: 'AI-powered cloud POS and ERP. Unlimited users, unlimited transactions. All features on every plan. Free to start.',
     images: [{ url: '/og/home', width: 1200, height: 630, alt: 'PosPay System - AI-Powered POS & Business Management' }],
@@ -52,7 +52,7 @@ export const metadata: Metadata = {
     google: '', // TODO: Add Google Search Console verification code
   },
   other: {
-    'application-name': 'RetailSmart ERP',
+    'application-name': 'PosPay System',
     'subject': 'Business Management Software, Point of Sale, ERP',
     'classification': 'Business',
     'coverage': 'Worldwide',
