@@ -6,7 +6,7 @@ import { eq, desc, and } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { toDbAmount } from '@/lib/money'
-import { AMOUNT_INTEGER_DIGITS, getCurrentPlanPrice, isAcceptableYearlyAmount } from '@/lib/billing/plan'
+import { AMOUNT_INTEGER_DIGITS, getCurrentPlanPrice, matchAcceptableYearlyAmount } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { createPaymentDepositSchema } from '@/lib/validation/schemas/account'
@@ -135,8 +135,11 @@ export async function POST(request: NextRequest) {
 
     // Deposits (subscription renewal or pending company) are always yearly (12 months)
     // and must match the current yearly plan price or a price in effect during the last 14 days.
-    const accepted = await isAcceptableYearlyAmount(amount)
-    if (!accepted) {
+    // The price the deposit was accepted for is stored with it: the admin list keeps
+    // showing that reference price, even after the 14-day window of the price history
+    // has passed.
+    const acceptedPrice = await matchAcceptableYearlyAmount(amount)
+    if (!acceptedPrice) {
       const planPrice = await getCurrentPlanPrice()
       return NextResponse.json(
         {
@@ -167,6 +170,10 @@ export async function POST(request: NextRequest) {
         periodMonths: 12,
         isWalletDeposit: false,
         status: 'pending',
+        // What the deposit was accepted against, stored so the admin list never has to
+        // recompute it from a price history that has moved on.
+        expectedAmount: toDbAmount(acceptedPrice, userCurrency, AMOUNT_INTEGER_DIGITS),
+        amountMatched: true,
       })
       .returning()
 

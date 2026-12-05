@@ -453,6 +453,9 @@ export async function POST(request: NextRequest) {
           ? (unusedCredit?.paidPriceYearly ?? null)
           : null,
         priceLockedAt: subscriptionStatus === 'active' ? now : null,
+        // A company built from a paid credit was paid for, even when the credit does not
+        // know the amount that was paid. A free trial was not.
+        isPaid: subscriptionStatus === 'active',
       })
 
       if (consumesTrial && !lockedAccount?.trialUsedAt) {
@@ -602,6 +605,7 @@ export async function DELETE(request: NextRequest) {
       const subRes = await adminClient.query(
         `SELECT s.id, s.status, s.billing_cycle,
                 s.subscribed_price_yearly,
+                s.is_paid,
                 s.trial_ends_at AT TIME ZONE 'UTC' AS trial_ends_at,
                 s.current_period_end AT TIME ZONE 'UTC' AS current_period_end
          FROM subscriptions s
@@ -613,6 +617,7 @@ export async function DELETE(request: NextRequest) {
         status: string
         billing_cycle: string | null
         subscribed_price_yearly: string | null
+        is_paid: boolean
         trial_ends_at: Date | null
         current_period_end: Date | null
       } | undefined
@@ -622,11 +627,11 @@ export async function DELETE(request: NextRequest) {
           status: subscriptionRow.status,
           trialEndsAt: subscriptionRow.trial_ends_at,
           currentPeriodEnd: subscriptionRow.current_period_end,
-          // Free means nothing was paid for this subscription: the paid snapshot decides
+          // Free means nothing was paid for this subscription: the paid flag decides
           // it, not the status alone.
           isFree: isFreeSubscription({
             status: subscriptionRow.status,
-            subscribedPriceYearly: subscriptionRow.subscribed_price_yearly,
+            isPaid: subscriptionRow.is_paid,
           }),
         }, new Date())
 

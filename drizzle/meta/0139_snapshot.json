@@ -17233,6 +17233,18 @@
           "notNull": true,
           "default": 1
         },
+        "expected_amount": {
+          "name": "expected_amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_matched": {
+          "name": "amount_matched",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "is_wallet_deposit": {
           "name": "is_wallet_deposit",
           "type": "boolean",
@@ -29771,6 +29783,13 @@
           "type": "timestamp",
           "primaryKey": false,
           "notNull": false
+        },
+        "is_paid": {
+          "name": "is_paid",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",

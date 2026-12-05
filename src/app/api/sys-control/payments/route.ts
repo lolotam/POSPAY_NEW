@@ -64,6 +64,10 @@ export async function GET(request: NextRequest) {
         pendingCompanyName: payment.pendingCompanyId
           ? pendingCompanyNames.get(payment.pendingCompanyId) ?? null
           : null,
+        // The deposit carries the price it was accepted for; only a legacy row falls back
+        // to the price history of its creation time.
+        storedExpectedAmount: payment.expectedAmount,
+        storedAmountMatched: payment.amountMatched,
       })
 
       return {

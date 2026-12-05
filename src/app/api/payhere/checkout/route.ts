@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     // amount under another currency's label would charge the wrong sum.
     if (!canPayhereCharge(PLATFORM_BILLING_CURRENCY)) {
       return NextResponse.json(
-        { error: 'Card payment is not available yet. Pay from your wallet or by bank deposit.', code: 'CARD_PAYMENT_UNAVAILABLE' },
+        { error: 'Card payment is not available yet. Pay by bank deposit.', code: 'CARD_PAYMENT_UNAVAILABLE' },
         { status: 503 }
       )
     }

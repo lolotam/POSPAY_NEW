@@ -289,6 +289,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
         billingCycle: 'yearly',
         planId,
         subscribedPriceYearly: null,
+        isPaid: false,
       })
       .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
   })
@@ -467,6 +468,10 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
 
     mockAuth.mockResolvedValue({ user: { accountId: creditAccountId } })
 
+    // The plan price moves on before the company is rebuilt: the rebuilt company keeps
+    // the amount that was paid for, not the price of the day.
+    await updatePlan({ priceYearly: '60.375', changedBy: SUPER_ADMIN_ID, expectedVersion: 1 })
+
     const res = await createCompany(
       buildJsonRequest('http://localhost/api/account/companies', 'POST', {
         name: 'Credit Company',
@@ -494,6 +499,72 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     // The price that was paid for is snapshotted: not the plan price of the day.
     expect(sub?.subscribedPriceYearly).toBe('50.125')
     expect(sub?.priceLockedAt).not.toBeNull()
+    // The company was paid for.
+    expect(sub?.isPaid).toBe(true)
+  })
+
+  it('a company built from an old paid credit that does not know the amount is still paid', async () => {
+    const standardPlan = await getCurrentPlan()
+    const oldCreditAccountId = 'aaaaaaa1-0000-4000-8000-000000000002'
+
+    // An account that already used its free trial and holds a paid credit from a deleted
+    // company. The credit is old: it does not carry the amount that was paid.
+    await testDb.insert(schema.accounts).values({
+      id: oldCreditAccountId,
+      email: 'old-credit-owner@example.com',
+      passwordHash: 'hash',
+      fullName: 'Old Credit Owner',
+      phone: '+96550000998',
+      trialUsedAt: new Date('2026-01-01T00:00:00.000Z'),
+    })
+    await testDb.insert(schema.accountSubscriptionCredits).values({
+      id: '99999999-9999-4999-8999-999999999998',
+      accountId: oldCreditAccountId,
+      billingCycle: 'yearly',
+      type: 'paid',
+      remainingDays: 200,
+      originalEnd: new Date(Date.now() + 200 * 86_400_000),
+      paidPriceYearly: null,
+    })
+
+    mockAuth.mockResolvedValue({ user: { accountId: oldCreditAccountId } })
+
+    const res = await createCompany(
+      buildJsonRequest('http://localhost/api/account/companies', 'POST', {
+        name: 'Old Credit Company',
+        slug: 'old-credit-company',
+        businessType: 'retail',
+        country: 'KW',
+        dateFormat: 'YYYY-MM-DD',
+        timeFormat: '12h',
+      })
+    )
+    expect(res.status).toBe(201)
+
+    const tenant = await testDb.query.tenants.findFirst({
+      where: eq(schema.tenants.slug, 'old-credit-company'),
+    })
+    expect(tenant?.plan).toBe('standard')
+
+    const sub = await testDb.query.subscriptions.findFirst({
+      where: eq(schema.subscriptions.tenantId, tenant!.id),
+    })
+    expect(sub?.status).toBe('active')
+    expect(sub?.planId).toBe(standardPlan.id)
+    // The credit does not know the amount, so no price is snapshotted...
+    expect(sub?.subscribedPriceYearly).toBeNull()
+    // ...but the company was paid for, and it is billed as such.
+    expect(sub?.isPaid).toBe(true)
+
+    const billingRes = await getBilling()
+    expect(billingRes.status).toBe(200)
+    const billing = (await billingRes.json()) as {
+      lineItems: Array<{ tenantId: string; isFree: boolean }>
+      summary: { subtotal: number; total: number }
+    }
+    const item = billing.lineItems.find((entry) => entry.tenantId === tenant!.id)
+    expect(item?.isFree).toBe(false)
+    expect(billing.summary.subtotal).toBeGreaterThan(0)
   })
 
   it('POST /api/account/pending-companies stores billing_cycle=yearly even when monthly is requested', async () => {
@@ -928,6 +999,72 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       expect(row?.amountMatches).toBeNull()
     })
 
+    it('keeps the price a deposit was accepted for, even after the plan price moved on', async () => {
+      const submitRes = await submitDeposit(
+        buildJsonRequest('http://localhost/api/account/payments', 'POST', {
+          subscriptionId: SUBSCRIPTION_ID,
+          amount: 50.125,
+          depositDate: new Date().toISOString().slice(0, 10),
+          periodMonths: 12,
+        })
+      )
+      expect(submitRes.status).toBe(200)
+      const submitted = (await submitRes.json()) as { id: string }
+
+      // The deposit carries the price it was accepted for.
+      const stored = await testDb.query.paymentDeposits.findFirst({
+        where: eq(schema.paymentDeposits.id, submitted.id),
+      })
+      expect(stored?.expectedAmount).toBe('50.125')
+      expect(stored?.amountMatched).toBe(true)
+
+      // The plan price moves on and the accepted price falls out of the 14-day window.
+      await testDb
+        .update(schema.subscriptionPlans)
+        .set({ priceYearly: '60.375' })
+        .where(eq(schema.subscriptionPlans.code, 'standard'))
+
+      const res = await listSysPayments(
+        new NextRequest('http://localhost/api/sys-control/payments?status=pending')
+      )
+      const body = (await res.json()) as Array<{
+        id: string
+        expectedAmount: string | null
+        amountMatches: boolean | null
+      }>
+      const row = body.find((entry) => entry.id === submitted.id)
+      // The stored match wins: the deposit was accepted at 50.125 and still matches.
+      expect(row?.expectedAmount).toBe('50.125')
+      expect(row?.amountMatches).toBe(true)
+
+      // A legacy row without the stored values falls back to the price history of the
+      // day it was created.
+      const legacyId = '66666666-6666-4666-8666-6666666666aa'
+      await testDb.insert(schema.paymentDeposits).values({
+        id: legacyId,
+        accountId: ACCOUNT_ID,
+        subscriptionId: SUBSCRIPTION_ID,
+        amount: '50.125',
+        currency: PLATFORM_BILLING_CURRENCY,
+        depositDate: '2026-12-01',
+        periodMonths: 12,
+        isWalletDeposit: false,
+        status: 'pending',
+      })
+
+      const legacyRes = await listSysPayments(
+        new NextRequest('http://localhost/api/sys-control/payments?status=pending')
+      )
+      const legacyBody = (await legacyRes.json()) as Array<{
+        id: string
+        expectedAmount: string | null
+        amountMatches: boolean | null
+      }>
+      const legacyRow = legacyBody.find((entry) => entry.id === legacyId)
+      expect(legacyRow?.expectedAmount).toBe('60.375')
+      expect(legacyRow?.amountMatches).toBe(false)
+    })
+
     it('labels a pending company deposit with the company name', async () => {
       await testDb.insert(schema.pendingCompanies).values({
         id: PENDING_COMPANY_ID,
@@ -1052,7 +1189,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     it('prices every company at the current yearly plan price, not at the paid snapshot', async () => {
       await testDb
         .update(schema.subscriptions)
-        .set({ subscribedPriceYearly: '40.000', priceLockedAt: new Date() })
+        .set({ subscribedPriceYearly: '40.000', priceLockedAt: new Date(), isPaid: true })
         .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
 
       const res = await getBilling()

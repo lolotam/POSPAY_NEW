@@ -19,16 +19,42 @@ END $$;
 --> statement-breakpoint
 UPDATE "subscriptions" SET "plan_id" = (SELECT "id" FROM "subscription_plans" WHERE "code" = 'standard') WHERE "plan_id" IS NULL;
 --> statement-breakpoint
+-- The price that was paid for the period is kept BEFORE the cycle changes, because the old
+-- cycle says which period the money bought: a monthly subscription was charged for one month,
+-- so its yearly snapshot carries the monthly amount, even when a yearly amount was stored
+-- next to it (that one was never charged for this subscription).
+UPDATE "subscriptions" SET "subscribed_price_yearly" = "subscribed_price_monthly"
+WHERE "billing_cycle" = 'monthly' AND "subscribed_price_monthly" > 0;
+--> statement-breakpoint
+-- A row that carries only a monthly price (no cycle of its own, or a cycle that is not monthly)
+-- still gets the yearly snapshot derived from it.
+UPDATE "subscriptions" SET "subscribed_price_yearly" = "subscribed_price_monthly"
+WHERE "subscribed_price_yearly" IS NULL AND "subscribed_price_monthly" > 0;
+--> statement-breakpoint
+-- Only now does the cycle become yearly: the copy above had to read the old one.
 UPDATE "subscriptions" SET "billing_cycle" = 'yearly' WHERE "billing_cycle" IS DISTINCT FROM 'yearly';
 --> statement-breakpoint
 UPDATE "pending_companies" SET "billing_cycle" = 'yearly' WHERE "billing_cycle" <> 'yearly';
 --> statement-breakpoint
 UPDATE "account_subscription_credits" SET "billing_cycle" = 'yearly' WHERE "billing_cycle" IS DISTINCT FROM 'yearly';
 --> statement-breakpoint
--- Copy the monthly price as it is before the monthly column goes: it is what was paid for
--- that period, so the yearly snapshot must not invent a price that was never charged.
--- The subscription stays classified as paid because the snapshot is not null.
-UPDATE "subscriptions" SET "subscribed_price_yearly" = "subscribed_price_monthly" WHERE "subscribed_price_yearly" IS NULL AND "subscribed_price_monthly" > 0;
+-- is_paid says whether the subscription was paid for. It is the flag the billing totals and the
+-- deletion credit read, because the paid snapshot alone cannot tell: a paid year can carry no
+-- snapshot at all (an old credit that does not know the amount), and a free company can carry one.
+ALTER TABLE "subscriptions" ADD COLUMN "is_paid" boolean NOT NULL DEFAULT false;
+--> statement-breakpoint
+-- The backfill runs after the price copy above: a subscription that was paid for carries a
+-- yearly amount above zero and is not a trial.
+UPDATE "subscriptions" SET "is_paid" = (
+  "status" <> 'trial' AND "subscribed_price_yearly" IS NOT NULL AND "subscribed_price_yearly" > 0
+);
+--> statement-breakpoint
+-- The deposit match is stored with the deposit, so the admin list keeps showing what was
+-- accepted at submission even after the 14-day price window has passed. A row without them
+-- (written before this migration) falls back to the price history of its creation time.
+ALTER TABLE "payment_deposits" ADD COLUMN "expected_amount" numeric(14,3);
+--> statement-breakpoint
+ALTER TABLE "payment_deposits" ADD COLUMN "amount_matched" boolean;
 --> statement-breakpoint
 -- Re-copy the per-subscription storage override onto the tenant before the column goes
 -- (same statement as 0137, so a subscription created after 0137 is not left behind).

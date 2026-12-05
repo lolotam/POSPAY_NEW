@@ -11,7 +11,7 @@ import {
 } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
 import { getCurrencyByCountry } from '@/lib/utils/countries'
-import { getCurrentPlan, getCurrentPlanPrice, getNextPeriodDates } from '@/lib/billing/plan'
+import { getCurrentPlan, getCurrentPlanPrice, getNextPeriodDates, getPeriodDates } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 
 export interface PendingCompanyData {
@@ -55,6 +55,11 @@ export class ActivationError extends Error {
 export async function activateCompanyFromPending(
   pending: PendingCompanyData,
   paidYearlyAmount?: string,
+  /**
+   * The months the payment buys. One year is the norm; a legacy monthly checkout that is
+   * notified again buys the one month it paid for.
+   */
+  periodMonths: number = 12,
 ): Promise<ActivationResult> {
   const now = new Date()
   const currency = getCurrencyByCountry(pending.country)
@@ -104,7 +109,9 @@ export async function activateCompanyFromPending(
     const yearlyAmount = paidYearlyAmount ?? (await getCurrentPlanPrice(tx)).amount
 
     const effectiveCycle = 'yearly' as const
-    const { periodStart, periodEnd } = getNextPeriodDates(now)
+    const { periodStart, periodEnd } = periodMonths === 12
+      ? getNextPeriodDates(now)
+      : getPeriodDates(now, periodMonths)
 
     // Create tenant with correct plan and planExpiresAt
     const [tenant] = await tx.insert(tenants).values({
@@ -139,6 +146,8 @@ export async function activateCompanyFromPending(
       lastPaymentAt: now,
       subscribedPriceYearly: yearlyAmount,
       priceLockedAt: now,
+      // The company is activated by a payment, so it was paid for.
+      isPaid: true,
     })
 
     // Create account-tenant membership

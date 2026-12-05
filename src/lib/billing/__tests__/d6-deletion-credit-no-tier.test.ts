@@ -237,6 +237,7 @@ describe('deleting a paid company leaves a tierless credit (PGlite)', () => {
       billingCycle: 'yearly',
       // The price the owner paid for this year.
       subscribedPriceYearly: YEARLY_PRICE,
+      isPaid: true,
       currentPeriodStart: periodStart,
       currentPeriodEnd: periodEnd,
     })
@@ -279,7 +280,7 @@ describe('deleting a paid company leaves a tierless credit (PGlite)', () => {
     // The company runs 'active' but nothing was ever paid for it: no snapshot.
     await testDb
       .update(schema.subscriptions)
-      .set({ subscribedPriceYearly: null })
+      .set({ subscribedPriceYearly: null, isPaid: false })
       .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
 
     const res = await deleteCompany(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))
@@ -300,7 +301,7 @@ describe('deleting a paid company leaves a tierless credit (PGlite)', () => {
 
     await testDb
       .update(schema.subscriptions)
-      .set({ subscribedPriceYearly: '0.000' })
+      .set({ subscribedPriceYearly: '0.000', isPaid: false })
       .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
 
     const res = await deleteCompany(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))

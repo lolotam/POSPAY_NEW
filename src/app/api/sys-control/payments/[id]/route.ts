@@ -164,6 +164,8 @@ export async function PUT(
                 billingCycle: 'yearly',
                 subscribedPriceYearly: payment.amount,
                 priceLockedAt: now,
+                // The deposit was paid for, so the subscription is paid for.
+                isPaid: true,
                 currentPeriodStart: subscription.currentPeriodStart || now,
                 currentPeriodEnd: newEnd,
                 lastPaymentAt: now,

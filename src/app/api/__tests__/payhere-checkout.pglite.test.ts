@@ -336,10 +336,24 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
       )
 
       expect(res.status).toBe(503)
-      const body = (await res.json()) as { code?: string }
+      const body = (await res.json()) as { code?: string; error?: string }
       expect(body.code).toBe('CARD_PAYMENT_UNAVAILABLE')
       const after = await testDb.select().from(schema.payhereTransactions)
       expect(after).toHaveLength(before.length)
+    })
+
+    it('points at the bank deposit only: wallet money cannot pay the plan yet', async () => {
+      mockPayhereAcceptsPlatformCurrency = false
+
+      const res = await payhereCheckoutPost(
+        buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID, billingCycle: 'monthly' })
+      )
+
+      expect(res.status).toBe(503)
+      const body = (await res.json()) as { code?: string; error?: string }
+      expect(body.code).toBe('CARD_PAYMENT_UNAVAILABLE')
+      expect(body.error).toMatch(/bank deposit/i)
+      expect(body.error).not.toMatch(/wallet/i)
     })
   })
 })

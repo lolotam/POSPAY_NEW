@@ -388,6 +388,8 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
     expect(state.tenant?.lockedReason).toBeNull()
     expect(state.subscription?.status).toBe('active')
     expect(state.subscription?.currentPeriodEnd?.getTime() ?? 0).toBeGreaterThan(before + 27 * DAY_MS)
+    // The re-activation does not make the trial paid: nothing was ever paid for it.
+    expect(state.subscription?.isPaid).toBe(false)
   })
 
   it('backfills trial_used_at for accounts that already own a company, and only those', async () => {

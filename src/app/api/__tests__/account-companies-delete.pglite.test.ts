@@ -265,6 +265,7 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
       // A paid company carries the amount that was paid for.
       subscribedPriceYearly: '200.000',
       priceLockedAt: new Date(),
+      isPaid: true,
       currentPeriodStart: new Date(),
       currentPeriodEnd: periodEnd,
     })
@@ -312,7 +313,7 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
     // Nothing was paid for this company, so it carries over as trial time.
     await testDb
       .update(schema.subscriptions)
-      .set({ subscribedPriceYearly: null, priceLockedAt: null })
+      .set({ subscribedPriceYearly: null, priceLockedAt: null, isPaid: false })
       .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
 
     const res = await companiesDelete(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))
@@ -417,6 +418,78 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
     })
     expect(sub?.status).toBe('active')
     expect(sub?.subscribedPriceYearly).toBe('50.125')
+  })
+
+  it('a company rebuilt from an old paid credit that does not know the amount is paid, and deleting it again leaves a paid credit', async () => {
+    // An old credit: it knows that the deleted company was paid for, but not the amount.
+    await testDb.insert(schema.accountSubscriptionCredits).values({
+      id: '77777777-7777-4777-8777-777777777777',
+      accountId: ACCOUNT_ID,
+      billingCycle: 'yearly',
+      type: 'paid',
+      remainingDays: 200,
+      originalEnd: new Date(Date.now() + 200 * DAY_MS),
+      paidPriceYearly: null,
+    })
+
+    const createRes = await companiesCreate(
+      buildCreateRequest({
+        name: 'Rebuilt From Old Credit',
+        slug: 'rebuilt-from-old-credit',
+        businessType: 'retail',
+        country: 'KW',
+        dateFormat: 'YYYY-MM-DD',
+        timeFormat: '12h',
+      })
+    )
+    expect(createRes.status).toBe(201)
+
+    const tenant = await testDb.query.tenants.findFirst({
+      where: eq(schema.tenants.slug, 'rebuilt-from-old-credit'),
+    })
+    expect(tenant).toBeDefined()
+
+    const sub = await testDb.query.subscriptions.findFirst({
+      where: eq(schema.subscriptions.tenantId, tenant!.id),
+    })
+    // The credit does not know the amount, so no price is snapshotted...
+    expect(sub?.subscribedPriceYearly).toBeNull()
+    // ...but the company was paid for.
+    expect(sub?.isPaid).toBe(true)
+
+    const delRes = await companiesDelete(buildDeleteRequest(tenant!.id, TEST_PASSWORD))
+    expect(delRes.status).toBe(200)
+
+    const credits = await testDb
+      .select()
+      .from(schema.accountSubscriptionCredits)
+      .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
+    // The old credit was consumed by the rebuild, and the delete leaves a new one.
+    expect(credits).toHaveLength(2)
+    const freshCredit = credits.find((credit) => credit.usedAt === null)
+    // The company was paid for, so its time carries over as a paid credit.
+    expect(freshCredit?.type).toBe('paid')
+  })
+
+  it('a trial that an admin re-activated leaves a trial credit: it was never paid for', async () => {
+    await seedOwnedCompanyWithActiveSubscription()
+
+    // An admin re-activated a trial: the subscription runs 'active', but nothing was
+    // ever paid for it, so its time carries over as trial time.
+    await testDb
+      .update(schema.subscriptions)
+      .set({ status: 'active', subscribedPriceYearly: null, priceLockedAt: null, isPaid: false })
+      .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
+
+    const res = await companiesDelete(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))
+    expect(res.status).toBe(200)
+
+    const credits = await testDb
+      .select()
+      .from(schema.accountSubscriptionCredits)
+      .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
+    expect(credits).toHaveLength(1)
+    expect(credits[0].type).toBe('trial')
   })
 
   it('keeps the wallet ledger, deposits and card payments of a deleted company, detached from it', async () => {

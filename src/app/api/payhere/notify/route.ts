@@ -5,7 +5,7 @@ import { eq, and, notInArray, gte, sql } from 'drizzle-orm'
 import { verifyNotificationHash, getPayhereStatusFromCode, isPayhereConfigured, isExactPaidAmount } from '@/lib/payhere'
 import { logError } from '@/lib/ai/error-logger'
 import { activateCompanyFromPending } from '@/lib/billing/activate-company'
-import { getNextPeriodDates } from '@/lib/billing/plan'
+import { getNextPeriodDates, getPeriodDates } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { planExpiresAtFor } from '@/lib/billing/plan-expiry'
 
@@ -221,9 +221,23 @@ async function recordChargeback(
   }
 }
 
+// A checkout that was created before the yearly plan existed carries the old monthly
+// cycle. When its success arrives (again), it bought the month it was paid for, not a year.
+function grantedMonths(billingCycle: string | null): number {
+  return billingCycle === 'monthly' ? 1 : 12
+}
+
+// The grant is logged, because it is the one place where a payment buys less than the
+// yearly period: the money was collected for a month.
+function logLegacyMonthlyGrant(orderId: string, months: number): void {
+  console.warn(
+    `[api/payhere/notify] legacy monthly checkout ${orderId}: granted ${months} month instead of 12`
+  )
+}
+
 // Pending company activation has its own transaction (FOR UPDATE on the pending row and a status
 // re-check), so it is safe and idempotent to attempt on every success delivery, winner or retry
-async function activatePendingCompany(transaction: { pendingCompanyId: string | null; billingCycle: string | null; amount: string }): Promise<void> {
+async function activatePendingCompany(transaction: { pendingCompanyId: string | null; billingCycle: string | null; amount: string; orderId: string }): Promise<void> {
   if (!transaction.pendingCompanyId) return
   const pending = await db.query.pendingCompanies.findFirst({
     where: eq(pendingCompanies.id, transaction.pendingCompanyId),
@@ -231,7 +245,9 @@ async function activatePendingCompany(transaction: { pendingCompanyId: string | 
   if (pending && pending.status === 'pending_payment') {
     // The amount that was paid is what the company is activated with, not the price
     // the plan happens to have today.
-    await activateCompanyFromPending(pending, transaction.amount)
+    const months = grantedMonths(transaction.billingCycle)
+    if (months !== 12) logLegacyMonthlyGrant(transaction.orderId, months)
+    await activateCompanyFromPending(pending, transaction.amount, months)
   }
 }
 
@@ -329,11 +345,18 @@ async function applySubscriptionPayment(tx: Tx, transaction: {
     // even after the plan price changes.
     subscribedPriceYearly: transaction.amount,
     priceLockedAt: now,
+    // A card payment is a payment: the subscription was paid for.
+    isPaid: true,
     updatedAt: now,
   }
 
-  // Renewal: start a new yearly billing period
-  const { periodStart, periodEnd } = getNextPeriodDates(now)
+  // Renewal: start a new billing period. A legacy monthly checkout buys the month it
+  // paid for, not a year.
+  const months = grantedMonths(transaction.billingCycle)
+  if (months !== 12) logLegacyMonthlyGrant(transaction.orderId, months)
+  const { periodStart, periodEnd } = months === 12
+    ? getNextPeriodDates(now)
+    : getPeriodDates(now, months)
   updateData.currentPeriodStart = periodStart
   updateData.currentPeriodEnd = periodEnd
 

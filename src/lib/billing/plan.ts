@@ -198,6 +198,29 @@ export async function isAcceptableYearlyAmount(
 }
 
 /**
+ * Returns the yearly plan price that `amount` matches at `now`, or null when it matches none.
+ *
+ * This is the price a deposit was accepted for. It is stored with the deposit, so the admin
+ * list keeps showing the reference price that was accepted at submission, long after the
+ * 14-day window of the price history has passed.
+ */
+export async function matchAcceptableYearlyAmount(
+  amount: MoneyInput,
+  now: Date = new Date(),
+  client: DbReader = db
+): Promise<string | null> {
+  try {
+    if (compareMoneyExact(amount, '0') <= 0) return null
+  } catch {
+    return null
+  }
+
+  const { acceptableAmounts } = await getYearlyPriceAcceptance(now, client)
+
+  return acceptableAmounts.find((candidate) => matchesYearlyAmount(amount, candidate)) ?? null
+}
+
+/**
  * Updates the standard yearly plan price and/or default file storage cap
  * inside a transaction with FOR NO KEY UPDATE locking, recording one history row per changed field.
  */
@@ -332,5 +355,21 @@ export function getNextPeriodDates(startDate: Date): { periodStart: Date; period
   const periodStart = new Date(startDate)
   const periodEnd = new Date(startDate)
   periodEnd.setFullYear(periodEnd.getFullYear() + 1)
+  return { periodStart, periodEnd }
+}
+
+/**
+ * Returns the start and end of a billing period of `months` months.
+ * The day is clamped to the last day of a shorter month (31 Jan + 1 month = 28/29 Feb).
+ * A legacy monthly checkout is granted one month, not the yearly period.
+ */
+export function getPeriodDates(startDate: Date, months: number): { periodStart: Date; periodEnd: Date } {
+  const periodStart = new Date(startDate)
+  const periodEnd = new Date(startDate)
+  const day = periodEnd.getDate()
+  periodEnd.setDate(1)
+  periodEnd.setMonth(periodEnd.getMonth() + months)
+  const lastDay = new Date(periodEnd.getFullYear(), periodEnd.getMonth() + 1, 0).getDate()
+  periodEnd.setDate(Math.min(day, lastDay))
   return { periodStart, periodEnd }
 }

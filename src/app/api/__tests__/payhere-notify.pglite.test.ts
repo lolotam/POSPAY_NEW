@@ -809,6 +809,18 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     })
     expect(activated).toBeDefined()
 
+    // The checkout is a legacy monthly one, so the payment buys the month it paid for,
+    // not a year.
+    const sub = await testDb.query.subscriptions.findFirst({
+      where: eq(schema.subscriptions.tenantId, activated!.id),
+    })
+    const periodStart = sub!.currentPeriodStart as Date
+    const periodEnd = sub!.currentPeriodEnd as Date
+    expect(Math.abs(periodStart.getTime() - Date.now())).toBeLessThan(24 * 60 * 60 * 1000)
+    const days = (periodEnd.getTime() - periodStart.getTime()) / (24 * 60 * 60 * 1000)
+    expect(days).toBeGreaterThan(27)
+    expect(days).toBeLessThan(32)
+
     const [approvedCompany] = await testDb
       .insert(schema.pendingCompanies)
       .values({

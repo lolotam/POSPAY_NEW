@@ -45,9 +45,23 @@ export async function describeDepositExpectation(input: {
   createdAt: Date
   planPrice: YearlyPlanPrice | null
   pendingCompanyName?: string | null
+  /** The reference price stored with the deposit (null on a legacy row). */
+  storedExpectedAmount?: string | null
+  /** The match stored with the deposit (null on a legacy row). */
+  storedAmountMatched?: boolean | null
   client?: DbReader
 }): Promise<DepositExpectation> {
-  const { amount, currency, isWalletDeposit, createdAt, planPrice, pendingCompanyName, client } = input
+  const {
+    amount,
+    currency,
+    isWalletDeposit,
+    createdAt,
+    planPrice,
+    pendingCompanyName,
+    storedExpectedAmount,
+    storedAmountMatched,
+    client,
+  } = input
 
   const planLabel = pendingCompanyName?.trim()
     ? pendingCompanyName.trim()
@@ -59,10 +73,23 @@ export async function describeDepositExpectation(input: {
     return { expectedAmount: null, amountMatches: null, planLabel, currentPrice: null }
   }
 
+  const currentPrice = planPrice.currency === PLATFORM_BILLING_CURRENCY ? planPrice.amount : null
+
+  // A deposit that stored its match keeps it: the price window it was accepted in has passed
+  // by now, and the admin has to see the reference price that was accepted at submission.
+  // Only a legacy row (no stored values) falls back to the price history of its creation time.
+  if (storedExpectedAmount !== null && storedExpectedAmount !== undefined) {
+    return {
+      expectedAmount: storedExpectedAmount,
+      amountMatches: storedAmountMatched ?? null,
+      planLabel,
+      currentPrice,
+    }
+  }
+
   const acceptance = await getYearlyPriceAcceptance(createdAt, client)
 
   const expectedAmount = acceptance.priceAt
-  const currentPrice = planPrice.currency === PLATFORM_BILLING_CURRENCY ? planPrice.amount : null
 
   // A deposit in another currency can never match a price in the platform currency.
   if (currency !== PLATFORM_BILLING_CURRENCY) {

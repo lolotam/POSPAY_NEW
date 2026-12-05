@@ -392,6 +392,10 @@ export const subscriptions = pgTable('subscriptions', {
   lastPaymentAt: timestamp('last_payment_at'),
   subscribedPriceYearly: decimal('subscribed_price_yearly', { precision: 14, scale: 3 }),
   priceLockedAt: timestamp('price_locked_at'),
+  // Whether this subscription was paid for. It is the flag the billing totals and the deletion
+  // credit read, because the paid snapshot alone cannot tell: a paid year can carry no snapshot
+  // (an old credit that does not know the amount), and a free company can carry one.
+  isPaid: boolean('is_paid').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 })
@@ -489,6 +493,12 @@ export const paymentDeposits = pgTable('payment_deposits', {
   reviewedAt: timestamp('reviewed_at'),
   reviewNotes: text('review_notes'), // Admin notes
   periodMonths: integer('period_months').notNull().default(1), // How many months this payment covers
+  // The yearly plan price that was accepted when the deposit was submitted. It is stored with
+  // the deposit so the admin list keeps showing the accepted reference price after the 14-day
+  // price window has passed. Null on a row written before the column existed (legacy rows).
+  expectedAmount: decimal('expected_amount', { precision: 14, scale: 3 }),
+  // Whether the deposit carried the accepted price at submission. Null on a legacy row.
+  amountMatched: boolean('amount_matched'),
   // For wallet credit deposits (not subscription payments)
   isWalletDeposit: boolean('is_wallet_deposit').notNull().default(false),
   // For pending company payments

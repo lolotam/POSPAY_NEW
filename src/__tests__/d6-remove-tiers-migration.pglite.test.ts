@@ -31,6 +31,12 @@ const CREDIT_ID = '66666666-6666-4666-8666-666666666666'
 const PAYHERE_ID = '77777777-7777-4777-8777-777777777777'
 const ORDER_ID = 'D6-REMOVE-TIERS-ORDER-1'
 const SUBSCRIPTION_WITH_MONTHLY_ID = '44444444-4444-4444-8444-4444444444aa'
+const SUBSCRIPTION_WITH_BOTH_ID = '44444444-4444-4444-8444-4444444444cc'
+const SUBSCRIPTION_YEARLY_ID = '44444444-4444-4444-8444-4444444444dd'
+const SUBSCRIPTION_TRIAL_ID = '44444444-4444-4444-8444-4444444444ee'
+const BOTH_TENANT_ID = '22222222-2222-4222-8222-2222222222cc'
+const YEARLY_TENANT_ID = '22222222-2222-4222-8222-2222222222dd'
+const TRIAL_TENANT_ID = '22222222-2222-4222-8222-2222222222ee'
 const SUBSCRIPTION_WITH_OVERRIDE_ID = '44444444-4444-4444-8444-4444444444bb'
 const MONTHLY_CREDIT_ID = '66666666-6666-4666-8666-6666666666aa'
 const COUPON_ID = 'aaaaaaaa-0000-4000-8000-000000000001'
@@ -152,6 +158,37 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
        VALUES ($1, $2, $3, $4, 'active', 'monthly', '10.000')`,
       [SUBSCRIPTION_WITH_MONTHLY_ID, MONTHLY_TENANT_ID, ACCOUNT_ID, TIER_ID]
     )
+    // A monthly subscription that also carries a yearly amount: the amount paid for
+    // the period is the monthly one, so the yearly snapshot must end up with it.
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, 'Both Company', 'both-company', 'both@example.com', $2)`,
+      [BOTH_TENANT_ID, ACCOUNT_ID]
+    )
+    await pglite.query(
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_monthly, subscribed_price_yearly)
+       VALUES ($1, $2, $3, $4, 'active', 'monthly', '10.000', '120.000')`,
+      [SUBSCRIPTION_WITH_BOTH_ID, BOTH_TENANT_ID, ACCOUNT_ID, TIER_ID]
+    )
+    // A yearly subscription that carries both amounts: the yearly one was paid for.
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, 'Yearly Company', 'yearly-company', 'yearly@example.com', $2)`,
+      [YEARLY_TENANT_ID, ACCOUNT_ID]
+    )
+    await pglite.query(
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_monthly, subscribed_price_yearly)
+       VALUES ($1, $2, $3, $4, 'active', 'yearly', '10.000', '120.000')`,
+      [SUBSCRIPTION_YEARLY_ID, YEARLY_TENANT_ID, ACCOUNT_ID, TIER_ID]
+    )
+    // A trial that carries a yearly amount: it was never paid for.
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, 'Trial Company', 'trial-company', 'trial@example.com', $2)`,
+      [TRIAL_TENANT_ID, ACCOUNT_ID]
+    )
+    await pglite.query(
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_yearly)
+       VALUES ($1, $2, $3, $4, 'trial', 'yearly', '120.000')`,
+      [SUBSCRIPTION_TRIAL_ID, TRIAL_TENANT_ID, ACCOUNT_ID, TIER_ID]
+    )
     // A subscription with a storage override: it has to reach the tenant before the
     // column goes.
     await pglite.query(
@@ -262,6 +299,96 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
     )
     // The amount that was paid for the period, not twelve times the monthly price
     expect(subRes.rows[0]?.subscribed_price_yearly).toBe('10.000')
+  })
+
+  it('keeps the amount that was paid for the period: a monthly subscription ends with the monthly price', async () => {
+    await seedTierRows()
+
+    await applyRemoveTiers()
+
+    const res = await pglite.query<{ subscribed_price_yearly: string | null; billing_cycle: string }>(
+      `SELECT subscribed_price_yearly, billing_cycle FROM subscriptions WHERE id = $1`,
+      [SUBSCRIPTION_WITH_BOTH_ID]
+    )
+    // The monthly cycle says the money bought one month, so the yearly snapshot carries
+    // the monthly amount, not the yearly one that was stored next to it.
+    expect(res.rows[0]?.subscribed_price_yearly).toBe('10.000')
+    expect(res.rows[0]?.billing_cycle).toBe('yearly')
+  })
+
+  it('keeps the yearly price of a subscription that was already billed yearly', async () => {
+    await seedTierRows()
+
+    await applyRemoveTiers()
+
+    const res = await pglite.query<{ subscribed_price_yearly: string | null }>(
+      `SELECT subscribed_price_yearly FROM subscriptions WHERE id = $1`,
+      [SUBSCRIPTION_YEARLY_ID]
+    )
+    expect(res.rows[0]?.subscribed_price_yearly).toBe('120.000')
+  })
+
+  it('adds the is_paid flag and backfills it from what was paid', async () => {
+    await seedTierRows()
+
+    await applyRemoveTiers()
+
+    const columnRes = await pglite.query<{ is_nullable: string; column_default: string | null }>(
+      `SELECT is_nullable, column_default FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'subscriptions' AND column_name = 'is_paid'`
+    )
+    expect(columnRes.rows).toHaveLength(1)
+    expect(columnRes.rows[0]?.is_nullable).toBe('NO')
+    expect(columnRes.rows[0]?.column_default).toContain('false')
+
+    const res = await pglite.query<{ id: string; is_paid: boolean }>(
+      `SELECT id, is_paid FROM subscriptions WHERE id = ANY($1::uuid[])`,
+      [[
+        SUBSCRIPTION_ID,
+        SUBSCRIPTION_WITH_MONTHLY_ID,
+        SUBSCRIPTION_WITH_BOTH_ID,
+        SUBSCRIPTION_YEARLY_ID,
+        SUBSCRIPTION_TRIAL_ID,
+      ]]
+    )
+    const byId = new Map(res.rows.map((row) => [row.id, row.is_paid]))
+    // A subscription that carries a paid amount is paid for.
+    expect(byId.get(SUBSCRIPTION_WITH_MONTHLY_ID)).toBe(true)
+    expect(byId.get(SUBSCRIPTION_WITH_BOTH_ID)).toBe(true)
+    expect(byId.get(SUBSCRIPTION_YEARLY_ID)).toBe(true)
+    // A trial was never paid for, and a subscription without any amount neither.
+    expect(byId.get(SUBSCRIPTION_TRIAL_ID)).toBe(false)
+    expect(byId.get(SUBSCRIPTION_ID)).toBe(false)
+  })
+
+  it('adds the expected amount and the match flag to the deposit table', async () => {
+    await seedTierRows()
+
+    await applyRemoveTiers()
+
+    const res = await pglite.query<{
+      column_name: string
+      data_type: string
+      numeric_precision: number | null
+      numeric_scale: number | null
+      is_nullable: string
+    }>(
+      `SELECT column_name, data_type, numeric_precision, numeric_scale, is_nullable
+       FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'payment_deposits'
+         AND column_name IN ('expected_amount', 'amount_matched')`
+    )
+    expect(res.rows).toHaveLength(2)
+
+    const expected = res.rows.find((row) => row.column_name === 'expected_amount')
+    expect(expected?.data_type).toBe('numeric')
+    expect(expected?.numeric_precision).toBe(14)
+    expect(expected?.numeric_scale).toBe(3)
+    expect(expected?.is_nullable).toBe('YES')
+
+    const matched = res.rows.find((row) => row.column_name === 'amount_matched')
+    expect(matched?.data_type).toBe('boolean')
+    expect(matched?.is_nullable).toBe('YES')
   })
 
   it('adds the paid price column to the credit table', async () => {

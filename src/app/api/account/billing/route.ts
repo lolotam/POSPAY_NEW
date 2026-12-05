@@ -54,7 +54,7 @@ export async function GET() {
     const lineItems = activeCompanies.map(c => {
       const isFree = isFreeSubscription({
         status: c.subscription.status,
-        subscribedPriceYearly: c.subscription.subscribedPriceYearly,
+        isPaid: c.subscription.isPaid,
       })
 
       return {
