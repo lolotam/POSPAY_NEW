@@ -574,7 +574,7 @@ export const conversations = pgTable('conversations', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   index('idx_conversations_account_id').on(table.accountId),
-  index('idx_conversations_last_message').on(table.lastMessageAt.desc()),
+  index('idx_conversations_last_message').on(table.lastMessageAt.desc().nullsFirst()),
   index('idx_conversations_status').on(table.status),
 ])
 
@@ -619,7 +619,7 @@ export const staffChatConversations = pgTable('staff_chat_conversations', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
-  index('idx_staff_chat_conv_last_msg').on(table.lastMessageAt.desc()),
+  index('idx_staff_chat_conv_last_msg').on(table.lastMessageAt.desc().nullsFirst()),
   index('idx_staff_chat_conv_tenant').on(table.tenantId),
   index('idx_staff_chat_conv_type').on(table.type),
 ])
@@ -656,7 +656,7 @@ export const staffChatMessages = pgTable('staff_chat_messages', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
   index('idx_staff_chat_msg_conv').on(table.conversationId),
-  index('idx_staff_chat_msg_created').on(table.createdAt.desc()),
+  index('idx_staff_chat_msg_created').on(table.createdAt.desc().nullsFirst()),
   index('idx_staff_chat_msg_sender').on(table.senderId),
   index('idx_staff_chat_msg_tenant').on(table.tenantId),
 ])
@@ -2197,7 +2197,7 @@ export const activityLogs = pgTable('activity_logs', {
   userAgent: text('user_agent'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
-  index('activity_logs_created_at_idx').on(table.createdAt.desc()),
+  index('activity_logs_created_at_idx').on(table.createdAt.desc().nullsFirst()),
   index('activity_logs_entity_idx').on(table.entityType, table.entityId),
   index('activity_logs_tenant_id_idx').on(table.tenantId),
   index('idx_activity_logs_tenant_created').on(table.tenantId, table.createdAt),
@@ -3346,7 +3346,7 @@ export const itemCostHistory = pgTable('item_cost_history', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
-  index('item_cost_history_tenant_item_created_idx').on(table.tenantId, table.itemId, table.createdAt.desc()),
+  index('item_cost_history_tenant_item_created_idx').on(table.tenantId, table.itemId, table.createdAt.desc().nullsFirst()),
   index('item_cost_history_tenant_item_idx').on(table.tenantId, table.itemId),
 ])
 
@@ -3726,7 +3726,7 @@ export const fileAuditLogs = pgTable('file_audit_logs', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
   index('idx_file_audit_logs_action').on(table.action),
-  index('idx_file_audit_logs_created_at').on(table.createdAt.desc()),
+  index('idx_file_audit_logs_created_at').on(table.createdAt.desc().nullsFirst()),
   index('idx_file_audit_logs_file_id').on(table.fileId),
   index('idx_file_audit_logs_tenant_id').on(table.tenantId),
   index('idx_file_audit_logs_user_id').on(table.userId),
@@ -3879,7 +3879,7 @@ export const notificationLogs = pgTable('notification_logs', {
   index('idx_notification_logs_channel').on(table.tenantId, table.channel),
   index('idx_notification_logs_recipient').on(table.tenantId, table.recipientContact),
   index('idx_notification_logs_status').on(table.tenantId, table.status),
-  index('idx_notification_logs_tenant_date').on(table.tenantId, table.createdAt.desc()),
+  index('idx_notification_logs_tenant_date').on(table.tenantId, table.createdAt.desc().nullsFirst()),
   index('idx_notification_logs_tenant_id').on(table.tenantId),
 ])
 
@@ -5192,7 +5192,7 @@ export const journalEntries = pgTable('journal_entries', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   index('idx_journal_entries_status').on(table.status),
-  index('idx_journal_entries_tenant').on(table.tenantId, table.createdAt.desc()),
+  index('idx_journal_entries_tenant').on(table.tenantId, table.createdAt.desc().nullsFirst()),
   index('idx_journal_entries_tenant_status').on(table.tenantId, table.status),
 ])
 
@@ -5832,7 +5832,7 @@ export const aiErrorLogs = pgTable('ai_error_logs', {
   userAgent: text('user_agent'), // browser/client info
   browserInfo: jsonb('browser_info'), // structured browser data for frontend errors
 }, (table) => [
-  index('ai_error_logs_created_at_idx').on(table.createdAt.desc()),
+  index('ai_error_logs_created_at_idx').on(table.createdAt.desc().nullsFirst()),
   index('ai_error_logs_group_hash_idx').on(table.groupHash),
   index('ai_error_logs_level_idx').on(table.level),
   index('ai_error_logs_tenant_idx').on(table.tenantId),
@@ -5864,7 +5864,7 @@ export const aiAlerts = pgTable('ai_alerts', {
   dismissedAt: timestamp('dismissed_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
-  index('ai_alerts_created_at_idx').on(table.createdAt.desc()),
+  index('ai_alerts_created_at_idx').on(table.createdAt.desc().nullsFirst()),
   index('ai_alerts_tenant_idx').on(table.tenantId),
   index('ai_alerts_type_idx').on(table.type),
   index('ai_alerts_unread_idx').on(table.tenantId, table.readAt).where(sql`${table.readAt} IS NULL`),
@@ -5889,7 +5889,7 @@ export const aiChatMessages = pgTable('ai_chat_messages', {
 }, (table) => [
   index('idx_ai_chat_messages_tenant').on(table.tenantId),
   index('idx_ai_chat_messages_user').on(table.userId),
-  index('idx_ai_chat_messages_user_created').on(table.userId, table.createdAt.desc()),
+  index('idx_ai_chat_messages_user_created').on(table.userId, table.createdAt.desc().nullsFirst()),
 ])
 
 export const aiChatMessagesRelations = relations(aiChatMessages, ({ one }) => ({
