@@ -92,7 +92,7 @@ export default async function LockedPage({ params }: LockedPageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-pp-surface-2 flex items-center justify-center p-4">
+    <div className="min-h-dvh bg-pp-surface-2 flex items-center justify-center p-4">
       <div className="max-w-lg w-full bg-pp-surface rounded-md shadow-pp-lg p-8">
         {/* Lock Icon */}
         <div className="flex justify-center mb-6">
