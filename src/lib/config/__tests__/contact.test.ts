@@ -61,6 +61,34 @@ describe('contact config', () => {
 })
 
 
+describe('the phone shown to the reader', () => {
+  beforeEach(() => {
+    jest.resetModules()
+  })
+
+  it('takes the environment phone even when a saved phone exists', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { resolveContactPhone } = require('../contact')
+
+    expect(resolveContactPhone('+965 5000 0000', '+965 1111 2222')).toBe('+965 5000 0000')
+  })
+
+  it('falls back to the saved phone when the environment holds none', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { resolveContactPhone } = require('../contact')
+
+    expect(resolveContactPhone('', '+965 1111 2222')).toBe('+965 1111 2222')
+  })
+
+  it('holds no phone when the environment and the saved phone are both empty', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { resolveContactPhone } = require('../contact')
+
+    expect(resolveContactPhone('', '')).toBe('')
+    expect(resolveContactPhone(undefined, undefined)).toBe('')
+  })
+})
+
 describe('the tel href of a phone number', () => {
   beforeEach(() => {
     jest.resetModules()

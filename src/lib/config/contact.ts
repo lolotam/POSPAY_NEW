@@ -14,6 +14,21 @@ export const PLATFORM_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN || 'example.c
 export const CONTACT_PHONE = process.env.NEXT_PUBLIC_CONTACT_PHONE?.trim() || ''
 
 /**
+ * The phone number to show to the reader.
+ *
+ * The environment comes first: it is the deployment wide setting and it wins
+ * over the number the administrator saved in the settings of the platform. When
+ * the environment holds no phone, the saved number takes its place; when both
+ * are empty the result is empty and no phone is shown at all.
+ */
+export function resolveContactPhone(
+  envPhone?: string | null,
+  savedPhone?: string | null
+): string {
+  return envPhone?.trim() || savedPhone?.trim() || ''
+}
+
+/**
  * The `tel:` href of a phone number: the digits only, with a leading `+` kept.
  * A spaced number such as `+965 5000 0000` becomes `+96550000000`, because
  * a dialler cannot read the separators. The number shown to the reader keeps
