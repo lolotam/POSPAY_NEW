@@ -4,6 +4,7 @@
 
 import type { EntityType } from './events'
 import type { ActivityAction } from '@/lib/utils/activity-log'
+import { deferIfCollecting } from '@/lib/effects/scope'
 
 /**
  * Broadcast message structure
@@ -81,6 +82,23 @@ export function broadcastChange(
   id: string,
   data?: Record<string, unknown>
 ) {
+  // Inside an effect scope the broadcast waits for the commit of the write it belongs to:
+  // a client must never see a change that is rolled back.
+  if (deferIfCollecting(() => broadcastChangeNow(tenantId, entityType, action, id, data))) return
+
+  broadcastChangeNow(tenantId, entityType, action, id, data)
+}
+
+/**
+ * Broadcast a data change to all connected clients for a tenant, right away.
+ */
+function broadcastChangeNow(
+  tenantId: string,
+  entityType: EntityType,
+  action: 'created' | 'updated' | 'deleted',
+  id: string,
+  data?: Record<string, unknown>
+) {
   const message: BroadcastMessage = {
     tenantId,
     entityType,
@@ -143,8 +161,26 @@ export function logAndBroadcast(
   options?: LogAndBroadcastOptions,
   data?: Record<string, unknown>
 ) {
+  // Inside an effect scope the whole call waits for the commit: the broadcast and the
+  // activity row belong to the same write and must not outlive a rollback.
+  if (deferIfCollecting(() => logAndBroadcastNow(tenantId, entityType, action, id, options, data))) return
+
+  logAndBroadcastNow(tenantId, entityType, action, id, options, data)
+}
+
+/**
+ * Broadcast the change and log the activity, right away.
+ */
+function logAndBroadcastNow(
+  tenantId: string,
+  entityType: EntityType,
+  action: 'created' | 'updated' | 'deleted',
+  id: string,
+  options?: LogAndBroadcastOptions,
+  data?: Record<string, unknown>
+) {
   // 1. Broadcast immediately (unchanged behavior)
-  broadcastChange(tenantId, entityType, action, id, data)
+  broadcastChangeNow(tenantId, entityType, action, id, data)
 
   // 2. Fire-and-forget activity log
   const activityAction = options?.activityAction || broadcastToActivityAction[action] || 'update'

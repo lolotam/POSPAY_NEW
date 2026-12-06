@@ -166,6 +166,7 @@ jest.mock('@/lib/ai/error-logger', () => ({
 }))
 
 jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
   logAndBroadcast: jest.fn(),
 }))
 

@@ -97,17 +97,16 @@ const OPERATION_REQUIREMENTS: Record<OperationType, {
 export async function requireAccountingConfig(
   _db: DbOrTx,
   tenantId: string,
-  operation: OperationType
+  operation: OperationType,
+  options?: { readThroughHandle?: boolean }
 ): Promise<NextResponse | null> {
   // Use withTenant to ensure proper RLS context instead of raw db,
   // which can pick up leaked app_user role from the shared connection pool.
-  const settings = await withTenant(tenantId, async (tdb) => {
-    const [row] = await tdb.select()
-      .from(accountingSettings)
-      .where(eq(accountingSettings.tenantId, tenantId))
-      .limit(1)
-    return row || null
-  })
+  // A caller that already owns a tenant handle (a route inside withTenant) reads through
+  // it instead, so the check sees the same snapshot as the write it guards.
+  const settings = options?.readThroughHandle
+    ? await readAccountingSettings(_db as DbOrTx, tenantId)
+    : await withTenant(tenantId, async (tdb) => readAccountingSettings(tdb, tenantId))
 
   // No accounting settings at all — auto-posting won't happen, so no error
   if (!settings) return null
@@ -141,6 +140,20 @@ export async function requireAccountingConfig(
   }
 
   return null
+}
+
+/**
+ * The accounting settings of a tenant, read through the given handle.
+ */
+async function readAccountingSettings(
+  db: Pick<TenantDb, 'select'>,
+  tenantId: string
+): Promise<typeof accountingSettings.$inferSelect | null> {
+  const [row] = await db.select()
+    .from(accountingSettings)
+    .where(eq(accountingSettings.tenantId, tenantId))
+    .limit(1)
+  return row || null
 }
 
 function missingAccountsResponse(missing: string[]): NextResponse {
