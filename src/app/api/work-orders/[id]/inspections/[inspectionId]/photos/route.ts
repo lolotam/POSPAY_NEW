@@ -9,6 +9,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota, invalidateStorageCache } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateParams } from '@/lib/validation/helpers'
+import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { z } from 'zod'
 
 const MAX_PHOTOS_PER_INSPECTION = 20
@@ -80,12 +81,39 @@ export async function POST(
     const permError = requirePermission(session, 'manageWorkOrders')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session.user.tenantId, 'file')
-    if (quotaError) return quotaError
-
     const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), inspectionId: z.string().uuid() }))
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
+
+    const formData = await request.formData()
+    const file = formData.get('file') as File | null
+    const damageMarkId = formData.get('damageMarkId') as string | null
+    const responseId = formData.get('responseId') as string | null
+    const caption = formData.get('caption') as string | null
+
+    if (!file) {
+      return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+    }
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+    const validation = validateFile(file, { maxSize: MAX_FILE_SIZE })
+    if (!validation.valid) {
+      return NextResponse.json({ error: validation.error }, { status: 400 })
+    }
+
+    // The quota is checked against the uploaded file's own size, so a file bigger than the
+    // remaining space is refused before anything is stored.
+    const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
+    if (quotaError) return quotaError
+
+    // The real type comes from the bytes, never from the MIME type the client sent.
+    const bytes = await file.arrayBuffer()
+    const buffer = Buffer.from(bytes)
+    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
+    if (!typeCheck.valid) {
+      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+    }
+    const contentHash = computeFileHash(buffer)
 
     return await withTenant(session.user.tenantId, async (db) => {
       const workOrder = await db.query.workOrders.findFirst({
@@ -123,26 +151,6 @@ export async function POST(
         )
       }
 
-      const formData = await request.formData()
-      const file = formData.get('file') as File | null
-      const damageMarkId = formData.get('damageMarkId') as string | null
-      const responseId = formData.get('responseId') as string | null
-      const caption = formData.get('caption') as string | null
-
-      if (!file) {
-        return NextResponse.json({ error: 'No file provided' }, { status: 400 })
-      }
-
-      const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
-      const validation = validateFile(file, { allowedTypes, maxSize: MAX_FILE_SIZE })
-      if (!validation.valid) {
-        return NextResponse.json({ error: validation.error }, { status: 400 })
-      }
-
-      const bytes = await file.arrayBuffer()
-      const buffer = Buffer.from(bytes)
-      const contentHash = computeFileHash(buffer)
-
       // Check dedup
       const existingFile = await db.query.files.findFirst({
         where: eq(files.contentHash, contentHash),
@@ -153,7 +161,8 @@ export async function POST(
       if (existingFile) {
         fileUrl = existingFile.fileUrl
       } else {
-        const stored = await storeFile(buffer, file.name, {
+        // The stored name carries the detected extension: the client file name is a label.
+        const stored = await storeFile(buffer, `upload.${typeCheck.extension}`, {
           tenantSlug: session.user.tenantSlug,
         })
         fileUrl = stored.fileUrl
@@ -165,7 +174,7 @@ export async function POST(
         fileName: file.name,
         fileUrl,
         fileSize: file.size,
-        fileType: file.type,
+        fileType: typeCheck.mime,
         contentHash,
         isPrivate: false,
         isFolder: false,

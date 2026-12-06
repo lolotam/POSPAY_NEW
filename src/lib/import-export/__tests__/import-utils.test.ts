@@ -2,12 +2,14 @@
 
 import ExcelJS from 'exceljs'
 import {
+  checkImportFileType,
   checkImportUpload,
   ImportFileError,
   MAX_IMPORT_FILE_BYTES,
   MAX_IMPORT_ROWS,
   parseXlsx,
 } from '../import-utils'
+import { oleWithStreams } from '@/test-utils/file-fixtures'
 
 async function workbookToArrayBuffer(workbook: ExcelJS.Workbook): Promise<ArrayBuffer> {
   const raw = await workbook.xlsx.writeBuffer()
@@ -58,6 +60,57 @@ describe('import-utils', () => {
           expect(result?.error.toLowerCase()).toContain(expectedErrorSubstring)
         }
       }
+    })
+  })
+
+  describe('checkImportFileType', () => {
+    it('accepts a real CSV', () => {
+      const csv = new TextEncoder().encode('name,sku\nWidget,W-1\n')
+      const result = checkImportFileType({ name: 'items.csv', type: 'text/csv' }, csv)
+      expect(result).toBeNull()
+    })
+
+    test.each(['items.csv', '.csv'])(
+      'refuses an XLSX spreadsheet named "%s"',
+      async (fileName) => {
+        const workbook = new ExcelJS.Workbook()
+        workbook.addWorksheet('Sheet1').addRow(['name', 'sku'])
+        const buffer = await workbookToArrayBuffer(workbook)
+
+        const result = checkImportFileType(
+          { name: fileName, type: 'text/csv' },
+          new Uint8Array(buffer)
+        )
+        expect(result?.status).toBe(400)
+        expect(result?.code).toBe('FILE_TYPE_MISMATCH')
+      }
+    )
+
+    it('keeps the legacy message for a legacy .xls workbook', () => {
+      const result = checkImportFileType(
+        { name: 'items.xlsx', type: '' },
+        oleWithStreams(['Workbook'])
+      )
+      expect(result?.status).toBe(400)
+      expect(result?.error).toContain('.xls')
+    })
+
+    it('keeps the legacy message for a password-protected workbook', () => {
+      const result = checkImportFileType(
+        { name: 'items.xlsx', type: '' },
+        oleWithStreams(['EncryptedPackage', 'EncryptionInfo'])
+      )
+      expect(result?.status).toBe(400)
+      expect(result?.error).toContain('.xls')
+    })
+
+    it('gives the generic type error for an OLE2 storage it cannot read', () => {
+      const result = checkImportFileType(
+        { name: 'items.xlsx', type: '' },
+        oleWithStreams(['SomeOtherStream'])
+      )
+      expect(result?.status).toBe(400)
+      expect(result?.code).toBe('INVALID_FILE_TYPE')
     })
   })
 

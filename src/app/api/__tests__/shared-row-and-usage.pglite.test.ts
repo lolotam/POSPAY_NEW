@@ -8,6 +8,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
+import { pngBytes } from '@/test-utils/file-fixtures'
 
 // Load PGlite via Node's native Module._load outside Jest's VM sandbox,
 // because PGlite's CJS bundle uses dynamic import() which Jest's VM rejects
@@ -429,7 +430,7 @@ describe('Shared-row protection and usage breakdown scoping (PGlite)', () => {
       const formData = new FormData()
       formData.append(
         'file',
-        new File([new Uint8Array([137, 80, 78, 71])], 'diagram.png', { type: 'image/png' })
+        new File([pngBytes()], 'diagram.png', { type: 'image/png' })
       )
       formData.append('width', '1024')
       formData.append('height', '768')
