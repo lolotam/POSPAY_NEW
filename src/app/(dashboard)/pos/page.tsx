@@ -20,6 +20,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { useUserWarehouse } from '@/components/ui/warehouse-selector'
 import { formatItemLabel } from '@/lib/utils/item-display'
 import {
+  attemptMatchesCheckout,
   beginIntent,
   clearIntent,
   classifyResponse,
@@ -30,6 +31,7 @@ import {
   submitCheckout,
   type CheckoutAttempt,
   type CheckoutIntentKind,
+  type CheckoutSnapshot,
 } from '@/lib/pos/checkout-intent'
 import { PendingAttemptDialog } from '@/components/pos/PendingAttemptDialog'
 
@@ -369,8 +371,12 @@ export default function POSPage() {
 
     setHoldingInProgress(true)
     try {
-      const res = await fetch('/api/held-sales', {
-        method: 'POST',
+      // F9: a cart that came from a recalled hold is held again in that hold, not in a
+      // new one: two active holds would reserve the same stock twice and the checkout
+      // would fail on the second reservation.
+      const reHoldId = recalledHeldSaleId
+      const res = await fetch(reHoldId ? `/api/held-sales/${reHoldId}` : '/api/held-sales', {
+        method: reHoldId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           customerId: selectedCustomer?.id,
@@ -383,7 +389,7 @@ export default function POSPage() {
 
       if (res.ok) {
         const held = await res.json()
-        toast.success(`Sale held as ${held.holdNumber}`)
+        toast.success(reHoldId ? `Hold ${held.holdNumber} updated` : `Sale held as ${held.holdNumber}`)
         clearCart()
         fetchHeldSales()
       } else {
@@ -573,6 +579,22 @@ export default function POSPage() {
   }, [tenantId, userId])
 
   /**
+   * The checkout that is on screen. A recovered attempt is compared with it: only an
+   * attempt of this checkout may empty the cart (station 1.10, F1).
+   */
+  function currentCheckoutSnapshot(): CheckoutSnapshot {
+    return {
+      kind: isReturnMode ? 'return' : 'sale',
+      customerId: selectedCustomer?.id ?? null,
+      vehicleId: selectedVehicle?.id ?? null,
+      heldSaleId: recalledHeldSaleId,
+      restaurantOrderId: null,
+      returnAgainst: returnAgainstSale?.id ?? null,
+      cartItems: cart,
+    }
+  }
+
+  /**
    * Sends the stored attempt again: the same body with the same key.
    *
    * The attempt is read from the storage again, so an attempt that expired or that belongs to
@@ -593,10 +615,15 @@ export default function POSPage() {
     setProcessing(true)
     try {
       const result = await submitCheckout({ fetchImpl: fetch, attempt: stored })
-      const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status)
+      // F3: a 2xx is only a finished write when the answer of the sale can be read.
+      const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       recordOutcome(scope, outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as { id?: string; invoiceNo?: string; total?: string }
+        // F1: the recovered attempt is the checkout that is on screen, so the cart and
+        // the payment fields are emptied exactly like after a normal payment. An
+        // attempt of another checkout keeps the cart of the cashier.
+        const matchesCurrentCheckout = attemptMatchesCheckout(stored, currentCheckoutSnapshot())
         setPendingAttempt(null)
         setRecoveryOpen(false)
         setCheckoutIntent(null)
@@ -609,10 +636,24 @@ export default function POSPage() {
             isReturn: pendingAttempt.kind === 'return',
           })
         }
+        if (matchesCurrentCheckout) {
+          const consumedHoldId = recalledHeldSaleId
+          clearCart()
+          setShowPayment(false)
+          setAmountPaid('')
+          setCreditAmount('')
+          if (consumedHoldId) fetchHeldSales()
+        }
         fetchItems(debouncedItemSearch || undefined)
       } else if (outcome === 'retry-same') {
         setPendingAttempt(stored)
-        toast.error('The server did not confirm the attempt. It stays pending, try again.')
+        // F4: the session may have expired. The attempt stays pending and is resumed
+        // with the same key after the cashier signs in again.
+        toast.error(
+          result.status === 401 || result.status === 403
+            ? 'Your session expired. Sign in again and resend the payment; the sale may already be saved.'
+            : 'The server did not confirm the attempt. It stays pending, try again.'
+        )
       } else if (outcome === 'conflict') {
         setConflictNotice({ open: true, kind: pendingAttempt.kind })
         toast.error('An earlier attempt with different content exists. Check the last sale.')
@@ -875,6 +916,23 @@ export default function POSPage() {
     setCart([])
     setSelectedCustomer(null)
     setSelectedVehicle(null)
+    setCheckoutIntent(null)
+    if (userId) {
+      // F2: leaving the return mode does not drop a return whose outcome is not known.
+      // The attempt stays pending and is offered for a resend, exactly like a cart
+      // action does. It is only dropped when the outcome is settled or when the
+      // cashier discards it (station 1.10, F2).
+      const scope = { tenantId, userId, kind: 'return' as const }
+      const stored = getPendingAttempt(scope)
+      if (stored) {
+        const pending = markAttemptUnknown(scope) ?? stored
+        setPendingAttempt(pending)
+        setRecoveryOpen(true)
+        toast.warning('An earlier return is still unconfirmed. Resend it or discard it.')
+      } else {
+        clearIntent(scope)
+      }
+    }
   }
 
   // Set quantity directly (for manual input in return mode)
@@ -1013,7 +1071,8 @@ export default function POSPage() {
         }
 
         const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
-        const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status)
+        // F3: a 2xx is only a finished write when the answer of the sale can be read.
+        const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
         recordOutcome({ tenantId, userId, kind: 'return' }, outcome)
         if (outcome === 'done') {
           const sale = (result.json ?? {}) as { id?: string; invoiceNo?: string; total?: string }
@@ -1031,7 +1090,13 @@ export default function POSPage() {
           setPendingAttempt(resolved.attempt)
           setShowPayment(false)
           setRecoveryOpen(true)
-          toast.error('The server is busy or the connection failed. The return was not confirmed, resend it or discard it.')
+          // F4: an expired session does not settle the outcome. The attempt stays
+          // pending and is resumed with the same key after the cashier signs in again.
+          toast.error(
+            result.status === 401 || result.status === 403
+              ? 'Your session expired. Sign in again and resend the payment; the return may already be saved.'
+              : 'The server is busy or the connection failed. The return was not confirmed, resend it or discard it.'
+          )
         } else if (outcome === 'conflict') {
           setConflictNotice({ open: true, kind: 'return' })
           toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
@@ -1153,7 +1218,8 @@ export default function POSPage() {
       }
 
       const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
-      const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status)
+      // F3: a 2xx is only a finished write when the answer of the sale can be read.
+      const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       recordOutcome({ tenantId, userId, kind: 'sale' }, outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as { id?: string; invoiceNo?: string; total?: string }
@@ -1171,7 +1237,13 @@ export default function POSPage() {
         setPendingAttempt(resolved.attempt)
         setShowPayment(false)
         setRecoveryOpen(true)
-        toast.error('The server is busy or the connection failed. The sale was not confirmed, resend it or discard it.')
+        // F4: an expired session does not settle the outcome. The attempt stays
+        // pending and is resumed with the same key after the cashier signs in again.
+        toast.error(
+          result.status === 401 || result.status === 403
+            ? 'Your session expired. Sign in again and resend the payment; the sale may already be saved.'
+            : 'The server is busy or the connection failed. The sale was not confirmed, resend it or discard it.'
+        )
       } else if (outcome === 'conflict') {
         setConflictNotice({ open: true, kind: 'sale' })
         toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')

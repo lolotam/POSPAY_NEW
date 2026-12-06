@@ -122,7 +122,9 @@ describe('POS checkout intent', () => {
     [502, 'retry-same'],
     [503, 'retry-same'],
     [400, 'rejected'],
-    [403, 'rejected'],
+    // F4: an expired session (401) or a refused request (403) does not settle the
+    // outcome: the server answers before it looks at the idempotency key.
+    [403, 'retry-same'],
     [409, 'rejected'],
   ] as const)('classifyResponse(%s) -> %s', (status, expected) => {
     expect(classifyResponse(status)).toBe(expected)

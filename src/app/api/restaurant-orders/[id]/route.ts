@@ -192,8 +192,39 @@ export async function PUT(
 
         // Handle status change
         if (status && status !== currentOrder.status) {
+          // F8: the POS writes the sale and completes the order in one flow. The sale
+          // transaction links the order to that sale, so the order is still open when
+          // the completion arrives and the normal workflow (open -> closed -> completed)
+          // does not fit. When the order is already linked to the sale of this request,
+          // the completion is allowed from the open status and runs the normal
+          // completion exactly once: the totals, the release of the table and the
+          // deduction of the ingredients.
+          let linkedSaleCompletion = false
+          if (status === 'completed' && skipSaleCreation && providedSaleId) {
+            const [providedSale] = await tx
+              .select({ id: sales.id, restaurantOrderId: sales.restaurantOrderId })
+              .from(sales)
+              .where(and(
+                eq(sales.id, providedSaleId),
+                eq(sales.tenantId, session.user.tenantId),
+              ))
+              .limit(1)
+
+            const belongsToThisOrder =
+              !!providedSale &&
+              (providedSale.restaurantOrderId === id || currentOrder.saleId === providedSaleId)
+
+            if (!belongsToThisOrder) {
+              throw new Error('SALE_DOES_NOT_BELONG_TO_ORDER')
+            }
+
+            // The order points at that sale: the completion belongs to it.
+            linkedSaleCompletion = currentOrder.saleId === providedSaleId
+          }
+
           const allowedTransitions = validStatusTransitions[currentOrder.status] || []
-          if (!allowedTransitions.includes(status)) {
+          const completesLinkedSale = linkedSaleCompletion && currentOrder.status === 'open'
+          if (!allowedTransitions.includes(status) && !completesLinkedSale) {
             throw new Error(`INVALID_TRANSITION:Cannot change status from '${currentOrder.status}' to '${status}'. Allowed: ${allowedTransitions.join(', ') || 'none (terminal state)'}`)
           }
 
@@ -232,7 +263,10 @@ export async function PUT(
               where: eq(restaurantOrderItems.orderId, id),
             })
 
-            if (orderItems.length === 0) {
+            // F8: the order of the POS carries no lines: the sale that the POS paid is
+            // the invoice of the order. Only an order that is not bound to a sale must
+            // have lines.
+            if (orderItems.length === 0 && !linkedSaleCompletion) {
               throw new Error('CANNOT_COMPLETE_EMPTY_ORDER')
             }
 
@@ -249,27 +283,8 @@ export async function PUT(
             const totalStr = addMoney(moneyText(taxCalcResult.total, currency), tipAmtStr, currency)
 
             // F3: an order is invoiced once. A sale of this tenant that is already linked to
-            // the order is reused instead of a second one, and a sale that the caller names
-            // must belong to this tenant and to this order.
-            if (skipSaleCreation && providedSaleId) {
-              const [providedSale] = await tx
-                .select({ id: sales.id, restaurantOrderId: sales.restaurantOrderId })
-                .from(sales)
-                .where(and(
-                  eq(sales.id, providedSaleId),
-                  eq(sales.tenantId, session.user.tenantId),
-                ))
-                .limit(1)
-
-              const belongsToThisOrder =
-                !!providedSale &&
-                (providedSale.restaurantOrderId === id || currentOrder.saleId === providedSaleId)
-
-              if (!belongsToThisOrder) {
-                throw new Error('SALE_DOES_NOT_BELONG_TO_ORDER')
-              }
-            }
-
+            // the order is reused instead of a second one. The sale that the caller names
+            // was checked above: it must belong to this tenant and to this order.
             const [existingOrderSale] = await tx
               .select({ id: sales.id })
               .from(sales)
@@ -288,9 +303,28 @@ export async function PUT(
 
             if (linkedSaleId) {
               updateData.saleId = linkedSaleId
-              updateData.subtotal = toDbAmount(subtotalStr, currency, { integerDigits: 11 })
-              updateData.taxAmount = toDbAmount(taxAmountStr, currency, { integerDigits: 11 })
-              updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
+              if (orderItems.length === 0) {
+                // F8: the order carries no lines, so the totals of the sale are the
+                // totals of the order (the POS paid the cart).
+                const [linkedSale] = await tx
+                  .select({ subtotal: sales.subtotal, taxAmount: sales.taxAmount, total: sales.total })
+                  .from(sales)
+                  .where(and(
+                    eq(sales.id, linkedSaleId),
+                    eq(sales.tenantId, session.user.tenantId),
+                  ))
+                  .limit(1)
+
+                if (linkedSale) {
+                  updateData.subtotal = linkedSale.subtotal
+                  updateData.taxAmount = linkedSale.taxAmount
+                  updateData.total = linkedSale.total
+                }
+              } else {
+                updateData.subtotal = toDbAmount(subtotalStr, currency, { integerDigits: 11 })
+                updateData.taxAmount = toDbAmount(taxAmountStr, currency, { integerDigits: 11 })
+                updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
+              }
             } else {
               // Default flow: auto-create sale record (standalone restaurant orders page)
               //

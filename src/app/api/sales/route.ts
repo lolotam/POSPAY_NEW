@@ -896,31 +896,16 @@ export async function POST(request: NextRequest) {
                 affectedItemIds: string[]
               }
           const txResult: SalesTxResult = await db.transaction(async (tx): Promise<SalesTxResult> => {
-            // K4: the hold is consumed by this sale. It is deleted inside the write
-            // transaction, so a failed checkout keeps the hold and the sale and the
-            // deletion commit together.
-            if (heldSaleId) {
-              const deletedHolds = await tx
-                .delete(heldSales)
-                .where(and(
-                  eq(heldSales.id, heldSaleId),
-                  eq(heldSales.tenantId, session.user.tenantId),
-                ))
-                .returning({ id: heldSales.id })
-
-              if (deletedHolds.length !== 1) {
-                return {
-                  errorResponse: NextResponse.json(
-                    { error: 'Held sale is no longer available' },
-                    { status: 409 },
-                  ),
-                }
-              }
-
-              // The broadcast waits for the commit: a client must never see a hold that
-              // was rolled back.
-              broadcastChange(session.user.tenantId, 'held-sale', 'deleted', heldSaleId)
-            }
+            // Lock order (station 1.10, F5/F6/F7): work order / restaurant order /
+            // original sale -> customer -> nextCounterNumber -> the insert of the sale
+            // -> the delete of the hold -> the usage row. Every writer of a sale takes
+            // the locks in this order, so two sales of the same tenant cannot deadlock.
+            //
+            // The hold this sale consumes is NOT deleted here: its deletion fires the
+            // storage trigger, which locks the tenant_usage row. Deleting it here would
+            // take tenant_usage before the counter, while an ordinary sale takes the
+            // counter before tenant_usage. The hold is deleted after the sale was
+            // written (see below), so both paths take counter -> tenant_usage.
 
             // K5: the work order is locked before the invoice number is taken, like the
             // invoice route does: a work order that is already invoiced or not ready
@@ -989,9 +974,24 @@ export async function POST(request: NextRequest) {
               linkedRestaurantOrderId = lockedOrder.id
             }
 
-            // Lock order (station 1.10, F4): work order / restaurant order / held sale ->
-            // customer -> nextCounterNumber -> the insert of the sale. Every writer of a sale
-            // takes the locks in this order, so two sales of the same customer cannot deadlock.
+            // F6: the loyalty path locks the customer for update. When a sale can earn
+            // points, that lock must be taken before the counter: two sales of the same
+            // loyalty customer would otherwise take a key-share lock, wait for the
+            // counter and deadlock when the first one upgrades the lock.
+            // The program is read here, before the counter, and reused below.
+            const activeLoyaltyProgram = customerId && !isReturn
+              ? await tx.query.loyaltyPrograms.findFirst({
+                  where: and(
+                    eq(loyaltyPrograms.tenantId, session.user.tenantId),
+                    eq(loyaltyPrograms.status, 'active'),
+                  ),
+                })
+              : null
+
+            // Lock order (station 1.10, F4/F6/F7): work order / restaurant order /
+            // original sale -> customer -> nextCounterNumber -> the insert of the sale
+            // -> the delete of the hold -> the usage row. Every writer of a sale takes
+            // the locks in this order, so two sales of the same customer cannot deadlock.
             //
             // The customer row is locked before the counter: a cash return that waits for the
             // counter must not hold a key-share lock that a credit return waits for. The lock
@@ -1002,8 +1002,13 @@ export async function POST(request: NextRequest) {
               creditUsed > 0 ||
               (overpayment > 0 && addOverpaymentToCredit) ||
               (loyaltyPointsRedeemed ?? 0) > 0 ||
+              // Earning loyalty points writes the row of the customer, so the lock must
+              // be the strong one, and it must be taken before the counter (F6).
+              !!activeLoyaltyProgram ||
               (isReturn && !!customerId && (effectiveRefundMethod === 'credit' || !!returnAgainst))
-            if (customerId) {
+
+            const lockCustomerRow = async () => {
+              if (!customerId) return
               await tx
                 .select({ id: customers.id })
                 .from(customers)
@@ -1012,6 +1017,14 @@ export async function POST(request: NextRequest) {
                   eq(customers.tenantId, session.user.tenantId),
                 ))
                 .for(customerRowChanges ? 'update' : 'key share')
+            }
+
+            // F7: a return that is linked to an original sale locks that sale first and
+            // the customer after it, exactly like the payment route (sale then customer)
+            // and the void route do. Every other write locks the customer here.
+            const customerLocksAfterOriginalSale = isReturn && !!returnAgainst
+            if (!customerLocksAfterOriginalSale) {
+              await lockCustomerRow()
             }
 
             if (!isReturn && addOverpaymentToCredit && overpayment > 0) {
@@ -1029,10 +1042,15 @@ export async function POST(request: NextRequest) {
             let txOriginalSaleTotal = finalTotal
 
             if (isReturn && returnAgainst) {
+              // F7: the original sale is locked before the customer row, the same order
+              // the payment route (sale then customer) and the void route use.
               const [originalSale] = await tx
                 .select()
                 .from(sales)
-                .where(eq(sales.id, returnAgainst))
+                .where(and(
+                  eq(sales.id, returnAgainst),
+                  eq(sales.tenantId, session.user.tenantId),
+                ))
                 .for('update')
 
               if (!originalSale) {
@@ -1048,6 +1066,12 @@ export async function POST(request: NextRequest) {
               if (originalSale.customerId && originalSale.customerId !== customerId) {
                 return { errorResponse: NextResponse.json({ error: 'The return must use the customer of the original sale' }, { status: 400 }) }
               }
+
+              // F7: the customer row is locked after the original sale and before the
+              // counter, so the locks of this route and of the payment route do not
+              // contradict each other.
+              await lockCustomerRow()
+
               if (effectiveRefundMethod === 'credit' && customerId) {
                 // The customer row is already locked before the counter, a plain read is enough.
                 const [refundCustomer] = await tx
@@ -1065,12 +1089,16 @@ export async function POST(request: NextRequest) {
               const originalSaleItems = await tx
                 .select()
                 .from(saleItems)
-                .where(eq(saleItems.saleId, returnAgainst))
+                .where(and(
+                  eq(saleItems.saleId, returnAgainst),
+                  eq(saleItems.tenantId, session.user.tenantId),
+                ))
 
               const existingReturns = await tx
                 .select()
                 .from(sales)
                 .where(and(
+                  eq(sales.tenantId, session.user.tenantId),
                   eq(sales.returnAgainst, returnAgainst),
                   eq(sales.isReturn, true),
                   ne(sales.status, 'void'),
@@ -1078,7 +1106,13 @@ export async function POST(request: NextRequest) {
 
               const existingReturnIds = existingReturns.map((r) => r.id)
               const existingReturnItems = existingReturnIds.length > 0
-                ? await tx.select().from(saleItems).where(inArray(saleItems.saleId, existingReturnIds))
+                ? await tx
+                    .select()
+                    .from(saleItems)
+                    .where(and(
+                      eq(saleItems.tenantId, session.user.tenantId),
+                      inArray(saleItems.saleId, existingReturnIds),
+                    ))
                 : []
 
               const originalTotalText = absMoneyText(moneyText(originalSale.total, currency), currency)
@@ -1374,6 +1408,8 @@ export async function POST(request: NextRequest) {
 
             // The invoice/return number comes from the per-tenant counter. It is taken right
             // before the insert, so a check that returns an error never burns a number.
+            // Lock order (station 1.10, F5/F6/F7): document -> work order / restaurant
+            // order / original sale -> customer -> counter -> insert -> hold -> usage.
             const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
 
             // Create sale
@@ -1407,6 +1443,35 @@ export async function POST(request: NextRequest) {
               restaurantOrderId: restaurantOrderId || null,
             }).returning()
             const newSale = (saleResult as typeof sales.$inferSelect[])[0]
+
+            // K4 / F5: the hold this sale consumes is deleted here, after the invoice
+            // number was taken and the sale was written. The deletion fires the storage
+            // trigger, which locks the tenant_usage row: taking it after the counter
+            // keeps the order counter -> tenant_usage the same as for an ordinary
+            // sale, so a held checkout and an ordinary checkout cannot deadlock.
+            // The deletion is part of this transaction: a failure keeps the hold.
+            if (heldSaleId) {
+              const deletedHolds = await tx
+                .delete(heldSales)
+                .where(and(
+                  eq(heldSales.id, heldSaleId),
+                  eq(heldSales.tenantId, session.user.tenantId),
+                ))
+                .returning({ id: heldSales.id })
+
+              if (deletedHolds.length !== 1) {
+                return {
+                  errorResponse: NextResponse.json(
+                    { error: 'Held sale is no longer available' },
+                    { status: 409 },
+                  ),
+                }
+              }
+
+              // The broadcast waits for the commit: a client must never see a hold that
+              // was rolled back.
+              broadcastChange(session.user.tenantId, 'held-sale', 'deleted', heldSaleId)
+            }
 
             // The activity row of the sale belongs to the write: it is written through the
             // transaction and awaited, so a sale without its row is never committed (R15).
@@ -1871,13 +1936,9 @@ export async function POST(request: NextRequest) {
 
             // === LOYALTY PROGRAM INTEGRATION ===
             if (customerId && !isReturn) {
-              // Fetch active loyalty program
-              const activeLoyalty = await tx.query.loyaltyPrograms.findFirst({
-                where: and(
-                  eq(loyaltyPrograms.tenantId, session.user.tenantId),
-                  eq(loyaltyPrograms.status, 'active'),
-                ),
-              })
+              // F6: the active program was read before the counter, because the lock of
+              // the customer row depends on it. It is not read again here.
+              const activeLoyalty = activeLoyaltyProgram
 
               if (activeLoyalty) {
                 // Fetch tiers for this program
@@ -1889,12 +1950,15 @@ export async function POST(request: NextRequest) {
                     eq(loyaltyTiers.isActive, true)
                   ))
 
-                // Get current customer data
+                // Get current customer data. The row was already locked for update
+                // before the counter (F6), so the lock is never upgraded here.
                 const [currentCustomer] = await tx
                   .select()
                   .from(customers)
-                  .where(eq(customers.id, customerId))
-                  .for('update')
+                  .where(and(
+                    eq(customers.id, customerId),
+                    eq(customers.tenantId, session.user.tenantId),
+                  ))
 
                 if (currentCustomer) {
                   let currentPoints = currentCustomer.loyaltyPoints || 0
@@ -1956,7 +2020,10 @@ export async function POST(request: NextRequest) {
                         loyaltyTier: currentTier as 'bronze' | 'silver' | 'gold' | 'platinum',
                         updatedAt: new Date(),
                       })
-                      .where(eq(customers.id, customerId))
+                      .where(and(
+                        eq(customers.id, customerId),
+                        eq(customers.tenantId, session.user.tenantId),
+                      ))
                   }
                 }
               }
@@ -1969,6 +2036,7 @@ export async function POST(request: NextRequest) {
                 .select()
                 .from(loyaltyTransactions)
                 .where(and(
+                  eq(loyaltyTransactions.tenantId, session.user.tenantId),
                   eq(loyaltyTransactions.saleId, returnAgainst),
                   eq(loyaltyTransactions.type, 'earn')
                 ))
@@ -1980,17 +2048,25 @@ export async function POST(request: NextRequest) {
                 const [originalSaleData] = await tx
                   .select({ total: sales.total })
                   .from(sales)
-                  .where(eq(sales.id, returnAgainst))
+                  .where(and(
+                    eq(sales.id, returnAgainst),
+                    eq(sales.tenantId, session.user.tenantId),
+                  ))
                 const originalSaleTotal = originalSaleData ? Math.abs(parseFloat(originalSaleData.total)) : 0
                 const returnProportion = originalSaleTotal > 0 ? Math.abs(txTotal) / originalSaleTotal : 0
                 const pointsToReverse = Math.min(totalEarnedFromOriginal, Math.floor(totalEarnedFromOriginal * returnProportion))
 
                 if (pointsToReverse > 0) {
+                  // The row of the customer was already locked for update after the
+                  // original sale and before the counter (F7), so the lock is never
+                  // upgraded here.
                   const [currentCustomer] = await tx
                     .select()
                     .from(customers)
-                    .where(eq(customers.id, customerId))
-                    .for('update')
+                    .where(and(
+                      eq(customers.id, customerId),
+                      eq(customers.tenantId, session.user.tenantId),
+                    ))
 
                   if (currentCustomer) {
                     const newPoints = Math.max(0, (currentCustomer.loyaltyPoints || 0) - pointsToReverse)
@@ -2008,7 +2084,10 @@ export async function POST(request: NextRequest) {
                         loyaltyPoints: newPoints,
                         updatedAt: new Date(),
                       })
-                      .where(eq(customers.id, customerId))
+                      .where(and(
+                        eq(customers.id, customerId),
+                        eq(customers.tenantId, session.user.tenantId),
+                      ))
                   }
                 }
               }

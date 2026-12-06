@@ -278,18 +278,115 @@ export function clearIntent(scope: CheckoutScope, options?: CheckoutOptions): vo
 
 /**
  * How the caller must react to a response status.
- * - 2xx: `done`;
- * - no response at all (network error), 5xx and 503: `retry-same`;
+ * - 2xx with a readable body that carries the id of the sale: `done`;
+ * - 2xx whose body could not be read, or that carries no sale id: `retry-same` (the write
+ *   may have committed, so the attempt stays pending);
+ * - no response at all (network error), 5xx, 503, 401 and 403: `retry-same`;
  * - 422: `conflict` (the key was used with a different request);
- * - any other 4xx: `rejected`.
+ * - any other 4xx: `rejected` (the server certainly did not execute the request).
+ *
+ * `options.body` is the parsed body of the response. When it is given, a 2xx is only a
+ * finished write when the answer of the sale can be read (station 1.10, F3).
  */
-export function classifyResponse(status: number | undefined | null): CheckoutOutcome {
+export function classifyResponse(
+  status: number | undefined | null,
+  options?: { body?: unknown },
+): CheckoutOutcome {
   if (status === undefined || status === null) return 'retry-same'
-  if (status >= 200 && status < 300) return 'done'
+  if (status >= 200 && status < 300) {
+    // A successful status is not enough: the answer of the sale must be readable and
+    // must carry the id of the sale, otherwise the write may have committed without
+    // the cashier knowing it (station 1.10, F3).
+    if (options && !hasSaleId(options.body)) return 'retry-same'
+    return 'done'
+  }
   if (status === 422) return 'conflict'
+  // The session expired (401) or the request was refused (403): the server answers
+  // before it looks at the idempotency key, so the outcome of the write is unknown.
+  // The attempt stays pending and is resumed with the same key after the cashier
+  // signs in again (station 1.10, F4).
+  if (status === 401 || status === 403) return 'retry-same'
   if (status === 503 || status >= 500) return 'retry-same'
   if (status >= 400) return 'rejected'
   return 'rejected'
+}
+
+/** True when the body of a response is the answer of a sale: it carries the id of the sale. */
+function hasSaleId(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false
+  const id = (body as Record<string, unknown>).id
+  return typeof id === 'string' && id.length > 0
+}
+
+/**
+ * A snapshot of the checkout that is on screen. It is compared with the body of a
+ * stored attempt to know whether a recovered attempt is the checkout the cashier is
+ * looking at, or another one (station 1.10, F1).
+ */
+export interface CheckoutSnapshot {
+  kind: CheckoutIntentKind
+  customerId?: string | null
+  vehicleId?: string | null
+  heldSaleId?: string | null
+  restaurantOrderId?: string | null
+  returnAgainst?: string | null
+  cartItems?: Array<{ itemId?: string | null; quantity?: number | null }> | null
+}
+
+/**
+ * True when the stored attempt is the checkout that is on screen.
+ *
+ * The comparison is the identity of the checkout, not its price: the kind of the
+ * attempt, the customer, the vehicle, the hold and the restaurant order it carries and
+ * the lines of the cart. A stored attempt of another checkout must not empty the cart
+ * of the current one.
+ */
+export function attemptMatchesCheckout(
+  attempt: CheckoutAttempt,
+  snapshot: CheckoutSnapshot,
+): boolean {
+  if (attempt.kind !== snapshot.kind) return false
+
+  const body = (attempt.body ?? {}) as Record<string, unknown>
+  if (!body || typeof body !== 'object') return false
+
+  if (normalizeId(body.customerId) !== normalizeId(snapshot.customerId)) return false
+  if (normalizeId(body.vehicleId) !== normalizeId(snapshot.vehicleId)) return false
+  if (normalizeId(body.heldSaleId) !== normalizeId(snapshot.heldSaleId)) return false
+  if (normalizeId(body.restaurantOrderId) !== normalizeId(snapshot.restaurantOrderId)) return false
+  if (normalizeId(body.returnAgainst) !== normalizeId(snapshot.returnAgainst)) return false
+
+  return sameCartLines(body.cartItems, snapshot.cartItems)
+}
+
+/** An id as the comparison sees it: an empty value is no value. */
+function normalizeId(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+/** True when the stored lines of the cart and the current ones are the same lines. */
+function sameCartLines(
+  stored: unknown,
+  current: CheckoutSnapshot['cartItems'],
+): boolean {
+  const storedLines = toCartLines(stored)
+  const currentLines = toCartLines(current)
+  if (storedLines.length !== currentLines.length) return false
+
+  const sortedStored = [...storedLines].sort()
+  const sortedCurrent = [...currentLines].sort()
+  return sortedStored.every((line, index) => line === sortedCurrent[index])
+}
+
+/** The comparable form of the lines of a cart: the item and its quantity. */
+function toCartLines(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.map((entry) => {
+    const line = (entry ?? {}) as { itemId?: unknown; quantity?: unknown }
+    const itemId = normalizeId(line.itemId) ?? ''
+    const quantity = typeof line.quantity === 'number' ? line.quantity : Number(line.quantity ?? 0)
+    return `${itemId}#${Number.isFinite(quantity) ? quantity : 0}`
+  })
 }
 
 /** The attempt a caller is about to send. */
@@ -396,7 +493,9 @@ export type SubmitCheckoutResult =
 
 /**
  * Sends a stored attempt: the body that was persisted, with the key that was persisted.
- * A network failure is reported as `networkError`, everything else as a status.
+ * A network failure is reported as `networkError`, everything else as a status. A body
+ * that cannot be read is reported as `json: null`: the caller must then treat the 2xx
+ * as an unknown outcome and keep the attempt (station 1.10, F3).
  */
 export async function submitCheckout({
   fetchImpl,
