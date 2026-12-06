@@ -1,8 +1,15 @@
 'use client'
 
-import { AlertTriangle } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { AlertTriangle, Loader2 } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@ui-sdk/react/dialog'
 
 export interface PendingAttemptDialogProps {
   isOpen: boolean
@@ -37,50 +44,78 @@ export function PendingAttemptDialog({
 }: PendingAttemptDialogProps) {
   return (
     <Dialog
-      isOpen={isOpen}
-      onClose={processing ? () => {} : onClose}
-      title="Unfinished Checkout"
-      size="sm"
-      closeOnBackdrop={!processing}
-      closeOnEscape={!processing}
+      open={isOpen}
+      modal
+      dismissible={!processing}
+      closeOnOutsidePress={!processing}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen) {
+          if (processing) {
+            details.cancel()
+            return
+          }
+          onClose()
+        }
+      }}
     >
-      <DialogContent>
+      <DialogBackdrop className="fixed inset-0 z-50 bg-[color:var(--pp-overlay)] transition-opacity data-starting-style:opacity-0 data-ending-style:opacity-0" />
+      <DialogContent className="fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[420px] flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-[var(--pp-radius-xl)] border border-pp-border bg-pp-surface p-4 text-pp-fg shadow-[var(--pp-shadow-lg)] sm:p-6">
+        <DialogTitle className="m-0 text-start text-base font-semibold text-pp-fg">
+          Unfinished Checkout
+        </DialogTitle>
+
         <div className="flex items-start gap-3">
-          <div className="p-2 rounded-full shrink-0 bg-pp-warning-soft text-pp-warning">
-            <AlertTriangle size={20} />
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-pp-warning-soft text-pp-warning">
+            <AlertTriangle size={20} aria-hidden="true" />
           </div>
-          <p className="m-0 text-sm text-pp-fg">{message}</p>
+          <DialogDescription className="m-0 min-w-0 flex-1 break-words pt-0.5 text-start text-sm text-pp-fg-soft">
+            {message}
+          </DialogDescription>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-pp-border pt-4">
+          <DialogClose
+            disabled={processing}
+            render={
+              <Button
+                type="button"
+                data-variant="secondary"
+                disabled={processing}
+                pendingAnnouncement=""
+                className="h-auto min-h-[44px] rounded-[var(--pp-radius-md)] border border-pp-border-strong bg-pp-surface px-4 py-2 text-sm font-medium text-pp-fg hover:bg-pp-surface-2 disabled:cursor-not-allowed disabled:opacity-50"
+              />
+            }
+          >
+            Close
+          </DialogClose>
+          <Button
+            type="button"
+            data-variant="danger"
+            disabled={processing}
+            pendingAnnouncement=""
+            onClick={() => {
+              onDiscard()
+            }}
+            className="h-auto min-h-[44px] rounded-[var(--pp-radius-md)] border border-pp-danger bg-pp-danger px-4 py-2 text-sm font-medium text-pp-surface hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Discard
+          </Button>
+          <Button
+            type="button"
+            data-variant="primary"
+            disabled={processing}
+            aria-busy={processing || undefined}
+            pendingAnnouncement=""
+            onClick={() => {
+              onResend()
+            }}
+            className="inline-flex h-auto min-h-[44px] items-center justify-center gap-2 rounded-[var(--pp-radius-md)] border border-pp-primary bg-pp-primary px-4 py-2 text-sm font-medium text-pp-primary-fg hover:bg-pp-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {processing && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+            Resend
+          </Button>
         </div>
       </DialogContent>
-
-      <DialogFooter className="flex-wrap">
-        <Button
-          type="button"
-          variant="outline"
-          size="mobile-lg"
-          disabled={processing}
-          onClick={onClose}
-        >
-          Close
-        </Button>
-        <Button
-          type="button"
-          variant="destructive"
-          size="mobile-lg"
-          disabled={processing}
-          onClick={onDiscard}
-        >
-          Discard
-        </Button>
-        <Button
-          type="button"
-          size="mobile-lg"
-          loading={processing}
-          onClick={onResend}
-        >
-          Resend
-        </Button>
-      </DialogFooter>
     </Dialog>
   )
 }
