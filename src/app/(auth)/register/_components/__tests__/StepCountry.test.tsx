@@ -1,31 +1,48 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { StepCountry } from '../StepCountry'
 
+// jsdom lacks the Web Animations API and performance.getEntriesByType, both
+// of which ui-sdk reads when it prepares and dismisses the select popup.
+beforeAll(() => {
+  Element.prototype.getAnimations = () => []
+  if (!global.performance.getEntriesByType) {
+    global.performance.getEntriesByType = () => []
+  }
+})
+
 describe('register country step', () => {
-  it('offers exactly the six GCC countries', () => {
+  it('offers exactly the six GCC countries', async () => {
+    const user = userEvent.setup()
+    const onCountryChange = jest.fn()
+
     render(
       <StepCountry
         country="KW"
         tosAccepted={false}
-        onCountryChange={jest.fn()}
+        onCountryChange={onCountryChange}
         onTosChange={jest.fn()}
         onNext={jest.fn()}
       />
     )
 
-    const select = screen.getByLabelText('Country') as HTMLSelectElement
-    const options = screen.getAllByRole('option')
+    const trigger = screen.getByRole('combobox', { name: 'Country' })
+    await user.click(trigger)
+
+    const options = await screen.findAllByRole('option')
 
     expect(options).toHaveLength(6)
-    expect(options.map(o => (o as HTMLOptionElement).value)).toEqual([
-      'KW',
-      'SA',
-      'AE',
-      'QA',
-      'BH',
-      'OM',
+    expect(options.map((o) => o.textContent?.trim())).toEqual([
+      'Kuwait',
+      'Saudi Arabia',
+      'United Arab Emirates',
+      'Qatar',
+      'Bahrain',
+      'Oman',
     ])
-    expect(select.value).toBe('KW')
+
+    await user.click(screen.getByRole('option', { name: 'Saudi Arabia' }))
+    expect(onCountryChange).toHaveBeenCalledWith('SA')
   })
 
   it('has Kuwait selected by default when no country was detected', () => {
@@ -39,8 +56,7 @@ describe('register country step', () => {
       />
     )
 
-    const select = screen.getByLabelText('Country') as HTMLSelectElement
-    expect(select.value).toBe('KW')
-    expect(screen.getByRole('option', { name: 'Kuwait' })).toHaveProperty('selected', true)
+    const trigger = screen.getByRole('combobox', { name: 'Country' })
+    expect(trigger).toHaveTextContent('Kuwait')
   })
 })

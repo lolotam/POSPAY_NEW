@@ -1,7 +1,17 @@
 'use client'
 
 import { useState } from 'react'
-import { Globe } from 'lucide-react'
+import { Check, ChevronDown, Globe } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
 import { gccCountries } from '@/lib/utils/countries'
 import { LegalModal } from './LegalModal'
 
@@ -30,30 +40,48 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
             Country
           </label>
           <div className="relative">
-            <Globe className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
-            <select
-              id="country"
-              value={country}
-              onChange={(e) => onCountryChange(e.target.value)}
-              className="w-full ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all appearance-none"
+            <Globe className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none z-10" size={18} />
+            <Select
+              value={country || null}
+              onValueChange={(value) => onCountryChange((value as string | null) ?? '')}
             >
-              {gccCountries.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                id="country"
+                className="w-full min-w-0 h-auto ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white transition-all focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
+              >
+                <SelectValue placeholder="Select your country" />
+                <ChevronDown className="w-4 h-4 shrink-0 text-zinc-500" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className="bg-zinc-900 border border-white/10 text-zinc-200 rounded-md shadow-2xl">
+                {gccCountries.map((c) => (
+                  <SelectItem
+                    key={c.code}
+                    value={c.code}
+                    label={c.name}
+                    className="text-sm text-zinc-200 data-highlighted:bg-white/10 data-selected:text-emerald-400"
+                  >
+                    {c.name}
+                    <SelectItemIndicator>
+                      <Check className="w-4 h-4" aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
         <div className="flex items-start gap-3">
-          <input
-            type="checkbox"
+          <Checkbox
             id="tos-checkbox"
             checked={tosAccepted}
-            onChange={(e) => onTosChange(e.target.checked)}
-            className="mt-1 rounded border-white/20 text-emerald-500 focus:ring-emerald-500 bg-white/5 cursor-pointer"
-          />
+            onCheckedChange={(checked) => onTosChange(checked === true)}
+            className="relative mt-1 shrink-0 rounded border-white/20 bg-white/5 text-emerald-500 cursor-pointer before:absolute before:-inset-3.5 before:content-[''] data-checked:border-emerald-500 data-checked:bg-emerald-500 data-checked:text-white"
+          >
+            <CheckboxIndicator>
+              <Check className="w-3 h-3" aria-hidden="true" />
+            </CheckboxIndicator>
+          </Checkbox>
           <label htmlFor="tos-checkbox" className="text-sm text-zinc-400 cursor-pointer select-none">
             I agree to the{' '}
             <span
@@ -79,13 +107,13 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
         </div>
       </div>
 
-      <button
+      <Button
         onClick={onNext}
         disabled={!canContinue}
-        className="w-full py-3 px-4 mt-6 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full h-auto py-3 px-4 mt-6 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         Continue
-      </button>
+      </Button>
 
       <LegalModal
         isOpen={legalModal !== null}

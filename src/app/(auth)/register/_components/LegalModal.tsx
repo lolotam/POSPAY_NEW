@@ -1,7 +1,14 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import { X } from 'lucide-react'
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from '@ui-sdk/react/dialog'
 import { CONTACT_EMAILS } from '@/lib/config/contact'
 
 interface LegalModalProps {
@@ -13,66 +20,53 @@ interface LegalModalProps {
 export function LegalModal({ isOpen, onClose, type }: LegalModalProps) {
   const contentRef = useRef<HTMLDivElement>(null)
 
-  // Lock body scroll and handle Escape key
-  useEffect(() => {
-    if (!isOpen) return
-    document.body.style.overflow = 'hidden'
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handleKey)
-    // Scroll content to top when opened
-    if (contentRef.current) contentRef.current.scrollTop = 0
-    return () => {
-      document.body.style.overflow = ''
-      window.removeEventListener('keydown', handleKey)
-    }
-  }, [isOpen, onClose])
-
-  if (!isOpen) return null
+  // The dialog mounts its content afresh on every open, so the scroll
+  // position goes back to the top with it.
+  const setContentRef = useCallback((node: HTMLDivElement | null) => {
+    contentRef.current = node
+    if (node) node.scrollTop = 0
+  }, [])
 
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200"
-      onClick={onClose}
+    <Dialog
+      open={isOpen}
+      modal
+      closeOnOutsidePress
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
     >
       {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
+      <DialogBackdrop className="bg-black/70 backdrop-blur-sm transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
 
       {/* Modal */}
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-2xl max-h-[85vh] bg-zinc-900 border border-white/10 rounded-2xl shadow-2xl flex flex-col animate-in zoom-in-95 slide-in-from-bottom-4 duration-300"
-      >
+      <DialogContent className="fixed inset-0 z-50 m-auto w-full max-w-2xl max-h-[85dvh] bg-zinc-900 border border-white/10 rounded-2xl shadow-2xl flex flex-col gap-0 p-0 overflow-hidden transition-all duration-200 data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 flex-shrink-0">
-          <h2 className="text-lg font-bold text-white">
+          <DialogTitle className="m-0 text-lg font-bold text-white">
             {type === 'terms' ? 'Terms of Service' : 'Privacy Policy'}
-          </h2>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
+          </DialogTitle>
+          <DialogClose
+            aria-label="Close"
+            className="h-auto p-1.5 border-0 bg-transparent rounded hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
           >
             <X size={20} />
-          </button>
+          </DialogClose>
         </div>
 
         {/* Scrollable content */}
-        <div ref={contentRef} className="flex-1 overflow-y-auto px-6 py-5 overscroll-contain">
+        <div ref={setContentRef} className="flex-1 overflow-y-auto px-6 py-5 overscroll-contain">
           {type === 'terms' ? <TermsContent /> : <PrivacyContent />}
         </div>
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-white/10 flex-shrink-0">
-          <button
-            onClick={onClose}
-            className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-md transition-colors text-sm"
-          >
+          <DialogClose className="w-full h-auto py-2.5 px-4 border-0 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-md transition-colors text-sm">
             Close
-          </button>
+          </DialogClose>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

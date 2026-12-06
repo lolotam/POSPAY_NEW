@@ -2,6 +2,9 @@
 
 import { useState, useRef } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { Textarea } from '@ui-sdk/react/textarea'
 import { Phone, MessageSquare, Send, Loader2 } from 'lucide-react'
 import { CONTACT_EMAILS, CONTACT_PHONE, CONTACT_WHATSAPP_HREF } from '@/lib/config/contact'
 
@@ -61,9 +64,9 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
         {/* Contact Options: shown only when a phone number is configured */}
         {CONTACT_PHONE && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <a
-              href={`tel:${CONTACT_PHONE}`}
-              className="flex items-center gap-3 p-4 rounded-pp-md border border-pp-border hover:bg-pp-surface-2 transition-colors"
+            <Button
+              render={<a href={`tel:${CONTACT_PHONE}`} />}
+              className="w-full h-auto flex items-center gap-3 p-4 rounded-pp-md border border-pp-border bg-pp-surface text-pp-fg text-sm font-normal justify-start whitespace-normal no-underline hover:bg-pp-surface-2 transition-colors"
             >
               <div className="w-10 h-10 rounded-pp-sm bg-pp-info-soft flex items-center justify-center flex-shrink-0">
                 <Phone className="w-5 h-5 text-pp-primary" />
@@ -72,14 +75,12 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
                 <p className="text-sm font-medium text-pp-fg">Call Us</p>
                 <p className="text-xs text-pp-fg-muted">{CONTACT_PHONE}</p>
               </div>
-            </a>
+            </Button>
 
             {CONTACT_WHATSAPP_HREF && (
-              <a
-                href={CONTACT_WHATSAPP_HREF}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-3 p-4 rounded-pp-md border border-pp-border hover:bg-pp-surface-2 transition-colors"
+              <Button
+                render={<a href={CONTACT_WHATSAPP_HREF} target="_blank" rel="noopener noreferrer" />}
+                className="w-full h-auto flex items-center gap-3 p-4 rounded-pp-md border border-pp-border bg-pp-surface text-pp-fg text-sm font-normal justify-start whitespace-normal no-underline hover:bg-pp-surface-2 transition-colors"
               >
                 <div className="w-10 h-10 rounded-pp-sm bg-pp-success-soft flex items-center justify-center flex-shrink-0">
                   <MessageSquare className="w-5 h-5 text-pp-success" />
@@ -88,7 +89,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
                   <p className="text-sm font-medium text-pp-fg">WhatsApp</p>
                   <p className="text-xs text-pp-fg-muted">Chat with us</p>
                 </div>
-              </a>
+              </Button>
             )}
           </div>
         )}
@@ -108,52 +109,52 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
         {/* Contact Form */}
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <input
+            <Input
               type="text"
               name="name"
               placeholder="Your name"
               required
               value={form.name}
               onChange={handleChange}
-              className="w-full px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
+              className="w-full h-auto px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
             />
           </div>
           <div>
-            <input
+            <Input
               type="email"
               name="email"
               placeholder="Email address"
               required
               value={form.email}
               onChange={handleChange}
-              className="w-full px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
+              className="w-full h-auto px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
             />
           </div>
           <div>
-            <input
+            <Input
               type="tel"
               name="phone"
               placeholder="Phone number"
               value={form.phone}
               onChange={handleChange}
-              className="w-full px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
+              className="w-full h-auto px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
             />
           </div>
           <div>
-            <textarea
+            <Textarea
               name="message"
               placeholder="Tell us about your business needs..."
               rows={3}
               required
               value={form.message}
               onChange={handleChange}
-              className="w-full px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent resize-none"
+              className="w-full h-auto px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent resize-none"
             />
           </div>
-          <button
+          <Button
             type="submit"
             disabled={sending || sent}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+            className="w-full h-auto flex items-center justify-center gap-2 px-4 py-2.5 border-0 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
           >
             {sent ? (
               'Message sent!'
@@ -168,7 +169,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
                 Send Message
               </>
             )}
-          </button>
+          </Button>
         </form>
       </div>
     </Modal>
