@@ -127,8 +127,10 @@ Binding; they override §§1–9 where they differ.
   tenant_id))`, taken first, before reading any mutable eligibility, by: activity/branch writes and assignments, shift
   open (`src/app/api/pos-opening-entries/route.ts` POST, before its numbering lock), closing-entry cancel/reopen
   (`src/app/api/pos-closing-entries/[id]/route.ts`), POS profile edit (`src/app/api/pos-profiles/[id]/route.ts`,
-  warehouse change), warehouse create/edit, and setup completion (after its existing tenant-row lock: tenant row →
-  hierarchy lock → anything else). Under the lock re-read the profile, its warehouse, both tenant ids and their
+  warehouse change), warehouse create/edit, and setup completion. The hierarchy lock is always the first lock,
+  setup included: hierarchy lock → tenant row `FOR UPDATE` (re-read under it) → anything else. (Revised after review:
+  the earlier tenant row → hierarchy order deadlocked with default-activity changes, which update the tenant row, and
+  with shift open, whose insert takes a key-share lock on the tenant row.) Under the lock re-read the profile, its warehouse, both tenant ids and their
   branches; a shift may open/reopen only if the profile's branch and its warehouse's branch are the same active
   branch, and a reopen also requires the stored warehouse of the opening entry to equal the profile's current
   warehouse — refused before any cancellation, GL or reconciliation write. A warehouse move checks every linked
@@ -164,3 +166,11 @@ Binding; they override §§1–9 where they differ.
   identical key sets), add `settings` to `NAMESPACES` and `AppMessages` in `src/i18n/messages.ts` (type from the
   English JSON import), and add `activities` / `branches` inside the existing `labels` object of both `nav.json`.
   Test Arabic key parity and the rendered Arabic nav labels.
+- **K12 Review revisions (2026-12-06).** `scripts/migrate-warehouse-data.ts` (a one-off pre-1.7 warehouse migration
+  that would now insert unlinked rows) is removed instead of wired. `verify-branch-links.ts --repair` takes the
+  hierarchy lock, reads the tenant inside its transaction, detects every K1/K4 conflict before writing and then only
+  fills NULL links and missing defaults; it never changes a non-null link or an existing default. Warehouse and
+  profile writers refuse to write a NULL link when the tenant has no active default branch (409
+  `HIERARCHY_NOT_READY`). A branch move locks the moved warehouse/profile rows `FOR UPDATE` before the K2 history
+  check, so a first stock movement or shift (whose foreign-key insert takes a key-share lock on that row) cannot slip
+  in between.
