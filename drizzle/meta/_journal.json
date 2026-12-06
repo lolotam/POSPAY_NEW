@@ -1016,6 +1016,13 @@
       "when": 1796633137365,
       "tag": "0144_payment_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1796634660613,
+      "tag": "0145_salon_business_type",
+      "breakpoints": true
     }
   ]
 }

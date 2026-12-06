@@ -5,6 +5,7 @@ import { RestaurantConfig } from './RestaurantConfig'
 import { SupermarketConfig } from './SupermarketConfig'
 import { AutoServiceConfig } from './AutoServiceConfig'
 import { DealershipConfig } from './DealershipConfig'
+import { SalonConfig } from './SalonConfig'
 import { useStepSuggestions } from './useStepSuggestions'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 
@@ -109,6 +110,9 @@ export function StepBusinessConfig({
           dismissed={dismissed}
           onDismiss={dismiss}
         />
+      )}
+      {businessType === 'salon' && (
+        <SalonConfig data={data} onChange={onChange} />
       )}
     </div>
   )

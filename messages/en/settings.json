@@ -41,7 +41,8 @@
     "restaurant": "Restaurant",
     "supermarket": "Supermarket",
     "auto_service": "Auto Service",
-    "dealership": "Vehicle Dealership"
+    "dealership": "Vehicle Dealership",
+    "salon": "Salon"
   },
   "reasons": {
     "ACTIVITY_IS_DEFAULT": "The default activity cannot be deactivated. Make another activity the default first.",

@@ -45,7 +45,7 @@ CREATE TABLE activities (
   id uuid PK DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   name text NOT NULL, name_ar text,
-  business_type business_type NOT NULL,      -- reuse existing enum; salon/laundry added by stage-2 enum PR
+  business_type business_type NOT NULL,      -- reuse existing enum; salon added by salon station 4.1 (A2); laundry later with its own stage
   is_default boolean NOT NULL DEFAULT false,
   is_active boolean NOT NULL DEFAULT true,
   created_at/updated_at timestamptz NOT NULL DEFAULT now(),

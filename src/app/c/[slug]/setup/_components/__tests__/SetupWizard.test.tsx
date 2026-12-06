@@ -267,6 +267,7 @@ describe('SetupWizard', () => {
     { businessType: 'supermarket', expectedHeading: 'Supermarket Setup', expectedLabel: 'Department Categories' },
     { businessType: 'auto_service', expectedHeading: 'Auto Service Setup', expectedLabel: 'Service Groups' },
     { businessType: 'dealership', expectedHeading: 'Vehicle Dealership Setup', expectedLabel: 'Vehicle & Parts Categories' },
+    { businessType: 'salon', expectedHeading: 'Salon Setup', expectedLabel: 'Service Categories' },
   ])(
     'renders $businessType config step heading and section on step 1',
     async ({ businessType, expectedHeading, expectedLabel }) => {

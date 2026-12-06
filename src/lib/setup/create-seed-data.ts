@@ -5,6 +5,7 @@ import {
   tenants,
   warehouses,
   categories,
+  items,
   posProfiles,
   posProfilePaymentMethods,
   posProfileUsers,
@@ -34,6 +35,8 @@ import {
   defaultInspectionTemplates,
   defaultInsuranceCompanies,
   printTemplateDocumentTypes,
+  salonCategories,
+  salonServices,
 } from './seed-data'
 import type { ServiceGroupSeed } from './seed-data'
 import { getDefaultBranch, resolveBranchForNewProfile } from '@/lib/branches'
@@ -183,16 +186,30 @@ export async function createSeedData(
   const defaultWarehouse = await seedWarehouses(tx, tenantId, data, defaultBranchId)
 
   // 3. Create categories (deduplicated)
-  const cats = data.selectedCategories || []
+  //    A salon always gets its service categories, even when the setup step
+  //    was skipped, so its catalog is never empty.
+  const selectedCats = data.selectedCategories || []
+  const cats =
+    businessType === 'salon'
+      ? [...selectedCats, ...salonCategories.filter(c => c.selected).map(c => c.name)]
+      : selectedCats
   const uniqueCats = [...new Set(cats.filter(c => c.trim()))]
+  const createdCategories: { id: string; name: string }[] = []
   if (uniqueCats.length > 0) {
-    await tx.insert(categories).values(
+    const rows = await tx.insert(categories).values(
       uniqueCats.map((name: string) => ({
         tenantId,
         name: name.trim(),
         isActive: true,
       }))
-    )
+    ).returning()
+    createdCategories.push(...rows.map((row: { id: string; name: string }) => ({ id: row.id, name: row.name })))
+  }
+
+  // 3a. Salon service catalog: the sample services are items without stock
+  //     tracking. The service kind and duration arrive with station 4.2.
+  if (businessType === 'salon') {
+    await seedSalonServices(tx, tenantId, createdCategories)
   }
 
   // 4. Create POS profile linked to default warehouse
@@ -580,6 +597,39 @@ async function seedAutoServiceDefaults(
       isActive: true,
     })
   }
+}
+
+// ==================== SALON DEFAULTS ====================
+
+/**
+ * The sample services of a new salon, stored as catalog items.
+ *
+ * A service is not stock-tracked, so no warehouse stock row is written for
+ * it. The service kind and duration arrive with station 4.2.
+ */
+async function seedSalonServices(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  tx: any,
+  tenantId: string,
+  createdCategories: { id: string; name: string }[]
+) {
+  const categoryIdByName = new Map(
+    createdCategories.map(category => [category.name.trim().toLowerCase(), category.id])
+  )
+
+  await tx.insert(items).values(
+    salonServices.map((service) => ({
+      tenantId,
+      name: service.name,
+      categoryId: categoryIdByName.get(service.category.toLowerCase()) ?? null,
+      // Both money columns keep their column default of zero until the salon
+      // sets its own price list.
+      trackStock: false,
+      trackBatches: false,
+      trackSerialNumbers: false,
+      isActive: true,
+    }))
+  )
 }
 
 // ==================== DEALERSHIP DEFAULTS ====================

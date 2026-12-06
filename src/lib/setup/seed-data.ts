@@ -474,6 +474,35 @@ export function getDefaultFiscalYear(countryCode: string): { start: string; end:
 
 // ==================== HELPERS ====================
 
+// ==================== SALON ====================
+
+export const salonCategories: CategorySeed[] = [
+  { name: 'Hair Services', selected: true },
+  { name: 'Colour & Treatment', selected: true },
+  { name: 'Styling & Blow-dry', selected: true },
+  { name: 'Nail Care', selected: true },
+  { name: 'Skin & Facial', selected: true },
+  { name: 'Men\'s Grooming', selected: false },
+]
+
+export interface SalonServiceSeed {
+  name: string
+  category: string
+}
+
+/**
+ * Sample services a new salon starts with. They are catalog items, not
+ * stock-tracked goods, so station 4.2 adds the service kind and duration.
+ */
+export const salonServices: SalonServiceSeed[] = [
+  { name: 'Haircut', category: 'Hair Services' },
+  { name: 'Colour', category: 'Colour & Treatment' },
+  { name: 'Blow-dry', category: 'Styling & Blow-dry' },
+  { name: 'Manicure', category: 'Nail Care' },
+  { name: 'Pedicure', category: 'Nail Care' },
+  { name: 'Facial', category: 'Skin & Facial' },
+]
+
 export const dealershipCategories: CategorySeed[] = [
   { name: 'New Vehicles', selected: true },
   { name: 'Used Vehicles', selected: true },
@@ -496,6 +525,8 @@ export function getCategoriesForBusinessType(businessType: string): CategorySeed
       return autoServicePartCategories
     case 'dealership':
       return dealershipCategories
+    case 'salon':
+      return salonCategories
     default:
       return retailCategories
   }

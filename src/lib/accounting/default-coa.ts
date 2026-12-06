@@ -116,21 +116,38 @@ export function getChartOfAccountsForBusinessType(businessType: string): Account
     findAndAdd(coa)
   }
 
+  /**
+   * The retail leaves a salon reuses: gift cards, layaways, online sales and
+   * the commission and shipping expense accounts.
+   */
+  function addRetailLeaves() {
+    // Liabilities
+    addToGroup('2100',
+      leaf('2130', 'Gift Card Liability', 'liability', 'current_liability'),
+      leaf('2140', 'Layaway Deposits', 'liability', 'current_liability'),
+    )
+    // Income
+    addToGroup('4000',
+      leaf('4200', 'Online Sales Revenue', 'income', 'income_account'),
+    )
+    // Expenses
+    addToGroup('5200',
+      leaf('5240', 'Commission Expense', 'expense', 'expense_account'),
+      leaf('5250', 'Shipping & Delivery', 'expense', 'expense_account'),
+    )
+  }
+
   switch (businessType) {
     case 'retail':
-      // Liabilities
-      addToGroup('2100',
-        leaf('2130', 'Gift Card Liability', 'liability', 'current_liability'),
-        leaf('2140', 'Layaway Deposits', 'liability', 'current_liability'),
-      )
-      // Income
+      addRetailLeaves()
+      break
+
+    case 'salon':
+      // A salon reuses the retail chart and adds the account its services are
+      // booked to.
+      addRetailLeaves()
       addToGroup('4000',
-        leaf('4200', 'Online Sales Revenue', 'income', 'income_account'),
-      )
-      // Expenses
-      addToGroup('5200',
-        leaf('5240', 'Commission Expense', 'expense', 'expense_account'),
-        leaf('5250', 'Shipping & Delivery', 'expense', 'expense_account'),
+        leaf('4210', 'Service Revenue', 'income', 'income_account'),
       )
       break
 

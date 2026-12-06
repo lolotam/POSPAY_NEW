@@ -41,7 +41,8 @@
     "restaurant": "مطعم",
     "supermarket": "سوبرماركت",
     "auto_service": "مركز صيانة سيارات",
-    "dealership": "معرض سيارات"
+    "dealership": "معرض سيارات",
+    "salon": "صالون"
   },
   "reasons": {
     "ACTIVITY_IS_DEFAULT": "لا يمكن تعطيل النشاط الافتراضي. اجعل نشاطاً آخر افتراضياً أولاً.",

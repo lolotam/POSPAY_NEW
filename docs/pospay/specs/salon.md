@@ -33,7 +33,7 @@ Checked against the code, not only the gap analysis (some of its rows are older 
 
 - **Migration:** `ALTER TYPE business_type ADD VALUE 'salon'`. Postgres does not allow the new value to be used in the same transaction, so the migration contains only this statement. **Conflict to settle:** `platform-foundation.md` §2 (1.7) says salon/laundry are added "by a stage-2 enum PR"; the brief puts it in 4.1. This spec assumes 4.1 adds `salon` only; laundry stays with its own stage (choice S6).
 - **Code:** `BUSINESS_TYPES` entry; `TERMINOLOGY.salon` (Service/Services, Client, Visit …); seed categories and sample services (Haircut, Colour, Blow-dry, Manicure, Pedicure, Facial) in `seed-data.ts` and the setup wizard; default chart of accounts reused from retail with a "Service revenue" account; walk every `auto_service` switch and add a salon case or confirm the default is right.
-- **Sidebar:** a `salonOnly` flag in `module-sidebar.ts`. Salon sees POS, Items (as Services), Customers, Staff, HR/Payroll, Reports, Accounting, Settings; it does not see vehicles, work orders, insurance, restaurant, supermarket screens. Appointments: choice S2.
+- **Sidebar:** no `salonOnly` flag (choice S5, option 2). Salon is not a flag in `module-sidebar.ts`: it simply matches none of the type-specific flags (`autoServiceOnly`, `restaurantOnly`, `supermarketOnly`, `dealershipOnly`), so the existing filter gives it the generic modules (POS, Items as Services, Customers, Staff, HR/Payroll, Reports, Accounting, Settings) and none of the vehicles, work orders, insurance, restaurant, supermarket or dealership screens. Appointments stay hidden from salon (choice S2, option 1) because the appointments entries are `autoServiceOnly`/`dealershipOnly`. Super-admin module control (gap §9) replaces these flags later.
 - **i18n:** new labels go through `nav.labels.*` keys (en + ar). The salon terms get keys in a `terminology` namespace (or under `common`), choice S3; no new English literals reach the screen.
 - **Tests:** sidebar filter unit test (salon sees/does not see), terminology/seed tests, i18n key parity, PGlite migration test.
 
@@ -122,6 +122,10 @@ Not now (owner brief 2026-12-05): commissions, attendance, payroll and appointme
 
 | Choice | Decision | By |
 |---|---|---|
+| S2 Appointments in 4.1 | Option 1 — hide the existing auto-service appointments screen from salon until 4.10 (it is tied to vehicles) | owner, 2026-12-07 |
+| S3 Salon terms | Option 2 — add only salon keys now; the other business types move to the i18n terminology namespace later | owner, 2026-12-07 |
+| S5 Module flags | Option 2 — wait for super-admin module control; 4.1 adds no `salonOnly` flag and salon simply matches none of the type-specific flags | owner, 2026-12-07 |
+| S6 Laundry | Option 1 — not in this stage; laundry gets its own stage and its own enum value | owner, 2026-12-07 |
 
 ## 7. Not in this stage
 
