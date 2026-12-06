@@ -594,7 +594,21 @@ describe('POS checkout intent', () => {
     },
   )
 
-  describe('attemptMatchesCheckout (F1)', () => {
+  describe('attemptMatchesCheckout (F1, F9)', () => {
+    // F9: the stored attempt is compared with the request the cart would send now, not
+    // with a derived list of items and quantities. The body of the request carries the
+    // price, the serial numbers and the modifiers of the lines, so they count.
+    const saleBody = {
+      customerId: 'cust-1',
+      vehicleId: 'veh-1',
+      heldSaleId: 'hold-1',
+      restaurantOrderId: 'order-1',
+      cartItems: [
+        { itemId: 'item-a', quantity: 2 },
+        { itemId: 'item-b', quantity: 1 },
+      ],
+    }
+
     const baseAttempt: CheckoutAttempt = {
       key: 'key-1',
       tenantId: 'tenant-1',
@@ -603,52 +617,104 @@ describe('POS checkout intent', () => {
       endpoint: '/api/sales',
       startedAt: 1_000_000,
       state: 'unknown',
-      body: {
-        customerId: 'cust-1',
-        vehicleId: 'veh-1',
-        heldSaleId: 'hold-1',
-        restaurantOrderId: 'order-1',
-        cartItems: [
-          { itemId: 'item-a', quantity: 2 },
-          { itemId: 'item-b', quantity: 1 },
-        ],
-      },
-    }
-
-    const baseSnapshot = {
-      kind: 'sale' as const,
-      customerId: 'cust-1',
-      vehicleId: 'veh-1',
-      heldSaleId: 'hold-1',
-      restaurantOrderId: 'order-1',
-      returnAgainst: null,
-      cartItems: [
-        { itemId: 'item-b', quantity: 1 },
-        { itemId: 'item-a', quantity: 2 },
-      ],
+      body: saleBody,
     }
 
     test.each([
-      { label: 'exact checkout with reordered cart lines', snapshot: baseSnapshot, expected: true },
-      { label: 'different kind', snapshot: { ...baseSnapshot, kind: 'return' as const }, expected: false },
-      { label: 'different customerId', snapshot: { ...baseSnapshot, customerId: 'cust-2' }, expected: false },
-      { label: 'different vehicleId', snapshot: { ...baseSnapshot, vehicleId: 'veh-2' }, expected: false },
-      { label: 'different heldSaleId', snapshot: { ...baseSnapshot, heldSaleId: 'hold-2' }, expected: false },
-      { label: 'different restaurantOrderId', snapshot: { ...baseSnapshot, restaurantOrderId: 'order-2' }, expected: false },
-      { label: 'different returnAgainst', snapshot: { ...baseSnapshot, returnAgainst: 'orig-1' }, expected: false },
+      { label: 'the same request', current: { kind: 'sale' as const, body: saleBody }, expected: true },
+      {
+        label: 'the same request with the keys of the body in another order',
+        current: {
+          kind: 'sale' as const,
+          body: {
+            restaurantOrderId: 'order-1',
+            heldSaleId: 'hold-1',
+            vehicleId: 'veh-1',
+            customerId: 'cust-1',
+            cartItems: saleBody.cartItems,
+          },
+        },
+        expected: true,
+      },
+      { label: 'different kind', current: { kind: 'return' as const, body: saleBody }, expected: false },
+      { label: 'different customerId', current: { kind: 'sale' as const, body: { ...saleBody, customerId: 'cust-2' } }, expected: false },
+      { label: 'different vehicleId', current: { kind: 'sale' as const, body: { ...saleBody, vehicleId: 'veh-2' } }, expected: false },
+      { label: 'different heldSaleId', current: { kind: 'sale' as const, body: { ...saleBody, heldSaleId: 'hold-2' } }, expected: false },
+      { label: 'different restaurantOrderId', current: { kind: 'sale' as const, body: { ...saleBody, restaurantOrderId: 'order-2' } }, expected: false },
       {
         label: 'different cart quantity',
-        snapshot: {
-          ...baseSnapshot,
-          cartItems: [
-            { itemId: 'item-a', quantity: 3 },
-            { itemId: 'item-b', quantity: 1 },
-          ],
+        current: {
+          kind: 'sale' as const,
+          body: {
+            ...saleBody,
+            cartItems: [
+              { itemId: 'item-a', quantity: 3 },
+              { itemId: 'item-b', quantity: 1 },
+            ],
+          },
         },
         expected: false,
       },
-    ])('$label -> $expected', ({ snapshot, expected }) => {
-      expect(attemptMatchesCheckout(baseAttempt, snapshot)).toBe(expected)
+      {
+        label: 'a different price on a line',
+        current: {
+          kind: 'sale' as const,
+          body: {
+            ...saleBody,
+            cartItems: [
+              { itemId: 'item-a', quantity: 2, unitPrice: '3.000' },
+              { itemId: 'item-b', quantity: 1 },
+            ],
+          },
+        },
+        expected: false,
+      },
+      {
+        label: 'a different serial number on a line',
+        current: {
+          kind: 'sale' as const,
+          body: {
+            ...saleBody,
+            cartItems: [
+              { itemId: 'item-a', quantity: 2, serialNumberIds: ['serial-1'] },
+              { itemId: 'item-b', quantity: 1 },
+            ],
+          },
+        },
+        expected: false,
+      },
+      {
+        label: 'a different modifier on a line',
+        current: {
+          kind: 'sale' as const,
+          body: {
+            ...saleBody,
+            cartItems: [
+              { itemId: 'item-a', quantity: 2, modifiers: [{ id: 'modifier-1' }] },
+              { itemId: 'item-b', quantity: 1 },
+            ],
+          },
+        },
+        expected: false,
+      },
+      {
+        // The server hashes the body in the order of the lines, so another order is
+        // another request.
+        label: 'the lines of the cart in another order',
+        current: {
+          kind: 'sale' as const,
+          body: {
+            ...saleBody,
+            cartItems: [
+              { itemId: 'item-b', quantity: 1 },
+              { itemId: 'item-a', quantity: 2 },
+            ],
+          },
+        },
+        expected: false,
+      },
+    ])('$label -> $expected', ({ current, expected }) => {
+      expect(attemptMatchesCheckout(baseAttempt, current)).toBe(expected)
     })
   })
 })

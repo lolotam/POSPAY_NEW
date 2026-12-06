@@ -34,6 +34,12 @@ const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
 const INVOICEABLE_WORK_ORDER_STATUSES: readonly string[] = ['draft', 'confirmed', 'in_progress', 'completed']
 
 /**
+ * The restaurant order statuses that may still be invoiced. A cancelled order and a
+ * terminal order (completed) may not be sold again.
+ */
+const INVOICEABLE_RESTAURANT_ORDER_STATUSES: readonly string[] = ['open', 'closed']
+
+/**
  * Expands any scientific-notation number text so precision checks see every decimal
  * digit (including tiny values like 1e-7) before any rounding happens.
  */
@@ -953,8 +959,14 @@ export async function POST(request: NextRequest) {
                 return { errorResponse: NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 }) }
               }
 
-              if (lockedOrder.saleId || lockedOrder.status === 'completed') {
+              if (lockedOrder.saleId) {
                 return { errorResponse: NextResponse.json({ error: 'Restaurant order already invoiced' }, { status: 409 }) }
+              }
+
+              // F4: only an order that can still be invoiced may be sold. A cancelled or
+              // a terminal order is refused here, before any money is written.
+              if (!INVOICEABLE_RESTAURANT_ORDER_STATUSES.includes(lockedOrder.status)) {
+                return { errorResponse: NextResponse.json({ error: 'Restaurant order cannot be invoiced' }, { status: 409 }) }
               }
 
               const [existingOrderSale] = await tx

@@ -31,9 +31,16 @@ import {
   submitCheckout,
   type CheckoutAttempt,
   type CheckoutIntentKind,
-  type CheckoutSnapshot,
+  type CurrentCheckout,
 } from '@/lib/pos/checkout-intent'
 import { PendingAttemptDialog } from '@/components/pos/PendingAttemptDialog'
+
+/** The answer of a sale: the fields the POS needs after the write. */
+type SaleResponse = {
+  id?: string
+  invoiceNo?: string
+  total?: string
+}
 
 interface Item {
   id: string
@@ -174,6 +181,9 @@ export default function POSPage() {
   const [heldSales, setHeldSales] = useState<HeldSale[]>([])
   // The hold that was recalled into the cart. The sale consumes it, nothing deletes it here (K4).
   const [recalledHeldSaleId, setRecalledHeldSaleId] = useState<string | null>(null)
+  // The quantities of the recalled hold. The hold still reserves them until the sale
+  // consumes it, so they are free again for the cart that recalled it (station 1.10, F8).
+  const [recalledHoldQuantities, setRecalledHoldQuantities] = useState<Record<string, number>>({})
   const [showHeldSalesModal, setShowHeldSalesModal] = useState(false)
   const [holdingInProgress, setHoldingInProgress] = useState(false)
 
@@ -503,6 +513,15 @@ export default function POSPage() {
       setSelectedVehicle(null)
     }
 
+    // The quantities of the hold are free again while the hold is in the cart: the hold
+    // still reserves them until the sale consumes it (station 1.10, F8).
+    const holdQuantities: Record<string, number> = {}
+    for (const heldItem of heldSale.cartItems) {
+      if (!heldItem.itemId) continue
+      holdQuantities[heldItem.itemId] = (holdQuantities[heldItem.itemId] ?? 0) + Math.abs(heldItem.quantity)
+    }
+    setRecalledHoldQuantities(holdQuantities)
+
     // The hold is not deleted here (station 1.10, K4): the sale body carries the hold id and the
     // sale transaction locks the hold, uses it and deletes it.
     setRecalledHeldSaleId(heldSale.id)
@@ -521,6 +540,8 @@ export default function POSPage() {
     try {
       const res = await fetch(`/api/held-sales/${deleteHeldConfirm.id}`, { method: 'DELETE' })
       if (res.ok) {
+        // D1: the hold that was in the cart is gone, so the cart does not point at it.
+        if (deleteHeldConfirm.id === recalledHeldSaleId) clearRecalledHold()
         toast.success('Held sale deleted')
         fetchHeldSales()
       }
@@ -579,18 +600,18 @@ export default function POSPage() {
   }, [tenantId, userId])
 
   /**
-   * The checkout that is on screen. A recovered attempt is compared with it: only an
-   * attempt of this checkout may empty the cart (station 1.10, F1).
+   * The checkout that is on screen: the request the cart would send now.
+   *
+   * A recovered attempt is compared with it: only an attempt of this checkout may empty
+   * the cart (station 1.10, F1). The comparison uses the very body of the request, so
+   * the serial numbers, the batch, the price and the modifiers of the lines count too
+   * (station 1.10, F9).
    */
-  function currentCheckoutSnapshot(): CheckoutSnapshot {
+  function currentCheckout(): CurrentCheckout {
+    const kind: CheckoutIntentKind = isReturnMode ? 'return' : 'sale'
     return {
-      kind: isReturnMode ? 'return' : 'sale',
-      customerId: selectedCustomer?.id ?? null,
-      vehicleId: selectedVehicle?.id ?? null,
-      heldSaleId: recalledHeldSaleId,
-      restaurantOrderId: null,
-      returnAgainst: returnAgainstSale?.id ?? null,
-      cartItems: cart,
+      kind,
+      body: kind === 'return' ? buildReturnRequestBody() : buildSaleRequestBody(),
     }
   }
 
@@ -619,32 +640,17 @@ export default function POSPage() {
       const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       recordOutcome(scope, outcome)
       if (outcome === 'done') {
-        const sale = (result.json ?? {}) as { id?: string; invoiceNo?: string; total?: string }
-        // F1: the recovered attempt is the checkout that is on screen, so the cart and
-        // the payment fields are emptied exactly like after a normal payment. An
-        // attempt of another checkout keeps the cart of the cashier.
-        const matchesCurrentCheckout = attemptMatchesCheckout(stored, currentCheckoutSnapshot())
+        const sale = (result.json ?? {}) as SaleResponse
+        // F1/F9: the recovered attempt is the checkout that is on screen when its stored
+        // body is the body the cart would send now. An attempt of another checkout
+        // keeps the cart of the cashier.
+        const matchesCurrentCheckout = attemptMatchesCheckout(stored, currentCheckout())
         setPendingAttempt(null)
         setRecoveryOpen(false)
         setCheckoutIntent(null)
         toast.success('The earlier checkout was completed.')
-        if (sale.invoiceNo) {
-          const saleTotal = Math.abs(parseFloat(sale.total || ''))
-          setLastSale({
-            invoiceNo: sale.invoiceNo,
-            total: Number.isFinite(saleTotal) ? saleTotal : 0,
-            isReturn: pendingAttempt.kind === 'return',
-          })
-        }
-        if (matchesCurrentCheckout) {
-          const consumedHoldId = recalledHeldSaleId
-          clearCart()
-          setShowPayment(false)
-          setAmountPaid('')
-          setCreditAmount('')
-          if (consumedHoldId) fetchHeldSales()
-        }
-        fetchItems(debouncedItemSearch || undefined)
+        // F10: the resend goes through the same handler as a normal payment.
+        handleSaleSuccess(stored, sale, { resetCart: matchesCurrentCheckout })
       } else if (outcome === 'retry-same') {
         setPendingAttempt(stored)
         // F4: the session may have expired. The attempt stays pending and is resumed
@@ -694,9 +700,34 @@ export default function POSPage() {
     toast.info('The earlier attempt was discarded. The next payment starts a new sale.')
   }
 
+  /**
+   * Drops the hold that was recalled into the cart.
+   *
+   * A hold that is not in the cart anymore must not be consumed by the next sale: the
+   * cart was emptied, it was replaced by another cart, or the hold was deleted
+   * (station 1.10, D1).
+   */
+  function clearRecalledHold() {
+    setRecalledHeldSaleId(null)
+    setRecalledHoldQuantities({})
+  }
+
+  /**
+   * The stock of an item that is free for the cart.
+   *
+   * The recalled hold still reserves its quantity until the sale consumes it, so that
+   * quantity is free again for the cart that recalled it (station 1.10, F8).
+   */
+  function availableStockFor(item: Item): number {
+    const stock = parseFloat(item.availableStock)
+    if (!item.trackStock || !recalledHeldSaleId) return stock
+    return stock + (recalledHoldQuantities[item.id] ?? 0)
+  }
+
   function addToCart(item: Item) {
     const price = parseFloat(item.sellingPrice)
-    const stock = parseFloat(item.availableStock)
+    // F8: the quantity of the recalled hold is free again while the hold is in the cart.
+    const stock = availableStockFor(item)
 
     // In return mode, skip stock validation and add with negative quantity
     if (isReturnMode) {
@@ -795,7 +826,8 @@ export default function POSPage() {
       const totalInCart = cart
         .filter(c => c.itemId === cartItem.itemId)
         .reduce((sum, c) => sum + c.quantity, 0)
-      const availableStock = parseFloat(item.availableStock)
+      // F8: the quantity of the recalled hold is free again while the hold is in the cart.
+      const availableStock = availableStockFor(item)
 
       // Check if new total would exceed stock
       const newTotal = totalInCart + delta
@@ -813,7 +845,10 @@ export default function POSPage() {
   }
 
   function removeFromCart(cartLineId: string) {
-    setCart(cart.filter(c => c.cartLineId !== cartLineId))
+    const next = cart.filter(c => c.cartLineId !== cartLineId)
+    setCart(next)
+    // D1: the cart is empty, so the hold is not in it anymore.
+    if (next.length === 0) clearRecalledHold()
   }
 
   function updatePrice(cartLineId: string, newPrice: number) {
@@ -836,7 +871,7 @@ export default function POSPage() {
     // Clear return mode
     setIsReturnMode(false)
     setReturnAgainstSale(null)
-    setRecalledHeldSaleId(null)
+    clearRecalledHold()
     setCheckoutIntent(null)
     if (userId) {
       // An attempt that was never settled is not dropped by a cart action: the cashier must
@@ -883,6 +918,8 @@ export default function POSPage() {
   function loadSaleForReturn(sale: SaleForReturn) {
     // Clear current cart and enter return mode
     setCart([])
+    // D1: the return cart replaces the cart of the hold, so the hold is dropped.
+    clearRecalledHold()
     setIsReturnMode(true)
     setReturnAgainstSale(sale)
 
@@ -914,6 +951,8 @@ export default function POSPage() {
     setIsReturnMode(false)
     setReturnAgainstSale(null)
     setCart([])
+    // D1: the cart is empty, so the hold is not in it anymore.
+    clearRecalledHold()
     setSelectedCustomer(null)
     setSelectedVehicle(null)
     setCheckoutIntent(null)
@@ -960,6 +999,105 @@ export default function POSPage() {
     tax = Math.round(tax * 100) / 100
   }
   const total = tenantTaxInclusive ? subtotal : subtotal + tax
+
+  /**
+   * The request the current cart would send to POST /api/sales.
+   *
+   * The payment sends this body and the recovery of an earlier attempt compares the
+   * cart with it (station 1.10, F9). The serial numbers, the batch, the price and the
+   * modifiers of the lines are in the body, so they count when an attempt is compared
+   * with the checkout on screen.
+   */
+  function buildSaleRequestBody(): Record<string, unknown> {
+    const creditUsed = parseFloat(creditAmount) || 0
+    const remainingAfterCredit = Math.max(0, total - creditUsed)
+    const cashCardPaid = parseFloat(amountPaid) || 0
+    // For card/transfer, cap at remaining amount (no overpayment)
+    const effectiveCashCardPaid = paymentMethod === 'cash' ? cashCardPaid : Math.min(cashCardPaid, remainingAfterCredit)
+
+    return {
+      customerId: selectedCustomer?.id,
+      vehicleId: selectedVehicle?.id,
+      // Denormalized fields for historical accuracy
+      customerName: selectedCustomer?.name,
+      vehiclePlate: selectedVehicle?.licensePlate,
+      vehicleDescription: selectedVehicle ? `${selectedVehicle.year ? `${selectedVehicle.year} ` : ''}${selectedVehicle.make} ${selectedVehicle.model}` : undefined,
+      cartItems: cart,
+      paymentMethod,
+      subtotal,
+      discount: 0,
+      tax,
+      total,
+      amountPaid: effectiveCashCardPaid,
+      creditAmount: creditUsed,
+      addOverpaymentToCredit: false, // POS always returns change
+      warehouseId: posWarehouse?.id,
+      // A recalled hold is consumed by this sale, it is not deleted before it (K4).
+      heldSaleId: recalledHeldSaleId || undefined,
+    }
+  }
+
+  /**
+   * The request the current cart would send for a return.
+   *
+   * It is built by one function, like the request of a sale: the payment sends it and
+   * the recovery of an earlier attempt compares the cart with it (station 1.10, F9).
+   */
+  function buildReturnRequestBody(): Record<string, unknown> {
+    const refundAmount = Math.abs(total)
+    return {
+      customerId: selectedCustomer?.id,
+      cartItems: cart, // Items have negative quantities
+      paymentMethod: refundMethod, // Use selected refund method
+      subtotal,
+      discount: 0,
+      tax,
+      total, // Negative total for return
+      amountPaid: 0, // No payment received
+      creditAmount: 0,
+      addOverpaymentToCredit: refundMethod === 'credit', // Add to credit if credit refund selected
+      isReturn: true,
+      returnAgainst: returnAgainstSale?.id,
+      refundAmount, // Amount to refund
+      refundMethod, // 'cash', 'card', or 'credit'
+      // Issue #9: Return stock to original sale's warehouse, not current POS warehouse
+      warehouseId: returnAgainstSale?.warehouseId || posWarehouse?.id,
+    }
+  }
+
+  /**
+   * The steps of a finished sale.
+   *
+   * A normal payment and the resend of an earlier attempt go through this one function
+   * (station 1.10, F10): the last sale, the reset of the screen and the refresh of the
+   * stock and of the holds.
+   */
+  function handleSaleSuccess(
+    attempt: CheckoutAttempt,
+    sale: SaleResponse,
+    options: { resetCart: boolean; fallbackTotal?: number },
+  ) {
+    const parsedTotal = Math.abs(parseFloat(sale.total || ''))
+    const saleTotal = Number.isFinite(parsedTotal) ? parsedTotal : (options.fallbackTotal ?? 0)
+    // The hold the sale consumed: the cart is cleared below, so it is read first.
+    const consumedHoldId = recalledHeldSaleId
+
+    setLastSale({ invoiceNo: sale.invoiceNo || '', total: saleTotal, isReturn: attempt.kind === 'return' })
+
+    if (options.resetCart) {
+      clearCart()
+      setShowPayment(false)
+      setAmountPaid('')
+      setCreditAmount('')
+    }
+
+    fetchItems(debouncedItemSearch || undefined) // Refresh stock with current filters
+    if (options.resetCart && consumedHoldId) fetchHeldSales()
+
+    if (attempt.kind === 'return') {
+      toast.success(`Return processed. Refund amount: ${currencyCode} ${displayMoney(saleTotal, currencyCode)}`)
+    }
+  }
 
   async function openPaymentModal() {
     // Fetch customer credit if customer is selected
@@ -1017,24 +1155,8 @@ export default function POSPage() {
 
       // Returns have negative totals - refund amount is the absolute value
       const refundAmount = Math.abs(total)
-      const body = {
-        customerId: selectedCustomer?.id,
-        cartItems: cart, // Items have negative quantities
-        paymentMethod: refundMethod, // Use selected refund method
-        subtotal,
-        discount: 0,
-        tax,
-        total, // Negative total for return
-        amountPaid: 0, // No payment received
-        creditAmount: 0,
-        addOverpaymentToCredit: refundMethod === 'credit', // Add to credit if credit refund selected
-        isReturn: true,
-        returnAgainst: returnAgainstSale?.id,
-        refundAmount, // Amount to refund
-        refundMethod, // 'cash', 'card', or 'credit'
-        // Issue #9: Return stock to original sale's warehouse, not current POS warehouse
-        warehouseId: returnAgainstSale?.warehouseId || posWarehouse?.id,
-      }
+      // The body of the request is built by one function, like the body of a sale.
+      const body = buildReturnRequestBody()
 
       setProcessing(true)
 
@@ -1075,15 +1197,9 @@ export default function POSPage() {
         const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
         recordOutcome({ tenantId, userId, kind: 'return' }, outcome)
         if (outcome === 'done') {
-          const sale = (result.json ?? {}) as { id?: string; invoiceNo?: string; total?: string }
-          const serverRefundAmount = Number.isFinite(Math.abs(parseFloat(sale.total || ''))) ? Math.abs(parseFloat(sale.total || '')) : refundAmount
-          setLastSale({ invoiceNo: sale.invoiceNo || '', total: serverRefundAmount, isReturn: true })
-          clearCart()
-          setShowPayment(false)
-          setAmountPaid('')
-          setCreditAmount('')
-          fetchItems(debouncedItemSearch || undefined) // Refresh stock with current filters
-          toast.success(`Return processed. Refund amount: ${currencyCode} ${displayMoney(serverRefundAmount, currencyCode)}`)
+          const sale = (result.json ?? {}) as SaleResponse
+          // F10: the same handler as a normal payment and as the resend of an attempt.
+          handleSaleSuccess(resolved.attempt, sale, { resetCart: true, fallbackTotal: refundAmount })
         } else if (outcome === 'retry-same') {
           // The answer was lost: the attempt stays pending and the cashier decides what to do
           // with it (resend it or discard it).
@@ -1155,33 +1271,10 @@ export default function POSPage() {
     }
     setWarningBypassed(false)
 
-    const creditUsed = parseFloat(creditAmount) || 0
-    const remainingAfterCredit = Math.max(0, total - creditUsed)
-    const cashCardPaid = parseFloat(amountPaid) || 0
-    // For card/transfer, cap at remaining amount (no overpayment)
-    const effectiveCashCardPaid = paymentMethod === 'cash' ? cashCardPaid : Math.min(cashCardPaid, remainingAfterCredit)
-
+    // The body of the request is built by one function: the payment sends it and the
+    // recovery of an earlier attempt compares the cart with it (station 1.10, F9).
     // Allow partial payments - no minimum required
-    const body = {
-      customerId: selectedCustomer?.id,
-      vehicleId: selectedVehicle?.id,
-      // Denormalized fields for historical accuracy
-      customerName: selectedCustomer?.name,
-      vehiclePlate: selectedVehicle?.licensePlate,
-      vehicleDescription: selectedVehicle ? `${selectedVehicle.year ? `${selectedVehicle.year} ` : ''}${selectedVehicle.make} ${selectedVehicle.model}` : undefined,
-      cartItems: cart,
-      paymentMethod,
-      subtotal,
-      discount: 0,
-      tax,
-      total,
-      amountPaid: effectiveCashCardPaid,
-      creditAmount: creditUsed,
-      addOverpaymentToCredit: false, // POS always returns change
-      warehouseId: posWarehouse?.id,
-      // A recalled hold is consumed by this sale, it is not deleted before it (K4).
-      heldSaleId: recalledHeldSaleId || undefined,
-    }
+    const body = buildSaleRequestBody()
 
     setProcessing(true)
 
@@ -1222,15 +1315,9 @@ export default function POSPage() {
       const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       recordOutcome({ tenantId, userId, kind: 'sale' }, outcome)
       if (outcome === 'done') {
-        const sale = (result.json ?? {}) as { id?: string; invoiceNo?: string; total?: string }
-        setLastSale({ invoiceNo: sale.invoiceNo || '', total, isReturn: false })
-        const consumedHoldId = recalledHeldSaleId
-        clearCart()
-        setShowPayment(false)
-        setAmountPaid('')
-        setCreditAmount('')
-        fetchItems(debouncedItemSearch || undefined) // Refresh stock with current filters
-        if (consumedHoldId) fetchHeldSales()
+        const sale = (result.json ?? {}) as SaleResponse
+        // F10: the same handler as the resend of an earlier attempt.
+        handleSaleSuccess(resolved.attempt, sale, { resetCart: true, fallbackTotal: total })
       } else if (outcome === 'retry-same') {
         // The answer was lost: the attempt stays pending and the cashier decides what to do
         // with it (resend it or discard it).

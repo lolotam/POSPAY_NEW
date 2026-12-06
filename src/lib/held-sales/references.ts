@@ -1,0 +1,114 @@
+/**
+ * The references of a held sale: the customer, the vehicle and the warehouse it belongs to.
+ *
+ * A hold may only point at rows of its own tenant. The foreign keys of the table only
+ * check that the row exists, so every reference is checked here with an explicit
+ * `tenantId` filter (WSR-012). The check is shared by `POST /api/held-sales` and
+ * `PUT /api/held-sales/[id]`, so a new hold and a re-held sale are checked the same way.
+ */
+
+import { and, eq } from 'drizzle-orm'
+import { customers, vehicles, warehouses } from '@/lib/db/schema'
+import type { TenantDb } from '@/lib/db/tenant-context'
+
+/** The expiration of a hold in hours, when the request asks for nothing else. */
+export const DEFAULT_EXPIRATION_HOURS = 24
+
+/** The references a held sale may carry. */
+export interface HeldSaleReferences {
+  customerId?: string | null
+  vehicleId?: string | null
+  warehouseId?: string | null
+}
+
+/** The customer of a hold, as far as the hold needs it. */
+export interface HeldSaleCustomer {
+  id: string
+  name: string
+}
+
+/** The vehicle of a hold, as far as the hold needs it. */
+export interface HeldSaleVehicle {
+  id: string
+  make: string
+  model: string
+  year: number | null
+  licensePlate: string | null
+}
+
+/** The outcome of the check: the rows that were found, or the reason of the refusal. */
+export type HeldSaleReferenceCheck =
+  | { ok: true; customer: HeldSaleCustomer | null; vehicle: HeldSaleVehicle | null }
+  | { ok: false; error: string }
+
+/**
+ * Checks that the customer, the vehicle and the warehouse of a hold belong to the tenant.
+ *
+ * Every query filters on `tenantId` explicitly, so a row of another tenant is never
+ * accepted, not even when the row is readable (WSR-012).
+ */
+export async function resolveHeldSaleReferences(
+  db: TenantDb,
+  tenantId: string,
+  references: HeldSaleReferences,
+): Promise<HeldSaleReferenceCheck> {
+  let customer: HeldSaleCustomer | null = null
+  if (references.customerId) {
+    const [row] = await db
+      .select({ id: customers.id, name: customers.name })
+      .from(customers)
+      .where(and(
+        eq(customers.id, references.customerId),
+        eq(customers.tenantId, tenantId),
+      ))
+      .limit(1)
+
+    if (!row) return { ok: false, error: 'Invalid customer' }
+    customer = row
+  }
+
+  let vehicle: HeldSaleVehicle | null = null
+  if (references.vehicleId) {
+    const [row] = await db
+      .select({
+        id: vehicles.id,
+        make: vehicles.make,
+        model: vehicles.model,
+        year: vehicles.year,
+        licensePlate: vehicles.licensePlate,
+      })
+      .from(vehicles)
+      .where(and(
+        eq(vehicles.id, references.vehicleId),
+        eq(vehicles.tenantId, tenantId),
+      ))
+      .limit(1)
+
+    if (!row) return { ok: false, error: 'Invalid vehicle' }
+    vehicle = row
+  }
+
+  if (references.warehouseId) {
+    const [row] = await db
+      .select({ id: warehouses.id })
+      .from(warehouses)
+      .where(and(
+        eq(warehouses.id, references.warehouseId),
+        eq(warehouses.tenantId, tenantId),
+      ))
+      .limit(1)
+
+    if (!row) return { ok: false, error: 'Invalid warehouse' }
+  }
+
+  return { ok: true, customer, vehicle }
+}
+
+/**
+ * The moment a hold expires: the same policy for a new hold and for a re-held sale.
+ * A hold that was expired is renewed when it is held again, so it is listed again.
+ */
+export function computeHoldExpiry(expirationHours?: number | null, now: Date = new Date()): Date {
+  const hours = expirationHours ?? DEFAULT_EXPIRATION_HOURS
+  return new Date(now.getTime() + hours * 60 * 60 * 1000)
+}

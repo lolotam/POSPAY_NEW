@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { heldSales, customers, vehicles } from '@/lib/db/schema'
+import { heldSales } from '@/lib/db/schema'
 import { eq, desc, sql, gt } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -12,9 +12,7 @@ import { heldSalesListSchema, createHeldSaleSchema } from '@/lib/validation/sche
 import { toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-
-// Default expiration time in hours
-const DEFAULT_EXPIRATION_HOURS = 24
+import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/references'
 
 // GET all held sales for the tenant
 // Query params:
@@ -76,9 +74,8 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours } = parsed.data
 
-    // Calculate expiration timestamp
-    const validExpirationHours = expirationHours ?? DEFAULT_EXPIRATION_HOURS
-    const expiresAt = new Date(Date.now() + validExpirationHours * 60 * 60 * 1000)
+    // Calculate expiration timestamp (the same policy for a new hold and for a re-hold)
+    const expiresAt = computeHoldExpiry(expirationHours)
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
@@ -93,31 +90,30 @@ export async function POST(request: NextRequest) {
       let resolvedVehiclePlate = vehiclePlate
       let resolvedVehicleDescription = vehicleDescription
 
-      // Validate foreign keys belong to tenant (RLS scopes the query)
-      if (customerId) {
-        const customer = await db.query.customers.findFirst({
-          where: eq(customers.id, customerId),
-        })
-        if (!customer) {
-          return NextResponse.json({ error: 'Invalid customer' }, { status: 400 })
-        }
-        if (!resolvedCustomerName) {
-          resolvedCustomerName = customer.name
-        }
+      // F6: the references of the hold must belong to the tenant. The foreign keys of
+      // the table only check that the row exists, so every reference is checked here
+      // with an explicit tenant filter (WSR-012). The same check runs on the update
+      // of a hold.
+      const references = await resolveHeldSaleReferences(db, session.user.tenantId, {
+        customerId,
+        vehicleId,
+        warehouseId,
+      })
+      if (!references.ok) {
+        return NextResponse.json({ error: references.error }, { status: 400 })
       }
 
-      if (vehicleId) {
-        const vehicle = await db.query.vehicles.findFirst({
-          where: eq(vehicles.id, vehicleId),
-        })
-        if (!vehicle) {
-          return NextResponse.json({ error: 'Invalid vehicle' }, { status: 400 })
-        }
+      if (references.customer && !resolvedCustomerName) {
+        resolvedCustomerName = references.customer.name
+      }
+
+      if (references.vehicle) {
         if (!resolvedVehiclePlate) {
-          resolvedVehiclePlate = vehicle.licensePlate
+          resolvedVehiclePlate = references.vehicle.licensePlate
         }
         if (!resolvedVehicleDescription) {
-          resolvedVehicleDescription = `${vehicle.year ? `${vehicle.year} ` : ''}${vehicle.make} ${vehicle.model}`
+          const { year, make, model } = references.vehicle
+          resolvedVehicleDescription = `${year ? `${year} ` : ''}${make} ${model}`
         }
       }
 

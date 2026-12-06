@@ -12,6 +12,8 @@ import { createHeldSaleSchema } from '@/lib/validation/schemas/held-sales'
 import { toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/references'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single held sale (for recall)
 export async function GET(
@@ -71,7 +73,7 @@ export async function PUT(
 
     const parsed = await validateBody(request, createHeldSaleSchema)
     if (!parsed.success) return parsed.response
-    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId } = parsed.data
+    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
@@ -84,7 +86,11 @@ export async function PUT(
       // The hold is locked and changed in one transaction (lock order: held sale ->
       // write): a failure keeps the original hold, so the stock of the old hold is
       // never released twice (station 1.10, F9).
-      const updated = await db.transaction(async (tx) => {
+      type HeldSaleUpdate =
+        | { error: null; row: typeof heldSales.$inferSelect | null }
+        | { error: string; row: null }
+
+      const updated = await db.transaction(async (tx): Promise<HeldSaleUpdate> => {
         const [currentHold] = await tx
           .select()
           .from(heldSales)
@@ -94,9 +100,24 @@ export async function PUT(
           ))
           .for('update')
 
-        if (!currentHold) return null
+        if (!currentHold) return { error: null, row: null }
+
+        // F6: the references of the hold must belong to the tenant. The foreign keys
+        // of the table only check that the row exists, so every reference is checked
+        // here with an explicit tenant filter (WSR-012), inside the transaction that
+        // writes the hold.
+        const references = await resolveHeldSaleReferences(
+          tx as unknown as TenantDb,
+          session.user.tenantId,
+          { customerId, vehicleId, warehouseId },
+        )
+        if (!references.ok) {
+          return { error: references.error, row: null }
+        }
 
         // The hold number is kept: the hold of the cashier stays the same hold.
+        // F7: the hold is held again, so its expiry is renewed with the policy of a
+        // new hold: an expired hold that is held again is listed again.
         const [row] = await tx
           .update(heldSales)
           .set({
@@ -109,6 +130,7 @@ export async function PUT(
             cartItems: normalizedCartItems,
             subtotal: toDbAmount(toAmountText(subtotal || 0), currency, { integerDigits: 11 }),
             notes: notes || null,
+            expiresAt: computeHoldExpiry(expirationHours),
           })
           .where(and(
             eq(heldSales.id, id),
@@ -116,10 +138,15 @@ export async function PUT(
           ))
           .returning()
 
-        return row ?? null
+        return { error: null, row: row ?? null }
       })
 
-      if (!updated) {
+      // A reference outside the tenant is refused before the hold is written.
+      if (updated.error) {
+        return NextResponse.json({ error: updated.error }, { status: 400 })
+      }
+
+      if (!updated.row) {
         return NextResponse.json({ error: 'Held sale not found' }, { status: 404 })
       }
 
@@ -127,7 +154,7 @@ export async function PUT(
       logAndBroadcast(session.user.tenantId, 'held-sale', 'updated', id)
       logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id })
 
-      return NextResponse.json(updated)
+      return NextResponse.json(updated.row)
     })
   } catch (error) {
     logError('api/held-sales/[id]', error)

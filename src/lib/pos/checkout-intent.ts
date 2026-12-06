@@ -319,74 +319,35 @@ function hasSaleId(body: unknown): boolean {
 }
 
 /**
- * A snapshot of the checkout that is on screen. It is compared with the body of a
- * stored attempt to know whether a recovered attempt is the checkout the cashier is
- * looking at, or another one (station 1.10, F1).
+ * The checkout that is on screen: the request the cart would send now.
+ *
+ * The body is the very body the page sends to the server, built by the same function
+ * that builds the request of the payment. It is compared with the body of a stored
+ * attempt to know whether a recovered attempt is the checkout the cashier is looking
+ * at, or another one (station 1.10, F1, F9).
  */
-export interface CheckoutSnapshot {
+export interface CurrentCheckout {
   kind: CheckoutIntentKind
-  customerId?: string | null
-  vehicleId?: string | null
-  heldSaleId?: string | null
-  restaurantOrderId?: string | null
-  returnAgainst?: string | null
-  cartItems?: Array<{ itemId?: string | null; quantity?: number | null }> | null
+  /** The request body the cart would send now. */
+  body: unknown
 }
 
 /**
  * True when the stored attempt is the checkout that is on screen.
  *
- * The comparison is the identity of the checkout, not its price: the kind of the
- * attempt, the customer, the vehicle, the hold and the restaurant order it carries and
- * the lines of the cart. A stored attempt of another checkout must not empty the cart
- * of the current one.
+ * The comparison is the identity of the request: the kind of the attempt and the
+ * canonical form of its body. The body carries everything that makes the sale: the
+ * lines with their price, their serial numbers and their modifiers, the batch, the
+ * customer, the vehicle, the hold and the restaurant order. A stored attempt of another
+ * checkout must not empty the cart of the current one.
  */
 export function attemptMatchesCheckout(
   attempt: CheckoutAttempt,
-  snapshot: CheckoutSnapshot,
+  current: CurrentCheckout,
 ): boolean {
-  if (attempt.kind !== snapshot.kind) return false
+  if (attempt.kind !== current.kind) return false
 
-  const body = (attempt.body ?? {}) as Record<string, unknown>
-  if (!body || typeof body !== 'object') return false
-
-  if (normalizeId(body.customerId) !== normalizeId(snapshot.customerId)) return false
-  if (normalizeId(body.vehicleId) !== normalizeId(snapshot.vehicleId)) return false
-  if (normalizeId(body.heldSaleId) !== normalizeId(snapshot.heldSaleId)) return false
-  if (normalizeId(body.restaurantOrderId) !== normalizeId(snapshot.restaurantOrderId)) return false
-  if (normalizeId(body.returnAgainst) !== normalizeId(snapshot.returnAgainst)) return false
-
-  return sameCartLines(body.cartItems, snapshot.cartItems)
-}
-
-/** An id as the comparison sees it: an empty value is no value. */
-function normalizeId(value: unknown): string | null {
-  return typeof value === 'string' && value.length > 0 ? value : null
-}
-
-/** True when the stored lines of the cart and the current ones are the same lines. */
-function sameCartLines(
-  stored: unknown,
-  current: CheckoutSnapshot['cartItems'],
-): boolean {
-  const storedLines = toCartLines(stored)
-  const currentLines = toCartLines(current)
-  if (storedLines.length !== currentLines.length) return false
-
-  const sortedStored = [...storedLines].sort()
-  const sortedCurrent = [...currentLines].sort()
-  return sortedStored.every((line, index) => line === sortedCurrent[index])
-}
-
-/** The comparable form of the lines of a cart: the item and its quantity. */
-function toCartLines(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  return value.map((entry) => {
-    const line = (entry ?? {}) as { itemId?: unknown; quantity?: unknown }
-    const itemId = normalizeId(line.itemId) ?? ''
-    const quantity = typeof line.quantity === 'number' ? line.quantity : Number(line.quantity ?? 0)
-    return `${itemId}#${Number.isFinite(quantity) ? quantity : 0}`
-  })
+  return sameRequestBody(attempt.body, current.body)
 }
 
 /** The attempt a caller is about to send. */
