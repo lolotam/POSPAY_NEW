@@ -322,14 +322,14 @@ export default function SalesPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | 'pending' | 'completed')}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="all">{t('salesList.allStatuses')}</option>
             <option value="pending">{t('salesList.pendingFilter')}{pendingCount > 0 ? ` (${pendingCount})` : ''}</option>
             <option value="completed">{t('salesList.completedFilter')}</option>
           </select>
           {hasFilters && (
-            <button onClick={() => setStatusFilter('all')} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
+            <button onClick={() => setStatusFilter('all')} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}

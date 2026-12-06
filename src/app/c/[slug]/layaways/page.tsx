@@ -130,7 +130,7 @@ export default function LayawaysPage() {
           <select
             value={statusFilter}
             onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded-pp-sm focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded-pp-sm focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg"
           >
             <option value="">{t('layaways.allStatuses')}</option>
             {statusOptions.map(([value, label]) => (
@@ -138,7 +138,7 @@ export default function LayawaysPage() {
             ))}
           </select>
           {hasFilters && (
-            <button onClick={() => { setStatusFilter(''); setPage(1) }} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
+            <button onClick={() => { setStatusFilter(''); setPage(1) }} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}

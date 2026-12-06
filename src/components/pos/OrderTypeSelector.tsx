@@ -26,7 +26,7 @@ export function OrderTypeSelector({ value, onChange, disabled }: OrderTypeSelect
           key={type}
           onClick={() => onChange(type)}
           disabled={disabled}
-          className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 py-2 px-2 md:px-3 rounded-md text-sm font-medium transition-all ${
+          className={`flex-1 min-w-0 min-h-[44px] xl:min-h-0 flex items-center justify-center gap-1.5 py-2 px-2 md:px-3 rounded-md text-sm font-medium transition-all ${
             value === type
               ? 'bg-pp-surface text-pp-primary shadow-pp-sm'
               : 'text-pp-fg-muted hover:text-pp-fg-soft'

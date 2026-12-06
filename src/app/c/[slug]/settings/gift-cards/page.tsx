@@ -426,16 +426,16 @@ export default function GiftCardsPage() {
       <div className="p-4 flex-1 flex flex-col">
         <div className="bg-pp-surface rounded border border-pp-border flex-1 overflow-hidden flex flex-col">
           <div className="overflow-x-auto flex-1">
-            <table className="w-full text-xs sm:text-sm">
+            <table className="w-full text-[12px] md:text-sm">
               <caption className="sr-only">{t('giftCards.caption')}</caption>
               <thead className="bg-pp-surface-2 table-sticky-header">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.cardNumberColumn')}</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.balanceColumn')}</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.statusColumn')}</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.expiryColumn')}</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.issuedToColumn')}</th>
-                  <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.actionsColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.cardNumberColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.balanceColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.statusColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.expiryColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.issuedToColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.actionsColumn')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-pp-border">
@@ -797,14 +797,14 @@ export default function GiftCardsPage() {
                 </h3>
                 {selectedCard.transactions && selectedCard.transactions.length > 0 ? (
                   <div className="border border-pp-border rounded overflow-x-auto">
-                    <table className="w-full text-xs sm:text-sm">
+                    <table className="w-full text-[12px] md:text-sm">
                       <thead className="bg-pp-surface-2">
                         <tr>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.typeColumn')}</th>
-                          <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.amountColumn')}</th>
-                          <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.balanceColumnAmount')}</th>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.referenceColumn')}</th>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.dateColumn')}</th>
+                          <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.typeColumn')}</th>
+                          <th className="px-3 py-2 text-end text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.amountColumn')}</th>
+                          <th className="px-3 py-2 text-end text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.balanceColumnAmount')}</th>
+                          <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.referenceColumn')}</th>
+                          <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.dateColumn')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-pp-border">

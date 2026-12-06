@@ -219,7 +219,7 @@ export default function SalesOrdersPage() {
       {/* Breadcrumb */}
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
         <div className="flex items-center gap-2 text-pp-fg-muted">
-          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
+          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary">
             <Home size={14} />
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
@@ -253,27 +253,27 @@ export default function SalesOrdersPage() {
             <div className="relative">
               <button
                 onClick={() => setShowActionsMenu(!showActionsMenu)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-surface hover:bg-pp-surface rounded text-sm transition-colors"
+                className="flex items-center gap-1.5 min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-surface hover:bg-pp-surface rounded text-sm transition-colors"
               >
                 {t('salesOrderList.actions')}
                 <ChevronDown size={14} />
               </button>
               {showActionsMenu && (
                 <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface rounded shadow-pp-lg border border-pp-border py-1 z-50">
-                  <button className="w-full px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
+                  <button className="w-full min-h-[44px] xl:min-h-0 px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Edit3 size={14} />
                     {t('salesOrderList.edit')}
                   </button>
-                  <button className="w-full px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
+                  <button className="w-full min-h-[44px] xl:min-h-0 px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Printer size={14} />
                     {t('salesOrderList.print')}
                   </button>
-                  <button className="w-full px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
+                  <button className="w-full min-h-[44px] xl:min-h-0 px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Download size={14} />
                     {t('salesOrderList.export')}
                   </button>
                   <hr className="my-1 border-pp-border" />
-                  <button className="w-full px-4 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2">
+                  <button className="w-full min-h-[44px] xl:min-h-0 px-4 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2">
                     <Trash2 size={14} />
                     {t('salesOrderList.delete')}
                   </button>
@@ -282,7 +282,7 @@ export default function SalesOrdersPage() {
             </div>
             <button
               onClick={clearSelection}
-              className="p-1.5 hover:bg-pp-surface rounded transition-colors"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 hover:bg-pp-surface rounded transition-colors"
             >
               <X size={18} />
             </button>
@@ -329,7 +329,7 @@ export default function SalesOrdersPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">{t('salesOrderList.allStatuses')}</option>
             {Object.entries(statusConfig).map(([status, config]) => (
@@ -339,7 +339,7 @@ export default function SalesOrdersPage() {
           <select
             value={warehouseFilter}
             onChange={(e) => setWarehouseFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">{t('salesOrderList.allWarehouses')}</option>
             {warehouses.map((warehouse) => (
@@ -347,7 +347,7 @@ export default function SalesOrdersPage() {
             ))}
           </select>
           {hasFilters && (
-            <button onClick={clearFilters} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
+            <button onClick={clearFilters} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}
@@ -359,12 +359,12 @@ export default function SalesOrdersPage() {
           {/* Table Header */}
           <div className="bg-pp-surface border-b border-pp-border">
             <div className="flex items-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-              <div className="w-12 px-4 py-3 flex items-center justify-center">
+              <div className="w-12 min-w-[44px] xl:min-w-0 px-0 xl:px-4 py-3 flex items-center justify-center">
                 <input
                   type="checkbox"
                   checked={orders.length > 0 && selectedIds.size === orders.length}
                   onChange={toggleSelectAll}
-                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                  className="w-4 h-4 box-content p-[15px] xl:p-0 shrink-0 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                 />
               </div>
               <button
@@ -386,7 +386,7 @@ export default function SalesOrdersPage() {
               </div>
               <button
                 onClick={() => handleSort('total')}
-                className="w-32 px-4 py-3 flex items-center gap-1 justify-end hover:bg-pp-surface-2 transition-colors text-end"
+                className="min-h-[44px] xl:min-h-0 w-32 px-4 py-3 flex items-center gap-1 justify-end hover:bg-pp-surface-2 transition-colors text-end"
               >
                 {t('salesOrderList.grandTotalColumn')}
                 <SortIcon field="total" sortField={sortField} sortOrder={sortOrder} />
@@ -436,19 +436,19 @@ export default function SalesOrdersPage() {
                       isSelected ? 'bg-pp-info-soft' : ''
                     }`}
                   >
-                    <div className="w-12 px-4 py-3 flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+                    <div className="w-12 min-w-[44px] xl:min-w-0 px-0 xl:px-4 py-3 flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => toggleSelect(order.id)}
-                        className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                        className="w-4 h-4 box-content p-[15px] xl:p-0 shrink-0 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                       />
                     </div>
                     <div className="flex-1 px-4 py-3">
                       <div className="flex items-center gap-2">
                         <button
                           onClick={(e) => toggleLike(order.id, e)}
-                          className={`flex-shrink-0 transition-colors ${
+                          className={`flex-shrink-0 inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 transition-colors ${
                             isLiked ? 'text-pp-danger' : 'text-pp-fg-muted hover:text-pp-danger'
                           }`}
                         >
@@ -507,7 +507,7 @@ export default function SalesOrdersPage() {
                 <select
                   value={pagination.pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value))}
-                  className="px-2 py-1 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+                  className="min-h-[44px] xl:min-h-0 px-2 py-1 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
                 >
                   <option value="20">20</option>
                   <option value="50">50</option>
@@ -517,7 +517,7 @@ export default function SalesOrdersPage() {
                   <button
                     onClick={() => setPage(pagination.page - 1)}
                     disabled={pagination.page <= 1}
-                    className="px-3 py-1 text-sm border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-3 py-1 text-sm border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <span className="rtl:-scale-x-100">←</span>
                   </button>
@@ -527,7 +527,7 @@ export default function SalesOrdersPage() {
                       <button
                         key={pageNum}
                         onClick={() => setPage(pageNum)}
-                        className={`px-3 py-1 text-sm rounded transition-colors ${
+                        className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-3 py-1 text-sm rounded transition-colors ${
                           pagination.page === pageNum
                             ? 'bg-pp-primary text-pp-primary-fg'
                             : 'border border-pp-border hover:bg-pp-surface-2'
@@ -540,7 +540,7 @@ export default function SalesOrdersPage() {
                   <button
                     onClick={() => setPage(pagination.page + 1)}
                     disabled={pagination.page >= pagination.totalPages}
-                    className="px-3 py-1 text-sm border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-3 py-1 text-sm border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <span className="rtl:-scale-x-100">→</span>
                   </button>

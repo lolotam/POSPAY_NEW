@@ -758,7 +758,7 @@ export default function RestaurantTablesPage() {
               }}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none rounded transition-colors dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('tables.merge.cancel')}
             </Button>
             <Button
               type="button"

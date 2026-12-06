@@ -162,7 +162,7 @@ export default function DailySummaryPage() {
         </div>
         <button
           onClick={() => window.print()}
-          className="flex items-center gap-2 px-3 py-1.5 text-sm border rounded hover:bg-pp-surface-2 print:hidden"
+          className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border rounded hover:bg-pp-surface-2 print:hidden"
         >
           <Printer size={14} /> {t('dailySummary.printSummary')}
         </button>

@@ -661,11 +661,11 @@ export default function SalesOrderDetailPage() {
   // ==================== CREATE MODE ====================
   if (isCreateMode) {
     return (
-      <div className="min-h-dvh bg-pp-surface-2 -m-5">
+      <div className="min-h-dvh bg-pp-surface-2 -m-5 overflow-x-clip">
         {/* Breadcrumb */}
         <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
-          <div className="flex items-center gap-2 text-pp-fg-muted">
-            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
+          <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
+            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             </Link>
             <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
@@ -710,12 +710,12 @@ export default function SalesOrderDetailPage() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Warehouse <span className="text-pp-danger">*</span>
+                  {t('salesOrderDetail.warehouseRequired')} <span className="text-pp-danger">*</span>
                 </label>
                 <select
                   value={createFormData.warehouseId}
                   onChange={(e) => setCreateFormData({ ...createFormData, warehouseId: e.target.value })}
-                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                 >
                   <option value="">{t('salesOrderDetail.selectWarehouse')}</option>
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -729,7 +729,7 @@ export default function SalesOrderDetailPage() {
                   type="date"
                   value={createFormData.expectedDeliveryDate}
                   onChange={(e) => setCreateFormData({ ...createFormData, expectedDeliveryDate: e.target.value })}
-                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                 />
               </div>
               <div>
@@ -740,7 +740,7 @@ export default function SalesOrderDetailPage() {
                   type="text"
                   value={createFormData.deliveryAddress}
                   onChange={(e) => setCreateFormData({ ...createFormData, deliveryAddress: e.target.value })}
-                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                   placeholder={t('salesOrderDetail.deliveryAddressPlaceholder')}
                 />
                 {customerAddresses.length > 0 && (
@@ -750,7 +750,7 @@ export default function SalesOrderDetailPage() {
                         key={addr.label}
                         type="button"
                         onClick={() => setCreateFormData({ ...createFormData, deliveryAddress: addr.formatted })}
-                        className="text-xs text-pp-primary hover:text-pp-info hover:underline"
+                        className="inline-flex items-center min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:text-pp-info hover:underline"
                       >
                         {t('salesOrderDetail.useAddress', { label: addr.label })}
                       </button>
@@ -806,18 +806,18 @@ export default function SalesOrderDetailPage() {
     : order.status.replace('_', ' ')
 
   return (
-    <div className="min-h-dvh bg-pp-surface-2 -m-5">
+    <div className="min-h-dvh bg-pp-surface-2 -m-5 overflow-x-clip">
       {/* ===== BREADCRUMB ===== */}
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
-        <div className="flex items-center gap-2 text-pp-fg-muted">
-          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
+        <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
+          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <span className="text-pp-fg-muted">{t('salesOrderDetail.breadcrumbSelling')}</span>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <Link href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'} className="hover:text-pp-primary">
-            Sales Order
+            {t('salesOrderDetail.breadcrumbOrder')}
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <span className="text-pp-fg font-medium">{order.orderNo}</span>
@@ -826,8 +826,8 @@ export default function SalesOrderDetailPage() {
 
       {/* ===== HEADER ===== */}
       <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-4 min-w-0">
             <h1 className="text-xl font-semibold text-pp-fg"><bdi dir="ltr">{order.orderNo}</bdi></h1>
             <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border ${status.bgColor} ${status.color}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${status.dotColor}`} />
@@ -901,7 +901,7 @@ export default function SalesOrderDetailPage() {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-2 mt-4">
           {isDraft && (
             <>
               {hasUnsavedChanges ? (
@@ -986,8 +986,8 @@ export default function SalesOrderDetailPage() {
                         fetchCustomerAddresses(value)
                       }}
                       onCreateNew={(name) => { setPendingCustomerName(name); setShowCustomerModal(true) }}
-                      placeholder="Select Customer"
-                      createLabel="Create new customer"
+                      placeholder={t('salesOrderDetail.selectCustomer')}
+                      createLabel={t('salesOrderDetail.createNewCustomer')}
                       displayValue={headerForm.customerName}
                     />
                   ) : (
@@ -998,13 +998,13 @@ export default function SalesOrderDetailPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                    Warehouse <span className="text-pp-danger">*</span>
+                    {t('salesOrderDetail.warehouseRequired')} <span className="text-pp-danger">*</span>
                   </label>
                   {isDraft ? (
                     <select
                       value={headerForm.warehouseId}
                       onChange={(e) => { setHeaderForm({ ...headerForm, warehouseId: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                     >
                       <option value="">{t('salesOrderDetail.selectPlain')}</option>
                       {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -1023,7 +1023,7 @@ export default function SalesOrderDetailPage() {
                       type="date"
                       value={headerForm.expectedDeliveryDate}
                       onChange={(e) => { setHeaderForm({ ...headerForm, expectedDeliveryDate: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                     />
                   ) : (
                     <div className="px-3 py-2 text-sm text-pp-fg bg-pp-surface-2 rounded flex items-center gap-2">
@@ -1040,7 +1040,7 @@ export default function SalesOrderDetailPage() {
                         type="text"
                         value={headerForm.deliveryAddress}
                         onChange={(e) => { setHeaderForm({ ...headerForm, deliveryAddress: e.target.value }); setHasUnsavedChanges(true) }}
-                        className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                        className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                         placeholder={t('salesOrderDetail.deliveryAddressPlaceholder')}
                       />
                       {customerAddresses.length > 0 && (
@@ -1053,7 +1053,7 @@ export default function SalesOrderDetailPage() {
                                 setHeaderForm({ ...headerForm, deliveryAddress: addr.formatted })
                                 setHasUnsavedChanges(true)
                               }}
-                              className="text-xs text-pp-primary hover:text-pp-info hover:underline"
+                              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:text-pp-info hover:underline"
                             >
                               Use {addr.label}
                             </button>
@@ -1082,15 +1082,15 @@ export default function SalesOrderDetailPage() {
             </button>
             {sectionsOpen.items && (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-[12px] md:text-sm">
                   <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
-                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('common.item')}</th>
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.qty')}</th>
-                      {!isDraft && <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">{t('salesOrderDetail.fulfilledColumn')}</th>}
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.rate')}</th>
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.amount')}</th>
+                      <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
+                      <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('common.item')}</th>
+                      <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.qty')}</th>
+                      {!isDraft && <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-24">{t('salesOrderDetail.fulfilledColumn')}</th>}
+                      <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.rate')}</th>
+                      <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.amount')}</th>
                       {isDraft && <th className="w-10"></th>}
                     </tr>
                   </thead>
@@ -1159,7 +1159,7 @@ export default function SalesOrderDetailPage() {
                           <td className="px-4 py-2 text-center">
                             <button
                               onClick={() => handleDeleteRow(index)}
-                              className="text-pp-fg-muted hover:text-pp-danger transition-colors"
+                              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger transition-colors"
                             >
                               <X size={16} />
                             </button>
@@ -1174,7 +1174,7 @@ export default function SalesOrderDetailPage() {
                   <div className="px-4 py-3 border-t border-pp-border">
                     <button
                       onClick={handleAddRow}
-                      className="flex items-center gap-1.5 text-sm text-pp-primary hover:text-pp-primary"
+                      className="flex items-center gap-1.5 min-h-[44px] xl:min-h-0 text-sm text-pp-primary hover:text-pp-primary"
                     >
                       <Plus size={14} />
                       {t('salesOrderDetail.addRow')}
@@ -1265,7 +1265,7 @@ export default function SalesOrderDetailPage() {
                   value={isDraft ? headerForm.notes : (order.notes || '')}
                   onChange={(e) => { setHeaderForm({ ...headerForm, notes: e.target.value }); setHasUnsavedChanges(true) }}
                   readOnly={!isDraft}
-                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                   rows={3}
                   placeholder={t('salesOrderDetail.notesPlaceholder')}
                 />

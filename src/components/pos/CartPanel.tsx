@@ -371,7 +371,7 @@ export function CartPanel({
           {!isReturnMode && (
             <button
               onClick={() => allowDiscount && onShowDiscount()}
-              className={`flex justify-between w-full text-start ${
+              className={`flex justify-between w-full min-h-[44px] xl:min-h-0 text-start ${
                 discountAmount > 0 ? 'text-pp-success' : 'text-pp-fg-muted hover:text-pp-fg-soft'
               } ${!allowDiscount ? 'cursor-default' : 'cursor-pointer'}`}
               disabled={!allowDiscount}
@@ -467,7 +467,7 @@ export function CartPanel({
             <button
               onClick={onSendToKitchen}
               disabled={cart.length === 0 || !restaurantOrderId}
-              className="w-full py-2.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors flex items-center justify-center gap-2 border border-pp-warning disabled:opacity-50"
+              className="w-full min-h-[44px] xl:min-h-0 py-2.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors flex items-center justify-center gap-2 border border-pp-warning disabled:opacity-50"
             >
               {t('cart.sendToKitchen')}
             </button>

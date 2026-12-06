@@ -319,13 +319,13 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
               <h2 className="text-lg font-semibold flex items-center gap-2 text-pp-fg"><Package size={20} className="text-pp-fg-muted" /> {t('layawayDetail.itemsTitle', { countText: String(layaway.items.length) })}</h2>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full text-[12px] md:text-[13px]">
                 <thead className="bg-pp-surface-2">
                   <tr>
-                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('common.item')}</th>
-                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('common.qty')}</th>
-                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('common.price')}</th>
-                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('common.total')}</th>
+                    <th className="px-4 py-2 text-start text-[11px] md:text-sm font-medium text-pp-fg-soft">{t('common.item')}</th>
+                    <th className="px-4 py-2 text-end text-[11px] md:text-sm font-medium text-pp-fg-soft">{t('common.qty')}</th>
+                    <th className="px-4 py-2 text-end text-[11px] md:text-sm font-medium text-pp-fg-soft">{t('common.price')}</th>
+                    <th className="px-4 py-2 text-end text-[11px] md:text-sm font-medium text-pp-fg-soft">{t('common.total')}</th>
                   </tr>
                 </thead>
                 <tbody>

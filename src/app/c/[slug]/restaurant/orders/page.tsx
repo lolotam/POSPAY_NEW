@@ -300,6 +300,7 @@ export default function RestaurantOrdersPage() {
               value={tableFilter}
               onChange={(e) => setTableFilter(e.target.value)}
               selectSize="sm"
+              className="min-h-[44px] xl:min-h-0"
             >
               <option value="">{t('orders.allTables')}</option>
               {tables.map((table) => (
@@ -320,18 +321,18 @@ export default function RestaurantOrdersPage() {
         }
       >
         <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
-          <table className="w-full text-xs sm:text-sm">
+          <table className="w-full text-[12px] md:text-sm">
             <caption className="sr-only">{t('orders.caption')}</caption>
             <thead className="bg-pp-surface-2">
               <tr>
-                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.orderNo')}</th>
-                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.table')}</th>
-                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.type')}</th>
-                <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.guests')}</th>
-                <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.total')}</th>
-                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.status')}</th>
-                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.created')}</th>
-                <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft"></th>
+                <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-sm font-medium text-pp-fg-soft">{t('orders.columns.orderNo')}</th>
+                <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-sm font-medium text-pp-fg-soft">{t('orders.columns.table')}</th>
+                <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-sm font-medium text-pp-fg-soft">{t('orders.columns.type')}</th>
+                <th scope="col" className="px-4 py-3 text-center text-[11px] md:text-sm font-medium text-pp-fg-soft">{t('orders.columns.guests')}</th>
+                <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-sm font-medium text-pp-fg-soft">{t('orders.columns.total')}</th>
+                <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-sm font-medium text-pp-fg-soft">{t('orders.columns.status')}</th>
+                <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-sm font-medium text-pp-fg-soft">{t('orders.columns.created')}</th>
+                <th scope="col" className="px-4 py-3 text-center text-[11px] md:text-sm font-medium text-pp-fg-soft"></th>
               </tr>
             </thead>
             <tbody>
@@ -391,7 +392,7 @@ export default function RestaurantOrdersPage() {
                         </p>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-pp-fg-muted text-xs sm:text-sm">
+                    <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm">
                       {new Date(order.createdAt).toLocaleDateString()}{' '}
                       {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </td>

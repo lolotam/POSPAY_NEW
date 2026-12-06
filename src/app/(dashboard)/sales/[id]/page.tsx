@@ -515,11 +515,11 @@ export default function SalesInvoiceDetailPage() {
   // ==================== CREATE MODE ====================
   if (isCreateMode) {
     return (
-      <div className="min-h-dvh bg-pp-surface-2 -m-5">
+      <div className="min-h-dvh bg-pp-surface-2 -m-5 overflow-x-clip">
         {/* Breadcrumb */}
         <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
-          <div className="flex items-center gap-2 text-pp-fg-muted">
-            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
+          <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
+            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             </Link>
             <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
@@ -609,15 +609,15 @@ export default function SalesInvoiceDetailPage() {
               <Package size={16} /> {t('salesInvoice.itemsTitle', { countText: String(editingItems.length) })}
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-[12px] md:text-sm">
                 <thead className="bg-pp-surface-2">
                   <tr>
-                    <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
-                    <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('common.item')}</th>
-                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.qty')}</th>
-                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.rate')}</th>
-                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.discount')}</th>
-                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.amount')}</th>
+                    <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
+                    <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('common.item')}</th>
+                    <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.qty')}</th>
+                    <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.rate')}</th>
+                    <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.discount')}</th>
+                    <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.amount')}</th>
                     <th className="w-10"></th>
                   </tr>
                 </thead>
@@ -672,7 +672,7 @@ export default function SalesInvoiceDetailPage() {
                       <td className="px-4 py-2 text-center">
                         <button
                           onClick={() => handleDeleteRow(index)}
-                          className="text-pp-fg-muted hover:text-pp-danger transition-colors"
+                          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger transition-colors"
                         >
                           <X size={16} />
                         </button>
@@ -685,7 +685,7 @@ export default function SalesInvoiceDetailPage() {
               <div className="px-4 py-3 border-t border-pp-border">
                 <button
                   onClick={handleAddRow}
-                  className="flex items-center gap-1.5 text-sm text-pp-primary hover:text-pp-primary"
+                  className="flex items-center gap-1.5 min-h-[44px] xl:min-h-0 text-sm text-pp-primary hover:text-pp-primary"
                 >
                   <Plus size={14} />
                   {t('salesInvoice.addRow')}
@@ -816,18 +816,18 @@ export default function SalesInvoiceDetailPage() {
   const canVoid = !isVoid && !sale.isReturn
 
   return (
-    <div className="min-h-dvh bg-pp-surface-2 -m-5">
+    <div className="min-h-dvh bg-pp-surface-2 -m-5 overflow-x-clip">
       {/* Breadcrumb */}
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
-        <div className="flex items-center gap-2 text-pp-fg-muted">
-          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
+        <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
+          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <span className="text-pp-fg-muted">{t('salesInvoice.breadcrumbSelling')}</span>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <Link href={tenantSlug ? `/c/${tenantSlug}/sales` : '/sales'} className="hover:text-pp-primary">
-            Sales Invoice
+            {t('salesInvoice.breadcrumbSales')}
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <span className="text-pp-fg font-medium">{sale.invoiceNo}</span>
@@ -880,7 +880,7 @@ export default function SalesInvoiceDetailPage() {
               className="min-h-[44px] xl:min-h-0 px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft transition-colors flex items-center gap-1.5"
             >
               <Ban size={14} />
-              Void
+              {t('salesInvoice.void')}
             </button>
           )}
           {isVoid && (
@@ -904,14 +904,14 @@ export default function SalesInvoiceDetailPage() {
             </button>
             {sectionsOpen.items && (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-[12px] md:text-sm">
                   <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
-                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('common.item')}</th>
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.qty')}</th>
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.rate')}</th>
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.amount')}</th>
+                      <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
+                      <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('common.item')}</th>
+                      <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.qty')}</th>
+                      <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.rate')}</th>
+                      <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.amount')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-pp-border">
@@ -1012,7 +1012,7 @@ export default function SalesInvoiceDetailPage() {
                         </span>
                         <Link
                           href={`/c/${tenantSlug}/accounting/payment-entries/${pe.paymentEntryId}`}
-                          className="text-xs text-pp-primary hover:underline flex items-center gap-1"
+                          className="inline-flex items-center gap-1 min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:underline"
                         >
                           {pe.entryNumber} <ExternalLink size={10} />
                         </Link>
@@ -1052,14 +1052,14 @@ export default function SalesInvoiceDetailPage() {
               {sectionsOpen.refunds && (
                 <div>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
+                    <table className="w-full text-[12px] md:text-sm">
                       <thead className="bg-pp-surface-2">
                         <tr>
-                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundDate')}</th>
-                          <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundAmount')}</th>
-                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundMethod')}</th>
-                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundReason')}</th>
-                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundProcessedBy')}</th>
+                          <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundDate')}</th>
+                          <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundAmount')}</th>
+                          <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundMethod')}</th>
+                          <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundReason')}</th>
+                          <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundProcessedBy')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-pp-border">
@@ -1080,10 +1080,10 @@ export default function SalesInvoiceDetailPage() {
                                 {refund.method}
                               </span>
                             </td>
-                            <td className="px-4 py-2 text-pp-fg-soft text-xs max-w-[200px] truncate">
+                            <td className="px-4 py-2 text-pp-fg-soft text-[12px] md:text-xs max-w-[200px] truncate">
                               {refund.reason || '-'}
                             </td>
-                            <td className="px-4 py-2 text-pp-fg-soft text-xs">
+                            <td className="px-4 py-2 text-pp-fg-soft text-[12px] md:text-xs">
                               {refund.processedByName || '-'}
                             </td>
                           </tr>

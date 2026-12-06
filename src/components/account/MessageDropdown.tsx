@@ -96,7 +96,7 @@ export function MessageDropdown() {
       {/* Message Button */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="relative flex items-center justify-center min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+        className="relative flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
       >
         <MessageSquare className="h-5 w-5" />
         {unreadCount > 0 && (
@@ -117,7 +117,7 @@ export function MessageDropdown() {
                 setIsOpen(false)
                 router.push('/account/messages?new=true')
               }}
-              className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 flex items-center gap-1"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 flex items-center gap-1"
             >
               <Plus className="w-3.5 h-3.5" />
               New Message
@@ -192,7 +192,7 @@ export function MessageDropdown() {
                 setIsOpen(false)
                 router.push('/account/messages')
               }}
-              className="w-full text-center text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium"
+              className="w-full inline-flex items-center justify-center min-h-[44px] xl:min-h-0 text-center text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium"
             >
               View all messages
             </button>

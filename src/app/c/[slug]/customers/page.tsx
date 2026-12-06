@@ -291,15 +291,15 @@ export default function CustomersPage() {
       <div className={`${selectedCustomer ? 'w-1/2' : 'w-full'} flex flex-col transition-all duration-300`}>
         <div className="bg-pp-surface rounded-pp-sm border border-pp-border flex-1 overflow-hidden flex flex-col">
           <div className="overflow-x-auto flex-1">
-            <table className="w-full">
+            <table className="w-full text-[12px] md:text-[13px]">
               <caption className="sr-only">{t('customers.listCaption')}</caption>
               <thead className="bg-pp-surface-2 table-sticky-header">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.nameColumn')}</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.typeColumn')}</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.phoneColumn')}</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.cityColumn')}</th>
-                  <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.actionsColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.nameColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.typeColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.phoneColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.cityColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.actionsColumn')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-pp-border">
@@ -335,22 +335,22 @@ export default function CustomersPage() {
                           {customer.customerType || 'retail'}
                         </LabelBadge>
                       </td>
-                      <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                      <td className="px-4 py-3 text-[12px] md:text-sm text-pp-fg-soft">
                         {customer.phone ? <bdi dir="ltr">{customer.phone}</bdi> : '-'}
                       </td>
-                      <td className="px-4 py-3 text-sm text-pp-fg-soft">{customer.city || '-'}</td>
+                      <td className="px-4 py-3 text-[12px] md:text-sm text-pp-fg-soft">{customer.city || '-'}</td>
                       <td className="px-4 py-3 text-end" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={() => handleEdit(customer)}
                           aria-label={t('customers.editCustomer', { name: customer.name })}
-                          className="p-1.5 text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft rounded-pp-sm transition-colors"
+                          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft rounded-pp-sm transition-colors"
                         >
                           <Pencil size={16} />
                         </button>
                         <button
                           onClick={() => setDeleteConfirm({ open: true, id: customer.id, name: customer.name })}
                           aria-label={t('customers.deleteCustomer', { name: customer.name })}
-                          className="p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded-pp-sm ms-1 transition-colors"
+                          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded-pp-sm ms-1 transition-colors"
                         >
                           <Trash2 size={16} />
                         </button>
