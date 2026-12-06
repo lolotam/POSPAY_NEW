@@ -63,6 +63,8 @@ import { authWithCompany } from '@/lib/auth'
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { POST as createSale } from '@/app/api/sales/route'
+import { POST as createRestaurantOrder } from '@/app/api/restaurant-orders/route'
+import { POST as addRestaurantOrderItem } from '@/app/api/restaurant-orders/[id]/items/route'
 import { PUT as updateRestaurantOrder } from '@/app/api/restaurant-orders/[id]/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
@@ -76,6 +78,7 @@ interface TenantFixture {
   warehouseId: string
   customerId: string
   itemId: string
+  ingredientItemId: string
 }
 
 const TENANT_A: TenantFixture = {
@@ -87,6 +90,7 @@ const TENANT_A: TenantFixture = {
   warehouseId: '33333333-3333-4333-8333-333333333331',
   customerId: '44444444-4444-4444-8444-444444444441',
   itemId: '55555555-5555-4555-8555-555555555551',
+  ingredientItemId: '55555555-5555-4555-8555-555555555561',
 }
 
 const TENANT_B: TenantFixture = {
@@ -98,6 +102,7 @@ const TENANT_B: TenantFixture = {
   warehouseId: '33333333-3333-4333-8333-333333333332',
   customerId: '44444444-4444-4444-8444-444444444442',
   itemId: '55555555-5555-4555-8555-555555555552',
+  ingredientItemId: '55555555-5555-4555-8555-555555555562',
 }
 
 const KEY_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
@@ -158,22 +163,41 @@ async function seedTenant(tenant: TenantFixture) {
     balance: '0.000',
   })
 
-  await db.insert(schema.items).values({
-    id: tenant.itemId,
-    tenantId: tenant.tenantId,
-    name: 'Burger',
-    sku: `BRG-${tenant.slug}`,
-    costPrice: '2.000',
-    sellingPrice: '5.000',
-    trackStock: true,
-  })
+  await db.insert(schema.items).values([
+    {
+      id: tenant.itemId,
+      tenantId: tenant.tenantId,
+      name: 'Burger',
+      sku: `BRG-${tenant.slug}`,
+      costPrice: '2.000',
+      sellingPrice: '5.000',
+      trackStock: true,
+    },
+    {
+      id: tenant.ingredientItemId,
+      tenantId: tenant.tenantId,
+      name: 'Burger Bun',
+      sku: `BUN-${tenant.slug}`,
+      costPrice: '0.200',
+      sellingPrice: '0.500',
+      trackStock: true,
+    },
+  ])
 
-  await db.insert(schema.warehouseStock).values({
-    tenantId: tenant.tenantId,
-    warehouseId: tenant.warehouseId,
-    itemId: tenant.itemId,
-    currentStock: '100.000',
-  })
+  await db.insert(schema.warehouseStock).values([
+    {
+      tenantId: tenant.tenantId,
+      warehouseId: tenant.warehouseId,
+      itemId: tenant.itemId,
+      currentStock: '100.000',
+    },
+    {
+      tenantId: tenant.tenantId,
+      warehouseId: tenant.warehouseId,
+      itemId: tenant.ingredientItemId,
+      currentStock: '100.000',
+    },
+  ])
 }
 
 async function seedLedger(tenant: TenantFixture) {
@@ -301,6 +325,11 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     await db.delete(schema.chartOfAccounts)
     await db.delete(schema.fiscalYears)
     await db.update(schema.restaurantOrders).set({ saleId: null })
+    await db.update(schema.restaurantTables).set({ currentOrderId: null })
+    await db.delete(schema.kitchenOrderItems)
+    await db.delete(schema.kitchenOrders)
+    await db.delete(schema.recipeIngredients)
+    await db.delete(schema.recipes)
     await db.delete(schema.payments)
     await db.delete(schema.saleItems)
     await db.delete(schema.stockMovements)
@@ -308,6 +337,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     await db.delete(schema.sales)
     await db.delete(schema.restaurantOrderItems)
     await db.delete(schema.restaurantOrders)
+    await db.delete(schema.restaurantTables)
     await db.update(schema.warehouseStock).set({ currentStock: '100.000' })
 
     await seedLedger(TENANT_A)
@@ -427,4 +457,159 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       expect(unchangedOrder.saleId).toBeNull()
     },
   )
+
+  it('completes an open POS dine-in order once with skipSaleCreation, releases the table, and deducts stock/ingredients once (F8)', async () => {
+    const [table] = await db
+      .insert(schema.restaurantTables)
+      .values({
+        tenantId: TENANT_A.tenantId,
+        name: 'Table 1',
+        capacity: 4,
+        status: 'available',
+      })
+      .returning()
+
+    const [recipe] = await db
+      .insert(schema.recipes)
+      .values({
+        tenantId: TENANT_A.tenantId,
+        itemId: TENANT_A.itemId,
+        name: 'Burger Recipe',
+        isActive: true,
+      })
+      .returning()
+
+    await db.insert(schema.recipeIngredients).values({
+      tenantId: TENANT_A.tenantId,
+      recipeId: recipe.id,
+      ingredientItemId: TENANT_A.ingredientItemId,
+      quantity: '2.0000',
+    })
+
+    // 1. POS creates the dine-in order with status 'open' and occupies the table.
+    const createOrderRes = await createRestaurantOrder(
+      new NextRequest('http://localhost/api/restaurant-orders', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          tableId: table.id,
+          customerId: TENANT_A.customerId,
+          orderType: 'dine_in',
+        }),
+      }),
+    )
+    expect(createOrderRes.status).toBe(200)
+    const createdOrder = (await createOrderRes.json()) as { id: string; status: string }
+    expect(createdOrder.status).toBe('open')
+
+    const [occupiedTable] = await db
+      .select()
+      .from(schema.restaurantTables)
+      .where(eq(schema.restaurantTables.id, table.id))
+    expect(occupiedTable.status).toBe('occupied')
+
+    // 2. POS sends the line item to the open restaurant order.
+    const addItemRes = await addRestaurantOrderItem(
+      new NextRequest(`http://localhost/api/restaurant-orders/${createdOrder.id}/items`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          itemId: TENANT_A.itemId,
+          itemName: 'Burger',
+          quantity: 2,
+          unitPrice: 5,
+        }),
+      }),
+      { params: Promise.resolve({ id: createdOrder.id }) },
+    )
+    expect(addItemRes.status).toBe(200)
+
+    // 3. POS pays the sale linked to that open restaurant order.
+    const saleRes = await createSale(
+      saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: createdOrder.id }), KEY_1),
+    )
+    expect(saleRes.status).toBe(200)
+    const saleJson = (await saleRes.json()) as { id: string }
+
+    // 4. POS completes the open order with skipSaleCreation and the linked saleId.
+    const completeBody = {
+      status: 'completed',
+      skipSaleCreation: true,
+      saleId: saleJson.id,
+    }
+    const firstPut = await updateRestaurantOrder(
+      putOrderRequest(createdOrder.id, completeBody),
+      { params: Promise.resolve({ id: createdOrder.id }) },
+    )
+    expect(firstPut.status).toBe(200)
+    const completedOrder = (await firstPut.json()) as { status: string; saleId: string | null }
+    expect(completedOrder.status).toBe('completed')
+    expect(completedOrder.saleId).toBe(saleJson.id)
+
+    const [releasedTable] = await db
+      .select()
+      .from(schema.restaurantTables)
+      .where(eq(schema.restaurantTables.id, table.id))
+    expect(releasedTable.status).toBe('available')
+
+    const [burgerStockAfterFirst] = await db
+      .select()
+      .from(schema.warehouseStock)
+      .where(and(
+        eq(schema.warehouseStock.tenantId, TENANT_A.tenantId),
+        eq(schema.warehouseStock.itemId, TENANT_A.itemId),
+      ))
+    expect(Number(burgerStockAfterFirst.currentStock)).toBe(98)
+
+    const [bunStockAfterFirst] = await db
+      .select()
+      .from(schema.warehouseStock)
+      .where(and(
+        eq(schema.warehouseStock.tenantId, TENANT_A.tenantId),
+        eq(schema.warehouseStock.itemId, TENANT_A.ingredientItemId),
+      ))
+    expect(Number(bunStockAfterFirst.currentStock)).toBe(96)
+
+    const movementsAfterFirst = await db
+      .select()
+      .from(schema.stockMovements)
+      .where(eq(schema.stockMovements.tenantId, TENANT_A.tenantId))
+    expect(movementsAfterFirst.filter((m) => m.referenceType === 'sale')).toHaveLength(1)
+    expect(movementsAfterFirst.filter((m) => m.referenceType === 'restaurant_order')).toHaveLength(1)
+
+    // 5. Calling the exact same completion PUT again returns 200 with no second deduction.
+    const secondPut = await updateRestaurantOrder(
+      putOrderRequest(createdOrder.id, completeBody),
+      { params: Promise.resolve({ id: createdOrder.id }) },
+    )
+    expect(secondPut.status).toBe(200)
+    const repeatedOrder = (await secondPut.json()) as { status: string; saleId: string | null }
+    expect(repeatedOrder.status).toBe('completed')
+
+    const [burgerStockAfterSecond] = await db
+      .select()
+      .from(schema.warehouseStock)
+      .where(and(
+        eq(schema.warehouseStock.tenantId, TENANT_A.tenantId),
+        eq(schema.warehouseStock.itemId, TENANT_A.itemId),
+      ))
+    expect(Number(burgerStockAfterSecond.currentStock)).toBe(98)
+
+    const [bunStockAfterSecond] = await db
+      .select()
+      .from(schema.warehouseStock)
+      .where(and(
+        eq(schema.warehouseStock.tenantId, TENANT_A.tenantId),
+        eq(schema.warehouseStock.itemId, TENANT_A.ingredientItemId),
+      ))
+    expect(Number(bunStockAfterSecond.currentStock)).toBe(96)
+
+    const movementsAfterSecond = await db
+      .select()
+      .from(schema.stockMovements)
+      .where(eq(schema.stockMovements.tenantId, TENANT_A.tenantId))
+    expect(movementsAfterSecond.filter((m) => m.referenceType === 'sale')).toHaveLength(1)
+    expect(movementsAfterSecond.filter((m) => m.referenceType === 'restaurant_order')).toHaveLength(1)
+    expect(await db.select().from(schema.sales)).toHaveLength(1)
+  })
 })

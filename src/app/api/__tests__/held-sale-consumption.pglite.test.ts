@@ -63,6 +63,7 @@ import { authWithCompany } from '@/lib/auth'
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { POST as createSale } from '@/app/api/sales/route'
+import { GET as recallHeldSale, PUT as updateHeldSale } from '@/app/api/held-sales/[id]/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 
@@ -489,6 +490,74 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
 
     expect(await db.select().from(schema.sales)).toHaveLength(2)
     expect(await db.select().from(schema.heldSales)).toHaveLength(0)
+    const [stockRow] = await db
+      .select()
+      .from(schema.warehouseStock)
+      .where(and(eq(schema.warehouseStock.itemId, ITEM_ID), eq(schema.warehouseStock.warehouseId, WAREHOUSE_ID)))
+    expect(stockRow.currentStock).toBe('0.000')
+  })
+
+  it('updates the recalled hold in place on re-hold and succeeds checkout when stock only covers it (F9)', async () => {
+    await db
+      .update(schema.warehouseStock)
+      .set({ currentStock: '5.000' })
+      .where(and(eq(schema.warehouseStock.itemId, ITEM_ID), eq(schema.warehouseStock.warehouseId, WAREHOUSE_ID)))
+
+    const hold = await seedHeldSale({ quantity: 3, holdNumber: 'HOLD-001' })
+
+    const recallRes = await recallHeldSale(
+      new NextRequest(`http://localhost/api/held-sales/${hold.id}`, { method: 'GET' }),
+      { params: Promise.resolve({ id: hold.id }) },
+    )
+    expect(recallRes.status).toBe(200)
+    const recalled = (await recallRes.json()) as { id: string; holdNumber: string }
+    expect(recalled.id).toBe(hold.id)
+
+    const reHoldRes = await updateHeldSale(
+      new NextRequest(`http://localhost/api/held-sales/${hold.id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          customerId: CUSTOMER_ID,
+          warehouseId: WAREHOUSE_ID,
+          cartItems: [{ itemId: ITEM_ID, name: 'Filter', quantity: 5, unitPrice: 5, total: 25 }],
+          subtotal: 25,
+          customerName: 'Walk-in Customer',
+        }),
+      }),
+      { params: Promise.resolve({ id: hold.id }) },
+    )
+    expect(reHoldRes.status).toBe(200)
+    const updatedHold = (await reHoldRes.json()) as {
+      id: string
+      holdNumber: string
+      subtotal: string
+      cartItems: Array<{ itemId: string; quantity: number }>
+    }
+    expect(updatedHold.id).toBe(hold.id)
+    expect(updatedHold.holdNumber).toBe('HOLD-001')
+    expect(updatedHold.subtotal).toBe('25.000')
+    expect(updatedHold.cartItems[0]?.quantity).toBe(5)
+
+    const allHolds = await db.select().from(schema.heldSales)
+    expect(allHolds).toHaveLength(1)
+    expect(allHolds[0].id).toBe(hold.id)
+
+    const saleRes = await createSale(
+      saleRequest(
+        validSaleBody({
+          heldSaleId: hold.id,
+          cartItems: [{ itemId: ITEM_ID, name: 'Filter', quantity: 5, unitPrice: 5 }],
+          subtotal: 25,
+          total: 25,
+          amountPaid: 25,
+        }),
+        KEY_1,
+      ),
+    )
+    expect(saleRes.status).toBe(200)
+    expect(await db.select().from(schema.heldSales)).toHaveLength(0)
+
     const [stockRow] = await db
       .select()
       .from(schema.warehouseStock)

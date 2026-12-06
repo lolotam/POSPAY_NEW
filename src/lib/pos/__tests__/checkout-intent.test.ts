@@ -1,4 +1,5 @@
 import {
+  attemptMatchesCheckout,
   beginIntent,
   CHECKOUT_ATTEMPT_TTL_MS,
   checkoutStorageKey,
@@ -12,6 +13,7 @@ import {
   recordOutcome,
   resolveSubmitAttempt,
   submitCheckout,
+  type CheckoutAttempt,
   type CheckoutClock,
   type CheckoutScope,
   type CheckoutStorage,
@@ -124,6 +126,7 @@ describe('POS checkout intent', () => {
     [400, 'rejected'],
     // F4: an expired session (401) or a refused request (403) does not settle the
     // outcome: the server answers before it looks at the idempotency key.
+    [401, 'retry-same'],
     [403, 'retry-same'],
     [409, 'rejected'],
   ] as const)('classifyResponse(%s) -> %s', (status, expected) => {
@@ -480,5 +483,172 @@ describe('POS checkout intent', () => {
     clearIntent(SCOPE_USER_A, { storage, clock })
     expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
     expect(beginIntent(SCOPE_USER_A, { storage, clock })).not.toBe(key)
+  })
+
+  test.each([
+    {
+      label: 'unreadable JSON body',
+      status: 200,
+      readJson: async () => {
+        throw new SyntaxError('Unexpected end of JSON input')
+      },
+    },
+    {
+      label: 'missing sale id',
+      status: 200,
+      readJson: async () => ({ invoiceNo: 'INV-000001' }),
+    },
+    {
+      label: 'empty sale id on 201',
+      status: 201,
+      readJson: async () => ({ id: '' }),
+    },
+  ])('keeps the attempt unknown with the same key on 2xx with $label (F3)', async ({ status, readJson }) => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const body = { cartItems: [{ itemId: 'i1', quantity: 1 }], total: 10 }
+    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock })
+
+    const resolved = resolveSubmitAttempt(
+      { ...SCOPE_USER_A, endpoint: '/api/sales', body, intentKey },
+      { storage, clock },
+    )
+    const result = await submitCheckout({
+      fetchImpl: jest.fn(async () => ({
+        status,
+        headers: { get: () => null },
+        json: readJson,
+      })),
+      attempt: resolved.attempt,
+    })
+
+    const outcome = result.networkError
+      ? 'retry-same'
+      : classifyResponse(result.status, { body: result.json })
+    expect(outcome).toBe('retry-same')
+
+    recordOutcome(SCOPE_USER_A, outcome, { storage, clock })
+    const pending = getPendingAttempt(SCOPE_USER_A, { storage, clock })
+    expect(pending).not.toBeNull()
+    expect(pending?.state).toBe('unknown')
+    expect(pending?.key).toBe(intentKey)
+    expect(pending?.body).toEqual(body)
+    expect(beginIntent(SCOPE_USER_A, { storage, clock })).toBe(intentKey)
+
+    const replay = await submitCheckout({
+      fetchImpl: jest.fn(async () => ({
+        status: 200,
+        headers: { get: () => 'true' },
+        json: async () => ({ id: 'sale-1', invoiceNo: 'INV-000001' }),
+      })),
+      attempt: pending!,
+    })
+    const replayOutcome = replay.networkError
+      ? 'retry-same'
+      : classifyResponse(replay.status, { body: replay.json })
+    expect(replayOutcome).toBe('done')
+
+    recordOutcome(SCOPE_USER_A, replayOutcome, { storage, clock })
+    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
+  })
+
+  test.each([401, 403] as const)(
+    'keeps the attempt unknown with the same key on %s so sign-in can resume it (F4)',
+    async (status) => {
+      const storage = createMemoryStorage()
+      const clock = createClock(1_000_000)
+      const body = { cartItems: [{ itemId: 'i1', quantity: 2 }], total: 20 }
+      const intentKey = beginIntent(SCOPE_USER_A, { storage, clock })
+
+      const resolved = resolveSubmitAttempt(
+        { ...SCOPE_USER_A, endpoint: '/api/sales', body, intentKey },
+        { storage, clock },
+      )
+      const result = await submitCheckout({
+        fetchImpl: jest.fn(async () => ({
+          status,
+          headers: { get: () => null },
+          json: async () => ({ error: 'Unauthorized' }),
+        })),
+        attempt: resolved.attempt,
+      })
+
+      const outcome = result.networkError
+        ? 'retry-same'
+        : classifyResponse(result.status, { body: result.json })
+      expect(outcome).toBe('retry-same')
+
+      recordOutcome(SCOPE_USER_A, outcome, { storage, clock })
+      const pending = getPendingAttempt(SCOPE_USER_A, { storage, clock })
+      expect(pending).not.toBeNull()
+      expect(pending?.state).toBe('unknown')
+      expect(pending?.key).toBe(intentKey)
+      expect(pending?.body).toEqual(body)
+
+      const nextResolved = resolveSubmitAttempt(
+        { ...SCOPE_USER_A, endpoint: '/api/sales', body, intentKey },
+        { storage, clock },
+      )
+      expect(nextResolved.reusedKey).toBe(true)
+      expect(nextResolved.attempt.key).toBe(intentKey)
+    },
+  )
+
+  describe('attemptMatchesCheckout (F1)', () => {
+    const baseAttempt: CheckoutAttempt = {
+      key: 'key-1',
+      tenantId: 'tenant-1',
+      userId: 'user-a',
+      kind: 'sale',
+      endpoint: '/api/sales',
+      startedAt: 1_000_000,
+      state: 'unknown',
+      body: {
+        customerId: 'cust-1',
+        vehicleId: 'veh-1',
+        heldSaleId: 'hold-1',
+        restaurantOrderId: 'order-1',
+        cartItems: [
+          { itemId: 'item-a', quantity: 2 },
+          { itemId: 'item-b', quantity: 1 },
+        ],
+      },
+    }
+
+    const baseSnapshot = {
+      kind: 'sale' as const,
+      customerId: 'cust-1',
+      vehicleId: 'veh-1',
+      heldSaleId: 'hold-1',
+      restaurantOrderId: 'order-1',
+      returnAgainst: null,
+      cartItems: [
+        { itemId: 'item-b', quantity: 1 },
+        { itemId: 'item-a', quantity: 2 },
+      ],
+    }
+
+    test.each([
+      { label: 'exact checkout with reordered cart lines', snapshot: baseSnapshot, expected: true },
+      { label: 'different kind', snapshot: { ...baseSnapshot, kind: 'return' as const }, expected: false },
+      { label: 'different customerId', snapshot: { ...baseSnapshot, customerId: 'cust-2' }, expected: false },
+      { label: 'different vehicleId', snapshot: { ...baseSnapshot, vehicleId: 'veh-2' }, expected: false },
+      { label: 'different heldSaleId', snapshot: { ...baseSnapshot, heldSaleId: 'hold-2' }, expected: false },
+      { label: 'different restaurantOrderId', snapshot: { ...baseSnapshot, restaurantOrderId: 'order-2' }, expected: false },
+      { label: 'different returnAgainst', snapshot: { ...baseSnapshot, returnAgainst: 'orig-1' }, expected: false },
+      {
+        label: 'different cart quantity',
+        snapshot: {
+          ...baseSnapshot,
+          cartItems: [
+            { itemId: 'item-a', quantity: 3 },
+            { itemId: 'item-b', quantity: 1 },
+          ],
+        },
+        expected: false,
+      },
+    ])('$label -> $expected', ({ snapshot, expected }) => {
+      expect(attemptMatchesCheckout(baseAttempt, snapshot)).toBe(expected)
+    })
   })
 })

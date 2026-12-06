@@ -687,6 +687,61 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     expect(loyaltyTxns.map((t) => `${t.type}:${t.points}`).sort()).toEqual(['earn:21', 'redeem:-3'])
   })
 
+  it('earns loyalty points on a cash sale without redemption and reverses them on a linked return (F6, F7)', async () => {
+    await seedLoyalty('0.3333', '1.50', '1', '2')
+
+    const saleResponse = await postFilSale({ customerId: CUSTOMER_ID })
+    expect(saleResponse.status).toBe(200)
+    const saleBody = (await saleResponse.json()) as { id: string }
+
+    // 12.239 * collectionFactor (1) * earnRate (2) = 24.478 -> floor = 24 earned; 100 + 24 = 124
+    const [afterEarnCustomer] = await testDb
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))
+    expect(afterEarnCustomer.loyaltyPoints).toBe(124)
+
+    const earnTxns = await testDb
+      .select()
+      .from(schema.loyaltyTransactions)
+      .where(eq(schema.loyaltyTransactions.saleId, saleBody.id))
+    expect(earnTxns.map((t) => `${t.type}:${t.points}`)).toEqual(['earn:24'])
+
+    const returnResponse = await postFilSale({
+      customerId: CUSTOMER_ID,
+      cartItems: FIL_LINE_PRICES.map((unitPrice, index) => ({
+        itemId: KWD_ITEM_IDS[index],
+        name: `Line ${index + 1}`,
+        quantity: -1,
+        unitPrice,
+        total: -unitPrice,
+      })),
+      subtotal: -12.239,
+      total: -12.239,
+      amountPaid: 0,
+      isReturn: true,
+      returnAgainst: saleBody.id,
+      refundAmount: 12.239,
+      refundMethod: 'cash',
+    })
+    expect(returnResponse.status).toBe(200)
+    const returnBody = (await returnResponse.json()) as { id: string; isReturn: boolean; returnAgainst: string }
+    expect(returnBody.isReturn).toBe(true)
+    expect(returnBody.returnAgainst).toBe(saleBody.id)
+
+    const [afterReturnCustomer] = await testDb
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))
+    expect(afterReturnCustomer.loyaltyPoints).toBe(100)
+
+    const reversalTxns = await testDb
+      .select()
+      .from(schema.loyaltyTransactions)
+      .where(eq(schema.loyaltyTransactions.saleId, returnBody.id))
+    expect(reversalTxns.map((t) => `${t.type}:${t.points}`)).toEqual(['reversal:-24'])
+  })
+
   it('refuses a negative header tax breakdown amount even when total is consistent and writes nothing (F1)', async () => {
     const response = await postFilSale({
       tax: 0,
