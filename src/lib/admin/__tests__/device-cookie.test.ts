@@ -10,6 +10,18 @@ const SECRET = 'test-only-device-cookie-secret'
 const ADMIN_ID = '44444444-4444-4444-8444-444444444444'
 const EMAIL = 'root@platform.test'
 
+/**
+ * Signs a device cookie and fails loudly when the signing secret is missing, so every test
+ * that treats the cookie as a plain string stays free of null checks.
+ */
+function signCookie(overrides: { expiresAt?: number } = {}): string {
+  const value = signAdminDeviceCookie({ superAdminId: ADMIN_ID, email: EMAIL, ...overrides })
+  if (value === null) {
+    throw new Error('signAdminDeviceCookie returned null, expected a signed cookie')
+  }
+  return value
+}
+
 describe('admin device cookie (unit)', () => {
   const originalSecret = process.env.NEXTAUTH_SECRET
 
@@ -23,7 +35,7 @@ describe('admin device cookie (unit)', () => {
   })
 
   it('signs a value that verifies back to the same admin and email', () => {
-    const value = signAdminDeviceCookie({ superAdminId: ADMIN_ID, email: EMAIL })
+    const value = signCookie()
 
     expect(value).toEqual(expect.any(String))
     const payload = verifyAdminDeviceCookie(value)
@@ -33,14 +45,14 @@ describe('admin device cookie (unit)', () => {
   })
 
   it('never puts the plain email in the cookie value', () => {
-    const value = signAdminDeviceCookie({ superAdminId: ADMIN_ID, email: EMAIL })
+    const value = signCookie()
 
     expect(value).not.toContain(EMAIL)
     expect(value).not.toContain('platform.test')
   })
 
   it('trusts the cookie only for the email it was issued for', () => {
-    const value = signAdminDeviceCookie({ superAdminId: ADMIN_ID, email: EMAIL })
+    const value = signCookie()
 
     expect(isTrustedDeviceForEmail(value, EMAIL)).toBe(true)
     expect(isTrustedDeviceForEmail(value, 'Root@Platform.test ')).toBe(true)
@@ -48,25 +60,21 @@ describe('admin device cookie (unit)', () => {
   })
 
   it('rejects a tampered value', () => {
-    const value = signAdminDeviceCookie({ superAdminId: ADMIN_ID, email: EMAIL })
+    const value = signCookie()
     const tampered = value.slice(0, -1) + (value.endsWith('a') ? 'b' : 'a')
 
     expect(verifyAdminDeviceCookie(tampered)).toBeNull()
   })
 
   it('rejects an expired value', () => {
-    const value = signAdminDeviceCookie({
-      superAdminId: ADMIN_ID,
-      email: EMAIL,
-      expiresAt: Date.now() - 1000,
-    })
+    const value = signCookie({ expiresAt: Date.now() - 1000 })
 
     expect(verifyAdminDeviceCookie(value)).toBeNull()
     expect(isTrustedDeviceForEmail(value, EMAIL)).toBe(false)
   })
 
   it('rejects a value signed with another secret', () => {
-    const value = signAdminDeviceCookie({ superAdminId: ADMIN_ID, email: EMAIL })
+    const value = signCookie()
     process.env.NEXTAUTH_SECRET = 'another-secret'
 
     expect(verifyAdminDeviceCookie(value)).toBeNull()
