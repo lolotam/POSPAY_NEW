@@ -59,6 +59,106 @@ const ISSUE_LABELS: Record<IssueKind, string> = {
   profile_branch_mismatch: 'POS profile and its warehouse disagree on the branch',
 }
 
+/**
+ * The columns the expansion migration of station 1.8 adds.
+ *
+ * The verifier counts the rows that have no stamp yet. It never fills them:
+ * the backfill of the operation stamps is a later dispatch (K3), and these
+ * counts are the input of that work. The counts are a report, not a finding:
+ * they never make the run fail.
+ */
+const OPERATION_STAMPS: ReadonlyArray<{ table: string; column: string }> = [
+  { table: 'pos_opening_entries', column: 'branch_id' },
+  { table: 'pos_closing_entries', column: 'branch_id' },
+  { table: 'sales', column: 'branch_id' },
+  { table: 'sales', column: 'original_branch_id' },
+  { table: 'held_sales', column: 'branch_id' },
+  { table: 'held_sales', column: 'pos_opening_entry_id' },
+  { table: 'payments', column: 'branch_id' },
+  { table: 'refunds', column: 'branch_id' },
+  { table: 'stock_movements', column: 'branch_id' },
+  { table: 'purchase_orders', column: 'branch_id' },
+  { table: 'purchases', column: 'branch_id' },
+  { table: 'work_orders', column: 'branch_id' },
+  { table: 'restaurant_orders', column: 'branch_id' },
+  { table: 'appointments', column: 'branch_id' },
+  { table: 'day_end_sessions', column: 'branch_id' },
+  { table: 'stock_transfers', column: 'from_branch_id' },
+  { table: 'stock_transfers', column: 'to_branch_id' },
+]
+
+/** The rows of one tenant that have no stamp in one column. */
+export interface OperationStampCount {
+  tenantId: string
+  tenantName: string
+  table: string
+  column: string
+  /** The rows of the tenant without a stamp. */
+  nullCount: number
+  /** The rows of the tenant in total. */
+  totalCount: number
+  /** True when the column does not exist yet: the expansion migration has not run. */
+  missing: boolean
+}
+
+/**
+ * The rows of one tenant without a stamp, per column of the expansion.
+ *
+ * The table and the column names come from the constant list above, never
+ * from the outside, and they are quoted as identifiers. The tenant id is a
+ * parameter of the query, so the count of one tenant never leaks into the
+ * count of another (K6).
+ */
+export async function collectOperationStampCounts(
+  handle: DbHandle,
+  tenant: TenantRow
+): Promise<OperationStampCount[]> {
+  const counts: OperationStampCount[] = []
+
+  for (const stamp of OPERATION_STAMPS) {
+    const column = await handle.execute(sql`
+      SELECT 1
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = ${stamp.table}
+        AND column_name = ${stamp.column}
+    `)
+    if (asRows<{ one: number }>(column).length === 0) {
+      counts.push({
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        table: stamp.table,
+        column: stamp.column,
+        nullCount: 0,
+        totalCount: 0,
+        missing: true,
+      })
+      continue
+    }
+
+    const result = await handle.execute(sql`
+      SELECT
+        count(*)::int AS "total",
+        count(*) FILTER (WHERE ${sql.identifier(stamp.column)} IS NULL)::int AS "nulls"
+      FROM ${sql.identifier(stamp.table)}
+      WHERE "tenant_id" = ${tenant.id}
+    `)
+    const row = asRows<{ total: number; nulls: number }>(result)[0]
+    counts.push({
+      tenantId: tenant.id,
+      tenantName: tenant.name,
+      table: stamp.table,
+      column: stamp.column,
+      nullCount: Number(row?.nulls ?? 0),
+      totalCount: Number(row?.total ?? 0),
+      missing: false,
+    })
+  }
+
+  return counts
+}
+
+
 interface TenantRow {
   id: string
   name: string
@@ -573,6 +673,8 @@ export interface VerificationResult {
   tenantsChecked: number
   findings: Map<IssueKind, Issue[]>
   conflicts: string[]
+  /** The rows without a branch stamp, per tenant and per column (report only). */
+  operationStamps: OperationStampCount[]
   repairedTenants: number
   repairedActivities: number
   repairedBranches: number
@@ -596,6 +698,7 @@ export async function runVerification(handle: DbHandle, repair: boolean): Promis
 
   const findings = new Map<IssueKind, Issue[]>()
   const conflicts: string[] = []
+  const operationStamps: OperationStampCount[] = []
   let repairedTenants = 0
   let repairedActivities = 0
   let repairedBranches = 0
@@ -605,6 +708,12 @@ export async function runVerification(handle: DbHandle, repair: boolean): Promis
   for (const tenant of tenants) {
     const state = await loadTenantState(handle, tenant)
     let issues = [...collectIssues(state), ...(await collectProfileLinkIssues(handle, state))]
+
+    // The branch stamps of the operations are counted for every tenant, also
+    // when the hierarchy itself is clean: the counts are the input of the
+    // backfill of station 1.8, not a finding of the hierarchy, so they never
+    // make the run fail.
+    operationStamps.push(...(await collectOperationStampCounts(handle, tenant)))
 
     if (issues.length === 0) continue
 
@@ -647,6 +756,7 @@ export async function runVerification(handle: DbHandle, repair: boolean): Promis
     tenantsChecked: tenants.length,
     findings,
     conflicts,
+    operationStamps,
     repairedTenants,
     repairedActivities,
     repairedBranches,
@@ -690,6 +800,35 @@ function printReport(result: VerificationResult, repair: boolean): void {
     console.log('\nConflicts the repair pass cannot decide:')
     for (const conflict of result.conflicts) {
       console.log(`  ${conflict}`)
+    }
+  }
+
+  console.log('')
+  console.log('Branch stamps of the operations (station 1.8, report only, no repair yet):')
+  if (result.operationStamps.length === 0) {
+    console.log('  no tenant')
+  } else {
+    const byTenant = new Map<string, OperationStampCount[]>()
+    for (const stamp of result.operationStamps) {
+      const list = byTenant.get(stamp.tenantId) ?? []
+      list.push(stamp)
+      byTenant.set(stamp.tenantId, list)
+    }
+    for (const stamps of byTenant.values()) {
+      const open = stamps.filter((stamp) => !stamp.missing && stamp.nullCount > 0)
+      const missing = stamps.filter((stamp) => stamp.missing)
+      const totalOpen = open.reduce((sum, stamp) => sum + stamp.nullCount, 0)
+      console.log(
+        `  tenant ${stamps[0].tenantId} (${stamps[0].tenantName}): ${totalOpen} row(s) without a stamp`
+      )
+      for (const stamp of open) {
+        console.log(`      ${stamp.table}.${stamp.column}: ${stamp.nullCount} of ${stamp.totalCount}`)
+      }
+      if (missing.length > 0) {
+        console.log(
+          `      ${missing.length} column(s) of the expansion are not there yet: the migration has not run`
+        )
+      }
     }
   }
 

@@ -32,6 +32,8 @@ const KNOWN_HIERARCHY_REASONS: ReadonlySet<string> = new Set<HierarchyReason>([
   'HIERARCHY_NOT_READY',
   'ACTIVITY_NAME_TAKEN',
   'BRANCH_CODE_TAKEN',
+  'SHIFT_NOT_OPEN',
+  'HELD_SHIFT_MISMATCH',
 ])
 
 export type SettingsTranslator = ReturnType<typeof useTranslations<'settings'>>

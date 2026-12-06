@@ -64,6 +64,8 @@
     "HIERARCHY_NOT_READY": "The activity and branch setup of this company is not complete yet.",
     "ACTIVITY_NAME_TAKEN": "An activity with this name already exists.",
     "BRANCH_CODE_TAKEN": "A branch with this code already exists.",
+    "SHIFT_NOT_OPEN": "This shift is not open.",
+    "HELD_SHIFT_MISMATCH": "This hold belongs to another branch than the shift it was taken in.",
     "unknown": "This action conflicts with a hierarchy rule."
   },
   "activities": {

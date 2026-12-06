@@ -26,6 +26,8 @@ export type HierarchyReason =
   | 'HIERARCHY_NOT_READY'
   | 'ACTIVITY_NAME_TAKEN'
   | 'BRANCH_CODE_TAKEN'
+  | 'SHIFT_NOT_OPEN'
+  | 'HELD_SHIFT_MISMATCH'
 
 /** A rule of the hierarchy was broken; the route turns it into a 409. */
 export class HierarchyConflictError extends Error {
@@ -34,6 +36,31 @@ export class HierarchyConflictError extends Error {
   constructor(reason: HierarchyReason, message: string) {
     super(message)
     this.name = 'HierarchyConflictError'
+    this.reason = reason
+  }
+}
+
+/**
+ * The reasons of the access checks of the operational resolver (station 1.8).
+ *
+ * These are not hierarchy conflicts: they are about the person that asks and
+ * not about the shape of the hierarchy, and section 3 of the spec keeps them
+ * on 401/403 instead of turning them into a 409.
+ */
+export type BranchAccessReason = 'CASHIER_NOT_OWNER' | 'PROFILE_USER_MISSING'
+
+/**
+ * The caller may not act here: the shift belongs to another cashier, or the
+ * cashier has no assignment on the register of the shift.
+ *
+ * The route turns this into a 403, not into a hierarchy conflict.
+ */
+export class BranchAccessError extends Error {
+  readonly reason: BranchAccessReason
+
+  constructor(reason: BranchAccessReason, message: string) {
+    super(message)
+    this.name = 'BranchAccessError'
     this.reason = reason
   }
 }
