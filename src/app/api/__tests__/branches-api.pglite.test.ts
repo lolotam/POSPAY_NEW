@@ -54,7 +54,6 @@ jest.mock('@/lib/ai/error-logger', () => ({
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
-import { __resetHierarchyLockProbe } from '@/lib/branches'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { GET as listActivities, POST as createActivity } from '@/app/api/activities/route'
 import { PATCH as updateActivity } from '@/app/api/activities/[id]/route'
@@ -259,7 +258,6 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
 
     process.env.DATABASE_APP_ROLE = 'app_user'
     __resetAppRoleCheckForTests()
-    __resetHierarchyLockProbe()
 
     await withoutTenant(async (tx) => {
       await tx.insert(schema.tenants).values([
@@ -328,7 +326,6 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
     if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
     else process.env.DATABASE_APP_ROLE = originalAppRole
     __resetAppRoleCheckForTests()
-    __resetHierarchyLockProbe()
     if (pglite) await pglite.close()
   })
 

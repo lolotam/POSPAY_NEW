@@ -18,6 +18,7 @@ import {
   posOpeningEntries,
   posProfiles,
   stockMovements,
+  tenants,
   warehouses,
 } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -30,80 +31,80 @@ export type BranchRow = typeof branches.$inferSelect
 export const HIERARCHY_LOCK_PREFIX = 'branch_hierarchy_'
 
 /**
- * Whether the database knows hashtext(). PostgreSQL has it, the in-process
- * PGlite of the test suites does not, so the capability is probed once and the
- * lock falls back to a key hashed in JavaScript.
- */
-let hashTextSupported: boolean | null = null
-
-/** Test-only: forget the cached capability probe. */
-export function __resetHierarchyLockProbe(): void {
-  hashTextSupported = null
-}
-
-function errorCode(error: unknown): string | undefined {
-  const code = (error as { code?: unknown } | null)?.code
-  return typeof code === 'string' ? code : undefined
-}
-
-/**
- * A stable 32-bit key for the same lock name, used when the database has no
- * hashtext(). PostgreSQL advisory locks take a signed int4.
- */
-function fallbackLockKey(key: string): number {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < key.length; index += 1) {
-    hash ^= key.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193) >>> 0
-  }
-  return hash | 0
-}
-
-/**
  * Take the tenant hierarchy lock.
  *
  * The lock is a transaction-scoped advisory lock, so it is released when the
  * caller's transaction ends. Callers must take it before they read anything
  * they are going to write, and re-read it under the lock.
  */
-export async function lockHierarchy(tx: TenantDb, tenantId: string): Promise<void> {
-  const key = `${HIERARCHY_LOCK_PREFIX}${tenantId}`
+export async function lockHierarchy(
+  tx: Pick<TenantDb, 'execute'>,
+  tenantId: string
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${HIERARCHY_LOCK_PREFIX}::text || ${tenantId}))`
+  )
+}
 
-  if (hashTextSupported === false) {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(${fallbackLockKey(key)})`)
-    return
-  }
-  if (hashTextSupported === true) {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`)
-    return
+export type CompanyHierarchyDb = Pick<TenantDb, 'insert'>
+
+export interface CreateCompanyHierarchyInput {
+  tenantId: string
+  tenantName: string
+  businessType: typeof tenants.$inferSelect.businessType
+}
+
+export interface CreateCompanyHierarchyResult {
+  activity: ActivityRow
+  branch: BranchRow
+}
+
+/**
+ * Create the default activity and default main branch for a newly created
+ * company on the caller's transaction handle (station 1.7, K5/K6).
+ * Propagates any failure so the enclosing transaction rolls back the tenant.
+ */
+export async function createCompanyHierarchy(
+  tx: CompanyHierarchyDb,
+  input: CreateCompanyHierarchyInput
+): Promise<CreateCompanyHierarchyResult> {
+  const branchName = input.tenantName.trim()
+  if (!branchName) {
+    throw new Error('Tenant name is required to create the default branch.')
   }
 
-  // Unknown database: the probe runs inside a savepoint, so a build without
-  // hashtext() cannot poison the caller's transaction with a failed statement.
-  try {
-    await tx.execute(sql`SAVEPOINT pospay_hierarchy_lock_probe`)
-  } catch (error) {
-    if (errorCode(error) !== '25P01') throw error
-    // No transaction block: there is nothing to protect, and the lock is
-    // released with the statement anyway.
-    hashTextSupported = false
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(${fallbackLockKey(key)})`)
-    return
+  const [activity] = await tx
+    .insert(activities)
+    .values({
+      tenantId: input.tenantId,
+      name: input.businessType,
+      businessType: input.businessType,
+      isDefault: true,
+      isActive: true,
+    })
+    .returning()
+
+  if (!activity) {
+    throw new Error('Failed to create default activity for company.')
   }
 
-  try {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`)
-  } catch (error) {
-    await tx.execute(sql`ROLLBACK TO SAVEPOINT pospay_hierarchy_lock_probe`)
-    await tx.execute(sql`RELEASE SAVEPOINT pospay_hierarchy_lock_probe`)
-    if (errorCode(error) !== '42883') throw error
-    hashTextSupported = false
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(${fallbackLockKey(key)})`)
-    return
+  const [branch] = await tx
+    .insert(branches)
+    .values({
+      tenantId: input.tenantId,
+      activityId: activity.id,
+      name: branchName,
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+    .returning()
+
+  if (!branch) {
+    throw new Error('Failed to create default branch for company.')
   }
 
-  await tx.execute(sql`RELEASE SAVEPOINT pospay_hierarchy_lock_probe`)
-  hashTextSupported = true
+  return { activity, branch }
 }
 
 /**
