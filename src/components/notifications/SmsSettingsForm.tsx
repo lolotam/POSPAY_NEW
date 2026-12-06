@@ -320,7 +320,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
             <Input
               value={testPhone}
               onChange={(e) => setTestPhone(e.target.value)}
-              placeholder="0771234567"
+              placeholder="+965 5000 0000"
             />
           </div>
           <Button

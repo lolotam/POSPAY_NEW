@@ -1,4 +1,5 @@
 import type { GenericHttpConfig, SendSmsResult } from '../../types'
+import { normalizeGccPhoneDigits } from '@/lib/utils/phone'
 
 /**
  * Generic HTTP SMS Gateway Provider (ERPNext-style)
@@ -35,6 +36,16 @@ export async function sendWithGenericHttp(
       break
   }
 
+  // The recipient is a GCC number, written the way the gateway wants it: the
+  // digits only, without the plus.
+  const formattedPhone = normalizeGccPhoneDigits(to)
+  if (!formattedPhone) {
+    return {
+      success: false,
+      errorMessage: 'Invalid phone number. Expected a GCC number.',
+    }
+  }
+
   // Build parameters from ERPNext-style config
   const params = new URLSearchParams()
 
@@ -50,7 +61,7 @@ export async function sendWithGenericHttp(
   // Add message and recipient parameters
   const messageParamName = config.messageParam || 'text'
   const recipientParamName = config.recipientParam || 'to'
-  params.set(recipientParamName, to)
+  params.set(recipientParamName, formattedPhone)
   params.set(messageParamName, message)
 
   try {

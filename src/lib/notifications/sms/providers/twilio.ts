@@ -1,4 +1,5 @@
 import type { TwilioConfig, SendSmsResult } from '../../types'
+import { normalizeGccPhone } from '@/lib/utils/phone'
 
 /**
  * Twilio SMS Provider
@@ -18,11 +19,11 @@ export async function sendWithTwilio(
   const url = `https://api.twilio.com/2010-04-01/Accounts/${config.accountSid}/Messages.json`
 
   // Format phone number to E.164 format
-  const formattedPhone = formatE164(to)
+  const formattedPhone = normalizeGccPhone(to)
   if (!formattedPhone) {
     return {
       success: false,
-      errorMessage: 'Invalid phone number format. Must be a valid international number.',
+      errorMessage: 'Invalid phone number. Expected a GCC number.',
     }
   }
 
@@ -128,39 +129,6 @@ export async function testTwilioConnection(config: TwilioConfig): Promise<{
       message: error instanceof Error ? error.message : 'Connection failed',
     }
   }
-}
-
-/**
- * Format phone number to E.164 format (+XXXXXXXXXXXX)
- */
-function formatE164(phone: string): string | null {
-  // Remove all non-digit characters except leading +
-  let cleaned = phone.replace(/[^\d+]/g, '')
-
-  // If starts with +, keep it
-  if (cleaned.startsWith('+')) {
-    if (cleaned.length >= 10 && cleaned.length <= 16) {
-      return cleaned
-    }
-    return null
-  }
-
-  // If starts with 00, replace with +
-  if (cleaned.startsWith('00')) {
-    cleaned = '+' + cleaned.substring(2)
-    if (cleaned.length >= 10 && cleaned.length <= 16) {
-      return cleaned
-    }
-    return null
-  }
-
-  // Assume number needs country code - return as is with +
-  // In production, you might want to apply a default country code
-  if (cleaned.length >= 10 && cleaned.length <= 15) {
-    return '+' + cleaned
-  }
-
-  return null
 }
 
 /**

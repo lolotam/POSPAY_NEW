@@ -267,7 +267,7 @@ export function SendMessageModal({
             <Input
               value={newRecipient}
               onChange={(e) => setNewRecipient(e.target.value)}
-              placeholder={channel === 'email' ? 'email@example.com' : '0771234567'}
+              placeholder={channel === 'email' ? 'email@example.com' : '+965 5000 0000'}
               onKeyDown={(e) => e.key === 'Enter' && addRecipient()}
               className="flex-1 min-w-[160px]"
             />

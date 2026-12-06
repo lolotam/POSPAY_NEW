@@ -1,4 +1,5 @@
 import type { WebSmsConfig, SendSmsResult } from '../../types'
+import { normalizeGccPhoneDigits } from '@/lib/utils/phone'
 
 /**
  * WebSMS.lk / Newsletters.lk SMS Provider
@@ -17,12 +18,12 @@ export async function sendWithWebSms(
 ): Promise<SendSmsResult> {
   const url = 'https://app.newsletters.lk/smsAPI'
 
-  // Format phone number for Sri Lanka (must be 94xxxxxxxxx format)
-  const formattedPhone = formatSriLankanPhone(to)
+  // Format phone number for the GCC network (digits only, without the plus)
+  const formattedPhone = normalizeGccPhoneDigits(to)
   if (!formattedPhone) {
     return {
       success: false,
-      errorMessage: 'Invalid phone number format. Must be a valid Sri Lankan number.',
+      errorMessage: 'Invalid phone number. Expected a GCC number.',
     }
   }
 
@@ -149,34 +150,6 @@ export async function testWebSmsConnection(config: WebSmsConfig): Promise<{
       message: error instanceof Error ? error.message : 'Connection failed',
     }
   }
-}
-
-/**
- * Format phone number for Sri Lankan network
- * Converts various formats to 94xxxxxxxxx
- */
-function formatSriLankanPhone(phone: string): string | null {
-  // Remove all non-digit characters
-  const cleaned = phone.replace(/\D/g, '')
-
-  // Handle different formats
-  if (cleaned.startsWith('94') && cleaned.length === 11) {
-    // Already in correct format: 94xxxxxxxxx
-    return cleaned
-  }
-
-  if (cleaned.startsWith('0') && cleaned.length === 10) {
-    // Local format: 0xxxxxxxxx -> 94xxxxxxxxx
-    return '94' + cleaned.substring(1)
-  }
-
-  if (cleaned.length === 9 && !cleaned.startsWith('0')) {
-    // Without leading zero: xxxxxxxxx -> 94xxxxxxxxx
-    return '94' + cleaned
-  }
-
-  // Invalid format
-  return null
 }
 
 /**

@@ -212,7 +212,7 @@ describe('TemplateEditor and SmsSettingsForm', () => {
     const sendTestBtn = screen.getByRole('button', { name: 'Send Test SMS' })
     expect(sendTestBtn).toBeDisabled()
 
-    await user.type(screen.getByPlaceholderText('0771234567'), '+96550001111')
+    await user.type(screen.getByPlaceholderText('+965 5000 0000'), '+96550001111')
     expect(sendTestBtn).toBeEnabled()
 
     await user.click(sendTestBtn)
