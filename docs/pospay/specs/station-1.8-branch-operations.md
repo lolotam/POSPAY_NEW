@@ -155,12 +155,18 @@ Binding; they override §§1–7 where they differ.
   `warehouseId || null` clearing). Checkout reads branch, opening, warehouse and revision under the hold lock; a hold
   bound to a warehouse is refused for another warehouse even in the same branch; a bound shift must match by id. The
   hold is still deleted after `insert(sales)` in the same transaction (tenant_usage lock order).
-- **K8 Releases.** One release or A/B is decided from the production inventory the PM confirms (rows in operational
-  tables, open shifts, writers that can be stopped). Single window: expansion and contract stay two ordered migration
-  files with the contract preflight aborting on any leftover. A/B: as §6, K2 of 1.7 stays until B succeeds.
+- **K8 One release (PM, 2026-12-06).** Production holds one test tenant with 0 sales and 0 items, so 1.8 ships as
+  ONE release and ONE migration (next free slot, 0143 unless D6 3b claims it first): nullable columns → backfill
+  (rules of K3) → preflight that `RAISE`s with tenant and row ids on any leftover or contradiction → parent-triple FKs
+  → NOT NULL on every required stamp, all in the same file and transaction. The backfill and preflight stay in the
+  migration so it is safe on a real database too. Deploy: stop the old app, then deploy (DEPLOY_DOKPLOY §11). The
+  verify script keeps its report/repair role for the steady state. §6 steps 1–4 are replaced by this; K2 of 1.7
+  (no move with history) is lifted in the same release, after the NOT NULL step exists.
+- **K9 C9 = option 3 until 1.9 (owner, 2026-12-06).** A return is posted only in the original sale's branch: if the
+  returning context's branch differs from the original sale's branch → 409 `RETURN_OTHER_BRANCH` ("Returns for this
+  invoice are made at the branch where it was sold."), before any refund or stock change. `original_branch_id` is
+  still stored on returns. Cross-branch returns come with 1.9 scopes.
 
 ## Open decisions for the owner
 
-- **C9 authority before 1.9** (sent to the PM): recommended — active membership counts as access to every branch, so
-  a cross-branch return needs membership + `processReturns` + an open shift at the returning branch.
-- **One release or two** — depends on production data (sent to the PM).
+None open. K8 (one release) and K9 (C9 option 3) decided 2026-12-06.
