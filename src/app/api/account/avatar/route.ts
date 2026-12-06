@@ -6,14 +6,11 @@ import { eq } from 'drizzle-orm'
 import crypto from 'crypto'
 import { logError } from '@/lib/ai/error-logger'
 import { uploadToR2, deleteFromR2, keyFromUrl } from '@/lib/files'
+import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 
-// Allowed MIME types and the stored extension for each (never trust the client file name)
-const ALLOWED_TYPES = new Map([
-  ['image/png', 'png'],
-  ['image/jpeg', 'jpg'],
-  ['image/jpg', 'jpg'],
-  ['image/webp', 'webp'],
-])
+// Allowed MIME types. The stored extension comes from the detected content, never from
+// the MIME type or the file name the client sent.
+const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
 const MAX_SIZE = 2 * 1024 * 1024 // 2MB
 
 const avatarPrefix = (accountId: string) => `avatars/${accountId}/`
@@ -35,11 +32,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
     }
 
-    const ext = ALLOWED_TYPES.get(file.type)
-    if (!ext) {
-      return NextResponse.json({ error: 'Invalid file type. Allowed: PNG, JPEG, WebP' }, { status: 400 })
-    }
-
     if (file.size > MAX_SIZE) {
       return NextResponse.json({ error: 'File too large. Maximum 2MB' }, { status: 400 })
     }
@@ -47,6 +39,11 @@ export async function POST(request: NextRequest) {
     const accountId = session.user.accountId
     const bytes = await file.arrayBuffer()
     const buffer = Buffer.from(bytes)
+    // The real type comes from the bytes, never from the MIME type the client sent.
+    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, ALLOWED_TYPES)
+    if (!typeCheck.valid) {
+      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+    }
     const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 12)
 
     const account = await db.query.accounts.findFirst({
@@ -54,8 +51,8 @@ export async function POST(request: NextRequest) {
       columns: { avatarUrl: true }
     })
 
-    const r2Key = `${avatarPrefix(accountId)}${hash}.${ext}`
-    const avatarUrl = await uploadToR2(r2Key, buffer, file.type)
+    const r2Key = `${avatarPrefix(accountId)}${hash}.${typeCheck.extension}`
+    const avatarUrl = await uploadToR2(r2Key, buffer, typeCheck.mime)
 
     await db.update(accounts)
       .set({ avatarUrl, updatedAt: new Date() })

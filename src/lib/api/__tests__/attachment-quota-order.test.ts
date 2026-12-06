@@ -153,6 +153,7 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 import { uploadToR2 } from '@/lib/files/r2'
 import { invalidateStorageCache } from '@/lib/db/storage-quota'
 import { createAttachmentHandler } from '@/lib/api/attachment-handler'
+import { pngBytes } from '@/test-utils/file-fixtures'
 
 const mockUploadToR2 = uploadToR2 as jest.Mock
 
@@ -163,9 +164,15 @@ const handler = createAttachmentHandler({
   validateEntity: async () => true,
 })
 
+// A valid PNG (the shared fixture), padded to the size the test needs: the upload is only
+// accepted when the bytes really are a PNG (B3, 2026-12-06).
+const PNG_BYTES = pngBytes()
+
 function buildUploadRequest(sizeBytes: number): NextRequest {
+  const bytes = new Uint8Array(sizeBytes)
+  bytes.set(PNG_BYTES.subarray(0, Math.min(PNG_BYTES.length, sizeBytes)))
   const form = new FormData()
-  form.append('file', new File([new Uint8Array(sizeBytes)], 'photo.png', { type: 'image/png' }))
+  form.append('file', new File([bytes], 'photo.png', { type: 'image/png' }))
   return new NextRequest('http://localhost/api/products/1/attachments', {
     method: 'POST',
     body: form,

@@ -526,6 +526,69 @@ findings are SC1-SC8.
   database update now leaves the old avatar in place, and a failed delete leaves an unreferenced
   object for the same cleanup job. The design was the recommended option, chosen while the owner
   was away (2026-12-02). Regression test: `account-avatar-keys.pglite.test.ts`.
+- **Upload routes trust the MIME type and the file name the client sends (B3, reported).**
+  *B3 fixed 2026-12-06:* every route that accepts an upload now detects the real type of the
+  file from its magic bytes, in the new module `src/lib/uploads/file-signature.ts`, and refuses
+  the upload with 400 when the content is not what the client said it was. The final rules:
+  the detected type has to be in the allow list of the route, and the MIME type the client
+  declared has to agree with it (a declared `application/octet-stream`, what a browser sends
+  for an unknown file, counts as no declared type). The stored type and the stored extension
+  come from the detected content, never from the client: `files.file_type`, the R2 key suffix,
+  the thumbnail MIME type and the avatar key extension all follow the detection. The client
+  file name stays a label (owner decision 2026-12-02); only the routes that dispatch on the
+  extension (the import routes) require the extension to match the bytes, and there a file
+  without an extension is refused as well.
+  The detection itself: text has no signature, so it is accepted when the bytes carry no NUL
+  and no known binary signature, and markup is refused (a head that starts with a tag, or that
+  carries `<script`, `<svg`, `<html` or `<?xml`), so a scriptable document is never
+  stored; a cell that starts with a smaller-than sign followed by a space or a digit stays
+  text. A CSV is `text/csv` when the extension is `csv` or the declared type normalises to
+  `text/csv`, otherwise `text/plain`. A ZIP scans backwards for an EOCD whose central
+  directory fits before it (`cdOffset + cdSize <= eocd`) and whose comment reaches the buffer
+  end, walking entries only within `[cdOffset, cdOffset + cdSize)`; it is only an OOXML
+  document when that directory carries `[Content_Types].xml` plus `word/document.xml`,
+  `xl/workbook.xml` or `ppt/presentation.xml`, null when unreadable, and otherwise a plain ZIP.
+  An OLE2 container reads its directory sector chain (requiring `ENDOFCHAIN`, rejecting
+  `FREESECT`) and walks the red-black tree from root storage (entry 0) to collect non-empty
+  names of reachable stream/storage entries: `WordDocument` is Word, `Workbook`/`Book` is
+  Excel, `PowerPoint Document` is PowerPoint, `EncryptedPackage`/`EncryptionInfo` is
+  password-protected OOXML, and anything else is an OLE storage (which no route accepts). An
+  executable needs a PE header inside the uploaded bytes, and an ISO base media `ftyp` box
+  needs `boxSize >= 16`, `buffer.length >= boxSize`, and an accepted brand (`qt  ` is
+  QuickTime, the ISO brands are MP4; unsupported brands return null).
+  A refused upload returns 400 with an i18n-ready code: `INVALID_FILE_TYPE` when the detected
+  type is not allowed or cannot be identified, and `FILE_TYPE_MISMATCH` when it contradicts
+  what the client declared. `validateFile` in `src/lib/files/storage.ts` now only checks the
+  size: the type of a file belongs to the detection, never to the name the client sent.
+  The check runs in `src/lib/api/attachment-handler.ts` (`api/purchases/[id]/attachments`,
+  `api/purchase-orders/[id]/attachments`, `api/purchase-requisitions/[id]/attachments`,
+  `api/supplier-quotations/[id]/attachments`), and in `api/files`, `api/files/[id]/versions`,
+  `api/items/[id]/image`, `api/insurance-estimates/[id]/attachments`,
+  `api/work-orders/[id]/inspections/[inspectionId]/photos`,
+  `api/vehicle-types/[id]/diagram`, `api/settings/logo`, `api/account/avatar` and the three
+  `api/import` routes (through `checkImportFileType`). Each route checks session/auth,
+  permissions (where applicable), route parameters (where applicable), and file size before
+  reading bytes. Routes that store the file in tenant storage (`attachment-handler` routes,
+  `api/files`, `api/files/[id]/versions`, `api/items/[id]/image`,
+  `api/insurance-estimates/[id]/attachments`,
+  `api/work-orders/[id]/inspections/[inspectionId]/photos`,
+  `api/vehicle-types/[id]/diagram`, `api/settings/logo`) also check `requireQuota(..., 'file', file.size)`
+  before reading bytes; `api/account/avatar`, `api/import/preview` and
+  `api/import/parse-headers` do not call `requireQuota`, and `api/import/execute` calls
+  `requireQuota(..., 'file')` without `file.size` because imports do not store the file.
+  In `api/files/[id]/thumbnail`, CDN redirects for public files apply only when serving a
+  safe inline image (`image/jpeg`, `image/png`, `image/gif`, `image/webp`); otherwise the
+  route streams from R2 with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+  Regression tests: `src/lib/uploads/__tests__/file-signature.test.ts` (unit) and
+  `src/app/api/__tests__/upload-file-signature.pglite.test.ts` (routes).
+  Known residuals: a PNG or JPEG that also carries a script (a polyglot) is not decoded, so it
+  is stored with the detected image type; `X-Content-Type-Options: nosniff` applies to
+  app-served responses (`api/files/[id]/view` and the direct-stream branches of
+  `api/files/[id]/thumbnail`), while direct CDN links bypass app headers; replaced thumbnails
+  of earlier file versions (`api/files/[id]/versions`) are not deleted from R2 (follow-up);
+  the deduplication by content hash can reuse an object that was stored before B3, with the
+  content type it had then; the bank statement is still parsed in the browser; and the
+  `DocxViewer` still picks the viewer by the display name of the file.
 - **AC10 — pending-company slugs are validated less strictly than company slugs (Low, suspected).**
   *Fixed 2026-12-02 (recommended option, chosen while the owner was away):*
   `src/lib/validation/schemas/account.ts` now exports one `businessCodeSchema` (3-25 characters,

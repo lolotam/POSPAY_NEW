@@ -10,6 +10,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
 const MAX_SIZE = 5 * 1024 * 1024 // 5MB
@@ -23,9 +24,6 @@ export async function POST(
     const permError = requirePermission(session, 'manageItems')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session!.user.tenantId, 'file')
-    if (quotaError) return quotaError
-
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: itemId } = paramsParsed.data
@@ -36,12 +34,21 @@ export async function POST(
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
     }
 
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      return NextResponse.json({ error: 'Invalid file type. Allowed: PNG, JPEG, WebP' }, { status: 400 })
-    }
-
     if (file.size > MAX_SIZE) {
       return NextResponse.json({ error: 'File too large. Maximum 5MB' }, { status: 400 })
+    }
+
+    // The quota is checked against the uploaded file's own size, so a file bigger than the
+    // remaining space is refused before anything is stored.
+    const quotaError = await requireQuota(session!.user.tenantId, 'file', file.size)
+    if (quotaError) return quotaError
+
+    // The real type comes from the bytes, never from the MIME type the client sent.
+    const bytes = await file.arrayBuffer()
+    const buffer = Buffer.from(bytes)
+    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, ALLOWED_TYPES)
+    if (!typeCheck.valid) {
+      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
     }
 
     return await withTenant(session!.user.tenantId, async (db) => {
@@ -64,11 +71,8 @@ export async function POST(
         }
       }
 
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-      const bytes = await file.arrayBuffer()
-      const buffer = Buffer.from(bytes)
-      const r2Key = `items/${session!.user.tenantId}/${itemId}.${ext}`
-      const imageUrl = await uploadToR2(r2Key, buffer, file.type)
+      const r2Key = `items/${session!.user.tenantId}/${itemId}.${typeCheck.extension}`
+      const imageUrl = await uploadToR2(r2Key, buffer, typeCheck.mime)
 
       // Update item imageUrl
       await db.update(items)

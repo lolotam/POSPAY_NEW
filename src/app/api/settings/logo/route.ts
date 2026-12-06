@@ -8,27 +8,10 @@ import { uploadToR2, deleteFromR2, keyFromUrl } from '@/lib/files'
 import { requireQuota, adjustFileStorage } from '@/lib/db/storage-quota'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
+import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 
 export async function POST(request: NextRequest) {
   try {
-    const formData = await request.formData()
-    const file = formData.get('logo') as File | null
-
-    if (!file) {
-      return NextResponse.json({ error: 'No file provided' }, { status: 400 })
-    }
-
-    // Validate file type
-    const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
-    if (!allowedTypes.includes(file.type)) {
-      return NextResponse.json({ error: 'Invalid file type. Allowed: PNG, JPEG, WebP' }, { status: 400 })
-    }
-
-    // Validate file size (max 2MB)
-    if (file.size > 2 * 1024 * 1024) {
-      return NextResponse.json({ error: 'File too large. Maximum 2MB' }, { status: 400 })
-    }
-
     const session = await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -37,12 +20,33 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session.user.tenantId, 'file')
+    const formData = await request.formData()
+    const file = formData.get('logo') as File | null
+
+    if (!file) {
+      return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+    }
+
+    // Validate file size (max 2MB)
+    if (file.size > 2 * 1024 * 1024) {
+      return NextResponse.json({ error: 'File too large. Maximum 2MB' }, { status: 400 })
+    }
+
+    // The quota is checked against the uploaded file's own size, so a file bigger than the
+    // remaining space is refused before anything is stored.
+    const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
     if (quotaError) return quotaError
 
-    const result = await withTenant(session.user.tenantId, async (db) => {
+    // The real type comes from the bytes, never from the MIME type the client sent.
+    const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
+    const bytes = await file.arrayBuffer()
+    const buffer = Buffer.from(bytes)
+    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
+    if (!typeCheck.valid) {
+      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+    }
 
-      const ext = file.name.split('.').pop() || 'png'
+    const result = await withTenant(session.user.tenantId, async (db) => {
 
       // Delete old logo from R2 if exists
       const oldLogo = await db.query.tenants.findFirst({
@@ -58,10 +62,8 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const bytes = await file.arrayBuffer()
-      const buffer = Buffer.from(bytes)
-      const r2Key = `logos/${session.user.tenantId}.${ext}`
-      const logoUrl = await uploadToR2(r2Key, buffer, file.type)
+      const r2Key = `logos/${session.user.tenantId}.${typeCheck.extension}`
+      const logoUrl = await uploadToR2(r2Key, buffer, typeCheck.mime)
 
       // Update tenant logoUrl and size
       await db.update(tenants)

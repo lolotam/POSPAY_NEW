@@ -13,6 +13,7 @@ import { invalidateStorageCache } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateFileSchema } from '@/lib/validation/schemas/files'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { extensionForFileType } from '@/lib/uploads/file-signature'
 
 // GET single file metadata
 export async function GET(
@@ -100,7 +101,10 @@ export async function PUT(
             return NextResponse.json({ error: 'File not found on storage' }, { status: 500 })
           }
 
-          const stored = await storeFile(r2File.buffer, existing.fileName, {
+          // The extension comes from the stored type of the file, never from the display
+          // name: the user can rename the file, the content cannot change.
+          const extension = extensionForFileType(existing.fileType)
+          const stored = await storeFile(r2File.buffer, `upload.${extension}`, {
             tenantSlug: session.user.tenantSlug,
             isPrivate,
           })

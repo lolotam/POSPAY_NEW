@@ -12,6 +12,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota, invalidateStorageCache } from '@/lib/db/storage-quota'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { filesListSchema } from '@/lib/validation/schemas/files'
+import { checkUploadedFileType, MANAGED_FILE_TYPES } from '@/lib/uploads/file-signature'
 
 // GET list files with filters
 export async function GET(request: NextRequest) {
@@ -157,6 +158,11 @@ export async function POST(request: NextRequest) {
 
     const bytes = await file.arrayBuffer()
     const buffer = Buffer.from(bytes)
+    // The real type comes from the bytes, never from the MIME type the client sent.
+    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, MANAGED_FILE_TYPES)
+    if (!typeCheck.valid) {
+      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+    }
     const contentHash = computeFileHash(buffer)
 
     return await withTenant(session.user.tenantId, async (db) => {
@@ -184,7 +190,8 @@ export async function POST(request: NextRequest) {
         imageHeight = existing.imageHeight
       } else {
         // Store new file
-        const stored = await storeFile(buffer, file.name, {
+        // The stored name carries the detected extension: the client file name is a label.
+        const stored = await storeFile(buffer, `upload.${typeCheck.extension}`, {
           tenantSlug: session.user.tenantSlug,
           isPrivate,
         })
@@ -197,7 +204,7 @@ export async function POST(request: NextRequest) {
           : `${session.user.tenantSlug}/${contentHash.substring(0, 2)}/${contentHash.substring(0, 12)}-${Date.now()}`
         const thumb = await generateThumbnail(
           buffer,
-          file.type,
+          typeCheck.mime,
           r2KeyBase,
           isPrivate,
           session.user.tenantSlug
@@ -214,7 +221,7 @@ export async function POST(request: NextRequest) {
         fileName: file.name,
         fileUrl,
         fileSize,
-        fileType: file.type,
+        fileType: typeCheck.mime,
         contentHash,
         isPrivate,
         isFolder: false,

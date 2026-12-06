@@ -2,6 +2,7 @@ import type { EntityConfig } from './entity-config'
 import { getImportFields } from './entity-config'
 import Papa from 'papaparse'
 import type { CellValue, Worksheet } from 'exceljs'
+import { checkDetectedFileType, detectFileType } from '@/lib/uploads/file-signature'
 
 export interface ImportError {
   row: number
@@ -77,8 +78,19 @@ export class ImportFileError extends Error {
   }
 }
 
-// Cheap pre-parse checks for an uploaded file. Returns an HTTP-style error or null when acceptable.
-export function checkImportUpload(file: { name: string; size: number }): { status: number; error: string } | null {
+// The formats the import routes accept, as MIME types.
+const IMPORT_FILE_TYPES = [
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/csv',
+]
+
+/**
+ * The cheap checks that run before the bytes of an uploaded file are read: the size and a
+ * legacy .xls file name. Returns an HTTP-style error or null when acceptable.
+ */
+export function checkImportUpload(
+  file: { name: string; size: number }
+): { status: number; error: string; code?: string } | null {
   if (file.size > MAX_IMPORT_FILE_BYTES) {
     return {
       status: 413,
@@ -87,6 +99,41 @@ export function checkImportUpload(file: { name: string; size: number }): { statu
   }
   if (file.name.toLowerCase().endsWith('.xls')) {
     return { status: 400, error: LEGACY_XLS_MESSAGE }
+  }
+  return null
+}
+
+/**
+ * The type check for an uploaded import file, from its magic bytes.
+ *
+ * The real type has to agree with the file name extension the route parses by: a renamed
+ * spreadsheet or a binary file with a .csv name is refused before anything is parsed or
+ * written.
+ */
+export function checkImportFileType(
+  file: { name: string; type?: string },
+  buffer: Uint8Array
+): { status: number; error: string; code?: string } | null {
+  const detected = detectFileType(buffer)
+
+  // A legacy .xls (or an encrypted workbook) keeps its own message instead of a type error.
+  if (
+    detected &&
+    (detected.mime === 'application/vnd.ms-excel' || detected.mime === 'application/x-encrypted-ooxml')
+  ) {
+    return { status: 400, error: LEGACY_XLS_MESSAGE }
+  }
+
+  const typeCheck = checkDetectedFileType(
+    detected,
+    { name: file.name, type: file.type ?? '', buffer },
+    IMPORT_FILE_TYPES,
+    // The import routes pick the parser by the file name extension, so the extension has to
+    // agree with the bytes.
+    { requireExtensionMatch: true }
+  )
+  if (!typeCheck.valid) {
+    return { status: 400, error: typeCheck.error, code: typeCheck.code }
   }
   return null
 }
