@@ -121,7 +121,7 @@ export const en: LandingDictionary = {
   },
 
   types: {
-    title: 'Five kinds of business. One way of working.',
+    title: 'Whatever you run, PosPay fits.',
     lead: 'Pick the kind of business you run. PosPay opens with the screens and the setup that kind needs, and every other part of the system stays one click away.',
     stepsLabel: 'Business types',
     items: [
@@ -182,27 +182,34 @@ export const en: LandingDictionary = {
       },
     ],
     more: {
-      title: 'Also for salons and laundries',
       items: [
         {
           id: 'salon',
-          label: 'Salons',
+          label: 'Salon',
           tagline: 'The chair, the counter and the staff in one place',
           claims: [
             'Point of sale and receipts',
             'Staff commissions',
             'Customer loyalty and gift cards',
           ],
+          image: {
+            name: 'type-salon',
+            alt: 'A calm salon with a styling chair, a round mirror and a tablet till on the counter',
+          },
         },
         {
           id: 'laundry',
-          label: 'Laundries',
+          label: 'Laundry',
           tagline: 'Every order from drop-off to pick-up',
           claims: [
             'Point of sale and receipts',
             'Customer accounts',
             'Sales and cash reports',
           ],
+          image: {
+            name: 'type-laundry',
+            alt: 'A laundry counter with pressed shirts on a rail, machines behind and a tablet till',
+          },
         },
       ],
     },
@@ -440,7 +447,7 @@ export const en: LandingDictionary = {
     about: {
       title: 'About PosPay',
       description:
-        'PosPay is one platform for many companies: five business types, Gulf money to the fils, and this site in Arabic and English.',
+        'PosPay is one platform for many companies: many kinds of business, Gulf money to the fils, and this site in Arabic and English.',
     },
     contact: {
       title: 'Contact PosPay',
@@ -654,8 +661,8 @@ export const en: LandingDictionary = {
         text: 'One login runs every company you own, and each one keeps its own data.',
       },
       {
-        title: 'Five business types',
-        text: 'Retail, restaurants, supermarkets, auto service and dealerships.',
+        title: 'Built for your business',
+        text: 'Salons, restaurants, laundries, retail, supermarkets, auto service and dealerships.',
       },
       {
         title: 'Gulf money',
