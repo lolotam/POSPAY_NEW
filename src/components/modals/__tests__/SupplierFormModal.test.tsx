@@ -165,7 +165,7 @@ describe('SupplierFormModal', () => {
     await user.click(screen.getByRole('button', { name: 'Contact' }))
     await user.click(await screen.findByPlaceholderText('supplier@example.com'))
     await user.paste('orders@kwparts.test')
-    await user.click(screen.getByPlaceholderText('+94 77 123 4567'))
+    await user.click(screen.getByPlaceholderText('+965 5000 0000'))
     await user.paste('+965 2222 3333')
     await user.click(screen.getByPlaceholderText('Full supplier address'))
     await user.paste('Shuwaikh Industrial 1')

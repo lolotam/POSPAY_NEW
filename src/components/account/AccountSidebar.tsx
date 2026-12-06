@@ -177,7 +177,9 @@ export function AccountSidebar({ mobileOpen = false, onMobileClose }: AccountSid
         </div>
       </nav>
 
-      {/* Wallet info */}
+      {/* Wallet info.
+          Wallet top-ups are paused, so the card only shows the balance and a
+          link to the wallet page. There is no "Add" link here. */}
       <div className="border-t border-gray-200 dark:border-gray-700 p-4">
         <div className="rounded bg-gray-50 dark:bg-gray-900/50 p-3">
           <div className="flex items-center justify-between">
@@ -187,7 +189,7 @@ export function AccountSidebar({ mobileOpen = false, onMobileClose }: AccountSid
               onClick={onMobileClose}
               className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
             >
-              Add
+              View
             </Link>
           </div>
           <p className="mt-1 text-lg font-semibold text-gray-900 dark:text-white">

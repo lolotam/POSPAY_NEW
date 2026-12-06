@@ -232,7 +232,7 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
                       type="tel"
                       value={warehouse.phone || ''}
                       onChange={(e) => updateWarehouse(index, { phone: e.target.value })}
-                      placeholder="+94 xx xxx xxxx"
+                      placeholder="+965 xxxx xxxx"
                     />
                   </FormField>
                   <FormField label="Email">

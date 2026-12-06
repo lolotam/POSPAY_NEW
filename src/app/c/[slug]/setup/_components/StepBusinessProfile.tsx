@@ -98,7 +98,6 @@ const COMMON_TIMEZONES = [
   { value: 'Asia/Dubai', label: '(UTC+04:00) Dubai, Abu Dhabi' },
   { value: 'Asia/Muscat', label: '(UTC+04:00) Muscat' },
   { value: 'Asia/Karachi', label: '(UTC+05:00) Karachi' },
-  { value: 'Asia/Colombo', label: '(UTC+05:30) Sri Lanka' },
   { value: 'Asia/Kolkata', label: '(UTC+05:30) India' },
   { value: 'Asia/Dhaka', label: '(UTC+06:00) Dhaka' },
   { value: 'Asia/Bangkok', label: '(UTC+07:00) Bangkok, Jakarta' },

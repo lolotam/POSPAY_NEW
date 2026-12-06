@@ -83,6 +83,36 @@ export const countries: Country[] = [
   { code: 'MV', name: 'Maldives', currency: 'MVR', currencySymbol: 'Rf', dateFormat: 'DD/MM/YYYY', timeFormat: '12h' },
 ].sort((a, b) => a.name.localeCompare(b.name))
 
+/**
+ * The six GCC countries the product accepts, Kuwait first (owner request 2026-12-06).
+ * The full `countries` list stays intact so companies registered in other countries
+ * still resolve their name, currency and formats.
+ */
+export const GCC_COUNTRY_CODES = ['KW', 'SA', 'AE', 'QA', 'BH', 'OM'] as const
+
+export type GccCountryCode = (typeof GCC_COUNTRY_CODES)[number]
+
+/** The country a new registration or company falls back to: Kuwait. */
+export const DEFAULT_GCC_COUNTRY: GccCountryCode = 'KW'
+
+/** The GCC countries, Kuwait first, in the order they are offered in the pickers. */
+export const gccCountries: Country[] = GCC_COUNTRY_CODES
+  .map((code) => countries.find((c) => c.code === code))
+  .filter((c): c is Country => c !== undefined)
+
+/** Whether a country code is one of the six GCC countries. */
+export function isGccCountry(code: string | null | undefined): boolean {
+  return !!code && (GCC_COUNTRY_CODES as readonly string[]).includes(code)
+}
+
+/**
+ * The country to preselect: the detected one when it is a GCC country, Kuwait otherwise
+ * (a detection outside the GCC falls back to Kuwait).
+ */
+export function resolveGccCountry(code: string | null | undefined): GccCountryCode {
+  return isGccCountry(code) ? (code as GccCountryCode) : DEFAULT_GCC_COUNTRY
+}
+
 export function getCountryByCode(code: string): Country | undefined {
   return countries.find(c => c.code === code)
 }

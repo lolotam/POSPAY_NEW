@@ -90,8 +90,8 @@ export function generateCheckoutParams(options: {
     email: options.customerEmail,
     phone: options.customerPhone || '0000000000',
     address: options.customerAddress || 'N/A',
-    city: options.customerCity || 'Colombo',
-    country: options.customerCountry || 'Sri Lanka',
+    city: options.customerCity || 'Kuwait City',
+    country: options.customerCountry || 'Kuwait',
     hash,
     checkout_url: getPayhereUrl('checkout'),
   }

@@ -3,7 +3,7 @@ import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
 import { pendingCompanies, accounts, tenants } from '@/lib/db/schema'
 import { eq, and, sql, gt, count } from 'drizzle-orm'
-import { getCountryByCode } from '@/lib/utils/countries'
+import { isGccCountry } from '@/lib/utils/countries'
 import { logError } from '@/lib/ai/error-logger'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
@@ -77,10 +77,12 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { name, slug, businessType, email, phone, address, country, dateFormat, timeFormat } = parsed.data
 
-    // Validate country
-    const countryData = getCountryByCode(country)
-    if (!countryData) {
-      return NextResponse.json({ error: 'Invalid country selected' }, { status: 400 })
+    // Only the six GCC countries are accepted
+    if (!isGccCountry(country)) {
+      return NextResponse.json(
+        { error: 'This country is not supported', code: 'COUNTRY_NOT_SUPPORTED' },
+        { status: 400 }
+      )
     }
 
     // Check reserved slugs

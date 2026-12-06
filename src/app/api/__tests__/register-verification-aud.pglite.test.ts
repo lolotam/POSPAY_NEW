@@ -184,7 +184,7 @@ describe('POST /api/register verificationToken audience (PGlite)', () => {
         fullName: 'Register Test User',
         email,
         password: 'StrongPassword123',
-        country: 'LK',
+        country: 'KW',
         phone,
         verificationToken,
         tosAcceptedAt: new Date().toISOString(),

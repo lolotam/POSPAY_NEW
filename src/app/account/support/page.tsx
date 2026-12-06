@@ -18,7 +18,12 @@ import {
   Loader2,
   Send
 } from 'lucide-react'
-import { CONTACT_EMAILS } from '@/lib/config/contact'
+import {
+  CONTACT_EMAILS,
+  CONTACT_PHONE,
+  resolveContactPhone,
+  toTelHref
+} from '@/lib/config/contact'
 
 interface FAQItem {
   question: string
@@ -91,8 +96,11 @@ export default function SupportPage() {
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [contactEmail, setContactEmail] = useState<string>(CONTACT_EMAILS.hello)
-  const [contactPhone, setContactPhone] = useState('+94 77 840 7616')
-  const [contactHours, setContactHours] = useState('Available 9am - 6pm IST')
+  const [savedPhone, setSavedPhone] = useState('')
+  const [contactHours, setContactHours] = useState('Sun-Thu 9:00 AM - 6:00 PM (AST)')
+  // The environment comes first; the phone the administrator saved is the
+  // fallback, and without either of them the phone card stays hidden.
+  const contactPhone = resolveContactPhone(CONTACT_PHONE, savedPhone)
 
   useEffect(() => {
     fetch('/api/public/settings')
@@ -100,7 +108,7 @@ export default function SupportPage() {
       .then(data => {
         if (data?.contactInfo) {
           if (data.contactInfo.email) setContactEmail(data.contactInfo.email)
-          if (data.contactInfo.phone) setContactPhone(data.contactInfo.phone)
+          if (data.contactInfo.phone) setSavedPhone(data.contactInfo.phone)
           if (data.contactInfo.businessHours) setContactHours(data.contactInfo.businessHours)
         }
       })
@@ -176,18 +184,24 @@ export default function SupportPage() {
             </div>
           </div>
         </div>
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg hover:border-gray-300 dark:hover:border-gray-600 transition-all">
-          <div className="flex items-start gap-4">
-            <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900/30 rounded-md flex items-center justify-center flex-shrink-0">
-              <Phone className="w-6 h-6 text-purple-600 dark:text-purple-400" />
-            </div>
-            <div>
-              <h3 className="font-semibold text-gray-900 dark:text-white">Phone Support</h3>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{contactPhone}</p>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">Priority support</p>
+        {contactPhone && (
+          <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg hover:border-gray-300 dark:hover:border-gray-600 transition-all">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900/30 rounded-md flex items-center justify-center flex-shrink-0">
+                <Phone className="w-6 h-6 text-purple-600 dark:text-purple-400" />
+              </div>
+              <div>
+                <h3 className="font-semibold text-gray-900 dark:text-white">Phone Support</h3>
+                <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
+                  <a href={`tel:${toTelHref(contactPhone)}`} className="hover:underline">
+                    {contactPhone}
+                  </a>
+                </p>
+                <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">Priority support</p>
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
 
       <div className="grid lg:grid-cols-2 gap-8">

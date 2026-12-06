@@ -138,7 +138,7 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
               value={formData.phone}
               onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
               className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-              placeholder="+94 77 123 4567"
+              placeholder="+965 5000 0000"
             />
           </div>
 

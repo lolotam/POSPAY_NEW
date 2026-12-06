@@ -495,7 +495,7 @@ export default function SettingsPage() {
                 type="text"
                 value={bankDetails.bankName}
                 onChange={(e) => setBankDetails({ ...bankDetails, bankName: e.target.value })}
-                placeholder="e.g., Commercial Bank of Ceylon"
+                placeholder="e.g., Kuwait Commercial Bank"
                 className={FIELD_CLASS}
               />
             </div>
@@ -521,7 +521,7 @@ export default function SettingsPage() {
                 type="text"
                 value={bankDetails.accountName}
                 onChange={(e) => setBankDetails({ ...bankDetails, accountName: e.target.value })}
-                placeholder="e.g., Smart POS Solutions (Pvt) Ltd"
+                placeholder="e.g., Smart POS Solutions W.L.L."
                 className={FIELD_CLASS}
               />
             </div>
@@ -534,7 +534,7 @@ export default function SettingsPage() {
                 type="text"
                 value={bankDetails.branchName}
                 onChange={(e) => setBankDetails({ ...bankDetails, branchName: e.target.value })}
-                placeholder="e.g., Colombo Main Branch"
+                placeholder="e.g., Kuwait City Main Branch"
                 className={FIELD_CLASS}
               />
             </div>
@@ -547,7 +547,7 @@ export default function SettingsPage() {
                 type="text"
                 value={bankDetails.swiftCode || ''}
                 onChange={(e) => setBankDetails({ ...bankDetails, swiftCode: e.target.value })}
-                placeholder="e.g., CABORLX"
+                placeholder="e.g., NBKOKWKW"
                 className={FIELD_CLASS}
               />
             </div>
@@ -1201,7 +1201,7 @@ export default function SettingsPage() {
                 type="text"
                 value={contactInfo.phone}
                 onChange={(e) => setContactInfo({ ...contactInfo, phone: e.target.value })}
-                placeholder="+94 11 234 5678"
+                placeholder="+965 2222 3333"
                 className={FIELD_CLASS}
               />
             </div>
@@ -1214,7 +1214,7 @@ export default function SettingsPage() {
                 type="text"
                 value={contactInfo.whatsapp}
                 onChange={(e) => setContactInfo({ ...contactInfo, whatsapp: e.target.value })}
-                placeholder="+94 77 123 4567"
+                placeholder="+965 5000 0000"
                 className={FIELD_CLASS}
               />
             </div>
@@ -1227,7 +1227,7 @@ export default function SettingsPage() {
                 type="text"
                 value={contactInfo.address}
                 onChange={(e) => setContactInfo({ ...contactInfo, address: e.target.value })}
-                placeholder="Colombo, Sri Lanka"
+                placeholder="Kuwait City, Kuwait"
                 className={FIELD_CLASS}
               />
             </div>
@@ -1240,7 +1240,7 @@ export default function SettingsPage() {
                 type="text"
                 value={contactInfo.businessHours}
                 onChange={(e) => setContactInfo({ ...contactInfo, businessHours: e.target.value })}
-                placeholder="Mon-Fri 9:00 AM - 6:00 PM (IST)"
+                placeholder="Sun-Thu 9:00 AM - 6:00 PM (AST)"
                 className={FIELD_CLASS}
               />
             </div>

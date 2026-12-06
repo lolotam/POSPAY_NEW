@@ -256,7 +256,7 @@ describe('currency defaults on the account and company routes (PGlite)', () => {
       expect(tenants).toHaveLength(0)
     })
 
-    it('gives a company in a non-Gulf country the default currency', async () => {
+    it('rejects a company in a country outside the GCC', async () => {
       sessionAccountId = await createAccount('KWD')
 
       const res = await createCompany(
@@ -270,13 +270,14 @@ describe('currency defaults on the account and company routes (PGlite)', () => {
         })
       )
 
-      expect(res.status).toBe(201)
+      expect(res.status).toBe(400)
+      const body = await res.json()
+      expect(body.code).toBe('COUNTRY_NOT_SUPPORTED')
 
       const tenant = await testDb.query.tenants.findFirst({
         where: eq(schema.tenants.slug, 'american-store'),
       })
-      expect(tenant?.currency).toBe('KWD')
-      expect(tenant?.country).toBe('US')
+      expect(tenant).toBeUndefined()
     })
 
     it('gives a company in a Gulf country that country currency', async () => {
@@ -309,9 +310,9 @@ describe('currency defaults on the account and company routes (PGlite)', () => {
           name: 'Conflicting Currency Store',
           slug: 'conflicting-store',
           businessType: 'retail',
-          country: 'US',
+          country: 'KW',
           currency: 'AED',
-          dateFormat: 'MM/DD/YYYY',
+          dateFormat: 'DD/MM/YYYY',
           timeFormat: '12h',
         })
       )
@@ -322,7 +323,7 @@ describe('currency defaults on the account and company routes (PGlite)', () => {
         where: eq(schema.tenants.slug, 'conflicting-store'),
       })
       expect(tenant?.currency).toBe('KWD')
-      expect(tenant?.country).toBe('US')
+      expect(tenant?.country).toBe('KW')
     })
   })
 

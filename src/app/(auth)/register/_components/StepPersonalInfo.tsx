@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import { User, Mail, Phone, Loader2, ArrowLeft } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
 
 interface StepPersonalInfoProps {
   fullName: string
@@ -47,7 +49,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
     }
   }
 
-  const inputClass = 'w-full pl-10 pr-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+  const inputClass = 'w-full h-auto ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
 
   return (
     <div>
@@ -62,8 +64,8 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
             Full Name
           </label>
           <div className="relative">
-            <User className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
-            <input
+            <User className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+            <Input
               id="fullName"
               value={fullName}
               onChange={(e) => onChange('fullName', e.target.value)}
@@ -79,8 +81,8 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
             Email Address
           </label>
           <div className="relative">
-            <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
-            <input
+            <Mail className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+            <Input
               id="email"
               type="email"
               value={email}
@@ -100,13 +102,13 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
             Mobile Number
           </label>
           <div className="relative">
-            <Phone className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
-            <input
+            <Phone className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+            <Input
               id="phone"
               type="tel"
               value={phone}
               onChange={(e) => onChange('phone', e.target.value)}
-              placeholder="+94 77 123 4567"
+              placeholder="+965 5000 0000"
               required
               className={inputClass}
             />
@@ -115,16 +117,17 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
       </div>
 
       <div className="flex gap-3 mt-6">
-        <button
+        <Button
           onClick={onBack}
-          className="px-4 py-3 border border-white/10 text-zinc-300 rounded-md hover:bg-white/5 transition-colors"
+          aria-label="Back"
+          className="h-auto px-4 py-3 border border-white/10 bg-transparent text-zinc-300 rounded-md hover:bg-white/5 transition-colors"
         >
           <ArrowLeft size={20} />
-        </button>
-        <button
+        </Button>
+        <Button
           onClick={handleNext}
           disabled={!canContinue || checking}
-          className="flex-1 py-3 px-4 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex-1 h-auto py-3 px-4 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {checking ? (
             <>
@@ -134,7 +137,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
           ) : (
             'Continue'
           )}
-        </button>
+        </Button>
       </div>
     </div>
   )
