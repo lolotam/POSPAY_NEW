@@ -436,7 +436,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
               eq(tenants.id, token.tenantId as string),
               eq(tenants.status, 'active')
             ),
-            columns: { id: true, logoUrl: true, aiEnabled: true },
+            // The business type is read here as well: the default activity is
+            // the authority for it, so a session that is already open has to
+            // see the new type after the owner changes it.
+            columns: { id: true, logoUrl: true, aiEnabled: true, businessType: true },
           })
 
           if (!tenant) {
@@ -478,6 +481,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
           token.logoUrl = tenant.logoUrl || undefined
           token.aiEnabled = tenant.aiEnabled
+          token.businessType = tenant.businessType
 
           if (token.invalid) {
             token.invalid = false
@@ -487,11 +491,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
       }
 
-      // Handle session updates (e.g., business type or tenant name changes)
+      // Handle session updates (e.g., tenant name changes). The business
+      // type is not copied here: the default activity is the authority for
+      // it, and the token got its value from the company row above.
       if (trigger === 'update' && session) {
-        if (session.businessType !== undefined) {
-          token.businessType = session.businessType
-        }
         if (session.tenantName !== undefined) {
           token.tenantName = session.tenantName
         }

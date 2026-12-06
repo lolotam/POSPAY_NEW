@@ -13,6 +13,7 @@ import { eq, sql } from 'drizzle-orm'
 import { getCurrencyByCountry } from '@/lib/utils/countries'
 import { getCurrentPlan, getCurrentPlanPrice, getNextPeriodDates, getPeriodDates } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
+import { createCompanyHierarchy } from '@/lib/branches'
 
 export interface PendingCompanyData {
   id: string
@@ -154,6 +155,13 @@ export async function activateCompanyFromPending(
 
     // Set RLS context (required for users table insert)
     await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenant.id}, true)`)
+
+    // Create default activity and branch (station 1.7, K5)
+    await createCompanyHierarchy(tx, {
+      tenantId: tenant.id,
+      tenantName: tenant.name,
+      businessType: tenant.businessType,
+    })
 
     // Create subscription with proper period dates + yearly plan snapshot
     await tx.insert(subscriptions).values({

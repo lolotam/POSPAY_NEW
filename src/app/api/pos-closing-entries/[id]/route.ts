@@ -12,6 +12,11 @@ import { updatePosClosingEntrySchema } from '@/lib/validation/schemas/pos'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import {
+  assertReopenReady,
+  hierarchyErrorResponse,
+  lockHierarchy,
+} from '@/lib/branches'
 
 // GET a single closing entry
 export async function GET(
@@ -120,8 +125,12 @@ export async function PUT(
 
     // Use transaction for cancel (needs to update multiple tables atomically)
     const result = await withTenantTransaction(session.user.tenantId, async (db) => {
+      // The hierarchy lock comes first: the branch of the register and of its
+      // stock location are read under it.
+      await lockHierarchy(db, session.user.tenantId)
+
       const existing = await db.query.posClosingEntries.findFirst({
-        where: eq(posClosingEntries.id, id),
+        where: and(eq(posClosingEntries.id, id), eq(posClosingEntries.tenantId, session.user.tenantId)),
       })
 
       if (!existing) {
@@ -157,6 +166,20 @@ export async function PUT(
           return { error: NextResponse.json({ error: 'Cancellation reason is required' }, { status: 400 }) }
         }
 
+        // Cancelling reopens the shift, so the shift, its register, the stock
+        // location of the register and the branch have to still line up. The
+        // check runs before any cancellation, GL or reconciliation write.
+        try {
+          await assertReopenReady(db, session.user.tenantId, {
+            closingProfileId: existing.posProfileId,
+            openingEntryId: existing.openingEntryId,
+          })
+        } catch (error) {
+          const conflict = hierarchyErrorResponse(error)
+          if (conflict) return { error: conflict }
+          throw error
+        }
+
         // 1. Cancel the closing entry
         updateData.status = 'cancelled'
         updateData.cancellationReason = cancellationReason
@@ -166,7 +189,12 @@ export async function PUT(
         // 2. Revert the opening entry back to 'open' so the shift can be re-closed
         await db.update(posOpeningEntries)
           .set({ status: 'open' })
-          .where(eq(posOpeningEntries.id, existing.openingEntryId))
+          .where(
+            and(
+              eq(posOpeningEntries.id, existing.openingEntryId),
+              eq(posOpeningEntries.tenantId, session.user.tenantId)
+            )
+          )
 
         // 3. Reverse GL entries from cash over/short posting
         try {
@@ -177,13 +205,23 @@ export async function PUT(
 
         // 4. Delete reconciliation records (they'll be recreated on next close)
         await db.delete(posClosingReconciliation)
-          .where(eq(posClosingReconciliation.closingEntryId, id))
+          .where(
+            and(
+              eq(posClosingReconciliation.closingEntryId, id),
+              eq(posClosingReconciliation.tenantId, session.user.tenantId)
+            )
+          )
       }
 
       if (Object.keys(updateData).length > 0) {
         await db.update(posClosingEntries)
           .set(updateData)
-          .where(eq(posClosingEntries.id, id))
+          .where(
+            and(
+              eq(posClosingEntries.id, id),
+              eq(posClosingEntries.tenantId, session.user.tenantId)
+            )
+          )
       }
 
       return {

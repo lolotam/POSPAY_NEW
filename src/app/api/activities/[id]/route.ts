@@ -1,0 +1,164 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { authWithCompany } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth/roles'
+import { withTenantTransaction } from '@/lib/db'
+import { activities, tenants } from '@/lib/db/schema'
+import { and, eq } from 'drizzle-orm'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { logError } from '@/lib/ai/error-logger'
+import { validateBody, validateParams } from '@/lib/validation/helpers'
+import { idParamSchema } from '@/lib/validation/schemas/common'
+import { updateActivitySchema } from '@/lib/validation/schemas/branches'
+import {
+  assertCanDeactivateActivity,
+  getActivity,
+  hierarchyConflictResponse,
+  hierarchyErrorResponse,
+  isUniqueViolation,
+  lockHierarchy,
+  type HierarchyReason,
+} from '@/lib/branches'
+
+// PATCH an activity: edit its fields or run one explicit action
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await authWithCompany()
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const permError = requirePermission(session, 'manageTenant')
+    if (permError) return permError
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return paramsParsed.response
+    const { id } = paramsParsed.data
+
+    const parsed = await validateBody(request, updateActivitySchema, { keepNulls: true })
+    if (!parsed.success) return parsed.response
+    const { name, nameAr, makeDefault, deactivate } = parsed.data
+    const tenantId = session.user.tenantId
+
+    let outcome:
+      | { kind: 'notFound' }
+      | { kind: 'conflict'; reason: HierarchyReason; message: string }
+      | { kind: 'updated'; data: typeof activities.$inferSelect; changed: boolean }
+
+    try {
+      outcome = await withTenantTransaction(tenantId, async (db) => {
+        // The lock is taken before anything mutable is read.
+        await lockHierarchy(db, tenantId)
+
+        const existing = await getActivity(db, tenantId, id)
+        if (!existing) return { kind: 'notFound' as const }
+
+        if (makeDefault) {
+          if (existing.isDefault) {
+            // Selecting the current default is a successful no-op.
+            return { kind: 'updated' as const, data: existing, changed: false }
+          }
+          if (!existing.isActive) {
+            return {
+              kind: 'conflict' as const,
+              reason: 'ACTIVITY_INACTIVE',
+              message: 'An inactive activity cannot become the default.',
+            }
+          }
+
+          // The old default is cleared first, in the same transaction.
+          await db
+            .update(activities)
+            .set({ isDefault: false, updatedAt: new Date() })
+            .where(and(eq(activities.tenantId, tenantId), eq(activities.isDefault, true)))
+
+          const [updated] = await db
+            .update(activities)
+            .set({ isDefault: true, updatedAt: new Date() })
+            .where(and(eq(activities.tenantId, tenantId), eq(activities.id, id)))
+            .returning()
+
+          // The default activity is the authority for the business type.
+          await db
+            .update(tenants)
+            .set({ businessType: updated.businessType, updatedAt: new Date() })
+            .where(eq(tenants.id, tenantId))
+
+          return { kind: 'updated' as const, data: updated, changed: true }
+        }
+
+        if (deactivate) {
+          if (!existing.isActive) {
+            return { kind: 'updated' as const, data: existing, changed: false }
+          }
+          await assertCanDeactivateActivity(db, tenantId, existing)
+
+          const [updated] = await db
+            .update(activities)
+            .set({ isActive: false, updatedAt: new Date() })
+            .where(and(eq(activities.tenantId, tenantId), eq(activities.id, id)))
+            .returning()
+
+          return { kind: 'updated' as const, data: updated, changed: true }
+        }
+
+        if (name !== undefined && name !== existing.name) {
+          const duplicate = await db
+            .select({ id: activities.id })
+            .from(activities)
+            .where(and(eq(activities.tenantId, tenantId), eq(activities.name, name)))
+            .limit(1)
+          if (duplicate.length > 0) {
+            return {
+              kind: 'conflict' as const,
+              reason: 'ACTIVITY_NAME_TAKEN' as const,
+              message: 'An activity with this name already exists.',
+            }
+          }
+        }
+
+        const updateData: { name?: string; nameAr?: string | null; updatedAt: Date } = {
+          updatedAt: new Date(),
+        }
+        if (name !== undefined) updateData.name = name
+        if (nameAr !== undefined) updateData.nameAr = nameAr?.trim() || null
+
+        const [updated] = await db
+          .update(activities)
+          .set(updateData)
+          .where(and(eq(activities.tenantId, tenantId), eq(activities.id, id)))
+          .returning()
+
+        return { kind: 'updated' as const, data: updated, changed: true }
+      })
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (conflict) return conflict
+      if (isUniqueViolation(error, 'activities_tenant_id_name_key')) {
+        return hierarchyConflictResponse(
+          'ACTIVITY_NAME_TAKEN',
+          'An activity with this name already exists.'
+        )
+      }
+      throw error
+    }
+
+    if (outcome.kind === 'notFound') {
+      return NextResponse.json({ error: 'Activity not found' }, { status: 404 })
+    }
+    if (outcome.kind === 'conflict') {
+      return hierarchyConflictResponse(outcome.reason, outcome.message)
+    }
+
+    if (outcome.changed) {
+      logAndBroadcast(tenantId, 'activity', 'updated', id)
+    }
+
+    return NextResponse.json(outcome.data)
+  } catch (error) {
+    logError('api/activities/[id]', error)
+    return NextResponse.json({ error: 'Failed to update activity' }, { status: 500 })
+  }
+}

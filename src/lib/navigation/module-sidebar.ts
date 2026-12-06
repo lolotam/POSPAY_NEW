@@ -762,6 +762,8 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
     {
       title: 'Configuration',
       items: [
+        { href: '/settings/activities', label: 'Activities', icon: 'Layers', permission: 'manageTenant' },
+        { href: '/settings/branches', label: 'Branches', icon: 'Building2', permission: 'manageTenant' },
         { href: '/settings/warehouses', label: 'Warehouses', icon: 'Warehouse' },
         { href: '/settings/pos-profiles', label: 'POS Profiles', icon: 'Monitor' },
         { href: '/settings/loyalty', label: 'Loyalty Program', icon: 'Star' },

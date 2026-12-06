@@ -4,6 +4,7 @@ import { tenants, accounts, accountTenants, users } from '../src/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { sql } from 'drizzle-orm'
 import bcrypt from 'bcryptjs'
+import { createCompanyHierarchy } from '../src/lib/branches'
 
 async function testSetupWizard() {
   console.log('=== Testing Setup Wizard Flow ===\n')
@@ -37,41 +38,51 @@ async function testSetupWizard() {
   
   if (!testTenant) {
     console.log('Creating test tenant...')
-    const [newTenant] = await db.insert(tenants).values({
-      name: 'Test Company',
-      slug: 'test-company',
-      email: testAccount.email, // Required field
-      businessType: 'retail',
-      currency: 'USD',
-      country: 'US',
-      primaryOwnerId: testAccount.id,
-      status: 'active',
-      plan: 'trial',
-    }).returning()
-    testTenant = newTenant
-    
-    // Create account-tenant membership
-    await db.insert(accountTenants).values({
-      accountId: testAccount.id,
-      tenantId: testTenant.id,
-      role: 'owner',
-      isOwner: true,
-      acceptedAt: new Date(),
+    testTenant = await db.transaction(async (tx) => {
+      const [newTenant] = await tx.insert(tenants).values({
+        name: 'Test Company',
+        slug: 'test-company',
+        email: testAccount.email, // Required field
+        businessType: 'retail',
+        currency: 'USD',
+        country: 'US',
+        primaryOwnerId: testAccount.id,
+        status: 'active',
+        plan: 'trial',
+      }).returning()
+
+      // Set tenant context for RLS (K5)
+      await tx.execute(sql`SELECT set_config('app.tenant_id', ${newTenant.id}, true)`)
+
+      // Create default activity and branch (station 1.7, K5)
+      await createCompanyHierarchy(tx, {
+        tenantId: newTenant.id,
+        tenantName: newTenant.name,
+        businessType: newTenant.businessType,
+      })
+
+      // Create account-tenant membership
+      await tx.insert(accountTenants).values({
+        accountId: testAccount.id,
+        tenantId: newTenant.id,
+        role: 'owner',
+        isOwner: true,
+        acceptedAt: new Date(),
+      })
+
+      // Create user in tenant
+      await tx.insert(users).values({
+        tenantId: newTenant.id,
+        accountId: testAccount.id,
+        email: testAccount.email,
+        fullName: testAccount.fullName,
+        passwordHash: testAccount.passwordHash,
+        role: 'owner',
+        isActive: true,
+      })
+
+      return newTenant
     })
-    
-    // Create user in tenant (with tenant context)
-    await db.execute(sql`SELECT set_config('app.tenant_id', ${testTenant.id}, true)`)
-    await db.insert(users).values({
-      tenantId: testTenant.id,
-      accountId: testAccount.id,
-      email: testAccount.email,
-      fullName: testAccount.fullName,
-      passwordHash: testAccount.passwordHash,
-      role: 'owner',
-      isActive: true,
-    })
-    
-    await db.execute(sql`SELECT set_config('app.tenant_id', '', true)`)
   }
   
   console.log(`Using tenant: ${testTenant.name} (${testTenant.slug})\n`)

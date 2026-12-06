@@ -6,6 +6,7 @@ import {
   posOpeningBalances,
   posProfiles,
   posProfileUsers,
+  warehouses,
 } from '@/lib/db/schema'
 import { eq, and, desc, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -14,6 +15,12 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { posOpeningListSchema, createPosOpeningSchema } from '@/lib/validation/schemas/pos'
+import {
+  assertShiftBranchReady,
+  hierarchyConflictResponse,
+  hierarchyErrorResponse,
+  lockHierarchy,
+} from '@/lib/branches'
 
 // GET list of opening entries (shifts)
 export async function GET(request: NextRequest) {
@@ -104,15 +111,21 @@ export async function POST(request: NextRequest) {
     const { posProfileId, openingBalances = [], notes } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
-      // Verify profile exists and user has access
+      // The hierarchy lock comes first, before the numbering lock: the branch
+      // of the register and of its stock location are read under it, so a
+      // branch edit cannot slip in between the check and the insert.
+      await lockHierarchy(db, session.user.tenantId)
+
+      // Verify profile exists and user has access. The stock location is read
+      // with an explicit tenant predicate (no relation load), so a row of
+      // another tenant is a missing row, not a silent NULL.
       const profile = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, posProfileId),
-        with: {
-          warehouse: true,
-        },
+        where: and(eq(posProfiles.id, posProfileId), eq(posProfiles.tenantId, session.user.tenantId)),
       })
 
       if (!profile) {
+        // The register of the request does not exist for this tenant: the
+        // existing contract of this route is a 404, not a hierarchy conflict.
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
 
@@ -120,11 +133,30 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'POS profile has no warehouse assigned. Please configure the profile first.' }, { status: 400 })
       }
 
+      const warehouseRows = await db
+        .select({ id: warehouses.id, branchId: warehouses.branchId })
+        .from(warehouses)
+        .where(
+          and(
+            eq(warehouses.id, profile.warehouseId),
+            eq(warehouses.tenantId, session.user.tenantId)
+          )
+        )
+        .limit(1)
+
+      if (warehouseRows.length === 0) {
+        return hierarchyConflictResponse(
+          'WAREHOUSE_NOT_FOUND',
+          'The stock location of this register does not belong to this tenant.'
+        )
+      }
+
       // Check user has access to this profile
       const userAccess = await db.query.posProfileUsers.findFirst({
         where: and(
           eq(posProfileUsers.posProfileId, posProfileId),
-          eq(posProfileUsers.userId, session.user.id)
+          eq(posProfileUsers.userId, session.user.id),
+          eq(posProfileUsers.tenantId, session.user.tenantId)
         ),
       })
 
@@ -133,11 +165,28 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'You are not assigned to this POS profile' }, { status: 403 })
       }
 
+      // The register and its stock location have to sit on the same active
+      // branch, so a shift never opens on a branch that was deactivated. The
+      // rows that were read above are passed on, so nothing is read twice.
+      try {
+        await assertShiftBranchReady(
+          db,
+          session.user.tenantId,
+          profile,
+          warehouseRows[0]
+        )
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return conflict
+        throw error
+      }
+
       // Check if user already has an open shift
       const existingShift = await db.query.posOpeningEntries.findFirst({
         where: and(
           eq(posOpeningEntries.userId, session.user.id),
-          eq(posOpeningEntries.status, 'open')
+          eq(posOpeningEntries.status, 'open'),
+          eq(posOpeningEntries.tenantId, session.user.tenantId)
         ),
       })
 

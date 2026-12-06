@@ -20,6 +20,7 @@ import { computeDeletionCredit, isUsableCredit } from '@/lib/billing/deletion-cr
 import { isFreeSubscription } from '@/lib/billing/pricing'
 import { hasUsableCredit } from '@/lib/billing/usable-credit'
 import { getCurrentPlan } from '@/lib/billing/plan'
+import { createCompanyHierarchy } from '@/lib/branches'
 
 // Length of the one free trial a new account's first company gets.
 const FREE_TRIAL_MONTHS = 1
@@ -436,6 +437,13 @@ export async function POST(request: NextRequest) {
 
       // Set tenant context for RLS
       await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenant.id}, true)`)
+
+      // Create default activity and branch (station 1.7, K5)
+      await createCompanyHierarchy(tx, {
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        businessType: tenant.businessType,
+      })
 
       // Create subscription
       const currentPlan = await getCurrentPlan(tx)
