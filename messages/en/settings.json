@@ -1,0 +1,204 @@
+{
+  "nav": {
+    "settings": "Settings",
+    "activities": "Activities",
+    "activitiesDescription": "Manage business activities and default type",
+    "branches": "Branches",
+    "branchesDescription": "Manage branches and stock/POS assignments"
+  },
+  "common": {
+    "active": "Active",
+    "inactive": "Inactive",
+    "default": "Default",
+    "yes": "Yes",
+    "no": "No",
+    "none": "—",
+    "showInactive": "Show inactive",
+    "refresh": "Refresh",
+    "loading": "Loading...",
+    "saving": "Saving...",
+    "creating": "Creating...",
+    "updating": "Updating...",
+    "cancel": "Cancel",
+    "create": "Create",
+    "save": "Save",
+    "close": "Close",
+    "confirm": "Confirm",
+    "actions": "Actions",
+    "status": "Status",
+    "backToSettings": "Back to Settings",
+    "accessDeniedTitle": "Access Denied",
+    "accessDeniedDescription": "Only the company owner can manage activities and branches.",
+    "forbiddenError": "You do not have permission to perform this action.",
+    "unknownError": "Something went wrong. Please try again.",
+    "networkError": "Network error. Please check your connection and try again.",
+    "closeDialog": "Close dialog"
+  },
+  "businessTypes": {
+    "retail": "Retail Store",
+    "restaurant": "Restaurant",
+    "supermarket": "Supermarket",
+    "auto_service": "Auto Service",
+    "dealership": "Vehicle Dealership"
+  },
+  "reasons": {
+    "ACTIVITY_IS_DEFAULT": "The default activity cannot be deactivated. Make another activity the default first.",
+    "LAST_ACTIVE_ACTIVITY": "The last active activity cannot be deactivated.",
+    "ACTIVITY_HAS_ACTIVE_BRANCHES": "This activity still has active branches. Deactivate or move them first.",
+    "ACTIVITY_NOT_FOUND": "This activity no longer exists.",
+    "ACTIVITY_INACTIVE": "This activity is inactive. Choose an active activity.",
+    "BRANCH_IS_DEFAULT": "The default branch cannot be deactivated. Make another branch the default first.",
+    "LAST_ACTIVE_BRANCH": "The last active branch cannot be deactivated.",
+    "BRANCH_INACTIVE": "This branch is inactive.",
+    "BRANCH_ACTIVITY_INACTIVE": "The activity of this branch is inactive.",
+    "BRANCH_HAS_OPEN_SHIFT": "This branch has an open shift. Close it before deactivating the branch.",
+    "BRANCH_MISMATCH": "A register and its linked stock location must belong to the same branch. Move them together.",
+    "PROFILE_HAS_OPEN_SHIFT": "A register with an open shift cannot be moved.",
+    "RESOURCE_HAS_HISTORY": "This stock location or register already has recorded operations and can only be moved after branch history is recorded.",
+    "WAREHOUSE_MISMATCH": "The stock location of this shift no longer matches its register.",
+    "ACTIVITY_NAME_TAKEN": "An activity with this name already exists.",
+    "BRANCH_CODE_TAKEN": "A branch with this code already exists.",
+    "unknown": "This action conflicts with a hierarchy rule."
+  },
+  "activities": {
+    "title": "Activities",
+    "subtitle": "Organize your company's business activities and default type.",
+    "tableCaption": "Company business activities",
+    "add": "Add Activity",
+    "createTitle": "Create Activity",
+    "renameTitle": "Rename Activity",
+    "emptyTitle": "No activities found",
+    "emptyDescription": "Create a business activity to group your branches.",
+    "loading": "Loading activities...",
+    "loadError": "Failed to load activities.",
+    "columns": {
+      "name": "Name",
+      "type": "Business Type",
+      "status": "Status",
+      "default": "Default",
+      "actions": "Actions"
+    },
+    "fields": {
+      "name": "Name",
+      "namePlaceholder": "e.g. Main Retail",
+      "nameAr": "Arabic Name",
+      "nameArPlaceholder": "Optional Arabic name",
+      "businessType": "Business Type",
+      "businessTypePlaceholder": "Select a business type",
+      "businessTypeFixed": "Business type cannot be changed after creation."
+    },
+    "validation": {
+      "nameRequired": "Name is required.",
+      "businessTypeRequired": "Business type is required."
+    },
+    "actions": {
+      "rename": "Rename",
+      "makeDefault": "Make Default",
+      "deactivate": "Deactivate",
+      "makingDefault": "Setting default...",
+      "deactivating": "Deactivating..."
+    },
+    "confirmDeactivate": {
+      "title": "Deactivate Activity",
+      "message": "Are you sure you want to deactivate \"{name}\"? Inactive activities stay in history and cannot be assigned to new branches.",
+      "confirm": "Deactivate"
+    },
+    "toasts": {
+      "created": "Activity created.",
+      "renamed": "Activity renamed.",
+      "madeDefault": "Default activity updated.",
+      "deactivated": "Activity deactivated.",
+      "saveError": "Failed to save activity.",
+      "actionError": "Failed to update activity."
+    }
+  },
+  "branches": {
+    "title": "Branches",
+    "subtitle": "Manage company locations, default branch, and warehouse or register assignments.",
+    "tableCaption": "Company branches",
+    "add": "Add Branch",
+    "createTitle": "Create Branch",
+    "editTitle": "Edit Branch",
+    "emptyTitle": "No branches found",
+    "emptyDescription": "Create a branch under an active business activity.",
+    "loading": "Loading branches...",
+    "loadError": "Failed to load branches.",
+    "columns": {
+      "code": "Code",
+      "name": "Name",
+      "activity": "Activity",
+      "status": "Status",
+      "default": "Default",
+      "warehouses": "Warehouses",
+      "registers": "Registers",
+      "actions": "Actions"
+    },
+    "fields": {
+      "activity": "Activity",
+      "activityPlaceholder": "Select an active activity",
+      "name": "Name",
+      "namePlaceholder": "e.g. Downtown Branch",
+      "nameAr": "Arabic Name",
+      "nameArPlaceholder": "Optional Arabic name",
+      "code": "Code",
+      "codePlaceholder": "e.g. MAIN",
+      "codeHint": "Up to 20 characters, saved in uppercase.",
+      "address": "Address",
+      "addressPlaceholder": "Optional street or area",
+      "phone": "Phone",
+      "phonePlaceholder": "Optional phone number",
+      "timezone": "Timezone",
+      "timezonePlaceholder": "e.g. Asia/Kuwait (inherits company timezone if blank)",
+      "timezoneHint": "Optional IANA timezone name."
+    },
+    "validation": {
+      "activityRequired": "Please select an active activity.",
+      "nameRequired": "Name is required.",
+      "codeRequired": "Code is required.",
+      "codeTooLong": "Code must be 20 characters or less.",
+      "timezoneInvalid": "Enter a valid IANA timezone (for example, Asia/Kuwait)."
+    },
+    "actions": {
+      "edit": "Edit",
+      "assign": "Assign",
+      "makeDefault": "Make Default",
+      "deactivate": "Deactivate",
+      "makingDefault": "Setting default...",
+      "deactivating": "Deactivating..."
+    },
+    "confirmDeactivate": {
+      "title": "Deactivate Branch",
+      "message": "Are you sure you want to deactivate \"{name}\"? Existing stock location and register links stay intact.",
+      "confirm": "Deactivate"
+    },
+    "assignDialog": {
+      "title": "Assign to {name}",
+      "description": "Select stock locations and POS registers to move to this branch. A register and its linked warehouse must move together.",
+      "loading": "Loading locations and registers...",
+      "loadError": "Failed to load branch assignments.",
+      "save": "Move Selected",
+      "saving": "Moving...",
+      "saved": "Assignments updated.",
+      "saveError": "Failed to update assignments.",
+      "warehousesSection": "Warehouses",
+      "registersSection": "POS Profiles",
+      "noWarehouses": "No warehouses found.",
+      "noRegisters": "No POS profiles found.",
+      "selectAtLeastOne": "Select at least one warehouse or POS profile to move.",
+      "currentBranch": "Current branch: {branch}",
+      "thisBranch": "Already in this branch",
+      "unassigned": "Unassigned",
+      "linkedWarehouse": "Warehouse: {warehouse}",
+      "noLinkedWarehouse": "No linked warehouse",
+      "inactiveBadge": "Inactive"
+    },
+    "toasts": {
+      "created": "Branch created.",
+      "updated": "Branch updated.",
+      "madeDefault": "Default branch updated.",
+      "deactivated": "Branch deactivated.",
+      "saveError": "Failed to save branch.",
+      "actionError": "Failed to update branch."
+    }
+  }
+}

@@ -2,13 +2,14 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useSession, signOut } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
 import { toast } from '@/components/ui/toast'
 import {
   Printer, Search,
   ChevronDown, ChevronUp, ChevronRight, Users, Car, ClipboardList,
   Bell, FolderTree, Home, User, CreditCard, Warehouse, Monitor, Gift,
   Loader2, LogOut, DollarSign, ArrowLeftRight, Sparkles,
-  FileText, Bookmark, ShieldCheck, Image, Bot,
+  FileText, Bookmark, ShieldCheck, Image, Bot, Layers, Building2,
 } from 'lucide-react'
 import Link from 'next/link'
 import { DocumentType, PaperSize, PrintSettings, DocumentPrintSettings, DEFAULT_PRINT_SETTINGS, PAPER_SIZES } from '@/lib/print/types'
@@ -58,6 +59,7 @@ function SettingsNavCard({ href, icon, iconBg, title, description }: NavCardProp
 export default function SettingsPage() {
   const { data: session, update } = useSession()
   const { tenantSlug } = useCompany()
+  const tSettings = useTranslations('settings')
   const [settingsSearch, setSettingsSearch] = useState('')
 
   // AI toggle state
@@ -259,6 +261,8 @@ export default function SettingsPage() {
       { href: `/c/${tenantSlug}/settings/notifications`, icon: <Bell size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Notifications', description: 'Email, SMS and alerts', visible: true },
       { href: `/c/${tenantSlug}/settings/files`, icon: <FolderTree size={20} className="text-pp-warning" />, iconBg: 'bg-pp-warning-soft', title: 'File Manager', description: 'Upload and manage files', visible: true },
       { href: `/c/${tenantSlug}/settings/import-export`, icon: <ArrowLeftRight size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Import / Export', description: 'Bulk data import and export', visible: true },
+      { href: `/c/${tenantSlug}/settings/activities`, icon: <Layers size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: tSettings('nav.activities'), description: tSettings('nav.activitiesDescription'), visible: hasPermission(role, 'manageTenant') },
+      { href: `/c/${tenantSlug}/settings/branches`, icon: <Building2 size={20} className="text-pp-accent-soft-fg" />, iconBg: 'bg-pp-accent-soft', title: tSettings('nav.branches'), description: tSettings('nav.branchesDescription'), visible: hasPermission(role, 'manageTenant') },
       { href: `/c/${tenantSlug}/settings/warehouses`, icon: <Warehouse size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: 'Warehouses', description: 'Manage inventory locations', visible: true },
       { href: `/c/${tenantSlug}/settings/pos-profiles`, icon: <Monitor size={20} className="text-pp-accent-soft-fg" />, iconBg: 'bg-pp-accent-soft', title: 'POS Profiles', description: 'Configure POS terminals', visible: true },
       { href: `/c/${tenantSlug}/settings/loyalty`, icon: <Gift size={20} className="text-pp-accent-soft-fg" />, iconBg: 'bg-pp-accent-soft', title: 'Loyalty Program', description: 'Points and rewards tiers', visible: true },
@@ -271,7 +275,7 @@ export default function SettingsPage() {
       { href: `/c/${tenantSlug}/settings/system-audit`, icon: <ShieldCheck size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'System Audit', description: 'Integrity checks and diagnostics', visible: hasPermission(role, 'manageSettings') },
     ]
     return cards.filter(c => c.visible)
-  }, [tenantSlug, session?.user?.role, isVehicleBusiness])
+  }, [tenantSlug, session?.user?.role, isVehicleBusiness, tSettings])
 
   const filteredNavCards = useMemo(() => {
     if (!settingsSearch.trim()) return allNavCards

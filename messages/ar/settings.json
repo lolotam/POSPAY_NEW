@@ -1,0 +1,204 @@
+{
+  "nav": {
+    "settings": "الإعدادات",
+    "activities": "الأنشطة",
+    "activitiesDescription": "إدارة أنشطة الشركة ونوع النشاط الافتراضي",
+    "branches": "الفروع",
+    "branchesDescription": "إدارة الفروع وتعيين المستودعات ونقاط البيع"
+  },
+  "common": {
+    "active": "نشط",
+    "inactive": "غير نشط",
+    "default": "افتراضي",
+    "yes": "نعم",
+    "no": "لا",
+    "none": "—",
+    "showInactive": "عرض غير النشطة",
+    "refresh": "تحديث",
+    "loading": "جارٍ التحميل...",
+    "saving": "جارٍ الحفظ...",
+    "creating": "جارٍ الإنشاء...",
+    "updating": "جارٍ التحديث...",
+    "cancel": "إلغاء",
+    "create": "إنشاء",
+    "save": "حفظ",
+    "close": "إغلاق",
+    "confirm": "تأكيد",
+    "actions": "الإجراءات",
+    "status": "الحالة",
+    "backToSettings": "العودة إلى الإعدادات",
+    "accessDeniedTitle": "غير مصرّح بالوصول",
+    "accessDeniedDescription": "مالك الشركة فقط يمكنه إدارة الأنشطة والفروع.",
+    "forbiddenError": "ليست لديك صلاحية لتنفيذ هذا الإجراء.",
+    "unknownError": "حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى.",
+    "networkError": "تعذّر الاتصال بالشبكة. يرجى المحاولة مرة أخرى.",
+    "closeDialog": "إغلاق النافذة"
+  },
+  "businessTypes": {
+    "retail": "متجر تجزئة",
+    "restaurant": "مطعم",
+    "supermarket": "سوبرماركت",
+    "auto_service": "مركز صيانة سيارات",
+    "dealership": "معرض سيارات"
+  },
+  "reasons": {
+    "ACTIVITY_IS_DEFAULT": "لا يمكن تعطيل النشاط الافتراضي. اجعل نشاطاً آخر افتراضياً أولاً.",
+    "LAST_ACTIVE_ACTIVITY": "لا يمكن تعطيل آخر نشاط نشط.",
+    "ACTIVITY_HAS_ACTIVE_BRANCHES": "لا يزال هذا النشاط يضم فروعاً نشطة. عطّلها أو انقلها أولاً.",
+    "ACTIVITY_NOT_FOUND": "هذا النشاط لم يعد موجوداً.",
+    "ACTIVITY_INACTIVE": "هذا النشاط غير نشط. اختر نشاطاً نشطاً.",
+    "BRANCH_IS_DEFAULT": "لا يمكن تعطيل الفرع الافتراضي. اجعل فرعاً آخر افتراضياً أولاً.",
+    "LAST_ACTIVE_BRANCH": "لا يمكن تعطيل آخر فرع نشط.",
+    "BRANCH_INACTIVE": "هذا الفرع غير نشط.",
+    "BRANCH_ACTIVITY_INACTIVE": "النشاط المرتبط بهذا الفرع غير نشط.",
+    "BRANCH_HAS_OPEN_SHIFT": "يوجد وردية مفتوحة على هذا الفرع. أغلقها قبل تعطيل الفرع.",
+    "BRANCH_MISMATCH": "يجب أن يتبع ملف نقطة البيع ومستودعه نفس الفرع. انقلهما معاً.",
+    "PROFILE_HAS_OPEN_SHIFT": "لا يمكن نقل ملف نقطة بيع لديه وردية مفتوحة.",
+    "RESOURCE_HAS_HISTORY": "هذا المستودع أو ملف نقطة البيع لديه عمليات مسجّلة، ولا يمكن نقله إلا بعد بدء تسجيل سجل الفروع.",
+    "WAREHOUSE_MISMATCH": "مستودع هذه الوردية لم يعد يطابق المستودع الحالي لملف نقطة البيع.",
+    "ACTIVITY_NAME_TAKEN": "يوجد نشاط بهذا الاسم بالفعل.",
+    "BRANCH_CODE_TAKEN": "يوجد فرع بهذا الرمز بالفعل.",
+    "unknown": "يتعارض هذا الإجراء مع قواعد هيكل الفروع."
+  },
+  "activities": {
+    "title": "الأنشطة",
+    "subtitle": "تنظيم أنشطة الشركة التجارية وتحديد النشاط الافتراضي.",
+    "tableCaption": "أنشطة الشركة التجارية",
+    "add": "إضافة نشاط",
+    "createTitle": "إنشاء نشاط",
+    "renameTitle": "إعادة تسمية النشاط",
+    "emptyTitle": "لا توجد أنشطة",
+    "emptyDescription": "أنشئ نشاطاً تجارياً لتجميع الفروع تحته.",
+    "loading": "جارٍ تحميل الأنشطة...",
+    "loadError": "تعذّر تحميل الأنشطة.",
+    "columns": {
+      "name": "الاسم",
+      "type": "نوع النشاط",
+      "status": "الحالة",
+      "default": "افتراضي",
+      "actions": "الإجراءات"
+    },
+    "fields": {
+      "name": "الاسم",
+      "namePlaceholder": "مثال: Main Retail",
+      "nameAr": "الاسم بالعربية",
+      "nameArPlaceholder": "الاسم العربي (اختياري)",
+      "businessType": "نوع النشاط",
+      "businessTypePlaceholder": "اختر نوع النشاط",
+      "businessTypeFixed": "لا يمكن تغيير نوع النشاط بعد الإنشاء."
+    },
+    "validation": {
+      "nameRequired": "الاسم مطلوب.",
+      "businessTypeRequired": "نوع النشاط مطلوب."
+    },
+    "actions": {
+      "rename": "تعديل الاسم",
+      "makeDefault": "تعيين كافتراضي",
+      "deactivate": "تعطيل",
+      "makingDefault": "جارٍ التعيين...",
+      "deactivating": "جارٍ التعطيل..."
+    },
+    "confirmDeactivate": {
+      "title": "تعطيل النشاط",
+      "message": "هل تريد بالتأكيد تعطيل \"{name}\"؟ ستبقى السجلات السابقة كما هي ولن يمكن ربط فروع جديدة به.",
+      "confirm": "تعطيل"
+    },
+    "toasts": {
+      "created": "تم إنشاء النشاط.",
+      "renamed": "تم تحديث اسم النشاط.",
+      "madeDefault": "تم تحديث النشاط الافتراضي.",
+      "deactivated": "تم تعطيل النشاط.",
+      "saveError": "تعذّر حفظ النشاط.",
+      "actionError": "تعذّر تحديث النشاط."
+    }
+  },
+  "branches": {
+    "title": "الفروع",
+    "subtitle": "إدارة مواقع الشركة والفرع الافتراضي وربط المستودعات وملفات نقاط البيع.",
+    "tableCaption": "فروع الشركة",
+    "add": "إضافة فرع",
+    "createTitle": "إنشاء فرع",
+    "editTitle": "تعديل الفرع",
+    "emptyTitle": "لا توجد فروع",
+    "emptyDescription": "أنشئ فرعاً تابعاً لنشاط تجاري نشط.",
+    "loading": "جارٍ تحميل الفروع...",
+    "loadError": "تعذّر تحميل الفروع.",
+    "columns": {
+      "code": "الرمز",
+      "name": "الاسم",
+      "activity": "النشاط",
+      "status": "الحالة",
+      "default": "افتراضي",
+      "warehouses": "المستودعات",
+      "registers": "نقاط البيع",
+      "actions": "الإجراءات"
+    },
+    "fields": {
+      "activity": "النشاط",
+      "activityPlaceholder": "اختر نشاطاً نشطاً",
+      "name": "الاسم",
+      "namePlaceholder": "مثال: فرع الوسط",
+      "nameAr": "الاسم بالعربية",
+      "nameArPlaceholder": "الاسم العربي (اختياري)",
+      "code": "الرمز",
+      "codePlaceholder": "مثال: MAIN",
+      "codeHint": "بحد أقصى 20 حرفاً ويُحفظ بالأحرف الكبيرة.",
+      "address": "العنوان",
+      "addressPlaceholder": "العنوان (اختياري)",
+      "phone": "الهاتف",
+      "phonePlaceholder": "رقم الهاتف (اختياري)",
+      "timezone": "المنطقة الزمنية",
+      "timezonePlaceholder": "مثال: Asia/Kuwait (يرث منطقة الشركة إذا تُرك فارغاً)",
+      "timezoneHint": "اسم المنطقة الزمنية بصيغة IANA (اختياري)."
+    },
+    "validation": {
+      "activityRequired": "يرجى اختيار نشاط نشط.",
+      "nameRequired": "الاسم مطلوب.",
+      "codeRequired": "الرمز مطلوب.",
+      "codeTooLong": "يجب ألا يتجاوز الرمز 20 حرفاً.",
+      "timezoneInvalid": "أدخل منطقة زمنية صالحة بصيغة IANA (مثال: Asia/Kuwait)."
+    },
+    "actions": {
+      "edit": "تعديل",
+      "assign": "تعيين",
+      "makeDefault": "تعيين كافتراضي",
+      "deactivate": "تعطيل",
+      "makingDefault": "جارٍ التعيين...",
+      "deactivating": "جارٍ التعطيل..."
+    },
+    "confirmDeactivate": {
+      "title": "تعطيل الفرع",
+      "message": "هل تريد بالتأكيد تعطيل \"{name}\"؟ ستبقى روابط المستودعات ونقاط البيع الحالية كما هي.",
+      "confirm": "تعطيل"
+    },
+    "assignDialog": {
+      "title": "تعيين إلى {name}",
+      "description": "اختر المستودعات وملفات نقاط البيع المراد نقلها إلى هذا الفرع. يجب نقل ملف نقطة البيع ومستودعه معاً.",
+      "loading": "جارٍ تحميل المستودعات وملفات نقاط البيع...",
+      "loadError": "تعذّر تحميل التعيينات.",
+      "save": "نقل المحدد",
+      "saving": "جارٍ النقل...",
+      "saved": "تم تحديث التعيينات.",
+      "saveError": "تعذّر تحديث التعيينات.",
+      "warehousesSection": "المستودعات",
+      "registersSection": "ملفات نقاط البيع",
+      "noWarehouses": "لا توجد مستودعات.",
+      "noRegisters": "لا توجد ملفات نقاط بيع.",
+      "selectAtLeastOne": "اختر مستودعاً واحداً أو ملف نقطة بيع واحداً على الأقل للنقل.",
+      "currentBranch": "الفرع الحالي: {branch}",
+      "thisBranch": "مرتبط بهذا الفرع بالفعل",
+      "unassigned": "غير معيّن",
+      "linkedWarehouse": "المستودع: {warehouse}",
+      "noLinkedWarehouse": "بدون مستودع مرتبط",
+      "inactiveBadge": "غير نشط"
+    },
+    "toasts": {
+      "created": "تم إنشاء الفرع.",
+      "updated": "تم تحديث الفرع.",
+      "madeDefault": "تم تحديث الفرع الافتراضي.",
+      "deactivated": "تم تعطيل الفرع.",
+      "saveError": "تعذّر حفظ الفرع.",
+      "actionError": "تعذّر تحديث الفرع."
+    }
+  }
+}
