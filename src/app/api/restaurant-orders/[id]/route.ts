@@ -3,7 +3,8 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItems, restaurantTables, sales, saleItems, payments, recipes, warehouseStock, stockMovements } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { nextCounterNumber } from '@/lib/db/document-number'
+import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
@@ -256,16 +257,8 @@ export async function PUT(
               updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
             } else {
               // Default flow: auto-create sale record (standalone restaurant orders page)
-              // Generate sale invoice number with advisory lock to prevent duplicates
-              await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('sales_invoice_' || ${session.user.tenantId}))`)
-              const [maxSaleResult] = await tx
-                .select({ maxNo: sql<string>`MAX(${sales.invoiceNo})` })
-                .from(sales)
-                .where(and(eq(sales.tenantId, session.user.tenantId), sql`${sales.invoiceNo} LIKE 'INV-%'`))
-
-              const lastSaleNo = maxSaleResult?.maxNo
-              const nextSaleNumber = lastSaleNo ? parseInt(lastSaleNo.replace(/\D/g, '')) + 1 : 1
-              const invoiceNo = `INV-${String(nextSaleNumber).padStart(6, '0')}`
+              // The invoice number comes from the per-tenant counter, taken right before the insert.
+              const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
               // Create sale record with tax template data
               const saleResult = await tx.insert(sales).values({

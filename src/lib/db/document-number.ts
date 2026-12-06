@@ -2,7 +2,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core'
 import {
   commissionPayouts, dealerPayments, employeeAdvances, layaways, payrollRuns, posClosingEntries, purchaseOrders,
-  purchaseReceipts, purchaseRequisitions, purchases, salarySlips, sales, salesOrders, supplierQuotations,
+  purchaseReceipts, purchaseRequisitions, purchases, salarySlips, salesOrders, supplierQuotations,
   vehicleImports, workOrders,
 } from './schema'
 import type { TenantDb } from './tenant-context'
@@ -45,15 +45,6 @@ export const DOCUMENT_SERIES = {
     numberColumn: posClosingEntries.entryNumber,
     tenantColumn: posClosingEntries.tenantId,
     pad: 3,
-  },
-  // Same lock key as the other sales invoice writers on purpose: they all write sales.invoiceNo.
-  vehicleSaleInvoice: {
-    lockKey: 'sales_invoice_',
-    table: sales,
-    numberColumn: sales.invoiceNo,
-    tenantColumn: sales.tenantId,
-    pad: 6,
-    prefix: 'VS-',
   },
   // Caller passes `SO-YYYYMMDD-`
   salesOrder: {
@@ -193,4 +184,64 @@ export async function nextDocumentNumber(
     ))
 
   return `${numberPrefix}${String(Number(result?.maxNum ?? 0) + 1).padStart(series.pad, '0')}`
+}
+
+/**
+ * The invoice series that take their number from a counter row instead of a MAX() over the
+ * documents themselves (station 1.10).
+ */
+export type CounterSeries = 'INV' | 'RTN' | 'VS'
+
+interface CounterSeriesConfig {
+  lockKey: string
+  prefix: string
+  pad: number
+}
+
+/**
+ * INV and VS share the `sales_invoice_` lock on purpose: both write sales.invoice_no. RTN has
+ * its own lock, like the old numbering did.
+ */
+const COUNTER_SERIES: Record<CounterSeries, CounterSeriesConfig> = {
+  INV: { lockKey: 'sales_invoice_', prefix: 'INV-', pad: 6 },
+  RTN: { lockKey: 'sales_return_', prefix: 'RTN-', pad: 6 },
+  VS: { lockKey: 'sales_invoice_', prefix: 'VS-', pad: 6 },
+}
+
+/**
+ * Next invoice number of the series, taken from the per-tenant counter row.
+ *
+ * The advisory lock serialises the writers of the series (the same per-tenant key the old
+ * MAX() based numbering used), then the counter row is bumped inside the same transaction:
+ * `INSERT ... ON CONFLICT DO UPDATE SET last_value = document_counters.last_value + 1`.
+ * The returned suffix is padded as text, so a number beyond the safe integer range stays
+ * exact (no Number conversion).
+ *
+ * Pass the handle of the enclosing transaction and call this right before the INSERT of the
+ * document, so a number is taken only when the write really happens.
+ */
+export async function nextCounterNumber(
+  tx: DocumentNumberDb,
+  tenantId: string,
+  series: CounterSeries
+): Promise<string> {
+  const config = COUNTER_SERIES[series]
+  if (!config) throw new Error('Unknown counter series')
+
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${config.lockKey}::text || ${tenantId}))`)
+
+  const result = await tx.execute(sql`
+    INSERT INTO document_counters (tenant_id, series, last_value)
+    VALUES (${tenantId}, ${series}, 1)
+    ON CONFLICT (tenant_id, series) DO UPDATE SET last_value = document_counters.last_value + 1
+    RETURNING last_value::text
+  `)
+
+  const rows = (result as { rows?: Array<Record<string, unknown>> } | undefined)?.rows ?? []
+  const value = rows[0]?.last_value
+  if (value === undefined || value === null) {
+    throw new Error(`Could not take the next ${series} number`)
+  }
+
+  return `${config.prefix}${String(value).padStart(config.pad, '0')}`
 }

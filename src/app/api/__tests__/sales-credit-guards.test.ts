@@ -359,7 +359,9 @@ describe('Sales and payment store-credit guards', () => {
             select: jest.fn(() => selectChain),
             transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
               const tx = {
-                execute: jest.fn().mockResolvedValue(undefined),
+                // The invoice number comes from the per-tenant counter: the counter insert
+                // answers with the new last_value.
+                execute: jest.fn().mockResolvedValue({ rows: [{ last_value: '1' }] }),
                 select: jest.fn(() => ({
                   from: jest.fn((table: unknown) => ({
                     where: jest.fn(() => {

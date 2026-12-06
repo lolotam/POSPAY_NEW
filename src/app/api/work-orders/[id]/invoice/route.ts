@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { workOrders, workOrderParts, sales, saleItems, stockMovements, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, payments, customers, customerCreditTransactions, appointments, itemSerialNumbers } from '@/lib/db/schema'
+import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -300,17 +301,6 @@ export async function POST(
           throw new Error('INVALID_STATUS')
         }
 
-        // Generate invoice number atomically inside transaction with advisory lock
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('sales_invoice_' || ${session.user.tenantId}))`)
-        const [maxResult] = await tx
-          .select({ maxNo: sql<string>`MAX(${sales.invoiceNo})` })
-          .from(sales)
-          .where(and(eq(sales.tenantId, session.user.tenantId), sql`${sales.invoiceNo} LIKE 'INV-%'`))
-
-        const lastInvoiceNo = maxResult?.maxNo
-        const nextNumber = lastInvoiceNo ? parseInt(lastInvoiceNo.replace(/\D/g, '')) + 1 : 1
-        const invoiceNo = `INV-${String(nextNumber).padStart(6, '0')}`
-
         // Calculate payment amounts
         // The amounts are money: the total of the work order and the amounts paid.
         const { customerId } = workOrder
@@ -327,6 +317,11 @@ export async function POST(
           const errorResponse = await requireOverpaymentAdvanceAccount(tx, session.user.tenantId)
           if (errorResponse) return errorResponse
         }
+
+        // The invoice number comes from the per-tenant counter. It is taken after the check
+        // that returns an error response (the advance account above) and before the customer
+        // lock, so the counter lock comes before the customer row, like in the sale route.
+        const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
         // Lock customer credit before stock, in the same order as a sale void.
         const usesCredit = compareMoney(creditUsed, '0', currency) > 0

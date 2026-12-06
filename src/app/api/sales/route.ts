@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { db as rawDb, withTenant } from '@/lib/db'
 import { sales, saleItems, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posOpeningEntries, giftCards, giftCardTransactions } from '@/lib/db/schema'
+import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
@@ -1162,26 +1163,9 @@ export async function POST(request: NextRequest) {
           txOriginalSaleTotal = moneyNumber(originalTotalText, currency)
         }
 
-        // Generate invoice/return number atomically inside transaction
-        // Use advisory lock to prevent duplicate invoice numbers under concurrency
-        const prefix = isReturn ? 'RTN' : 'INV'
-        // Per-tenant lock; INV and RTN use separate keys. Sibling invoice routes share the INV key.
-        if (isReturn) {
-          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('sales_return_' || ${session.user.tenantId}))`)
-        } else {
-          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('sales_invoice_' || ${session.user.tenantId}))`)
-        }
-        const [maxResult] = await tx
-          .select({ maxNo: sql<string>`MAX(${sales.invoiceNo})` })
-          .from(sales)
-          .where(and(
-            eq(sales.tenantId, session.user.tenantId),
-            sql`${sales.invoiceNo} LIKE ${prefix + '-%'}`
-          ))
-
-      const lastNo = maxResult?.maxNo
-      const nextNumber = lastNo ? parseInt(lastNo.replace(/\D/g, '')) + 1 : 1
-      const invoiceNo = `${prefix}-${String(nextNumber).padStart(6, '0')}`
+        // The invoice/return number comes from the per-tenant counter. It is taken right
+        // before the insert, so a check that returns an error never burns a number.
+        const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
 
       // Create sale
       const saleResult = await tx.insert(sales).values({
