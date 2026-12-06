@@ -13,7 +13,7 @@ import { Start } from './Start'
  * The home page of the landing site.
  *
  * The bands run from the promise to the first sale: the hero, the account and
- * its companies, the five kinds of business, the money, the Arabic interface,
+ * its companies, the kinds of business, the money, the Arabic interface,
  * the modules, the steps, the questions and the closing band.
  */
 export function HomePage({ locale }: { locale: LandingLocale }) {

@@ -12,7 +12,7 @@ export type LandingLocale = 'ar' | 'en'
 /** The language a path without an `/en` prefix is served in. */
 export const DEFAULT_LOCALE: LandingLocale = 'ar'
 
-/** The five kinds of business the product covers, each with a page of its own. */
+/** The kinds of business the product covers, each with a page of its own. */
 export type BusinessTypeId =
   | 'retail'
   | 'restaurant'
@@ -67,7 +67,7 @@ export interface LandingDictionary {
   nav: {
     /** The name of the platform, as the wordmark writes it. */
     wordmark: string
-    /** The label of the menu that holds the five business types. */
+    /** The label of the menu that holds the business types. */
     solutions: string
     /** The accessible name of the solutions menu. */
     solutionsLabel: string
@@ -140,7 +140,7 @@ export interface LandingDictionary {
   types: {
     title: string
     lead: string
-    /** The accessible name of the list of the five types. */
+    /** The accessible name of the list of the types. */
     stepsLabel: string
     items: {
       id: BusinessTypeId
@@ -151,14 +151,15 @@ export interface LandingDictionary {
       /** The link to the page of this type. */
       linkLabel: string
     }[]
-    /** The kinds of business shown under the five, as cards without a page. */
+    /** The kinds of business shown without a page of their own. */
     more: {
-      title: string
       items: {
         id: MoreBusinessTypeId
         label: string
         tagline: string
         claims: string[]
+        /** The picture of `public/landing` and what it shows. */
+        image: { name: string; alt: string }
       }[]
     }
   }

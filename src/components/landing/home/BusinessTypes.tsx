@@ -1,78 +1,96 @@
 'use client'
 
 import Link from 'next/link'
-import type { ReactNode } from 'react'
-import { ArrowRight, Scissors, WashingMachine } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { getDictionary } from '@/components/landing/i18n'
 import { localizedHref } from '@/components/landing/i18n/locale'
-import type { LandingLocale, MoreBusinessTypeId } from '@/components/landing/i18n/types'
+import type { BusinessTypeMockId, LandingLocale } from '@/components/landing/i18n/types'
 import { PinnedScenes, type PinnedScene } from '@/components/landing/motion/PinnedScenes'
 import { Reveal } from '@/components/landing/motion/Reveal'
 import { BusinessTypeMock } from '@/components/landing/page/BusinessTypeMock'
 import { LandingImage } from '@/components/landing/page/LandingImage'
 
-const MORE_TYPE_ICONS: Record<MoreBusinessTypeId, ReactNode> = {
-  salon: <Scissors size={20} aria-hidden="true" />,
-  laundry: <WashingMachine size={20} aria-hidden="true" />,
+/**
+ * The kinds of business the band shows, in the order it shows them.
+ *
+ * Salons and laundries sit among the kinds that have a page of their own:
+ * they have no page and no mock, so their scene shows the picture, the
+ * claims and nothing else.
+ */
+const SCENE_ORDER = [
+  'salon',
+  'restaurant',
+  'laundry',
+  'retail',
+  'supermarket',
+  'auto-service',
+  'dealership',
+] as const
+
+/** One kind of business, as the band shows it. */
+interface Scene {
+  id: string
+  label: string
+  tagline: string
+  claims: string[]
+  /** The picture of the scene and what it shows. */
+  image: { name: string; alt: string }
+  /** The screen of the kind, for the kinds that have one. */
+  mock?: BusinessTypeMockId
+  /** The link to the page of the kind, for the kinds that have one. */
+  linkLabel?: string
 }
 
 /**
- * The band that shows the five kinds of business.
+ * The band that shows the kinds of business.
  *
  * On a desktop the scene is pinned and the steps scroll it along; on a phone
- * the five scenes stack. The picture and the mock of every kind come from the
+ * the scenes stack. The picture and the mock of every kind come from the
  * dictionary, so the home page and the page of the type show the same ones.
- * Under them, salons and laundries show as cards: they have no page of their own.
  */
 export function BusinessTypes({ locale }: { locale: LandingLocale }) {
   const dictionary = getDictionary(locale)
 
-  const scenes: PinnedScene[] = dictionary.types.items.map((item) => {
-    const content = dictionary.businessTypes[item.id]
+  /** The scene of one kind of business, taken from the dictionary. */
+  function buildScene(id: string): Scene {
+    const page = dictionary.types.items.find((item) => item.id === id)
+
+    if (page) {
+      const content = dictionary.businessTypes[page.id]
+
+      return {
+        id: page.id,
+        label: page.label,
+        tagline: page.tagline,
+        claims: page.claims,
+        image: content.image,
+        mock: content.mock,
+        linkLabel: page.linkLabel,
+      }
+    }
+
+    const kind = dictionary.types.more.items.find((item) => item.id === id)
+
+    if (!kind) {
+      throw new Error(`Unknown business type: ${id}`)
+    }
 
     return {
-      id: item.id,
-      label: item.label,
-      node: (
-        <div className="lp-scene">
-          <div className="lp-scene__visual">
-            <div className="lp-scene__frame">
-              <LandingImage
-                name={content.image.name}
-                alt={content.image.alt}
-                width={1600}
-                height={1200}
-                sizes="(min-width: 1024px) 46vw, 100vw"
-              />
-            </div>
-          </div>
+      id: kind.id,
+      label: kind.label,
+      tagline: kind.tagline,
+      claims: kind.claims,
+      image: kind.image,
+    }
+  }
 
-          <div className="lp-scene__copy">
-            <h3 className="lp-scene__title">{item.label}</h3>
-            <p className="lp-section__lead">{item.tagline}</p>
+  const scenes: PinnedScene[] = SCENE_ORDER.map((id) => {
+    const scene = buildScene(id)
 
-            <ul className="lp-scene__claims">
-              {item.claims.map((claim) => (
-                <li key={claim} className="lp-claim">
-                  <span className="lp-claim__mark" aria-hidden="true" />
-                  <span>{claim}</span>
-                </li>
-              ))}
-            </ul>
-
-            <div className="lp-scene__mock" dir="ltr" aria-hidden="true">
-              <div className="lp-scene__mock-inner">
-                <BusinessTypeMock id={content.mock} />
-              </div>
-            </div>
-
-            <Link className="lp-scene__link" href={localizedHref(`/${item.id}`, locale)}>
-              <span>{item.linkLabel}</span>
-              <ArrowRight size={16} aria-hidden="true" className="rtl:-scale-x-100" />
-            </Link>
-          </div>
-        </div>
-      ),
+    return {
+      id: scene.id,
+      label: scene.label,
+      node: sceneNode(scene, locale),
     }
   })
 
@@ -88,33 +106,62 @@ export function BusinessTypes({ locale }: { locale: LandingLocale }) {
         </Reveal>
 
         <PinnedScenes scenes={scenes} stepsLabel={dictionary.types.stepsLabel} />
-
-        <div className="lp-more-types">
-          <Reveal>
-            <h3 className="lp-more-types__title">{dictionary.types.more.title}</h3>
-          </Reveal>
-
-          <ul className="lp-more-types__grid">
-            {dictionary.types.more.items.map((item) => (
-              <li key={item.id} className="lp-card lp-feature">
-                <span className="lp-feature__icon">{MORE_TYPE_ICONS[item.id]}</span>
-                <h4 className="lp-feature__title">{item.label}</h4>
-                <p className="lp-more-types__tagline">{item.tagline}</p>
-
-                <ul className="lp-scene__claims">
-                  {item.claims.map((claim) => (
-                    <li key={claim} className="lp-claim">
-                      <span className="lp-claim__mark" aria-hidden="true" />
-                      <span>{claim}</span>
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        </div>
       </div>
     </section>
+  )
+}
+
+/**
+ * One scene of the band.
+ *
+ * The mock screen and the link to the page of the kind are drawn only for the
+ * kinds that have them; the others show the picture, the title and the claims
+ * alone.
+ */
+function sceneNode(scene: Scene, locale: LandingLocale) {
+  return (
+    <div className="lp-scene">
+      <div className="lp-scene__visual">
+        <div className="lp-scene__frame">
+          <LandingImage
+            name={scene.image.name}
+            alt={scene.image.alt}
+            width={1600}
+            height={1200}
+            sizes="(min-width: 1024px) 46vw, 100vw"
+          />
+        </div>
+      </div>
+
+      <div className="lp-scene__copy">
+        <h3 className="lp-scene__title">{scene.label}</h3>
+        <p className="lp-section__lead">{scene.tagline}</p>
+
+        <ul className="lp-scene__claims">
+          {scene.claims.map((claim) => (
+            <li key={claim} className="lp-claim">
+              <span className="lp-claim__mark" aria-hidden="true" />
+              <span>{claim}</span>
+            </li>
+          ))}
+        </ul>
+
+        {scene.mock ? (
+          <div className="lp-scene__mock" dir="ltr" aria-hidden="true">
+            <div className="lp-scene__mock-inner">
+              <BusinessTypeMock id={scene.mock} />
+            </div>
+          </div>
+        ) : null}
+
+        {scene.linkLabel ? (
+          <Link className="lp-scene__link" href={localizedHref(`/${scene.id}`, locale)}>
+            <span>{scene.linkLabel}</span>
+            <ArrowRight size={16} aria-hidden="true" className="rtl:-scale-x-100" />
+          </Link>
+        ) : null}
+      </div>
+    </div>
   )
 }
 
