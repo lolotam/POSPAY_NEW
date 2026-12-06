@@ -130,6 +130,11 @@ in the table above; the other stages are unchanged.
   writing, stage 4 and stage 8 fix rounds alike, and it replaces M4 for multi-file work too
   (`mcode-delegate`, `--model minimax/MiniMax-M3.1-Flash --effort medium`). gemini hydrogen 4 high
   (agy) is used only as the fallback when a MiniMax run fails (quota, HTTP 429, timeout or error).
+- Owner decision, 2026-12-06: the effort is now HIGH, and MiniMax 3.1 flash also takes the reading work.
+  All code writing (stage 4), every fix round (stage 8), code exploration and file reading (stage 1, read-only
+  runs) and refreshing the code graph (`graphify update .`) go to `mcode-delegate --model
+  minimax/MiniMax-M3.1-Flash --effort high`. The orchestrator keeps briefs, judgement, gates and commits.
+  gemini hydrogen 4 high (agy) stays the fallback only when a MiniMax run fails.
 - OpenCode is no longer the implementer route. Its Go plan hit its monthly limit on 2026-12-04, and
   `opencode run` no longer accepts `--variant`.
 
