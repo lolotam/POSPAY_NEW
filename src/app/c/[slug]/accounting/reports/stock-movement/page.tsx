@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { History, Loader2 } from 'lucide-react'
 import { ReportPageLayout } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -37,6 +39,10 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function StockMovementPage() {
+  // The branch the reports are read of (station 1.8): the choice of the
+  // header, remembered for the user.
+  const company = useCompanyOptional()
+  const { branchId } = useSelectedBranch(company?.tenantId)
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [movementType, setMovementType] = useState('')
@@ -49,6 +55,7 @@ export default function StockMovementPage() {
     try {
       const params = new URLSearchParams({ fromDate, toDate })
       if (movementType) params.set('movementType', movementType)
+      if (branchId) params.set('branchId', branchId)
       const res = await fetch(`/api/reports/stock-movement?${params}`)
       if (res.ok) setData(await res.json())
       else toast.error('Failed to generate report')

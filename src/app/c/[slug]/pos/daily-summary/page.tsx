@@ -5,6 +5,8 @@ import { displayMoney } from '@/lib/utils/money-values'
 import { compareMoney, isZeroMoney, sumMoney } from '@/lib/money'
 import { CalendarDays, TrendingUp, TrendingDown, DollarSign, Receipt, AlertTriangle, Printer, ChevronDown, ChevronRight } from 'lucide-react'
 import { useRealtimeData, useCurrency } from '@/hooks'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 
@@ -58,6 +60,10 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
 
 export default function DailySummaryPage() {
   const { currency } = useCurrency()
+  // The branch the reports are read of (station 1.8): the choice of the
+  // header, remembered for the user.
+  const company = useCompanyOptional()
+  const { branchId } = useSelectedBranch(company?.tenantId)
   const [selectedDate, setSelectedDate] = useState(() => {
     const today = new Date()
     return today.toISOString().split('T')[0]
@@ -68,7 +74,9 @@ export default function DailySummaryPage() {
 
   const fetchSummary = useCallback(async () => {
     try {
-      const res = await fetch(`/api/pos-daily-summary?date=${selectedDate}`)
+      const params = new URLSearchParams({ date: selectedDate })
+      if (branchId) params.set('branchId', branchId)
+      const res = await fetch(`/api/pos-daily-summary?${params}`)
       if (res.ok) {
         const json = await res.json()
         setData(json)
@@ -78,7 +86,7 @@ export default function DailySummaryPage() {
     } finally {
       setLoading(false)
     }
-  }, [selectedDate])
+  }, [selectedDate, branchId])
 
   useRealtimeData(fetchSummary, { entityType: ['pos-shift', 'pos-closing'] })
 

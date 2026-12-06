@@ -1,5 +1,6 @@
 export * from './errors'
 export * from './http'
 export * from './operations'
+export * from './report-filter'
 export * from './service'
 export * from './timezone'

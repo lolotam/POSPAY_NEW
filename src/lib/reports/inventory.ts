@@ -2,7 +2,7 @@
 // Queries from items, warehouse_stock, stock_movements, purchases, sale_items tables
 
 import { eq, and, sql, gte, lte, desc, ne } from 'drizzle-orm'
-import { items, warehouseStock, stockMovements, purchases, sales, saleItems, categories, suppliers, journalEntryItems, journalEntries, paymentEntryReferences } from '@/lib/db/schema'
+import { items, warehouseStock, warehouses, stockMovements, purchases, sales, saleItems, categories, suppliers, journalEntryItems, journalEntries, paymentEntryReferences } from '@/lib/db/schema'
 import { addMoney, compareMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 
@@ -12,13 +12,18 @@ type DbInstance = any
 export async function getStockBalance(
   db: DbInstance,
   tenantId: string,
-  filters: { categoryId?: string; belowReorder?: boolean },
+  filters: { categoryId?: string; belowReorder?: boolean; branchId?: string | null },
   currency: string
 ) {
   const conditions = [eq(items.tenantId, tenantId), eq(items.trackStock, true)]
 
   if (filters.categoryId) {
     conditions.push(eq(items.categoryId, filters.categoryId))
+  }
+  if (filters.branchId) {
+    // The current stock of a branch is the stock of its stock locations, so
+    // the branch of the stock location is the filter here (station 1.8).
+    conditions.push(eq(warehouses.branchId, filters.branchId))
   }
 
   const data = await db.select({
@@ -33,6 +38,9 @@ export async function getStockBalance(
   })
     .from(items)
     .leftJoin(warehouseStock, and(eq(warehouseStock.itemId, items.id), eq(warehouseStock.tenantId, tenantId)))
+    // The current stock of a branch is the stock of its stock locations, so
+    // the branch of the stock location is the filter here (station 1.8).
+    .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
     .leftJoin(categories, eq(items.categoryId, categories.id))
     .where(and(...conditions))
     .groupBy(items.id, items.name, items.sku, categories.name, items.costPrice, items.sellingPrice)
@@ -70,7 +78,7 @@ export async function getStockBalance(
 export async function getStockMovement(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; itemId?: string; movementType?: string }
+  filters: { fromDate: string; toDate: string; itemId?: string; movementType?: string; branchId?: string | null }
 ) {
   const conditions = [
     eq(stockMovements.tenantId, tenantId),
@@ -80,6 +88,11 @@ export async function getStockMovement(
 
   if (filters.itemId) {
     conditions.push(eq(stockMovements.itemId, filters.itemId))
+  }
+  if (filters.branchId) {
+    // The branch the movement happened at, not the branch of the stock
+    // location of today (station 1.8).
+    conditions.push(eq(stockMovements.branchId, filters.branchId))
   }
   if (filters.movementType) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

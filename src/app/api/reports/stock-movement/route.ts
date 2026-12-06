@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { resolveBranchFilter } from '@/lib/branches'
 import { getStockMovement } from '@/lib/reports/inventory'
 
 export async function GET(request: NextRequest) {
@@ -28,6 +29,9 @@ export async function GET(request: NextRequest) {
 
   const itemId = searchParams.get('itemId') || undefined
   const movementType = searchParams.get('movementType') || undefined
+  // The branch filter of the report (station 1.8). An absent value, an
+  // empty value and "all" mean every branch.
+  const branchParam = searchParams.get('branchId')
 
   // Validate UUID format for optional ID params
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -36,8 +40,24 @@ export async function GET(request: NextRequest) {
   }
 
   const result = await withTenant(tenantId, async (db) => {
-    return getStockMovement(db, tenantId, { fromDate, toDate, itemId, movementType })
+    const branch = await resolveBranchFilter(db, tenantId, branchParam)
+    if (!branch.ok) {
+      return { error: branch.error ?? 'Invalid branchId', status: branch.status ?? 400 }
+    }
+    return {
+      data: await getStockMovement(db, tenantId, {
+        fromDate,
+        toDate,
+        itemId,
+        movementType,
+        branchId: branch.branchId,
+      }),
+    }
   })
 
-  return NextResponse.json(result)
+  if ('error' in result) {
+    return NextResponse.json({ error: result.error }, { status: result.status })
+  }
+
+  return NextResponse.json(result.data)
 }

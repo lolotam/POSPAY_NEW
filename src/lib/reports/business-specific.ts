@@ -195,7 +195,7 @@ export async function getMenuPerformance(
 export async function getCategorySales(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: { fromDate: string; toDate: string; branchId?: string | null },
   currency: string
 ) {
   const data = await db.select({
@@ -215,6 +215,7 @@ export async function getCategorySales(
       lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
+      filters.branchId ? eq(sales.branchId, filters.branchId) : undefined,
     ))
     .groupBy(categories.id, categories.name)
     .orderBy(sql`SUM(CAST(${saleItems.total} AS numeric)) DESC`)

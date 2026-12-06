@@ -32,6 +32,8 @@
   "adminNavigation": "Admin navigation",
   "clearSearch": "Clear search",
   "theme": "Toggle theme",
+  "branchFilter": "Branch",
+  "allBranches": "All branches",
   "labels": {
     "accounting": "Accounting",
     "accountingSettings": "Accounting Settings",

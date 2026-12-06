@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { Receipt, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -40,6 +42,10 @@ const exportColumns: ExportColumn[] = [
 
 export default function TaxReportPage() {
   const { currency } = useCurrency()
+  // The branch the reports are read of (station 1.8): the choice of the
+  // header, remembered for the user.
+  const company = useCompanyOptional()
+  const { branchId } = useSelectedBranch(company?.tenantId)
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<TaxReportData | null>(null)
@@ -50,6 +56,7 @@ export default function TaxReportPage() {
     setLoading(true)
     try {
       const params = new URLSearchParams({ fromDate, toDate })
+      if (branchId) params.set('branchId', branchId)
       const res = await fetch(`/api/reports/tax-report?${params}`)
       if (res.ok) setData(await res.json())
       else toast.error('Failed to generate report')
