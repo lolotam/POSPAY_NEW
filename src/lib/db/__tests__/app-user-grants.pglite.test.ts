@@ -145,6 +145,47 @@ describe('app_user write grants (WSR-005)', () => {
     }
   })
 
+  it('gives app_user no write privilege on the gateway transactions nor on the PayHere history', async () => {
+    expect(await appUserWrites('gateway_transactions')).toEqual([])
+    expect(await appUserWrites('payhere_transactions')).toEqual([])
+  })
+
+  it('lets a tenant session read only the gateway transactions of its own tenant', async () => {
+    const accountId = '11111111-1111-4111-8111-111111111111'
+    const tenantId = '22222222-2222-4222-8222-222222222222'
+
+    await pglite.query(
+      "insert into accounts (id, email, password_hash, full_name, phone) values ($1, 'grants@example.com', 'hash', 'Grants Owner', '+96550000003')",
+      [accountId],
+    )
+    await pglite.query(
+      "insert into tenants (id, name, slug, email, primary_owner_id, status) values ($1, 'Grants Tenant', 'grants-tenant', 'tenant@example.com', $2, 'active')",
+      [tenantId, accountId],
+    )
+    await pglite.query(
+      "insert into gateway_transactions (provider, owner_scope, tenant_id, connection_id, account_id, order_ref, amount, currency) values ('myfatoorah', 'platform', null, 'platform:myfatoorah', $1, 'PP-PLATFORM', '50.000', 'KWD'), ('myfatoorah', 'tenant', $2, 'tenant:acme:myfatoorah', $1, 'PP-TENANT', '50.000', 'KWD')",
+      [accountId, tenantId],
+    )
+
+    // The session of a tenant: it reads as the tenant role, with the tenant set.
+    await pglite.query("select set_config('app.tenant_id', $1, false)", [tenantId])
+    await pglite.query('set role app_user')
+    try {
+      const visible = await pglite.query('select order_ref from gateway_transactions order by order_ref')
+      expect(visible.rows.map((row) => (row as { order_ref: string }).order_ref)).toEqual([
+        'PP-TENANT',
+      ])
+
+      await expect(
+        pglite.query(
+          "insert into gateway_transactions (provider, owner_scope, tenant_id, connection_id, account_id, order_ref, amount, currency) values ('myfatoorah', 'tenant', $1, 'tenant:acme:myfatoorah', $2, 'PP-FORGED', '1.000', 'KWD')",
+          [tenantId, accountId],
+        ),
+      ).rejects.toThrow(/permission denied/i)
+    } finally {
+      await pglite.query('reset role')
+    }
+  })
   it('defines pospay_tenant as a plain member of app_user that cannot log in until deploy sets a password', async () => {
     const res = await pglite.query<{
       rolsuper: boolean; rolbypassrls: boolean; rolcanlogin: boolean; rolcreaterole: boolean; member: boolean

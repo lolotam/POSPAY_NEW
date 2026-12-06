@@ -594,14 +594,13 @@ export async function DELETE(request: NextRequest) {
       // Bypass ALL FK constraint triggers (superuser only, transaction-scoped)
       await adminClient.query("SET LOCAL session_replication_role = 'replica'")
 
-      // AC4: serialise concurrent deletes of the same company. The loser blocks here until the
-      // winner commits, then finds no tenant row and gets a 404 instead of minting a second credit.
-      const lockedTenant = await adminClient.query('SELECT id FROM tenants WHERE id = $1 FOR UPDATE', [tenantId])
-      if (lockedTenant.rowCount === 0) {
-        await adminClient.query('ROLLBACK')
-        return NextResponse.json({ error: 'Company not found', code: 'COMPANY_NOT_FOUND' }, { status: 404 })
-      }
-
+      // The lock order of the billing paths is
+      //   accounts -> subscriptions -> tenants -> pending_companies ->
+      //   gateway_transactions -> payment_deposits
+      // The subscription comes before the tenant, so the detach of the money
+      // records below (the card payments and the deposits) cannot cross the
+      // confirmation of a payment or the approval of a deposit.
+      //
       // AC4: read the subscription and write the credit in the same transaction as the deletes,
       // so a failed delete rolls the credit back and the credit is computed from the locked row.
       const subRes = await adminClient.query(
@@ -614,6 +613,14 @@ export async function DELETE(request: NextRequest) {
          WHERE s.tenant_id = $1 FOR UPDATE OF s`,
         [tenantId]
       )
+
+      // AC4: serialise concurrent deletes of the same company. The loser blocks here until the
+      // winner commits, then finds no tenant row and gets a 404 instead of minting a second credit.
+      const lockedTenant = await adminClient.query('SELECT id FROM tenants WHERE id = $1 FOR UPDATE', [tenantId])
+      if (lockedTenant.rowCount === 0) {
+        await adminClient.query('ROLLBACK')
+        return NextResponse.json({ error: 'Company not found', code: 'COMPANY_NOT_FOUND' }, { status: 404 })
+      }
       const subscriptionRow = subRes.rows[0] as {
         id: string
         status: string

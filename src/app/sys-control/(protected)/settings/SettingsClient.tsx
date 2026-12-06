@@ -37,6 +37,13 @@ interface BillingConfig {
   storageCriticalPercent: number
 }
 
+/** The status of a payment gateway. It never carries a secret. */
+interface GatewayProviderStatus {
+  provider: string
+  configured: boolean
+  mode: 'test' | 'live' | null
+}
+
 interface VolumeTier {
   min: number
   max: number | null
@@ -159,9 +166,8 @@ export default function SettingsPage() {
     storageCriticalPercent: 95,
   })
 
-  // PayHere config status
-  const [payhereConfigured, setPayhereConfigured] = useState(false)
-  const [payhereSandbox, setPayhereSandbox] = useState(false)
+  // Payment gateway status (read-only: the keys come from the environment)
+  const [gatewayProviders, setGatewayProviders] = useState<GatewayProviderStatus[]>([])
 
   // Volume discounts
   const [volumeTiers, setVolumeTiers] = useState<VolumeTier[]>([
@@ -225,14 +231,11 @@ export default function SettingsPage() {
         if (data.value) setBillingConfig(data.value)
       }
 
-      // Fetch PayHere status
-      const phRes = await fetch('/api/sys-control/settings?key=payhere_status')
-      if (phRes.ok) {
-        const data = await phRes.json()
-        if (data.value) {
-          setPayhereConfigured(data.value.configured)
-          setPayhereSandbox(data.value.sandbox)
-        }
+      // Fetch the payment gateway status
+      const gwRes = await fetch('/api/sys-control/settings?key=payment_gateways_status')
+      if (gwRes.ok) {
+        const data = await gwRes.json()
+        if (data.value?.providers) setGatewayProviders(data.value.providers)
       }
 
       // Fetch volume discounts
@@ -568,56 +571,57 @@ export default function SettingsPage() {
         </CardBody>
       </Card>
 
-      {/* PayHere Configuration Status */}
+      {/* Payment Gateways */}
       <Card className="p-0">
         <CardHeader className="m-0 border-b border-pp-border px-[16px] py-[12px]">
           <div className="min-w-0">
             <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Zap aria-hidden="true" className="size-5" />
-              PayHere Payment Gateway
+              Payment Gateways
             </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
-              Status of PayHere payment integration
+              Status of the card payment providers. The keys come from the environment; nothing
+              is stored here.
             </p>
           </div>
         </CardHeader>
         <CardBody className="p-[16px]">
-          <div className="flex items-center gap-[12px]">
-            <div
-              aria-hidden="true"
-              className={cn(
-                'size-3 rounded-full',
-                payhereConfigured ? 'bg-pp-success' : 'bg-pp-danger',
-              )}
-            />
-            <span className="font-medium text-pp-fg">
-              {payhereConfigured ? 'PayHere is configured and active' : 'PayHere is not configured'}
-            </span>
-          </div>
-          {!payhereConfigured && (
+          {gatewayProviders.length === 0 ? (
+            <p className="text-pp-sm text-pp-fg-muted">No payment gateway is configured.</p>
+          ) : (
+            <div className="space-y-[12px]">
+              {gatewayProviders.map((provider) => (
+                <div key={provider.provider} className="flex flex-wrap items-center gap-[12px]">
+                  <div
+                    aria-hidden="true"
+                    className={cn(
+                      'size-3 rounded-full',
+                      provider.configured ? 'bg-pp-success' : 'bg-pp-danger',
+                    )}
+                  />
+                  <span className="font-medium text-pp-fg">
+                    {provider.provider === 'myfatoorah' ? 'MyFatoorah' : provider.provider}{' '}
+                    {provider.configured ? 'is configured and active' : 'is not configured'}
+                  </span>
+                  {provider.configured && provider.mode && (
+                    <span className="text-pp-sm text-pp-fg-muted">
+                      Mode: {provider.mode === 'test' ? 'Test (sandbox)' : 'Live (production)'}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {gatewayProviders.some((provider) => !provider.configured) && (
             <p className="mt-[12px] text-pp-sm text-pp-fg-muted">
-              Set the following environment variables to enable PayHere payments:
+              Set the following environment variables to enable card payments:
               <code className="mt-[8px] block rounded-pp-md bg-pp-surface-2 p-[12px] font-mono text-pp-xs">
-                PAYHERE_MERCHANT_ID=&quot;...&quot;<br />
-                PAYHERE_MERCHANT_SECRET=&quot;...&quot;<br />
-                PAYHERE_SANDBOX=&quot;true&quot; (for testing)<br />
+                MYFATOORAH_API_KEY=&quot;...&quot;<br />
+                MYFATOORAH_WEBHOOK_SECRET=&quot;...&quot;<br />
+                MYFATOORAH_MODE=&quot;test&quot; (or &quot;live&quot;)<br />
                 NEXT_PUBLIC_APP_URL=&quot;https://your-app.com&quot;
               </code>
             </p>
-          )}
-          {payhereConfigured && (
-            <div className="mt-[12px] grid grid-cols-2 gap-[16px] text-pp-sm">
-              <div className="min-w-0">
-                <p className="text-pp-fg-muted">Mode</p>
-                <p className="font-medium text-pp-fg">
-                  {payhereSandbox ? 'Sandbox (Testing)' : 'Live (Production)'}
-                </p>
-              </div>
-              <div className="min-w-0">
-                <p className="text-pp-fg-muted">Merchant ID</p>
-                <p className="font-mono font-medium text-pp-fg">***configured***</p>
-              </div>
-            </div>
           )}
         </CardBody>
       </Card>

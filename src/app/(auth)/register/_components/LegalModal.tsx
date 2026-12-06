@@ -109,7 +109,7 @@ function TermsContent() {
       <section>
         <h3 className="text-base font-semibold text-white mt-6 mb-2">5. Payment & Billing</h3>
         <ul className="list-disc pl-5 space-y-1.5">
-          <li>Payments are processed securely through PayHere (payhere.lk), supporting major credit and debit cards</li>
+          <li>Payments are processed securely through our licensed payment provider (MyFatoorah), supporting KNET and major credit and debit cards</li>
           <li>Bank transfer payments are accepted with receipt verification and admin approval</li>
           <li>Annual subscriptions are billed upfront for the full year</li>
           <li>Each company is paid for separately, per year</li>
@@ -287,7 +287,7 @@ function PrivacyContent() {
         <p className="mb-2">We share minimum necessary data with:</p>
         <ul className="list-disc pl-5 space-y-1.5">
           <li><span className="text-zinc-300">AI Providers</span> — business metrics for generating responses only</li>
-          <li><span className="text-zinc-300">PayHere</span> — billing name, email, subscription amount</li>
+          <li><span className="text-zinc-300">MyFatoorah</span> — billing name, email, subscription amount</li>
           <li><span className="text-zinc-300">Email Service</span> — email addresses and notification content</li>
           <li><span className="text-zinc-300">Cloud Storage</span> — uploaded files</li>
           <li><span className="text-zinc-300">GeoIP Service</span> — IP address for currency display only</li>

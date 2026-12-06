@@ -1,9 +1,12 @@
 /**
- * Wallet reservations for card checkouts that apply wallet credit.
+ * Wallet reservations of the legacy card checkouts.
  *
- * /api/payhere/checkout stores the wallet portion on a pending payhere_transactions row, and the
- * notify webhook debits it only after the card payment succeeds. Until then those funds are
- * "reserved": other checkouts and wallet-paid upgrades must not count them as spendable.
+ * The card checkout that applied wallet credit stored the wallet portion on a pending
+ * payhere_transactions row, and the webhook debited it only after the card payment succeeded.
+ * Until then those funds were "reserved": other checkouts and wallet-paid upgrades must not
+ * count them as spendable. The card gateway of today pays the full amount by card and applies
+ * no wallet credit, so no new reservation is written; the rows of the legacy table are still
+ * read, because a checkout that was started before the migration may still be holding funds.
  */
 
 import type * as dbModule from '@/lib/db'

@@ -225,6 +225,7 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
       SET LOCAL session_replication_role = 'replica';
       DELETE FROM admin_audit_logs;
       DELETE FROM credit_transactions;
+      DELETE FROM gateway_transactions;
       DELETE FROM payment_deposits;
       DELETE FROM subscriptions;
       DELETE FROM tenants;
@@ -504,6 +505,63 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
     expect(((await res!.json()) as { code?: string }).code).toBe('DEPOSIT_DETACHED')
     const deposit = await testDb.query.paymentDeposits.findFirst({ where: eq(schema.paymentDeposits.id, DEPOSIT_ID) })
     expect(deposit?.status).toBe('pending')
+  })
+
+  test('PUT approve refuses a deposit that crosses a card payment of the same plan', async () => {
+    const initialEnd = new Date(Date.now() + 10 * 86_400_000)
+    await seedTenantAndSubscription(initialEnd)
+
+    // The customer paid the same plan by card in the same window.
+    await testDb.insert(schema.gatewayTransactions).values({
+      provider: 'myfatoorah',
+      ownerScope: 'platform',
+      connectionId: 'platform:myfatoorah',
+      accountId: ACCOUNT_ID,
+      subscriptionId: SUBSCRIPTION_ID,
+      orderRef: 'PP-CARD-PAYMENT',
+      providerRef: '300034',
+      amount: '50.000',
+      currency: PLATFORM_BILLING_CURRENCY,
+      periodMonths: 12,
+      status: 'success',
+    })
+
+    await testDb.insert(schema.paymentDeposits).values({
+      id: DEPOSIT_ID,
+      accountId: ACCOUNT_ID,
+      subscriptionId: SUBSCRIPTION_ID,
+      amount: '50.000',
+      currency: PLATFORM_BILLING_CURRENCY,
+      depositDate: '2026-12-01',
+      periodMonths: 12,
+      isWalletDeposit: false,
+      status: 'pending',
+    })
+
+    const before = await testDb.query.subscriptions.findFirst({
+      where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+    })
+
+    const res = await reviewDeposit(
+      buildAdminPutRequest(DEPOSIT_ID, { status: 'approved' }),
+      { params: Promise.resolve({ id: DEPOSIT_ID }) }
+    )
+
+    expect(res!.status).toBe(409)
+    const body = (await res!.json()) as { code?: string; orderRef?: string }
+    expect(body.code).toBe('GATEWAY_PAYMENT_EXISTS')
+    expect(body.orderRef).toBe('PP-CARD-PAYMENT')
+
+    // The deposit stays pending and the plan is not granted twice.
+    const deposit = await testDb.query.paymentDeposits.findFirst({
+      where: eq(schema.paymentDeposits.id, DEPOSIT_ID),
+    })
+    expect(deposit?.status).toBe('pending')
+
+    const subscription = await testDb.query.subscriptions.findFirst({
+      where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+    })
+    expect(subscription?.currentPeriodEnd?.getTime()).toBe(before?.currentPeriodEnd?.getTime())
   })
 
   test('POST refuses a wallet deposit that is also for a subscription and inserts no row', async () => {

@@ -111,22 +111,13 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
-// Follow payhere-checkout.pglite.test.ts: enable PayHere for KWD during tests
-jest.mock('@/lib/payhere', () => {
-  const actual = jest.requireActual('@/lib/payhere')
-  return {
-    ...actual,
-    isPayhereConfigured: () => true,
-    canPayhereCharge: () => true,
-  }
-})
-
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { validateAdminSession } from '@/lib/admin/session'
-import { PAYHERE_CONFIG } from '@/lib/payhere/config'
 import { getCurrentPlan, updatePlan } from '@/lib/billing/plan'
 import { POST as submitDeposit } from '@/app/api/account/payments/route'
-import { POST as payhereCheckoutPost } from '@/app/api/payhere/checkout/route'
+import { POST as billingCheckoutPost } from '@/app/api/billing/checkout/route'
+import { resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
+import type { GatewayFetch, GatewayHttpResponse } from '@/lib/payments/gateways/types'
 import { PUT as reviewDeposit } from '@/app/api/sys-control/payments/[id]/route'
 import { GET as listSysPayments } from '@/app/api/sys-control/payments/route'
 import { GET as getBilling } from '@/app/api/account/billing/route'
@@ -155,10 +146,21 @@ function buildJsonRequest(url: string, method: string, body: Record<string, unkn
 }
 
 describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
-  const originalMerchantId = PAYHERE_CONFIG.merchantId
-  const originalMerchantSecret = PAYHERE_CONFIG.merchantSecret
+  // The card gateway is set up for the tests, and the provider is a stub: no
+  // test ever reaches the network.
+  const gatewayFetch: GatewayFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ Data: { InvoiceId: 'inv-d6', InvoiceURL: 'https://pay.example/inv-d6' } }),
+    text: async () => '',
+  }) satisfies GatewayHttpResponse
 
   beforeAll(async () => {
+    process.env.MYFATOORAH_API_KEY = 'test_fake_key'
+    process.env.MYFATOORAH_WEBHOOK_SECRET = 'test_fake_secret'
+    process.env.MYFATOORAH_MODE = 'test'
+    setGatewayFetchImpl(gatewayFetch)
+
     pglite = new PGlite()
 
     const drizzleClient = {
@@ -239,8 +241,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
   }, 240_000)
 
   afterAll(async () => {
-    PAYHERE_CONFIG.merchantId = originalMerchantId
-    PAYHERE_CONFIG.merchantSecret = originalMerchantSecret
+    resetGatewayFetchImpl()
     if (pglite) {
       await pglite.close()
     }
@@ -248,8 +249,6 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks()
-    PAYHERE_CONFIG.merchantId = 'TEST_MERCHANT'
-    PAYHERE_CONFIG.merchantSecret = 'test-secret-not-real'
     mockAuth.mockResolvedValue({ user: { accountId: ACCOUNT_ID } })
     mockValidateAdminSession.mockResolvedValue({
       superAdminId: SUPER_ADMIN_ID,
@@ -258,6 +257,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     })
 
     await testDb.delete(schema.accountNotifications)
+    await testDb.delete(schema.gatewayTransactions)
     await testDb.delete(schema.payhereTransactions)
     // A wallet top-up approval writes a ledger row that points at the deposit
     await testDb.delete(schema.creditTransactions)
@@ -294,7 +294,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
   })
 
-  it('PayHere checkout for a pending company stores exact 3-decimal plan price and yearly cycle, reflecting price updates to 60.375', async () => {
+  it('card checkout for a pending company stores exact 3-decimal plan price and a yearly period, reflecting price updates to 60.375', async () => {
     await testDb.insert(schema.pendingCompanies).values({
       id: PENDING_COMPANY_ID,
       accountId: ACCOUNT_ID,
@@ -309,75 +309,75 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       expiresAt: new Date(Date.now() + 7 * 86_400_000),
     })
 
-    const res1 = await payhereCheckoutPost(
-      buildJsonRequest('http://localhost/api/payhere/checkout', 'POST', {
+    const res1 = await billingCheckoutPost(
+      buildJsonRequest('http://localhost/api/billing/checkout', 'POST', {
         pendingCompanyId: PENDING_COMPANY_ID,
-        billingCycle: 'monthly',
       })
     )
     expect(res1.status).toBe(200)
 
     const rowsAfterFirst = await testDb
       .select()
-      .from(schema.payhereTransactions)
-      .where(eq(schema.payhereTransactions.pendingCompanyId, PENDING_COMPANY_ID))
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.pendingCompanyId, PENDING_COMPANY_ID))
     expect(rowsAfterFirst).toHaveLength(1)
     expect(rowsAfterFirst[0].amount).toBe('50.125')
-    expect(rowsAfterFirst[0].billingCycle).toBe('yearly')
+    expect(rowsAfterFirst[0].periodMonths).toBe(12)
+    expect(rowsAfterFirst[0].currency).toBe(PLATFORM_BILLING_CURRENCY)
 
+    // The pending checkout of the first order holds the payment, so it is
+    // cleared before the second one is started.
+    await testDb.delete(schema.gatewayTransactions)
     await updatePlan({ priceYearly: '60.375', changedBy: SUPER_ADMIN_ID, expectedVersion: 1 })
 
-    const res2 = await payhereCheckoutPost(
-      buildJsonRequest('http://localhost/api/payhere/checkout', 'POST', {
+    const res2 = await billingCheckoutPost(
+      buildJsonRequest('http://localhost/api/billing/checkout', 'POST', {
         pendingCompanyId: PENDING_COMPANY_ID,
-        billingCycle: 'monthly',
       })
     )
     expect(res2.status).toBe(200)
 
     const rowsAfterSecond = await testDb
       .select()
-      .from(schema.payhereTransactions)
-      .where(eq(schema.payhereTransactions.pendingCompanyId, PENDING_COMPANY_ID))
-    expect(rowsAfterSecond).toHaveLength(2)
-    expect(rowsAfterSecond[1].amount).toBe('60.375')
-    expect(rowsAfterSecond[1].billingCycle).toBe('yearly')
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.pendingCompanyId, PENDING_COMPANY_ID))
+    expect(rowsAfterSecond).toHaveLength(1)
+    expect(rowsAfterSecond[0].amount).toBe('60.375')
+    expect(rowsAfterSecond[0].periodMonths).toBe(12)
   })
 
-  it('PayHere checkout for a renewal stores exact 3-decimal plan price and yearly cycle, reflecting price updates to 60.375', async () => {
-    const res1 = await payhereCheckoutPost(
-      buildJsonRequest('http://localhost/api/payhere/checkout', 'POST', {
+  it('card checkout for a renewal stores exact 3-decimal plan price and a yearly period, reflecting price updates to 60.375', async () => {
+    const res1 = await billingCheckoutPost(
+      buildJsonRequest('http://localhost/api/billing/checkout', 'POST', {
         subscriptionId: SUBSCRIPTION_ID,
-        billingCycle: 'monthly',
       })
     )
     expect(res1.status).toBe(200)
 
     const [tx1] = await testDb
       .select()
-      .from(schema.payhereTransactions)
-      .where(eq(schema.payhereTransactions.subscriptionId, SUBSCRIPTION_ID))
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.subscriptionId, SUBSCRIPTION_ID))
     expect(tx1.amount).toBe('50.125')
-    expect(tx1.billingCycle).toBe('yearly')
+    expect(tx1.periodMonths).toBe(12)
 
-    // Clear the pending reservation so a second renewal checkout can be created
-    await testDb.delete(schema.payhereTransactions)
+    // Clear the pending checkout so a second renewal checkout can be created
+    await testDb.delete(schema.gatewayTransactions)
     await updatePlan({ priceYearly: '60.375', changedBy: SUPER_ADMIN_ID, expectedVersion: 1 })
 
-    const res2 = await payhereCheckoutPost(
-      buildJsonRequest('http://localhost/api/payhere/checkout', 'POST', {
+    const res2 = await billingCheckoutPost(
+      buildJsonRequest('http://localhost/api/billing/checkout', 'POST', {
         subscriptionId: SUBSCRIPTION_ID,
-        billingCycle: 'monthly',
       })
     )
     expect(res2.status).toBe(200)
 
     const [tx2] = await testDb
       .select()
-      .from(schema.payhereTransactions)
-      .where(eq(schema.payhereTransactions.subscriptionId, SUBSCRIPTION_ID))
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.subscriptionId, SUBSCRIPTION_ID))
     expect(tx2.amount).toBe('60.375')
-    expect(tx2.billingCycle).toBe('yearly')
+    expect(tx2.periodMonths).toBe(12)
   })
 
   it('approving a renewal deposit sets billing_cycle=yearly, plan_id=standard, and subscribed_price_yearly=deposit amount', async () => {

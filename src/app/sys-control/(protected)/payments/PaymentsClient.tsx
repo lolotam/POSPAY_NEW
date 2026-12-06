@@ -82,7 +82,7 @@ type Tab = 'bank_deposits' | 'payhere'
 
 const PAYMENT_TABS: PageTabItem[] = [
   { value: 'bank_deposits', label: 'Bank Deposits', icon: Building2 },
-  { value: 'payhere', label: 'PayHere Transactions', icon: Zap },
+  { value: 'payhere', label: 'PayHere (legacy)', icon: Zap },
 ]
 
 const PAYHERE_FILTER_TABS: PageTabItem[] = [
