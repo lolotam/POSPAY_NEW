@@ -149,13 +149,6 @@ const MAX_ZIP_ENTRIES = 4096
 /** How many bytes of the central directory of a ZIP are read. */
 const MAX_ZIP_DIRECTORY_BYTES = 1024 * 1024
 
-/**
- * How many end-of-central-directory candidates of a ZIP are walked.
- * A real archive has one; the cap keeps a file that is full of fake records from turning
- * the scan into a lot of work.
- */
-const MAX_ZIP_EOCD_CANDIDATES = 32
-
 /** How many directory sectors of an OLE2 container are read. */
 const MAX_OLE_DIRECTORY_SECTORS = 1024
 
@@ -257,9 +250,11 @@ function isZipEocdCandidate(buffer: Uint8Array, view: DataView, eocd: number): b
 
 /**
  * The entry names of the central directory of one end-of-central-directory candidate.
- * The candidate counts only when its central directory fits before it, its comment reaches
- * exactly the end of the buffer, and the directory itself parses: every entry header has
- * to be inside the directory and carry the central directory signature.
+ * The candidate counts only when it declares at least one entry, its central directory
+ * fits before it, its comment reaches exactly the end of the buffer, and the directory
+ * itself parses: the walk reads exactly the declared number of entries, every entry header
+ * has to be inside the directory and carry the central directory signature, and the walk
+ * has to consume the declared directory size exactly.
  * Returns null when the candidate does not hold a readable directory.
  */
 function readZipCentralDirectory(
@@ -273,6 +268,9 @@ function readZipCentralDirectory(
   const cdSize = view.getUint32(eocd + 12, true)
   const cdOffset = view.getUint32(eocd + 16, true)
   const cdEnd = cdOffset + cdSize
+  // A real archive holds entries: a record that declares none is not the record of the
+  // archive, so it is skipped like every other record that does not parse.
+  if (entryCount === 0) return null
   const decoder = new TextDecoder('utf-8')
   const names: string[] = []
   let cursor = cdOffset
@@ -289,6 +287,9 @@ function readZipCentralDirectory(
     names.push(decoder.decode(buffer.subarray(nameStart, nameStart + nameLength)))
     cursor = nextCursor
   }
+  // The walk has to consume the declared directory size exactly: a record that leaves bytes
+  // over, or that stops short of it, does not describe the archive.
+  if (cursor !== cdEnd) return null
   return names
 }
 
@@ -301,11 +302,10 @@ function readZipCentralDirectory(
 function zipEntryNames(buffer: Uint8Array): string[] | null {
   if (buffer.length < 22) return null
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
-  let attempts = 0
+  // Every candidate in the window is tried: the window itself (the last 22 + 0xFFFF bytes)
+  // is what bounds the scan, so no cap on the number of candidates is needed.
   for (const eocd of zipEocdCandidates(buffer)) {
     if (!isZipEocdCandidate(buffer, view, eocd)) continue
-    if (attempts >= MAX_ZIP_EOCD_CANDIDATES) break
-    attempts += 1
     const names = readZipCentralDirectory(buffer, view, eocd)
     if (names) return names
   }

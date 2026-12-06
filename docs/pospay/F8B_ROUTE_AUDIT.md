@@ -538,22 +538,28 @@ findings are SC1-SC8.
   file name stays a label (owner decision 2026-12-02); only the routes that dispatch on the
   extension (the import routes) require the extension to match the bytes, and there a file
   without an extension is refused as well.
-  The detection itself: text has no signature, so it is accepted when the bytes carry no NUL
-  and no known binary signature, and markup is refused (a head that starts with a tag, or that
-  carries `<script`, `<svg`, `<html` or `<?xml`); a cell that starts with a smaller-than sign
-  followed by a space or a digit stays text. The text check inspects the first 64 KiB of the
-  upload only, so that is the window the rule covers: a scriptable document whose markup lies
-  in that head is refused, while one that only carries markup after the head passes the check
-  and is stored as plain text (a known residual, listed below). A CSV is `text/csv` when the
-  extension is `csv` or the declared type normalises to `text/csv`, otherwise `text/plain`.
-  A ZIP scans backwards for the end-of-central-directory candidates and tries them in turn (at
-  most 32 of them are walked): a candidate counts only when its central directory fits before
-  it (`cdOffset + cdSize <= eocd`), its comment reaches the buffer end, and that directory
-  really parses (every entry header inside `[cdOffset, cdOffset + cdSize)` carries the
-  central directory signature and fits in the directory), so a plausible record inside the ZIP
-  comment cannot hide the real one; the ZIP is only an OOXML document when that directory
-  carries `[Content_Types].xml` plus `word/document.xml`, `xl/workbook.xml` or
-  `ppt/presentation.xml`, null when unreadable, and otherwise a plain ZIP. An OLE2 container
+  The detection itself: text has no signature, so the text rules cover what the text is
+  not: the text path is only reached when the bytes carry no NUL and no known binary
+  signature. The text check inspects the first 64 KiB of the upload only, and that is the
+  window the rule covers: within it the upload is refused when the text starts with a markup
+  tag (a `<` followed by a letter, `!`, `?` or `/`, after the leading whitespace) or when it
+  carries `<script`, `<svg`, `<html` or `<?xml` anywhere in it. Every other text is stored as
+  `text/plain`, or as `text/csv` when the extension is `csv` or the declared type normalises
+  to `text/csv`. A cell that starts with a smaller-than sign followed by a space or a digit is
+  ordinary text and stays allowed. A scriptable document whose markup starts after that
+  window passes the check and is stored as plain text (a known residual, listed below).
+  A ZIP scans backwards for the end-of-central-directory candidates and tries them in turn;
+  the scan is bounded to the last 22 + 0xFFFF bytes of the file and every candidate in that
+  window is walked. A candidate counts only when it declares at least one entry, its central
+  directory fits before it (`cdOffset + cdSize <= eocd`), its comment reaches the buffer end,
+  and that directory really parses: the walk reads exactly the declared number of entries,
+  every entry header inside `[cdOffset, cdOffset + cdSize)` carries the central directory
+  signature and fits in the directory, and the walk consumes exactly the declared central
+  directory size. A plausible record inside the ZIP comment (including one that declares no
+  entries at all) therefore cannot hide the real one; the ZIP is only an OOXML document when
+  that directory carries `[Content_Types].xml` plus `word/document.xml`, `xl/workbook.xml` or
+  `ppt/presentation.xml`, null when unreadable (an archive that declares no entries at all is
+  not identified either), and otherwise a plain ZIP. An OLE2 container
   reads its directory sector chain (requiring `ENDOFCHAIN`, rejecting `FREESECT`) and walks
   the red-black tree of the root storage (entry 0) only: the entries it reaches are the direct
   children of the root storage, and the children of a nested storage are not walked. A

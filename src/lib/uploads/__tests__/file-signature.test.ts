@@ -208,6 +208,60 @@ describe('detectFileType', () => {
     expect(detectFileType(zip)?.extension).toBe('xlsx')
   })
 
+  it('reads a valid OOXML ZIP whose comment carries a fake EOCD that declares no entries', () => {
+    // The fake record declares zero entries and a zero central directory, so a walk that
+    // only counts the entries it reads would take it for the record of the archive: it
+    // must not hide the real record of the XLSX.
+    const fakeEocdWithoutEntries = [
+      0x50, 0x4b, 0x05, 0x06, // end of central directory signature
+      0x00, 0x00, // disk number
+      0x00, 0x00, // disk with the central directory
+      0x00, 0x00, // entries on this disk: zero
+      0x00, 0x00, // total entries: zero
+      0x00, 0x00, 0x00, 0x00, // central directory size: zero
+      0x00, 0x00, 0x00, 0x00, // central directory offset: zero
+      0x00, 0x00, // comment length: zero, so the record reaches the end of the buffer
+    ]
+    const zip = ooxmlZip('xl/workbook.xml', fakeEocdWithoutEntries)
+    const detected = detectFileType(zip)
+    expect(detected?.mime).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    expect(detected?.extension).toBe('xlsx')
+  })
+
+  it('reads a valid OOXML ZIP whose comment carries more fake EOCD records than a cap allows', () => {
+    // 40 fake records, each of them inside the bounds but none of them describing a real
+    // central directory: the scan has to walk past all of them to reach the real record.
+    const FAKE_COUNT = 40
+    const fakeRecords: number[] = []
+    for (let index = 0; index < FAKE_COUNT; index++) {
+      fakeRecords.push(
+        0x50, 0x4b, 0x05, 0x06, // end of central directory signature
+        0x00, 0x00, // disk number
+        0x00, 0x00, // disk with the central directory
+        0x01, 0x00, // entries on this disk
+        0x01, 0x00, // total entries
+        0x14, 0x00, 0x00, 0x00, // central directory size: 20 bytes
+        0x00, 0x00, 0x00, 0x00, // central directory offset: zero
+        0x00, 0x00 // comment length: patched below
+      )
+    }
+    const zip = ooxmlZip('xl/workbook.xml', fakeRecords)
+    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength)
+    const commentStart = zip.length - fakeRecords.length - 22
+    for (let index = 0; index < FAKE_COUNT; index++) {
+      const fakeOffset = commentStart + index * 22
+      // The comment of a fake record has to reach the end of the buffer.
+      view.setUint16(fakeOffset + 20, zip.length - fakeOffset - 22, true)
+    }
+    const detected = detectFileType(zip)
+    expect(detected?.mime).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    expect(detected?.extension).toBe('xlsx')
+  })
+
   it('reads a ZIP that carries a folder-like name as a plain ZIP', () => {
     const zip = zipWithEntries(['word/notes.txt'])
     expect(detectFileType(zip)?.mime).toBe('application/zip')
