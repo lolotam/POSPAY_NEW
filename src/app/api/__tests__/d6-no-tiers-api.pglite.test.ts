@@ -116,20 +116,21 @@ jest.mock('@/lib/auth/rate-limit', () => ({
   recordRateLimitAttempt: jest.fn(async () => undefined),
 }))
 
-// The card gateway is configured for the tests, so the checkout path is reachable.
-jest.mock('@/lib/payhere', () => {
-  const actual = jest.requireActual('@/lib/payhere')
-  return {
-    ...actual,
-    isPayhereConfigured: () => true,
-    canPayhereCharge: () => true,
-  }
-})
-
 import { POST as createCompany } from '@/app/api/account/companies/route'
 import { GET as getPricing } from '@/app/api/pricing/route'
 import { POST as validateCoupon } from '@/app/api/public/coupons/validate/route'
-import { POST as payhereCheckout } from '@/app/api/payhere/checkout/route'
+import { POST as billingCheckout } from '@/app/api/billing/checkout/route'
+import { resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
+import type { GatewayFetch, GatewayHttpResponse } from '@/lib/payments/gateways/types'
+
+// The card gateway is configured for the tests, and the provider is a stub: no
+// test ever reaches the network.
+const gatewayFetch: GatewayFetch = async () => ({
+  ok: true,
+  status: 200,
+  json: async () => ({ Data: { InvoiceId: 'inv-notiers', InvoiceURL: 'https://pay.example/inv-notiers' } }),
+  text: async () => '',
+}) satisfies GatewayHttpResponse
 
 const OLD_TIER_ID = '33333333-3333-4333-8333-333333333333'
 
@@ -172,6 +173,15 @@ async function createCompanyRequest(slug: string, extra: Record<string, unknown>
 
 describe('D6: the billing surface works without tiers (PGlite)', () => {
   beforeAll(async () => {
+    process.env.MYFATOORAH_API_KEY = 'test_fake_key'
+    process.env.MYFATOORAH_WEBHOOK_SECRET = 'test_fake_secret'
+    process.env.MYFATOORAH_MODE = 'test'
+    // The account of the provider declares the currency of its invoices: the
+    // platform only offers a card payment of an account that is in the
+    // currency of the plan.
+    process.env.MYFATOORAH_BASE_CURRENCY = 'KWD'
+    setGatewayFetchImpl(gatewayFetch)
+
     pglite = new PGlite()
 
     const drizzleClient = {
@@ -196,6 +206,7 @@ describe('D6: the billing surface works without tiers (PGlite)', () => {
   }, 240_000)
 
   afterAll(async () => {
+    resetGatewayFetchImpl()
     if (pglite) await pglite.close()
   })
 
@@ -367,7 +378,7 @@ describe('D6: the billing surface works without tiers (PGlite)', () => {
     expect(JSON.stringify(body)).not.toMatch(/tier/i)
   })
 
-  it('refuses a card checkout that asks for a tier with 400 and writes no row', async () => {
+  it('ignores a tier in a card checkout: there is one yearly plan and its price comes from the server', async () => {
     const tenantId = 'dddddddd-0000-4000-8000-000000000001'
     await testDb.insert(schema.tenants).values({
       id: tenantId,
@@ -390,19 +401,22 @@ describe('D6: the billing surface works without tiers (PGlite)', () => {
       })
       .returning()
 
-    const res = await payhereCheckout(
-      buildJsonRequest('http://localhost/api/payhere/checkout', 'POST', {
+    const res = await billingCheckout(
+      buildJsonRequest('http://localhost/api/billing/checkout', 'POST', {
         subscriptionId: subscription.id,
-        billingCycle: 'yearly',
         newTierId: OLD_TIER_ID,
       })
     )
-    expect(res.status).toBe(400)
+    expect(res.status).toBe(200)
 
     const rows = await testDb
       .select()
-      .from(schema.payhereTransactions)
-      .where(eq(schema.payhereTransactions.subscriptionId, subscription.id))
-    expect(rows).toHaveLength(0)
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.subscriptionId, subscription.id))
+    expect(rows).toHaveLength(1)
+    // The one yearly plan, at the price of the server.
+    expect(rows[0].periodMonths).toBe(12)
+    expect(rows[0].amount).toBe(plan!.priceYearly)
+    expect(rows[0].currency).toBe('KWD')
   })
 })

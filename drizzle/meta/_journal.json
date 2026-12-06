@@ -988,6 +988,13 @@
       "when": 1796523858727,
       "tag": "0140_sale_idempotency_and_document_counters",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1796565708821,
+      "tag": "0141_gateway_transactions",
+      "breakpoints": true
     }
   ]
 }

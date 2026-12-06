@@ -43,6 +43,12 @@ export async function POST(request: NextRequest) {
 
     for (const trial of expiredTrials) {
       const locked = await db.transaction(async (tx) => {
+        // The lock order of the billing paths is
+        //   accounts -> subscriptions -> tenants -> pending_companies ->
+        //   gateway_transactions -> payment_deposits
+        // The subscription comes before the tenant, so the confirmation of a
+        // payment (which locks the subscription and then the tenant) cannot
+        // deadlock with this task.
         // Re-check under the row lock: a payment or an admin extension that landed after the
         // read above must not be overwritten with a lock.
         const [current] = await tx.select({ status: subscriptions.status, trialEndsAt: subscriptions.trialEndsAt })

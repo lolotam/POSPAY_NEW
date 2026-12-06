@@ -76,6 +76,27 @@ export const paymentDepositStatusEnum = pgEnum('payment_deposit_status', ['pendi
 // PayHere transaction status enum
 export const payhereTransactionStatusEnum = pgEnum('payhere_transaction_status', ['pending', 'success', 'failed', 'cancelled', 'refunded', 'charged_back'])
 
+// The payment providers the platform can talk to
+export const gatewayProviderEnum = pgEnum('gateway_provider', ['tap', 'myfatoorah', 'upayments'])
+
+// Who owns the money of a gateway transaction: the platform itself, or a tenant
+export const gatewayOwnerScopeEnum = pgEnum('gateway_owner_scope', ['platform', 'tenant'])
+
+// Gateway transaction status enum. A duplicate is a second successful payment for the
+// same period; it is recorded for the admin and never applied. A needs_review is a
+// payment that was taken but cannot be applied (the company expired or was deleted);
+// it waits for a human and is never a success without the apply.
+export const gatewayTransactionStatusEnum = pgEnum('gateway_transaction_status', [
+  'pending',
+  'success',
+  'failed',
+  'cancelled',
+  'duplicate',
+  'refunded',
+  'charged_back',
+  'needs_review',
+])
+
 // Lockout event type enum
 export const lockoutEventTypeEnum = pgEnum('lockout_event_type', [
   'trial_expiring', 'trial_expired', 'storage_warning', 'storage_critical',
@@ -3999,6 +4020,7 @@ export const accountsRelations = relations(accounts, ({ many }) => ({
   accountSessions: many(accountSessions),
   pendingCompanies: many(pendingCompanies),
   payhereTransactions: many(payhereTransactions),
+  gatewayTransactions: many(gatewayTransactions),
 }))
 
 export const accountSessionsRelations = relations(accountSessions, ({ one }) => ({
@@ -5059,6 +5081,79 @@ export const payhereTransactionsRelations = relations(payhereTransactions, ({ on
   account: one(accounts, { fields: [payhereTransactions.accountId], references: [accounts.id] }),
   subscription: one(subscriptions, { fields: [payhereTransactions.subscriptionId], references: [subscriptions.id] }),
   pendingCompany: one(pendingCompanies, { fields: [payhereTransactions.pendingCompanyId], references: [pendingCompanies.id] }),
+}))
+
+// Gateway transactions - tracks card payments made through a payment gateway.
+// The table is shared by the platform (it bills the yearly plan) and, later, by the
+// tenants (a company pays its own gateway bill). ownerScope says who owns the money
+// of a row, and the CHECK below ties it to tenantId: a platform row has no tenant,
+// a tenant row always has one.
+export const gatewayTransactions = pgTable('gateway_transactions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  provider: gatewayProviderEnum('provider').notNull(),
+  ownerScope: gatewayOwnerScopeEnum('owner_scope').notNull().default('platform'),
+  tenantId: uuid('tenant_id').references(() => tenants.id),
+  // The connection the payment was started with. The webhook of a transaction is
+  // verified with the secrets of this connection, never with another one.
+  connectionId: varchar('connection_id', { length: 100 }).notNull(),
+  // The account and the months stay NOT NULL here: a card payment of the
+  // platform always pays for an account and for a period. The sales of the
+  // tenants (PR 3c) need a row without them, and that change comes with its own
+  // migration, which makes both of them nullable.
+  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  subscriptionId: uuid('subscription_id').references(() => subscriptions.id),
+  pendingCompanyId: uuid('pending_company_id').references(() => pendingCompanies.id),
+  orderRef: varchar('order_ref', { length: 100 }).notNull().unique('gateway_transactions_order_ref_key'),
+  providerRef: varchar('provider_ref', { length: 100 }),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
+  periodMonths: integer('period_months').notNull().default(12),
+  status: gatewayTransactionStatusEnum('status').notNull().default('pending'),
+  // The last event the provider sent, kept for the admin and for the audit trail.
+  lastEvent: jsonb('last_event'),
+  // Every event the provider sent for this transaction, so a later event never hides
+  // the one that went wrong.
+  events: jsonb('events').notNull().default('[]'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  // The last time the provider was asked about this row. The owner return
+  // re-checks the provider at most once every 5 seconds, so repeated visits
+  // cannot spend the query quota of the provider.
+  lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+  // The status the row was in when the provider was asked the last time.
+  lastCheckedStatus: varchar('last_checked_status', { length: 32 }),
+  // The moment the payment became a success. The crossing window of the card
+  // and the bank deposit counts from this moment, not from the creation of the
+  // row: a checkout that was started three days ago and paid an hour ago is a
+  // payment of an hour ago.
+  succeededAt: timestamp('succeeded_at', { withTimezone: true }),
+  // Set when a verified refund or dispute webhook arrives: flags the row for
+  // manual review without changing its payment status.
+  reviewRequired: boolean('review_required').notNull().default(false),
+  reviewReason: text('review_reason'),
+  reviewFlaggedAt: timestamp('review_flagged_at', { withTimezone: true }),
+}, (table) => [
+  index('idx_gateway_transactions_account').on(table.accountId),
+  index('idx_gateway_transactions_order_ref').on(table.orderRef),
+  index('idx_gateway_transactions_status').on(table.status),
+  index('idx_gateway_transactions_subscription').on(table.subscriptionId),
+  index('idx_gateway_transactions_tenant').on(table.tenantId),
+  // A provider reference is unique per connection. Two merchants may reuse the same
+  // invoice id, so the connection is part of the key. PostgreSQL keeps NULLs distinct,
+  // so the rows that have no provider reference yet do not collide.
+  uniqueIndex('gateway_transactions_provider_ref_key').on(table.connectionId, table.providerRef),
+  check(
+    'gateway_transactions_owner_scope_tenant_check',
+    sql`(${table.ownerScope} = 'platform' AND ${table.tenantId} IS NULL) OR (${table.ownerScope} = 'tenant' AND ${table.tenantId} IS NOT NULL)`,
+  ),
+])
+
+// Gateway transactions relations
+export const gatewayTransactionsRelations = relations(gatewayTransactions, ({ one }) => ({
+  account: one(accounts, { fields: [gatewayTransactions.accountId], references: [accounts.id] }),
+  subscription: one(subscriptions, { fields: [gatewayTransactions.subscriptionId], references: [subscriptions.id] }),
+  pendingCompany: one(pendingCompanies, { fields: [gatewayTransactions.pendingCompanyId], references: [pendingCompanies.id] }),
+  tenant: one(tenants, { fields: [gatewayTransactions.tenantId], references: [tenants.id] }),
 }))
 
 // Lockout events - audit trail for lockout lifecycle

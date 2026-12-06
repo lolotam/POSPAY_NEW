@@ -16,6 +16,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { sysUpdatePaymentSchema } from '@/lib/validation/schemas/sys-control'
 import { activateCompanyFromPending, notifyPendingCompanyRejected, ActivationError } from '@/lib/billing/activate-company'
+import { findCompetingGatewayPayment } from '@/lib/billing/payment-crossing'
 import { getCurrentPlan } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -67,18 +68,47 @@ export async function PUT(
     // flip the status with a conditional update. Concurrent approvals serialize on the row lock, so the
     // second request sees a non-pending row and is rejected instead of activating twice.
     //
-    // Lock order: subscription, then deposit, then (on renewal) tenant: the subscription-first
-    // order the subscription cron and the admin subscription edit use. The subscription lock is
-    // taken before the deposit's so a company delete, which detaches deposits after locking the
-    // subscription, cannot cross the deposit lock in the other order.
+    // The lock order of the billing paths is
+    //   accounts -> subscriptions -> tenants -> pending_companies ->
+    //   gateway_transactions -> payment_deposits
+    // The rows the deposit touches are locked before the deposit itself, so the approval of a
+    // deposit and the confirmation of a card payment of the same plan cannot cross each other.
     const outcome = await db.transaction(async (tx) => {
       const [peek] = await tx
-        .select({ subscriptionId: paymentDeposits.subscriptionId })
+        .select({
+          accountId: paymentDeposits.accountId,
+          subscriptionId: paymentDeposits.subscriptionId,
+          pendingCompanyId: paymentDeposits.pendingCompanyId,
+        })
         .from(paymentDeposits)
         .where(eq(paymentDeposits.id, id))
-      if (peek?.subscriptionId) {
-        await tx.select({ id: subscriptions.id }).from(subscriptions)
+      if (!peek) {
+        return { error: NextResponse.json({ error: 'Payment not found' }, { status: 404 }) }
+      }
+
+      await tx.select({ id: accounts.id }).from(accounts)
+        .where(eq(accounts.id, peek.accountId))
+        .for('update')
+
+      let subscriptionTenantId: string | null = null
+      if (peek.subscriptionId) {
+        const [lockedSubscription] = await tx
+          .select({ id: subscriptions.id, tenantId: subscriptions.tenantId })
+          .from(subscriptions)
           .where(eq(subscriptions.id, peek.subscriptionId))
+          .for('update')
+        subscriptionTenantId = lockedSubscription?.tenantId ?? null
+      }
+
+      if (subscriptionTenantId) {
+        await tx.select({ id: tenants.id }).from(tenants)
+          .where(eq(tenants.id, subscriptionTenantId))
+          .for('update')
+      }
+
+      if (peek.pendingCompanyId) {
+        await tx.select({ id: pendingCompanies.id }).from(pendingCompanies)
+          .where(eq(pendingCompanies.id, peek.pendingCompanyId))
           .for('update')
       }
 
@@ -101,6 +131,25 @@ export async function PUT(
 
       // Handle approval — perform activation BEFORE marking payment as approved
       if (status === 'approved') {
+        // A card payment of the same plan in the same window: approving this deposit
+        // would grant a second year for one payment.
+        const crossing = await findCompetingGatewayPayment(tx, {
+          subscriptionId: payment.subscriptionId,
+          pendingCompanyId: payment.pendingCompanyId,
+        })
+        if (crossing) {
+          return {
+            error: NextResponse.json({
+              error:
+                'A card payment of the same plan was already taken in this window (order ' +
+                crossing.orderRef +
+                '); settle this deposit manually',
+              code: 'GATEWAY_PAYMENT_EXISTS',
+              orderRef: crossing.orderRef,
+            }, { status: 409 }),
+          }
+        }
+
         // Case 1: Pending company payment - create the company
         if (payment.pendingCompanyId) {
           if (isLegacyOrInvalidYearlyDeposit(payment)) {
@@ -125,9 +174,10 @@ export async function PUT(
           }
 
           try {
-            // Runs in its own transaction (cannot join this one); the deposit row lock above still
-            // serializes concurrent approvals of the same deposit.
-            await activateCompanyFromPending(pending, payment.amount)
+            // Runs in the transaction of the approval: the company is created only when the
+            // deposit is approved, and the pending company is already locked here, so the
+            // activation never waits for a row this transaction holds.
+            await activateCompanyFromPending(pending, payment.amount, 12, tx)
           } catch (err) {
             if (err instanceof ActivationError) {
               return { error: NextResponse.json({ error: err.message, code: err.code }, { status: 400 }) }

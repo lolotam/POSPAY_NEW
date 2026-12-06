@@ -19,6 +19,7 @@ import {
   CreditCard
 } from 'lucide-react'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
+import { Button } from '@ui-sdk/react/button'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toast'
 
@@ -87,6 +88,7 @@ function PaymentsContent() {
   const [showForm, setShowForm] = useState(!!pendingCompanyId)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [payingByCard, setPayingByCard] = useState(false)
   const [depositType, setDepositType] = useState<'subscription' | 'pending_company'>(
     pendingCompanyId ? 'pending_company' : 'subscription'
   )
@@ -186,6 +188,43 @@ function PaymentsContent() {
       fetchPendingCompany()
     }
   }, [pendingCompanyId, loading, fetchPendingCompany])
+
+  /**
+   * Starts a card payment for the yearly plan of a new business.
+   *
+   * The amount is never sent from here: the server prices the plan. The answer
+   * carries the page of the payment provider, and the customer pays there.
+   */
+  const handlePayByCard = async () => {
+    if (!pendingCompany) return
+
+    setPayingByCard(true)
+    setSubmitError(null)
+
+    try {
+      const res = await fetch('/api/billing/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pendingCompanyId: pendingCompany.id }),
+      })
+
+      const body = (await res.json().catch(() => ({}))) as {
+        redirectUrl?: string
+        error?: string
+      }
+
+      if (!res.ok || !body.redirectUrl) {
+        setSubmitError(body.error || 'Card payment is not available right now.')
+        return
+      }
+
+      window.location.href = body.redirectUrl
+    } catch {
+      setSubmitError('Card payment is not available right now.')
+    } finally {
+      setPayingByCard(false)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -407,6 +446,18 @@ function PaymentsContent() {
                     <p className="text-sm text-blue-600 dark:text-blue-400">
                       Submit your bank deposit to activate this business.
                     </p>
+                    <div className="mt-3">
+                      <Button
+                        onClick={handlePayByCard}
+                        pendingAnnouncement="Starting the payment"
+                        disabled={payingByCard}
+                        data-variant="primary"
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
+                      >
+                        <CreditCard className="size-4" aria-hidden="true" />
+                        {payingByCard ? 'Opening the payment page' : 'Pay by card'}
+                      </Button>
+                    </div>
                   </div>
                 )}
                 <div className="grid gap-4 grid-cols-1">
