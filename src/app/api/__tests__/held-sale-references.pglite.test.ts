@@ -389,4 +389,53 @@ describe('held-sales tenant references and expiry renewal (F6, F7, PGlite)', () 
       expect(listed[0].id).toBe(expiredHold.id)
     },
   )
+
+  it('enforces heldSaleRevision on re-hold PUT: succeeds and returns new expiresAt for current revision, 409 for stale revision (R2)', async () => {
+    const postRes = await createHeldSale(postHoldRequest(holdBody(TENANT_A, { expirationHours: 1 })))
+    expect(postRes.status).toBe(200)
+    const created = (await postRes.json()) as { id: string; expiresAt: string }
+    const initialRevision = created.expiresAt
+
+    const validPutRes = await updateHeldSale(
+      putHoldRequest(
+        created.id,
+        holdBody(TENANT_A, {
+          cartItems: [{ itemId: TENANT_A.itemId, name: 'Oil Filter', quantity: 3, unitPrice: 5, total: 15 }],
+          subtotal: 15,
+          notes: 'Updated with current revision',
+          heldSaleRevision: initialRevision,
+        }),
+      ),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(validPutRes.status).toBe(200)
+    const updated = (await validPutRes.json()) as { id: string; subtotal: string; notes: string | null; expiresAt: string }
+    expect(updated.subtotal).toBe('15.000')
+    expect(updated.notes).toBe('Updated with current revision')
+    expect(typeof updated.expiresAt).toBe('string')
+    expect(new Date(updated.expiresAt).getTime()).toBeGreaterThan(new Date(initialRevision).getTime())
+
+    const stalePutRes = await updateHeldSale(
+      putHoldRequest(
+        created.id,
+        holdBody(TENANT_A, {
+          cartItems: [{ itemId: TENANT_A.itemId, name: 'Oil Filter', quantity: 9, unitPrice: 5, total: 45 }],
+          subtotal: 45,
+          notes: 'Stale overwrite attempt',
+          heldSaleRevision: initialRevision,
+        }),
+      ),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(stalePutRes.status).toBe(409)
+    expect(await stalePutRes.json()).toEqual({ error: 'Held sale was changed by another cashier' })
+
+    const [dbHold] = await db
+      .select()
+      .from(schema.heldSales)
+      .where(eq(schema.heldSales.id, created.id))
+    expect(dbHold.subtotal).toBe('15.000')
+    expect(dbHold.notes).toBe('Updated with current revision')
+    expect(dbHold.expiresAt.toISOString()).toBe(updated.expiresAt)
+  })
 })

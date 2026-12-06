@@ -569,4 +569,56 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
       .where(and(eq(schema.warehouseStock.itemId, ITEM_ID), eq(schema.warehouseStock.warehouseId, WAREHOUSE_ID)))
     expect(stockRow.currentStock).toBe('0.000')
   })
+
+  it('returns 409 Held sale was changed by another cashier when paying with a stale heldSaleRevision after a re-hold (R2)', async () => {
+    const hold = await seedHeldSale({ quantity: 2, holdNumber: 'HOLD-001' })
+    const staleRevision = hold.expiresAt.toISOString()
+
+    // Another cashier edits and re-holds the same held sale, advancing its expiresAt revision.
+    const reHoldRes = await updateHeldSale(
+      new NextRequest(`http://localhost/api/held-sales/${hold.id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          customerId: CUSTOMER_ID,
+          warehouseId: WAREHOUSE_ID,
+          cartItems: [{ itemId: ITEM_ID, name: 'Filter', quantity: 4, unitPrice: 5, total: 20 }],
+          subtotal: 20,
+          notes: 'Newer re-hold content',
+          customerName: 'Walk-in Customer',
+          heldSaleRevision: staleRevision,
+        }),
+      }),
+      { params: Promise.resolve({ id: hold.id }) },
+    )
+    expect(reHoldRes.status).toBe(200)
+    const newerHold = (await reHoldRes.json()) as { expiresAt: string }
+    expect(newerHold.expiresAt).not.toBe(staleRevision)
+
+    // The first cashier pays the stale copy using the pre-re-hold revision.
+    const stalePayRes = await createSale(
+      saleRequest(
+        validSaleBody({
+          heldSaleId: hold.id,
+          heldSaleRevision: staleRevision,
+        }),
+        KEY_1,
+      ),
+    )
+    expect(stalePayRes.status).toBe(409)
+    expect(await stalePayRes.json()).toEqual({ error: 'Held sale was changed by another cashier' })
+
+    expect(await db.select().from(schema.sales)).toHaveLength(0)
+    expect(await db.select().from(schema.idempotencyKeys)).toHaveLength(0)
+
+    const [intactHold] = await db
+      .select()
+      .from(schema.heldSales)
+      .where(eq(schema.heldSales.id, hold.id))
+    expect(intactHold).toBeDefined()
+    expect(intactHold.subtotal).toBe('20.000')
+    expect(intactHold.notes).toBe('Newer re-hold content')
+    expect((intactHold.cartItems as Array<{ quantity: number }>)[0]?.quantity).toBe(4)
+    expect(intactHold.expiresAt.toISOString()).toBe(newerHold.expiresAt)
+  })
 })

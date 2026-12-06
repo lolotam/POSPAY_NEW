@@ -74,6 +74,37 @@ describe('POS checkout intent', () => {
     expect(beginIntent(SCOPE_USER_A, { storage, clock }).key).toBe(initialKey)
   })
 
+  it('stores checkoutId on persisted and recovered attempts and mints a fresh checkoutId per checkout (R1)', () => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+
+    const firstIntent = beginIntent(SCOPE_USER_A, { storage, clock })
+    expect(firstIntent.checkoutId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    )
+
+    const firstResolved = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: { total: 10 },
+        intentKey: firstIntent.key,
+        checkoutId: firstIntent.checkoutId,
+      },
+      { storage, clock },
+    )
+    expect(firstResolved.stored).toBe(true)
+    expect(firstResolved.attempt.checkoutId).toBe(firstIntent.checkoutId)
+
+    const recovered = getPendingAttempt(SCOPE_USER_A, { storage, clock })
+    expect(recovered?.checkoutId).toBe(firstIntent.checkoutId)
+
+    // Starting a new checkout while an earlier attempt is still pending mints a new checkoutId.
+    const nextIntent = beginIntent(SCOPE_USER_A, { storage, clock })
+    expect(nextIntent.key).toBe(firstIntent.key)
+    expect(nextIntent.checkoutId).not.toBe(firstIntent.checkoutId)
+  })
+
   it('reports storage failure before send so a request without a persisted attempt is not sent', () => {
     const failingStorage: CheckoutStorage = {
       getItem: () => null,
@@ -632,7 +663,7 @@ describe('POS checkout intent', () => {
     test.each<{
       label: string
       attempt?: CheckoutAttempt
-      current: { kind: 'sale' | 'return'; body: unknown }
+      current: { kind: 'sale' | 'return'; body: unknown; checkoutId?: string }
       expected: boolean
     }>([
       { label: 'the same request', current: { kind: 'sale', body: saleBody }, expected: true },
@@ -769,6 +800,32 @@ describe('POS checkout intent', () => {
             ],
           },
         },
+        expected: false,
+      },
+      {
+        label: 'same checkoutId matches even when payment fields differ (R1)',
+        attempt: {
+          ...baseAttempt,
+          checkoutId: 'checkout-1',
+          body: { ...saleBody, paymentMethod: 'cash', amountPaid: 12, creditAmount: 0 },
+        },
+        current: {
+          kind: 'sale',
+          checkoutId: 'checkout-1',
+          body: { ...saleBody, paymentMethod: 'card', amountPaid: 0, creditAmount: 12 },
+        },
+        expected: true,
+      },
+      {
+        label: 'different checkoutId does not match even when body is identical (R1)',
+        attempt: { ...baseAttempt, checkoutId: 'checkout-1' },
+        current: { kind: 'sale', checkoutId: 'checkout-2', body: saleBody },
+        expected: false,
+      },
+      {
+        label: 'recovered attempt with checkoutId falls back to body when current has no checkoutId (R1)',
+        attempt: { ...baseAttempt, checkoutId: 'checkout-1' },
+        current: { kind: 'sale', body: { ...saleBody, paymentMethod: 'card' } },
         expected: false,
       },
     ])('$label -> $expected', ({ attempt, current, expected }) => {

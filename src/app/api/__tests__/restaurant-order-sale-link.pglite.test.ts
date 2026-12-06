@@ -645,4 +645,74 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     expect(unchangedOrder.status).toBe('cancelled')
     expect(unchangedOrder.saleId).toBeNull()
   })
+
+  it('stores subtotal, tax, tip, and total from the linked sale on skipSaleCreation completion and leaves the order unchanged on repeat (R3)', async () => {
+    const order = await seedOrder(TENANT_A, 'ORD-DISCOUNT', 'open')
+
+    // Linked sale has a 2.000 discount, 0.800 tax, and 0.500 tip -> total 9.300,
+    // which differs from the recomputed order total of 10.000 (0.000 tax).
+    const saleRes = await createSale(
+      saleRequest(
+        validSaleBody(TENANT_A, {
+          restaurantOrderId: order.id,
+          subtotal: 10,
+          discount: 2,
+          tax: 0.8,
+          taxBreakdown: [{ taxName: 'VAT', rate: 10, amount: 0.8, includedInPrice: false }],
+          tipAmount: 0.5,
+          total: 9.3,
+          amountPaid: 9.3,
+        }),
+        KEY_1,
+      ),
+    )
+    expect(saleRes.status).toBe(200)
+    const saleJson = (await saleRes.json()) as { id: string }
+
+    const completeBody = {
+      status: 'completed',
+      skipSaleCreation: true,
+      saleId: saleJson.id,
+    }
+
+    const firstPut = await updateRestaurantOrder(
+      putOrderRequest(order.id, completeBody),
+      { params: Promise.resolve({ id: order.id }) },
+    )
+    expect(firstPut.status).toBe(200)
+    const completed = (await firstPut.json()) as {
+      status: string
+      saleId: string | null
+      subtotal: string
+      taxAmount: string
+      tipAmount: string
+      total: string
+      updatedAt: string
+    }
+    expect(completed.status).toBe('completed')
+    expect(completed.saleId).toBe(saleJson.id)
+    expect(completed.subtotal).toBe('10.000')
+    expect(completed.taxAmount).toBe('0.800')
+    expect(completed.tipAmount).toBe('0.500')
+    expect(completed.total).toBe('9.300')
+
+    const secondPut = await updateRestaurantOrder(
+      putOrderRequest(order.id, completeBody),
+      { params: Promise.resolve({ id: order.id }) },
+    )
+    expect(secondPut.status).toBe(200)
+    const repeated = (await secondPut.json()) as typeof completed
+    expect(repeated).toEqual(completed)
+
+    const [persisted] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+    expect(persisted.status).toBe('completed')
+    expect(persisted.subtotal).toBe('10.000')
+    expect(persisted.taxAmount).toBe('0.800')
+    expect(persisted.tipAmount).toBe('0.500')
+    expect(persisted.total).toBe('9.300')
+    expect(persisted.updatedAt?.toISOString()).toBe(completed.updatedAt)
+  })
 })
