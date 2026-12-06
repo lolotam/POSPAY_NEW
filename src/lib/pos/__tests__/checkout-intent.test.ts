@@ -8,6 +8,7 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   IDEMPOTENT_REPLAY_HEADER,
   persistAttempt,
+  recordOutcome,
   resolveSubmitAttempt,
   submitCheckout,
   type CheckoutClock,
@@ -238,6 +239,11 @@ describe('POS checkout intent', () => {
     )
     expect(first.attempt.key).toBe(firstKey)
     expect(classifyResponse(400)).toBe('rejected')
+
+    // A rejected request certainly did not commit: the attempt is dropped, so the next
+    // checkout may mint a new key.
+    recordOutcome(SCOPE_USER_A, classifyResponse(400), { storage, clock })
+    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
 
     const next = resolveSubmitAttempt(
       {

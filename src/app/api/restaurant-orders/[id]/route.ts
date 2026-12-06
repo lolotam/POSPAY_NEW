@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItems, restaurantTables, sales, saleItems, payments, recipes, warehouseStock, stockMovements } from '@/lib/db/schema'
+import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItems, restaurantTables, sales, saleItems, payments, recipes, warehouseStock, stockMovements, customers } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, ne } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
@@ -248,15 +248,67 @@ export async function PUT(
             const tipAmtStr = roundMoney(currentOrder.tipAmount || '0', currency)
             const totalStr = addMoney(moneyText(taxCalcResult.total, currency), tipAmtStr, currency)
 
-            // When skipSaleCreation is true (POS-driven flow), skip sale/payment creation
-            // The POS page creates the sale via /api/sales and passes the saleId here
+            // F3: an order is invoiced once. A sale of this tenant that is already linked to
+            // the order is reused instead of a second one, and a sale that the caller names
+            // must belong to this tenant and to this order.
             if (skipSaleCreation && providedSaleId) {
-              updateData.saleId = providedSaleId
+              const [providedSale] = await tx
+                .select({ id: sales.id, restaurantOrderId: sales.restaurantOrderId })
+                .from(sales)
+                .where(and(
+                  eq(sales.id, providedSaleId),
+                  eq(sales.tenantId, session.user.tenantId),
+                ))
+                .limit(1)
+
+              const belongsToThisOrder =
+                !!providedSale &&
+                (providedSale.restaurantOrderId === id || currentOrder.saleId === providedSaleId)
+
+              if (!belongsToThisOrder) {
+                throw new Error('SALE_DOES_NOT_BELONG_TO_ORDER')
+              }
+            }
+
+            const [existingOrderSale] = await tx
+              .select({ id: sales.id })
+              .from(sales)
+              .where(and(
+                eq(sales.tenantId, session.user.tenantId),
+                eq(sales.restaurantOrderId, id),
+                ne(sales.status, 'void'),
+              ))
+              .limit(1)
+
+            const linkedSaleId = existingOrderSale
+              ? existingOrderSale.id
+              : skipSaleCreation && providedSaleId
+                ? providedSaleId
+                : null
+
+            if (linkedSaleId) {
+              updateData.saleId = linkedSaleId
               updateData.subtotal = toDbAmount(subtotalStr, currency, { integerDigits: 11 })
               updateData.taxAmount = toDbAmount(taxAmountStr, currency, { integerDigits: 11 })
               updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
             } else {
               // Default flow: auto-create sale record (standalone restaurant orders page)
+              //
+              // Lock order (station 1.10, F4): restaurant order -> customer ->
+              // nextCounterNumber -> the insert of the sale. The customer row is locked before the
+              // counter, so an invoice that waits for the counter cannot block a return that
+              // holds the customer row.
+              if (currentOrder.customerId) {
+                await tx
+                  .select({ id: customers.id })
+                  .from(customers)
+                  .where(and(
+                    eq(customers.id, currentOrder.customerId),
+                    eq(customers.tenantId, session.user.tenantId),
+                  ))
+                  .for('key share')
+              }
+
               // The invoice number comes from the per-tenant counter, taken right before the insert.
               const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
@@ -443,6 +495,9 @@ export async function PUT(
     }
     if (message === 'CANNOT_COMPLETE_EMPTY_ORDER') {
       return NextResponse.json({ error: 'Cannot complete an order with no items' }, { status: 400 })
+    }
+    if (message === 'SALE_DOES_NOT_BELONG_TO_ORDER') {
+      return NextResponse.json({ error: 'The sale does not belong to this order' }, { status: 400 })
     }
 
     return NextResponse.json({ error: 'Failed to update restaurant order' }, { status: 500 })

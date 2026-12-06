@@ -25,6 +25,7 @@ import {
   ReturnLookupModal,
   VehicleMismatchDialog,
   SaleSuccessModal,
+  PendingAttemptDialog,
 } from '@/components/pos'
 import { WeightInputModal } from '@/components/pos/WeightInputModal'
 import { SerialPickerModal } from '@/components/pos/SerialPickerModal'
@@ -66,6 +67,8 @@ import {
   clearIntent,
   classifyResponse,
   getPendingAttempt,
+  markAttemptUnknown,
+  recordOutcome,
   resolveSubmitAttempt,
   submitCheckout,
   type CheckoutAttempt,
@@ -118,6 +121,10 @@ export default function POSPage() {
   const userId = session?.user?.id ?? null
   const [checkoutIntent, setCheckoutIntent] = useState<{ kind: CheckoutIntentKind; key: string } | null>(null)
   const [pendingAttempt, setPendingAttempt] = useState<CheckoutAttempt | null>(null)
+  // The recovery window is only a window: closing it hides the dialog, it never drops the
+  // stored attempt (station 1.10, F2).
+  const [recoveryOpen, setRecoveryOpen] = useState(false)
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
   const [conflictNotice, setConflictNotice] = useState<{ open: boolean; kind: CheckoutIntentKind }>({ open: false, kind: 'sale' })
   // Gift card state
   const [giftCardNumber, setGiftCardNumber] = useState('')
@@ -534,30 +541,45 @@ export default function POSPage() {
     if (!userId) return
     const kinds: CheckoutIntentKind[] = ['sale', 'return']
     for (const kind of kinds) {
-      const attempt = getPendingAttempt({ tenantId, userId, kind })
-      if (attempt) {
-        setPendingAttempt(attempt)
-        toast.warning('An earlier checkout was not confirmed. Resend it or discard it.')
-        return
-      }
+      const stored = getPendingAttempt({ tenantId, userId, kind })
+      if (!stored) continue
+      // The page was loaded again: the answer of a request that is still marked as sent is
+      // unknown, so the attempt is marked as unknown before it is offered again.
+      const attempt = markAttemptUnknown({ tenantId, userId, kind }) ?? stored
+      setPendingAttempt(attempt)
+      setRecoveryOpen(true)
+      toast.warning('An earlier checkout was not confirmed. Resend it or discard it.')
+      return
     }
   }, [tenantId, userId])
 
-  /** Sends the stored attempt again: the same body with the same key. */
+  /**
+   * Sends the stored attempt again: the same body with the same key.
+   *
+   * The attempt is read from the storage again, so an attempt that expired or that belongs to
+   * another cashier is never sent (station 1.10, F2).
+   */
   async function resendPendingAttempt() {
     if (!pendingAttempt || !userId) return
+    const scope = { tenantId, userId, kind: pendingAttempt.kind }
+    const stored = getPendingAttempt(scope)
+    if (!stored) {
+      setPendingAttempt(null)
+      setRecoveryOpen(false)
+      setCheckoutIntent(null)
+      toast.error('The pending attempt is no longer available. Check the last sale before starting a new one.')
+      return
+    }
+    setPendingAttempt(stored)
     setProcessing(true)
     try {
-      const result = await submitCheckout({ fetchImpl: fetch, attempt: pendingAttempt })
-      if (result.networkError) {
-        toast.error('No answer from the server. The attempt stays pending, try again.')
-        return
-      }
-      const outcome = classifyResponse(result.status)
+      const result = await submitCheckout({ fetchImpl: fetch, attempt: stored })
+      const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status)
+      recordOutcome(scope, outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as { id?: string; invoiceNo?: string; total?: string }
-        clearIntent({ tenantId, userId, kind: pendingAttempt.kind })
         setPendingAttempt(null)
+        setRecoveryOpen(false)
         setCheckoutIntent(null)
         toast.success('The earlier checkout was completed.')
         if (sale.id) setLastSaleId(sale.id)
@@ -569,13 +591,19 @@ export default function POSPage() {
             isReturn: pendingAttempt.kind === 'return',
           })
         }
+        // A replayed answer completes the order too (station 1.10, F3).
+        runPostSaleSteps(stored, sale.id)
         fetchItems(debouncedItemSearch || undefined, posWarehouse?.id, selectedCategory)
       } else if (outcome === 'retry-same') {
+        setPendingAttempt(stored)
         toast.error('The server did not confirm the attempt. It stays pending, try again.')
       } else if (outcome === 'conflict') {
         setConflictNotice({ open: true, kind: pendingAttempt.kind })
         toast.error('An earlier attempt with different content exists. Check the last sale.')
       } else {
+        // The request certainly did not commit: the attempt is dropped.
+        setPendingAttempt(null)
+        setRecoveryOpen(false)
         const error = result.json as { error?: string } | null
         toast.error(error?.error || 'The earlier attempt was rejected. Check the last sale.')
       }
@@ -584,13 +612,46 @@ export default function POSPage() {
     }
   }
 
+  /**
+   * The steps that follow a successful sale. They run for a replayed answer too, so a sale that
+   * was confirmed by a resend completes its restaurant order and prints its receipt
+   * (station 1.10, F3).
+   */
+  function runPostSaleSteps(attempt: CheckoutAttempt, saleId?: string) {
+    if (!saleId) return
+    const body = (attempt.body ?? {}) as { restaurantOrderId?: string; tipAmount?: number }
+    if (body.restaurantOrderId) {
+      fetch(`/api/restaurant-orders/${body.restaurantOrderId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'completed',
+          skipSaleCreation: true,
+          saleId,
+          tipAmount: body.tipAmount ? String(body.tipAmount) : undefined,
+        }),
+      }).catch(console.error)
+    }
+    // A return has no receipt, exactly like the normal return path.
+    if (attempt.kind === 'sale' && posProfile?.printReceiptOnComplete) {
+      printReceiptForSale(saleId)
+    }
+  }
+
   /** Drops the stored attempt: the cashier decides that it must not be sent again. */
   function discardPendingAttempt() {
     if (!pendingAttempt || !userId) return
     clearIntent({ tenantId, userId, kind: pendingAttempt.kind })
     setPendingAttempt(null)
+    setRecoveryOpen(false)
+    setDiscardConfirmOpen(false)
     setCheckoutIntent(null)
     toast.info('The pending attempt was discarded.')
+  }
+
+  /** The discard needs a confirmation of its own: closing the window never drops the attempt. */
+  function requestDiscardPendingAttempt() {
+    setDiscardConfirmOpen(true)
   }
 
   /** The cashier confirms that an earlier attempt with other content must be dropped. */
@@ -854,8 +915,19 @@ export default function POSPage() {
     setRecalledHeldSaleId(null)
     setCheckoutIntent(null)
     if (userId) {
-      clearIntent({ tenantId, userId, kind: 'sale' })
-      clearIntent({ tenantId, userId, kind: 'return' })
+      // An attempt that was never settled is not dropped by a cart action: the cashier must
+      // resend it or discard it, otherwise a second sale could be created (station 1.10, F1).
+      const pending =
+        getPendingAttempt({ tenantId, userId, kind: 'sale' }) ??
+        getPendingAttempt({ tenantId, userId, kind: 'return' })
+      if (pending) {
+        setPendingAttempt(pending)
+        setRecoveryOpen(true)
+        toast.warning('An earlier checkout is still unconfirmed. Resend it or discard it.')
+      } else {
+        clearIntent({ tenantId, userId, kind: 'sale' })
+        clearIntent({ tenantId, userId, kind: 'return' })
+      }
     }
   }
 
@@ -1389,13 +1461,23 @@ export default function POSPage() {
           return
         }
 
-        const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
-        if (result.networkError) {
-          toast.error('No answer from the server. The return was not confirmed, pay again to resend the same request.')
+        // A stored attempt is never replaced by a new key: an answer that was lost must not
+        // become a second return (station 1.10, F1).
+        if (resolved.conflict) {
+          setConflictNotice({ open: true, kind: 'return' })
+          toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
+          return
+        }
+        if (resolved.cartChanged) {
+          setPendingAttempt(resolved.attempt)
+          setRecoveryOpen(true)
+          toast.error('The previous payment is still being confirmed. Resend it or discard it before starting a new one.')
           return
         }
 
-        const outcome = classifyResponse(result.status)
+        const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
+        const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status)
+        recordOutcome({ tenantId, userId, kind: 'return' }, outcome)
         if (outcome === 'done') {
           const sale = (result.json ?? {}) as { id?: string; invoiceNo?: string; total?: string }
           clearCart()
@@ -1407,7 +1489,12 @@ export default function POSPage() {
           setLastSale({ invoiceNo: sale.invoiceNo || '', total: Number.isFinite(saleTotal) ? saleTotal : refundAmount, isReturn: true })
           setLastSaleId(sale.id ?? null)
         } else if (outcome === 'retry-same') {
-          toast.error('The server is busy or the connection failed. The return was not confirmed, pay again to resend the same request.')
+          // The answer was lost: the attempt stays pending and the cashier decides what to do
+          // with it (resend it or discard it).
+          setPendingAttempt(resolved.attempt)
+          setShowPayment(false)
+          setRecoveryOpen(true)
+          toast.error('The server is busy or the connection failed. The return was not confirmed, resend it or discard it.')
         } else if (outcome === 'conflict') {
           setConflictNotice({ open: true, kind: 'return' })
           toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
@@ -1513,13 +1600,23 @@ export default function POSPage() {
         return
       }
 
-      const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
-      if (result.networkError) {
-        toast.error('No answer from the server. The sale was not confirmed, pay again to resend the same request.')
+      // A stored attempt is never replaced by a new key: an answer that was lost must not
+      // become a second sale (station 1.10, F1).
+      if (resolved.conflict) {
+        setConflictNotice({ open: true, kind: 'sale' })
+        toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
+        return
+      }
+      if (resolved.cartChanged) {
+        setPendingAttempt(resolved.attempt)
+        setRecoveryOpen(true)
+        toast.error('The previous payment is still being confirmed. Resend it or discard it before starting a new one.')
         return
       }
 
-      const outcome = classifyResponse(result.status)
+      const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
+      const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status)
+      recordOutcome({ tenantId, userId, kind: 'sale' }, outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as {
           id?: string
@@ -1528,23 +1625,9 @@ export default function POSPage() {
           generatedGiftCards?: { cardNumber: string; balance: number }[]
         }
 
-        // Complete restaurant order with skipSaleCreation (POS handles payment)
-        if (restaurantOrderId && sale.id) {
-          fetch(`/api/restaurant-orders/${restaurantOrderId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              status: 'completed',
-              skipSaleCreation: true,
-              saleId: sale.id,
-              tipAmount: tip > 0 ? String(tip) : undefined,
-            }),
-          }).catch(console.error)
-        }
-
-        if (posProfile?.printReceiptOnComplete && sale.id) {
-          printReceiptForSale(sale.id)
-        }
+        // The restaurant order is completed and the receipt is printed, also for a
+        // replayed answer (station 1.10, F3).
+        runPostSaleSteps(resolved.attempt, sale.id)
 
         if (selectedCustomer?.id && loyaltyProgram) {
           fetchCustomers()
@@ -1568,7 +1651,12 @@ export default function POSPage() {
           }
         }
       } else if (outcome === 'retry-same') {
-        toast.error('The server is busy or the connection failed. The sale was not confirmed, pay again to resend the same request.')
+        // The answer was lost: the attempt stays pending and the cashier decides what to do
+        // with it (resend it or discard it).
+        setPendingAttempt(resolved.attempt)
+        setShowPayment(false)
+        setRecoveryOpen(true)
+        toast.error('The server is busy or the connection failed. The sale was not confirmed, resend it or discard it.')
       } else if (outcome === 'conflict') {
         setConflictNotice({ open: true, kind: 'sale' })
         toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
@@ -1956,16 +2044,25 @@ export default function POSPage() {
         printingReceipt={printingReceipt}
       />
 
-      <ConfirmModal
-        isOpen={pendingAttempt !== null}
-        onClose={discardPendingAttempt}
-        onConfirm={resendPendingAttempt}
-        title="Unfinished Checkout"
-        message="An earlier checkout was not confirmed. Resend it with the same request, or discard it."
-        confirmText="Resend"
-        cancelText="Discard"
-        variant="warning"
+      {/* The recovery window only hides itself: the stored attempt survives a close and is
+          dropped by the explicit discard, after its own confirmation (station 1.10, F2). */}
+      <PendingAttemptDialog
+        isOpen={recoveryOpen && pendingAttempt !== null}
+        onClose={() => setRecoveryOpen(false)}
+        onResend={resendPendingAttempt}
+        onDiscard={requestDiscardPendingAttempt}
         processing={processing}
+      />
+
+      <ConfirmModal
+        isOpen={discardConfirmOpen}
+        onClose={() => setDiscardConfirmOpen(false)}
+        onConfirm={discardPendingAttempt}
+        title="Discard the pending attempt?"
+        message="The earlier checkout is dropped and is never confirmed. Check the last sale first."
+        confirmText="Discard attempt"
+        cancelText="Keep it"
+        variant="danger"
       />
 
       <ConfirmModal

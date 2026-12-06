@@ -318,18 +318,21 @@ export async function POST(
           if (errorResponse) return errorResponse
         }
 
-        // The invoice number comes from the per-tenant counter. It is taken after the check
-        // that returns an error response (the advance account above) and before the customer
-        // lock, so the counter lock comes before the customer row, like in the sale route.
-        const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
-
-        // Lock customer credit before stock, in the same order as a sale void.
+        // Lock order (station 1.10, F4): work order -> customer -> nextCounterNumber -> the
+        // insert of the sale. The customer row is locked before the counter, so an invoice that
+        // waits for the counter cannot block a return that holds the customer row. The lock
+        // is only as strong as the request needs: a request that changes the balance of the
+        // customer locks the row for update, every other request locks it for key share.
         const usesCredit = compareMoney(creditUsed, '0', currency) > 0
-        const [lockedCustomer] = customerId && (usesCredit || keepOverpayment)
+        const customerRowChanges = usesCredit || keepOverpayment
+        const [lockedCustomer] = customerId
           ? await tx.select({ balance: customers.balance })
             .from(customers)
-            .where(eq(customers.id, customerId))
-            .for('update')
+            .where(and(
+              eq(customers.id, customerId),
+              eq(customers.tenantId, session.user.tenantId),
+            ))
+            .for(customerRowChanges ? 'update' : 'key share')
           : []
         let creditBalance = moneyText(lockedCustomer?.balance || '0', currency)
         if (usesCredit && customerId) {
@@ -338,6 +341,11 @@ export async function POST(
             throw new Error('INSUFFICIENT_CREDIT')
           }
         }
+
+        // The invoice number comes from the per-tenant counter. It is taken right before the
+        // insert, after every check that returns an error, so a refused invoice never burns a
+        // number (station 1.10, K8).
+        const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
         const saleResult = await tx.insert(sales).values({
           tenantId: session.user.tenantId,
@@ -481,7 +489,7 @@ export async function POST(
           creditBalance = subMoney(creditBalance, creditUsed, currency)
           await tx.update(customers)
             .set({ balance: toDbAmount(creditBalance, currency, { integerDigits: 11 }), updatedAt: new Date() })
-            .where(eq(customers.id, customerId))
+            .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
 
           await tx.insert(customerCreditTransactions).values({
             tenantId: session.user.tenantId,
@@ -512,7 +520,7 @@ export async function POST(
           const newBalance = addMoney(creditBalance, overpayment, currency)
           await tx.update(customers)
             .set({ balance: toDbAmount(newBalance, currency, { integerDigits: 11 }), updatedAt: new Date() })
-            .where(eq(customers.id, customerId))
+            .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
 
           await tx.insert(customerCreditTransactions).values({
             tenantId: session.user.tenantId,

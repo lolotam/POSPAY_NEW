@@ -14,8 +14,16 @@ const EXPECTED_INVOICE_WRITERS = [
   'src/app/api/work-orders/[id]/invoice/route.ts',
 ] as const
 
-const INSERT_SALES_PATTERN = /\binsert\s*\(\s*sales\s*\)/
-const NEXT_COUNTER_PATTERN = /\bnextCounterNumber\s*\(/
+const INSERT_SALES_PATTERN = /\binsert\s*\(\s*sales\s*\)/g
+const NEXT_COUNTER_PATTERN = /\bnextCounterNumber\s*\(/g
+
+function countMatches(content: string, pattern: RegExp): number {
+  // A global pattern keeps its lastIndex between calls, so it is reset here.
+  pattern.lastIndex = 0
+  const matches = content.match(pattern)
+  pattern.lastIndex = 0
+  return matches ? matches.length : 0
+}
 
 function collectTsFiles(dir: string): string[] {
   const results: string[] = []
@@ -31,19 +39,25 @@ function collectTsFiles(dir: string): string[] {
 }
 
 describe('invoice writers ratchet (station 1.10)', () => {
-  it('every insert(sales) site in src/**/*.ts matches the six known writers and calls nextCounterNumber(', () => {
+  it('every insert(sales) site in src/**/*.ts matches the six known writers and allocates one invoice number per sale', () => {
     const files = collectTsFiles(SRC_DIR)
     const discoveredWriters: string[] = []
     const writersMissingCounter: string[] = []
+    const counterShortfalls: string[] = []
 
     for (const filePath of files) {
       const content = fs.readFileSync(filePath, 'utf8')
-      if (!INSERT_SALES_PATTERN.test(content)) continue
+      const insertCount = countMatches(content, INSERT_SALES_PATTERN)
+      if (insertCount === 0) continue
 
+      const counterCount = countMatches(content, NEXT_COUNTER_PATTERN)
       const relPath = path.relative(REPO_ROOT, filePath).replace(/\\/g, '/')
       discoveredWriters.push(relPath)
-      if (!NEXT_COUNTER_PATTERN.test(content)) {
+
+      if (counterCount === 0) {
         writersMissingCounter.push(relPath)
+      } else if (counterCount < insertCount) {
+        counterShortfalls.push(`${relPath} (${counterCount} nextCounterNumber( for ${insertCount} insert(sales))`)
       }
     }
 
@@ -53,7 +67,7 @@ describe('invoice writers ratchet (station 1.10)', () => {
     const unexpected = discoveredWriters.filter((p) => !expectedSorted.includes(p as (typeof EXPECTED_INVOICE_WRITERS)[number]))
     const missing = expectedSorted.filter((p) => !discoveredWriters.includes(p))
 
-    if (unexpected.length > 0 || missing.length > 0 || writersMissingCounter.length > 0) {
+    if (unexpected.length > 0 || missing.length > 0 || writersMissingCounter.length > 0 || counterShortfalls.length > 0) {
       const lines = [
         'Invoice writer ratchet failed.',
         unexpected.length > 0 ? `Unexpected insert(sales) files: ${unexpected.join(', ')}` : null,
@@ -61,9 +75,13 @@ describe('invoice writers ratchet (station 1.10)', () => {
         writersMissingCounter.length > 0
           ? `Writers missing nextCounterNumber(: ${writersMissingCounter.join(', ')}`
           : null,
+        counterShortfalls.length > 0
+          ? `Writers with fewer nextCounterNumber( calls than insert(sales) calls: ${counterShortfalls.join(', ')}`
+          : null,
         'How to add a new sales invoice writer:',
         "  1. Allocate invoiceNo inside the enclosing transaction immediately before insert(sales) via nextCounterNumber(tx, tenantId, 'INV' | 'RTN' | 'VS').",
-        '  2. Add the new file path to EXPECTED_INVOICE_WRITERS in src/__tests__/invoice-writers-ratchet.test.ts.',
+        '  2. Call nextCounterNumber() once for every insert(sales) of the file.',
+        '  3. Add the new file path to EXPECTED_INVOICE_WRITERS in src/__tests__/invoice-writers-ratchet.test.ts.',
       ].filter(Boolean)
 
       throw new Error(lines.join('\n'))
@@ -71,5 +89,6 @@ describe('invoice writers ratchet (station 1.10)', () => {
 
     expect(discoveredWriters).toEqual(expectedSorted)
     expect(writersMissingCounter).toEqual([])
+    expect(counterShortfalls).toEqual([])
   })
 })

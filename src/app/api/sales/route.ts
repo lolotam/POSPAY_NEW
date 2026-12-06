@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posOpeningEntries, giftCards, giftCardTransactions } from '@/lib/db/schema'
+import { sales, saleItems, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -726,6 +726,10 @@ export async function POST(request: NextRequest) {
           // This pre-check provides early validation and better error messages.
           // Skip for returns (they add stock back; reservations could otherwise make available < negative return qty).
           const reservedMap = new Map<string, number>()
+          // The part of the reservations that comes from the holds is kept apart: it is
+          // computed again inside the transaction, after the stock rows are locked, so a hold
+          // that was consumed meanwhile is not subtracted twice (station 1.10, F5).
+          const heldReservedMap = new Map<string, number>()
           if (!isReturn) {
           // Get reserved quantities from multiple sources (RLS scopes all queries)
 
@@ -787,10 +791,13 @@ export async function POST(request: NextRequest) {
           if (Array.isArray(cartItems)) {
             for (const item of cartItems) {
               if (item.itemId) {
-                reservedMap.set(item.itemId, (reservedMap.get(item.itemId) || 0) + (item.quantity || 0))
+                heldReservedMap.set(item.itemId, (heldReservedMap.get(item.itemId) || 0) + (item.quantity || 0))
               }
             }
           }
+        }
+        for (const [heldItemId, heldQty] of heldReservedMap) {
+          reservedMap.set(heldItemId, (reservedMap.get(heldItemId) || 0) + heldQty)
         }
 
           // Add estimate reservations (with holdStock enabled)
@@ -938,6 +945,75 @@ export async function POST(request: NextRequest) {
               }
             }
 
+            // F3: the restaurant order is linked inside the sale transaction. The order is
+            // locked, an order that is already invoiced is refused, and the sale id is written
+            // back to the order in the same transaction. A lost answer can therefore neither
+            // leave the order open nor create a second invoice for it.
+            let linkedRestaurantOrderId: string | null = null
+            if (restaurantOrderId) {
+              const [lockedOrder] = await tx
+                .select({
+                  id: restaurantOrders.id,
+                  saleId: restaurantOrders.saleId,
+                  status: restaurantOrders.status,
+                })
+                .from(restaurantOrders)
+                .where(and(
+                  eq(restaurantOrders.id, restaurantOrderId),
+                  eq(restaurantOrders.tenantId, session.user.tenantId),
+                ))
+                .for('update')
+
+              if (!lockedOrder) {
+                return { errorResponse: NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 }) }
+              }
+
+              if (lockedOrder.saleId || lockedOrder.status === 'completed') {
+                return { errorResponse: NextResponse.json({ error: 'Restaurant order already invoiced' }, { status: 409 }) }
+              }
+
+              const [existingOrderSale] = await tx
+                .select({ id: sales.id })
+                .from(sales)
+                .where(and(
+                  eq(sales.tenantId, session.user.tenantId),
+                  eq(sales.restaurantOrderId, restaurantOrderId),
+                  ne(sales.status, 'void'),
+                ))
+                .limit(1)
+
+              if (existingOrderSale) {
+                return { errorResponse: NextResponse.json({ error: 'Restaurant order already invoiced' }, { status: 409 }) }
+              }
+
+              linkedRestaurantOrderId = lockedOrder.id
+            }
+
+            // Lock order (station 1.10, F4): work order / restaurant order / held sale ->
+            // customer -> nextCounterNumber -> the insert of the sale. Every writer of a sale
+            // takes the locks in this order, so two sales of the same customer cannot deadlock.
+            //
+            // The customer row is locked before the counter: a cash return that waits for the
+            // counter must not hold a key-share lock that a credit return waits for. The lock
+            // is only as strong as the request needs: a request that changes the balance, the
+            // credit or the loyalty of the customer locks the row for update, every other
+            // request only locks it for key share (the foreign key of the sale needs that).
+            const customerRowChanges =
+              creditUsed > 0 ||
+              (overpayment > 0 && addOverpaymentToCredit) ||
+              (loyaltyPointsRedeemed ?? 0) > 0 ||
+              (isReturn && !!customerId && (effectiveRefundMethod === 'credit' || !!returnAgainst))
+            if (customerId) {
+              await tx
+                .select({ id: customers.id })
+                .from(customers)
+                .where(and(
+                  eq(customers.id, customerId),
+                  eq(customers.tenantId, session.user.tenantId),
+                ))
+                .for(customerRowChanges ? 'update' : 'key share')
+            }
+
             if (!isReturn && addOverpaymentToCredit && overpayment > 0) {
               const errorResponse = await requireOverpaymentAdvanceAccount(tx, session.user.tenantId)
               if (errorResponse) return { errorResponse }
@@ -973,11 +1049,14 @@ export async function POST(request: NextRequest) {
                 return { errorResponse: NextResponse.json({ error: 'The return must use the customer of the original sale' }, { status: 400 }) }
               }
               if (effectiveRefundMethod === 'credit' && customerId) {
+                // The customer row is already locked before the counter, a plain read is enough.
                 const [refundCustomer] = await tx
                   .select({ id: customers.id })
                   .from(customers)
-                  .where(eq(customers.id, customerId))
-                  .for('update')
+                  .where(and(
+                    eq(customers.id, customerId),
+                    eq(customers.tenantId, session.user.tenantId),
+                  ))
                 if (!refundCustomer) {
                   return { errorResponse: NextResponse.json({ error: 'Customer not found' }, { status: 400 }) }
                 }
@@ -1363,6 +1442,23 @@ export async function POST(request: NextRequest) {
               }
             }
 
+            // F3: the restaurant order points at the sale in the same transaction, so an
+            // order and its invoice always commit together.
+            if (linkedRestaurantOrderId) {
+              const updatedOrders = await tx
+                .update(restaurantOrders)
+                .set({ saleId: newSale.id, updatedAt: new Date() })
+                .where(and(
+                  eq(restaurantOrders.id, linkedRestaurantOrderId),
+                  eq(restaurantOrders.tenantId, session.user.tenantId),
+                ))
+                .returning({ id: restaurantOrders.id })
+
+              if (updatedOrders.length !== 1) {
+                return { errorResponse: NextResponse.json({ error: 'Restaurant order could not be invoiced' }, { status: 409 }) }
+              }
+            }
+
           // Create payment record for cash/card payment
           if (cashCardAmount > 0) {
             await tx.insert(payments).values({
@@ -1443,12 +1539,22 @@ export async function POST(request: NextRequest) {
             // Handle customer credit transactions (RLS scopes inside transaction)
             let overpaymentCredited = 0
             if (customerId) {
-              // Lock the customer row so concurrent sales cannot both spend the same credit
-              const [customer] = await tx
-                .select()
-                .from(customers)
-                .where(eq(customers.id, customerId))
-                .for('update')
+              // The customer row was locked before the counter, so concurrent sales cannot
+              // both spend the same credit. The row is read again only when this request
+              // changes the balance of the customer: a stronger lock here would be an upgrade
+              // after the counter (station 1.10, F4).
+              let customer: typeof customers.$inferSelect | undefined
+              if (customerRowChanges) {
+                const customerQuery = tx
+                  .select()
+                  .from(customers)
+                  .where(and(
+                    eq(customers.id, customerId),
+                    eq(customers.tenantId, session.user.tenantId),
+                  ))
+                const [lockedCustomerRow] = await customerQuery.for('update')
+                customer = lockedCustomerRow
+              }
 
             if (customer) {
               let newBalance = moneyNumber(customer.balance, currency)
@@ -1505,6 +1611,11 @@ export async function POST(request: NextRequest) {
             // This section uses FOR UPDATE locks to prevent race conditions.
             // Even if the pre-transaction check passed, we re-verify here with exclusive locks.
             // This ensures consistency even with concurrent bundle sales.
+            //
+            // The reservations of the holds are read again here, right before the check and
+            // after the stock rows are locked: a hold that was consumed meanwhile must not be
+            // subtracted a second time (station 1.10, F5).
+            let freshHeldReservations: Map<string, number> | null = null
             for (const cartItem of txCartItems) {
               // Get item info (for trackStock flag) - RLS scopes inside transaction
               const [lockedItem] = cartItem.itemId
@@ -1567,8 +1678,40 @@ export async function POST(request: NextRequest) {
 
               // Skip stock validation for returns (we're adding stock back)
               if (!isReturn && cartItem.quantity > 0) {
+                if (!freshHeldReservations) {
+                  const freshHeldConditions = [
+                    eq(heldSales.tenantId, session.user.tenantId),
+                    eq(heldSales.warehouseId, warehouseId!),
+                    sql`${heldSales.expiresAt} > NOW()`,
+                  ]
+                  // K4: the hold this sale consumes is not a reservation against itself.
+                  if (heldSaleId) freshHeldConditions.push(ne(heldSales.id, heldSaleId))
+
+                  const freshHolds = await tx.query.heldSales.findMany({
+                    where: and(...freshHeldConditions),
+                  })
+
+                  freshHeldReservations = new Map<string, number>()
+                  for (const held of freshHolds) {
+                    const heldItems = held.cartItems as Array<{ itemId: string; quantity: number }>
+                    if (!Array.isArray(heldItems)) continue
+                    for (const heldItem of heldItems) {
+                      if (!heldItem.itemId) continue
+                      freshHeldReservations.set(
+                        heldItem.itemId,
+                        (freshHeldReservations.get(heldItem.itemId) || 0) + (heldItem.quantity || 0),
+                      )
+                    }
+                  }
+                }
+
                 const currentStock = lockedStock ? parseFloat(lockedStock.currentStock) : 0
-                const reserved = reservedMap.get(lockedItem.id) || 0
+                // The hold part of the reservations is the fresh one, the work order and the
+                // estimate part is the snapshot of the start of the request.
+                const reserved =
+                  (reservedMap.get(lockedItem.id) || 0) -
+                  (heldReservedMap.get(lockedItem.id) || 0) +
+                  (freshHeldReservations.get(lockedItem.id) || 0)
                 const availableStock = currentStock - reserved
                 if (availableStock < cartItem.quantity) {
                   throw new Error(`INSUFFICIENT_STOCK:${cartItem.name} (need: ${cartItem.quantity}, have: ${availableStock})`)
