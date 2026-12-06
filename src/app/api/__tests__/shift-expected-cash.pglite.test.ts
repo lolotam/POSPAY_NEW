@@ -532,6 +532,16 @@ describe('POS shift expected cash scenario (PGlite)', () => {
       warehouseId: WAREHOUSE_ID,
     })
 
+    // Station 1.8: the sale of a shift requires the cashier of the shift to be
+    // assigned to the register of the shift (section 3 of the spec). The
+    // fixture of this test opened the shift without that row, so the sale of
+    // the shift was refused with PROFILE_USER_MISSING.
+    await testDb.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: POS_PROFILE_ID,
+      userId: USER_ID,
+    })
+
     await testDb.insert(schema.items).values(
       ITEM_IDS.map((id, index) => ({
         id,

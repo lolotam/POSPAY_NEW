@@ -84,10 +84,16 @@ export type BranchSource =
   | { kind: 'transfer'; fromWarehouseId: string; toWarehouseId: string }
   | { kind: 'default' }
 
-/** The branch of a shift, with the shift and the register it was read from. */
+/**
+ * The branch of a shift, with the shift and the register it was read from.
+ *
+ * The branch is NULL only for a company whose hierarchy was never set up
+ * (see ResolveBranchOptions): the stamp of such a company stays NULL until
+ * the backfill of the expansion release materializes it.
+ */
 export interface ResolvedShiftBranch {
   kind: 'shift'
-  branchId: string
+  branchId: string | null
   warehouseId: string
   openingEntryId: string
   posProfileId: string
@@ -96,14 +102,14 @@ export interface ResolvedShiftBranch {
 /** The branch of a stock location. */
 export interface ResolvedWarehouseBranch {
   kind: 'warehouse'
-  branchId: string
+  branchId: string | null
   warehouseId: string
 }
 
 /** The branch an immutable parent document was stamped with. */
 export interface ResolvedParentBranch {
   kind: 'parent'
-  branchId: string
+  branchId: string | null
   table: BranchParentTable
   id: string
 }
@@ -117,8 +123,8 @@ export interface ResolvedParentBranch {
  */
 export interface ResolvedTransferBranch {
   kind: 'transfer'
-  fromBranchId: string
-  toBranchId: string
+  fromBranchId: string | null
+  toBranchId: string | null
   fromWarehouseId: string
   toWarehouseId: string
 }
@@ -126,7 +132,7 @@ export interface ResolvedTransferBranch {
 /** The branch of the tenant default. */
 export interface ResolvedDefaultBranch {
   kind: 'default'
-  branchId: string
+  branchId: string | null
 }
 
 export type ResolvedBranch =
@@ -202,7 +208,11 @@ async function assertBranchUsable(tx: TenantDb, tenantId: string, branchId: stri
  * missing or inactive default is a reported hierarchy conflict, never a
  * silent fallback.
  */
-async function resolveDefaultBranchId(tx: TenantDb, tenantId: string): Promise<string> {
+async function resolveDefaultBranchId(
+  tx: TenantDb,
+  tenantId: string,
+  legacy: boolean
+): Promise<string | null> {
   const rows = await tx
     .select({ id: branches.id })
     .from(branches)
@@ -210,6 +220,11 @@ async function resolveDefaultBranchId(tx: TenantDb, tenantId: string): Promise<s
     .limit(1)
   const branch = rows[0]
   if (!branch) {
+    // A company with branches but without a default one has a broken
+    // hierarchy: that is a reported conflict. A company without any branch at
+    // all never had a hierarchy (a legacy company); its stamps stay NULL
+    // until the backfill of the expansion release runs.
+    if (legacy) return null
     throw new HierarchyConflictError(
       'HIERARCHY_NOT_READY',
       'This company has no default branch yet.'
@@ -279,7 +294,8 @@ async function lockWarehouseRow(
 async function resolveShiftBranch(
   tx: TenantDb,
   tenantId: string,
-  source: Extract<BranchSource, { kind: 'shift' }>
+  source: Extract<BranchSource, { kind: 'shift' }>,
+  legacy: boolean
 ): Promise<ResolvedShiftBranch> {
   const openingRows = await tx
     .select({
@@ -405,24 +421,26 @@ async function resolveShiftBranch(
     )
   }
 
-  let branchId: string
+  let branchId: string | null
   if (profileBranchId && warehouseBranchId) {
     branchId = profileBranchId
   } else {
     // Both are unlinked: the default branch of the tenant is the common
     // site (owner decision of 2026-12-06). The caller may stamp the shift
     // with it and repair the two resources in the same transaction.
-    branchId = await resolveDefaultBranchId(tx, tenantId)
+    branchId = await resolveDefaultBranchId(tx, tenantId, legacy)
   }
 
-  if (opening.branchId && opening.branchId !== branchId) {
+  if (branchId && opening.branchId && opening.branchId !== branchId) {
     throw new HierarchyConflictError(
       'BRANCH_MISMATCH',
       'This shift belongs to another branch than its register and its stock location.'
     )
   }
 
-  await assertBranchUsable(tx, tenantId, branchId)
+  if (branchId) {
+    await assertBranchUsable(tx, tenantId, branchId)
+  }
 
   return {
     kind: 'shift',
@@ -444,14 +462,25 @@ async function resolveShiftBranch(
 async function resolveWarehouseBranch(
   tx: TenantDb,
   tenantId: string,
-  source: Extract<BranchSource, { kind: 'warehouse' }>
+  source: Extract<BranchSource, { kind: 'warehouse' }>,
+  legacy: boolean
 ): Promise<ResolvedWarehouseBranch> {
   const warehouse = await lockWarehouseRow(tx, tenantId, source.warehouseId)
   if (!warehouse.branchId) {
-    throw new HierarchyConflictError(
-      'HIERARCHY_NOT_READY',
-      'This stock location is not linked to a branch yet.'
-    )
+    // A company with branches and a stock location without one has an
+    // unfinished hierarchy: that is a reported conflict. A company without
+    // any branch at all keeps the NULL stamp of the expansion release.
+    if (!legacy) {
+      throw new HierarchyConflictError(
+        'HIERARCHY_NOT_READY',
+        'This stock location is not linked to a branch yet.'
+      )
+    }
+    return {
+      kind: 'warehouse',
+      branchId: null,
+      warehouseId: warehouse.id,
+    }
   }
   await assertBranchUsable(tx, tenantId, warehouse.branchId)
   return {
@@ -473,7 +502,8 @@ async function resolveWarehouseBranch(
 async function resolveParentBranch(
   tx: TenantDb,
   tenantId: string,
-  source: Extract<BranchSource, { kind: 'parent' }>
+  source: Extract<BranchSource, { kind: 'parent' }>,
+  legacy: boolean
 ): Promise<ResolvedParentBranch> {
   const stamp = await readParentStamp(tx, tenantId, source.table, source.id)
   if (!stamp) {
@@ -483,10 +513,17 @@ async function resolveParentBranch(
     )
   }
   if (!stamp.branchId) {
-    throw new HierarchyConflictError(
-      'HIERARCHY_NOT_READY',
-      'This document has no branch yet: the branch history of the company is not complete.'
-    )
+    // A document without a stamp is a legacy row: the backfill of the
+    // expansion release fills it, and until then the child cannot be posted.
+    // A company without any branch at all has nothing to post on, so the
+    // NULL stamp is kept.
+    if (!legacy) {
+      throw new HierarchyConflictError(
+        'HIERARCHY_NOT_READY',
+        'This document has no branch yet: the branch history of the company is not complete.'
+      )
+    }
+    return { kind: 'parent', branchId: null, table: source.table, id: source.id }
   }
   const branch = await readBranch(tx, tenantId, stamp.branchId)
   if (!branch) {
@@ -530,16 +567,21 @@ async function resolveParentBranch(
 async function resolveTransferBranch(
   tx: TenantDb,
   tenantId: string,
-  source: Extract<BranchSource, { kind: 'transfer' }>
+  source: Extract<BranchSource, { kind: 'transfer' }>,
+  legacy: boolean
 ): Promise<ResolvedTransferBranch> {
-  const from = await resolveWarehouseBranch(tx, tenantId, {
-    kind: 'warehouse',
-    warehouseId: source.fromWarehouseId,
-  })
-  const to = await resolveWarehouseBranch(tx, tenantId, {
-    kind: 'warehouse',
-    warehouseId: source.toWarehouseId,
-  })
+  const from = await resolveWarehouseBranch(
+    tx,
+    tenantId,
+    { kind: 'warehouse', warehouseId: source.fromWarehouseId },
+    legacy
+  )
+  const to = await resolveWarehouseBranch(
+    tx,
+    tenantId,
+    { kind: 'warehouse', warehouseId: source.toWarehouseId },
+    legacy
+  )
   return {
     kind: 'transfer',
     fromBranchId: from.branchId,
@@ -633,6 +675,71 @@ async function readParentStamp(
 }
 
 /**
+ * The branch of a resolved operation.
+ *
+ * A transfer has two ends and no single branch, so it has none here.
+ */
+export function branchIdOf(resolved: ResolvedBranch): string | null {
+  return resolved.kind === 'transfer' ? null : resolved.branchId
+}
+
+/**
+ * True when the company has no branch at all.
+ *
+ * Such a company never had a hierarchy: it is a legacy company whose rows
+ * carry no branch stamp. During the expansion release the writers keep
+ * working and leave the stamps NULL; the backfill of the next dispatch
+ * materializes them. A company that HAS branches but no default one has a
+ * broken hierarchy and is a reported conflict.
+ */
+export async function isLegacyCompany(tx: TenantDb, tenantId: string): Promise<boolean> {
+  const rows = await tx
+    .select({ id: branches.id })
+    .from(branches)
+    .where(eq(branches.tenantId, tenantId))
+    .limit(1)
+  return rows.length === 0
+}
+
+/**
+ * The open shift of a cashier, locked FOR SHARE.
+ *
+ * The POS path needs the explicit id of the shift it works in (K2): a request
+ * that names no shift while the cashier has one open is refused, instead of
+ * the branch being taken from a shift that was found by a search.
+ */
+export async function findOpenShiftOfCashier(
+  tx: TenantDb,
+  tenantId: string,
+  actorUserId: string
+): Promise<{ id: string; branchId: string | null } | null> {
+  const rows = await tx
+    .select({ id: posOpeningEntries.id, branchId: posOpeningEntries.branchId })
+    .from(posOpeningEntries)
+    .where(
+      and(
+        eq(posOpeningEntries.tenantId, tenantId),
+        eq(posOpeningEntries.userId, actorUserId),
+        eq(posOpeningEntries.status, 'open')
+      )
+    )
+    .limit(1)
+    .for('share')
+  return rows[0] ?? null
+}
+
+/** The options of the resolver. */
+export interface ResolveBranchOptions {
+  /**
+   * A company without any branch row keeps its stamps NULL instead of being
+   * refused. The callers of the expansion release pass true; the contract
+   * release turns it off, because after the NOT NULL step every stamp is
+   * there.
+   */
+  allowLegacyCompany?: boolean
+}
+
+/**
  * The branch of an operation.
  *
  * The caller names the source of the branch; the resolver reads the rows,
@@ -646,18 +753,26 @@ async function readParentStamp(
 export async function resolveBranch(
   tx: TenantDb,
   tenantId: string,
-  source: BranchSource
+  source: BranchSource,
+  options?: ResolveBranchOptions
 ): Promise<ResolvedBranch> {
+  const legacy = options?.allowLegacyCompany
+    ? await isLegacyCompany(tx, tenantId)
+    : false
+
   switch (source.kind) {
     case 'shift':
-      return resolveShiftBranch(tx, tenantId, source)
+      return resolveShiftBranch(tx, tenantId, source, legacy)
     case 'warehouse':
-      return resolveWarehouseBranch(tx, tenantId, source)
+      return resolveWarehouseBranch(tx, tenantId, source, legacy)
     case 'parent':
-      return resolveParentBranch(tx, tenantId, source)
+      return resolveParentBranch(tx, tenantId, source, legacy)
     case 'transfer':
-      return resolveTransferBranch(tx, tenantId, source)
+      return resolveTransferBranch(tx, tenantId, source, legacy)
     case 'default':
-      return { kind: 'default', branchId: await resolveDefaultBranchId(tx, tenantId) }
+      return {
+        kind: 'default',
+        branchId: await resolveDefaultBranchId(tx, tenantId, legacy),
+      }
   }
 }

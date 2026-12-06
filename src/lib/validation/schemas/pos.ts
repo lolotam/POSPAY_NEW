@@ -30,6 +30,9 @@ export const closePosShiftSchema = z.object({
   actualAmounts: z.array(closingAmountSchema).min(1, 'At least one payment method amount is required').max(50),
   notes: z.string().max(2000).optional(),
   version: z.string().optional(), // Optimistic locking
+  // The register of the closing. When it is named, it has to be the register
+  // of the shift that is closed (station 1.8).
+  posProfileId: optionalUuid,
 })
 
 // GET /api/pos-closing-entries

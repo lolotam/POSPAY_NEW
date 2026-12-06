@@ -166,6 +166,24 @@ export async function PUT(
           return { error: NextResponse.json({ error: 'Cancellation reason is required' }, { status: 400 }) }
         }
 
+        // Station 1.8, K2: the shift row is locked FOR UPDATE before the
+        // shift is reopened, so a checkout cannot slip in between the check
+        // and the reopen.
+        const [lockedOpening] = await db
+          .select({ id: posOpeningEntries.id })
+          .from(posOpeningEntries)
+          .where(
+            and(
+              eq(posOpeningEntries.id, existing.openingEntryId),
+              eq(posOpeningEntries.tenantId, session.user.tenantId),
+            )
+          )
+          .for('update')
+
+        if (!lockedOpening) {
+          return { error: NextResponse.json({ error: 'Opening entry not found' }, { status: 404 }) }
+        }
+
         // Cancelling reopens the shift, so the shift, its register, the stock
         // location of the register and the branch have to still line up. The
         // check runs before any cancellation, GL or reconciliation write.

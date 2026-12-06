@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItems, restaurantTables, sales, saleItems, payments, recipes, warehouseStock, stockMovements, customers } from '@/lib/db/schema'
+import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItems, restaurantTables, sales, saleItems, payments, recipes, warehouseStock, stockMovements, customers, warehouses } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, ne } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -17,6 +17,8 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { HierarchyConflictError } from '@/lib/branches/errors'
 
 // Status workflow: open -> closed -> completed OR cancelled
 const validStatusTransitions: Record<string, string[]> = {
@@ -43,7 +45,10 @@ export async function GET(
 
     return await withTenant(session.user.tenantId, async (db) => {
       const order = await db.query.restaurantOrders.findFirst({
-        where: eq(restaurantOrders.id, id),
+        where: and(
+          eq(restaurantOrders.id, id),
+          eq(restaurantOrders.tenantId, session.user.tenantId),
+        ),
         with: {
           table: true,
           customer: true,
@@ -160,6 +165,13 @@ export async function PUT(
             throw new Error('CONFLICT')
           }
         }
+
+        // Station 1.8: the branch of this order.
+        //
+        // The order row is locked FOR UPDATE, so the stamp it carries is
+        // the stamp of the site the order was taken at. The invoice of the
+        // order and the stock movements of its recipes carry that branch.
+        const orderBranchId = currentOrder.branchId
 
         // ── The sale that invoices the order (station 1.10, R3) ──────────────────
         // The POS pays the sale and completes the order afterwards. The totals of the
@@ -435,6 +447,9 @@ export async function PUT(
                 status: 'completed',
                 createdBy: userId,
                 restaurantOrderId: id,
+                // Station 1.8: the invoice of the order carries the branch
+                // of the order.
+                branchId: orderBranchId,
               }).returning()
               const sale = (saleResult as typeof sales.$inferSelect[])[0]
 
@@ -468,6 +483,9 @@ export async function PUT(
               await tx.insert(payments).values({
                 tenantId: session.user.tenantId,
                 saleId: sale.id,
+                // Station 1.8: the payment copies the branch of the sale it
+                // pays.
+                branchId: sale.branchId,
                 amount: toDbAmount(totalStr, currency, { integerDigits: 11 }),
                 method: 'cash',
                 receivedBy: userId,
@@ -515,44 +533,77 @@ export async function PUT(
                 for (const ingredient of recipe.ingredients) {
                   const deductQty = parseFloat(String(ingredient.quantity)) * orderItem.quantity
 
-                  // Find warehouse stock record for this ingredient with FOR UPDATE lock
-                  const [stockRecord] = await tx
-                    .select()
+                  // Station 1.8: the stock row of the ingredient is FILTERED
+                  // by the branch of the order BEFORE a row is chosen, so the
+                  // goods are taken from the site of the order and never from
+                  // another one. The join brings the branch of the stock
+                  // location the movement moves the goods from.
+                  const [stockRow] = await tx
+                    .select({
+                      stock: warehouseStock,
+                      warehouseBranchId: warehouses.branchId,
+                    })
                     .from(warehouseStock)
+                    .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
                     .where(and(
                       eq(warehouseStock.itemId, ingredient.ingredientItemId),
                       // WSR-012: the tenant is filtered explicitly.
                       eq(warehouseStock.tenantId, session.user.tenantId),
+                      eq(warehouses.tenantId, session.user.tenantId),
+                      // The stock has to sit on the branch of the order. An
+                      // order without a branch (a company whose hierarchy was
+                      // never set up) keeps the old behaviour.
+                      orderBranchId ? eq(warehouses.branchId, orderBranchId) : undefined,
                     ))
-                    .for('update')
+                    .for('update', { of: warehouseStock })
 
-                  if (stockRecord) {
-                    const newStock = Math.max(0, parseFloat(String(stockRecord.currentStock)) - deductQty)
-                    await tx.update(warehouseStock)
-                      .set({ currentStock: String(newStock), updatedAt: new Date() })
-                      .where(and(
-                        eq(warehouseStock.id, stockRecord.id),
-                        eq(warehouseStock.tenantId, session.user.tenantId),
-                      ))
-
-                    // Create stock movement record
-                    await tx.insert(stockMovements).values({
-                      tenantId: session.user.tenantId,
-                      warehouseId: stockRecord.warehouseId,
-                      itemId: ingredient.ingredientItemId,
-                      type: 'out',
-                      quantity: String(deductQty),
-                      referenceType: 'restaurant_order',
-                      referenceId: id,
-                      notes: `Auto-deducted for order ${currentOrder.orderNo} (recipe: ${recipe.name})`,
-                      createdBy: userId,
-                    })
-
-                    logAndBroadcast(session.user.tenantId, 'item', 'updated', ingredient.ingredientItemId)
+                  if (!stockRow) {
+                    if (orderBranchId) {
+                      // The ingredient is not in the stock of the branch of
+                      // the order: the completion cannot happen on another
+                      // site, so the whole completion rolls back.
+                      throw new HierarchyConflictError(
+                        'BRANCH_MISMATCH',
+                        `The stock of an ingredient of this order is not in the branch of the order.`
+                      )
+                    }
+                    continue
                   }
+
+                  const stockRecord = stockRow.stock
+
+                  const newStock = Math.max(0, parseFloat(String(stockRecord.currentStock)) - deductQty)
+                  await tx.update(warehouseStock)
+                    .set({ currentStock: String(newStock), updatedAt: new Date() })
+                    .where(and(
+                      eq(warehouseStock.id, stockRecord.id),
+                      eq(warehouseStock.tenantId, session.user.tenantId),
+                    ))
+
+                  // Create stock movement record
+                  await tx.insert(stockMovements).values({
+                    tenantId: session.user.tenantId,
+                    warehouseId: stockRecord.warehouseId,
+                    // Station 1.8: the movement carries the branch of its own
+                    // stock location.
+                    branchId: stockRow.warehouseBranchId,
+                    itemId: ingredient.ingredientItemId,
+                    type: 'out',
+                    quantity: String(deductQty),
+                    referenceType: 'restaurant_order',
+                    referenceId: id,
+                    notes: `Auto-deducted for order ${currentOrder.orderNo} (recipe: ${recipe.name})`,
+                    createdBy: userId,
+                  })
+
+                  logAndBroadcast(session.user.tenantId, 'item', 'updated', ingredient.ingredientItemId)
                 }
               }
             } catch (stockError) {
+              // Station 1.8: a site conflict is not a soft failure. The whole
+              // completion rolls back, so the order is never completed against
+              // a stock location of another branch.
+              if (stockError instanceof HierarchyConflictError) throw stockError
               logError('api/restaurant-orders/[id]', stockError)
               // Don't fail the order completion if stock deduction fails
             }
@@ -595,6 +646,12 @@ export async function PUT(
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
+
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     logError('api/restaurant-orders/[id]', error)
 
     if (message === 'NOT_FOUND') {
@@ -650,7 +707,10 @@ export async function DELETE(
         const [currentOrder] = await tx
           .select()
           .from(restaurantOrders)
-          .where(eq(restaurantOrders.id, id))
+          .where(and(
+            eq(restaurantOrders.id, id),
+            eq(restaurantOrders.tenantId, session.user.tenantId),
+          ))
           .for('update')
 
         if (!currentOrder) {
@@ -664,7 +724,10 @@ export async function DELETE(
 
         // Check if there are any items
         const items = await tx.query.restaurantOrderItems.findMany({
-          where: eq(restaurantOrderItems.orderId, id),
+          where: and(
+            eq(restaurantOrderItems.orderId, id),
+            eq(restaurantOrderItems.tenantId, session.user.tenantId),
+          ),
           limit: 1,
         })
 
@@ -674,31 +737,46 @@ export async function DELETE(
 
         // Delete kitchen order first (cascade)
         const kitchenOrder = await tx.query.kitchenOrders.findFirst({
-          where: eq(kitchenOrders.restaurantOrderId, id),
+          where: and(
+            eq(kitchenOrders.restaurantOrderId, id),
+            eq(kitchenOrders.tenantId, session.user.tenantId),
+          ),
         })
 
         if (kitchenOrder) {
           // Delete kitchen order items first
           await tx.delete(kitchenOrderItems)
-            .where(eq(kitchenOrderItems.kitchenOrderId, kitchenOrder.id))
+            .where(and(
+              eq(kitchenOrderItems.kitchenOrderId, kitchenOrder.id),
+              eq(kitchenOrderItems.tenantId, session.user.tenantId),
+            ))
 
           // Delete kitchen order
           await tx.delete(kitchenOrders)
-            .where(eq(kitchenOrders.id, kitchenOrder.id))
+            .where(and(
+              eq(kitchenOrders.id, kitchenOrder.id),
+              eq(kitchenOrders.tenantId, session.user.tenantId),
+            ))
         }
 
         // Set table back to available if needed
         if (currentOrder.tableId && currentOrder.orderType === 'dine_in') {
           await tx.update(restaurantTables)
             .set({ status: 'available' })
-            .where(eq(restaurantTables.id, currentOrder.tableId))
+            .where(and(
+              eq(restaurantTables.id, currentOrder.tableId),
+              eq(restaurantTables.tenantId, session.user.tenantId),
+            ))
 
           logAndBroadcast(session.user.tenantId, 'table', 'updated', currentOrder.tableId)
         }
 
         // Delete the order
         await tx.delete(restaurantOrders)
-          .where(eq(restaurantOrders.id, id))
+          .where(and(
+            eq(restaurantOrders.id, id),
+            eq(restaurantOrders.tenantId, session.user.tenantId),
+          ))
       })
 
       // Broadcast the change

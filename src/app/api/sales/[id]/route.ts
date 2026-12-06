@@ -14,6 +14,10 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { voidSaleSchema } from '@/lib/validation/schemas/sales'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { HierarchyConflictError } from '@/lib/branches/errors'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { isLegacyCompany } from '@/lib/branches/operations'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single sale
 export async function GET(
@@ -105,11 +109,32 @@ export async function PUT(
         const [sale] = await tx
           .select()
           .from(sales)
-          .where(eq(sales.id, id))
+          .where(and(
+            eq(sales.id, id),
+            eq(sales.tenantId, session.user.tenantId),
+          ))
           .for('update')
 
         if (!sale) {
           throw new Error('NOT_FOUND')
+        }
+
+        // Station 1.8: the movements of the void carry the branch of the
+        // invoice they undo. An invoice without a stamp is a legacy row: the
+        // backfill of the expansion release fills it, and until then the
+        // invoice cannot be voided. A company without any branch has no
+        // hierarchy yet: its stamps stay NULL until the backfill runs.
+        if (!sale.branchId) {
+          const legacyCompany = await isLegacyCompany(
+            tx as unknown as TenantDb,
+            session.user.tenantId
+          )
+          if (!legacyCompany) {
+            throw new HierarchyConflictError(
+              'HIERARCHY_NOT_READY',
+              'This invoice has no branch yet: the branch history of the company is not complete.'
+            )
+          }
         }
 
         // Can't void an already voided sale
@@ -199,6 +224,9 @@ export async function PUT(
             await tx.insert(stockMovements).values({
               tenantId: session.user.tenantId,
               warehouseId: sale.warehouseId,
+              // Station 1.8: the movement carries the branch of the invoice it
+              // undoes.
+              branchId: sale.branchId,
               itemId: saleItem.itemId!,
               type: 'in',
               quantity: String(qty),
@@ -453,6 +481,12 @@ export async function PUT(
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
+
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     if (error instanceof SpentOverpaymentError) {
       return NextResponse.json({ error: error.message }, { status: 409 })
     }

@@ -13,6 +13,9 @@ import { restaurantOrdersListSchema, createRestaurantOrderSchema } from '@/lib/v
 import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
+import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET all restaurant orders for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -27,8 +30,9 @@ export async function GET(request: NextRequest) {
     const { status, tableId, orderType, createdBy, deliveryStatus, startDate, endDate, search, page, pageSize, all } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
-      // Build where conditions
+      // Build where conditions (the tenant is filtered explicitly, WSR-012)
       const conditions = []
+      conditions.push(eq(restaurantOrders.tenantId, session.user.tenantId))
 
       if (status && status !== 'all') {
         conditions.push(eq(restaurantOrders.status, status))
@@ -139,7 +143,8 @@ export async function POST(request: NextRequest) {
     const parsed = await validateBody(request, createRestaurantOrderSchema)
     if (!parsed.success) return parsed.response
     const { tableId, customerId, orderType, customerCount,
-      deliveryAddress, deliveryPhone, deliveryNotes, deliveryFee } = parsed.data
+      deliveryAddress, deliveryPhone, deliveryNotes, deliveryFee,
+      posOpeningEntryId } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
       // The currency of the tenant decides the number of decimals of the delivery fee.
@@ -161,7 +166,10 @@ export async function POST(request: NextRequest) {
       // Validate table exists and is available (for dine_in)
       if (tableId) {
         const table = await db.query.restaurantTables.findFirst({
-          where: eq(restaurantTables.id, tableId),
+          where: and(
+            eq(restaurantTables.id, tableId),
+            eq(restaurantTables.tenantId, session.user.tenantId),
+          ),
         })
 
         if (!table) {
@@ -176,7 +184,10 @@ export async function POST(request: NextRequest) {
       // Validate customer if provided
       if (customerId) {
         const customer = await db.query.customers.findFirst({
-          where: eq(customers.id, customerId),
+          where: and(
+            eq(customers.id, customerId),
+            eq(customers.tenantId, session.user.tenantId),
+          ),
         })
         if (!customer) {
           return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
@@ -185,6 +196,28 @@ export async function POST(request: NextRequest) {
 
       // Create order with atomic order number generation
       const result = await db.transaction(async (tx) => {
+        // Station 1.8: the branch of this order.
+        //
+        // The order is taken in the shift of the actor when the request
+        // names one: the resolver checks that the shift is open, that it
+        // belongs to this cashier and that its register and its stock
+        // location agree on a branch. Without a shift the order takes the
+        // default branch of the company.
+        const orderBranch = posOpeningEntryId
+          ? await resolveBranch(
+              tx as unknown as TenantDb,
+              session.user.tenantId,
+              { kind: 'shift', openingEntryId: posOpeningEntryId, actorUserId: userId },
+              { allowLegacyCompany: true }
+            )
+          : await resolveBranch(
+              tx as unknown as TenantDb,
+              session.user.tenantId,
+              { kind: 'default' },
+              { allowLegacyCompany: true }
+            )
+        const orderBranchId = branchIdOf(orderBranch)
+
         // Advisory lock to prevent duplicate order numbers under concurrency
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('restaurant_order_' || ${session.user.tenantId}))`)
 
@@ -204,6 +237,8 @@ export async function POST(request: NextRequest) {
           orderNo,
           tableId: tableId || null,
           customerId: customerId || null,
+          // Station 1.8: the branch of this order.
+          branchId: orderBranchId,
           orderType: orderType as 'dine_in' | 'takeaway' | 'delivery',
           status: 'open',
           customerCount: customerCount || 1,
@@ -237,7 +272,10 @@ export async function POST(request: NextRequest) {
             .set({
               status: 'occupied',
             })
-            .where(eq(restaurantTables.id, tableId))
+            .where(and(
+              eq(restaurantTables.id, tableId),
+              eq(restaurantTables.tenantId, session.user.tenantId),
+            ))
 
           // Broadcast table update
           logAndBroadcast(session.user.tenantId, 'table', 'updated', tableId)
@@ -257,6 +295,13 @@ export async function POST(request: NextRequest) {
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
+
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403 (the shift of
+    // another cashier).
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     logError('api/restaurant-orders', error)
     // An amount that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {

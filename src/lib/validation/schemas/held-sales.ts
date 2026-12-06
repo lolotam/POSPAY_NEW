@@ -25,6 +25,9 @@ export const createHeldSaleSchema = z.object({
   vehiclePlate: z.string().max(100).nullish(),
   vehicleDescription: z.string().max(500).nullish(),
   warehouseId: optionalUuid,
+  // Station 1.8: the shift the hold was taken in. An omitted field keeps the
+  // stored one, a bound shift can neither be rebound nor cleared (K7).
+  posOpeningEntryId: optionalUuid,
   expirationHours: z.coerce.number().min(0.01).max(168, 'Maximum 168 hours (7 days)').optional(),
   // R2: the revision of the hold that is updated: the moment it expires. Every re-hold
   // renews it, so a re-hold of a hold that another cashier changed in the meantime is

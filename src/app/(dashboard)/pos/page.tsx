@@ -176,6 +176,10 @@ export default function POSPage() {
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
   const [conflictNotice, setConflictNotice] = useState<{ open: boolean; kind: CheckoutIntentKind }>({ open: false, kind: 'sale' })
   const [lastSale, setLastSale] = useState<{ invoiceNo: string; total: number; isReturn: boolean } | null>(null)
+  // Station 1.8: the open shift of the cashier. Its id travels with every
+  // hold and every sale, so the server knows the branch and the stock
+  // location of the operation.
+  const [activeShift, setActiveShift] = useState<{ id: string; warehouseId: string | null } | null>(null)
 
   // Modal states
   const [showCustomerModal, setShowCustomerModal] = useState(false)
@@ -369,6 +373,29 @@ export default function POSPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchTenantSettings, warehouseLoading, needsSetup, posWarehouse])
 
+  // Station 1.8: the open shift of the cashier is read from the server. A
+  // request that names no shift while a shift of the cashier is open is
+  // refused by the server, so the page has to send the id of the shift.
+  useEffect(() => {
+    let cancelled = false
+    const loadCurrentShift = async () => {
+      try {
+        const res = await fetch('/api/pos-opening-entries?current=true')
+        if (!res.ok) return
+        const data = await res.json()
+        if (cancelled) return
+        const shift = data.shift ?? null
+        setActiveShift(shift ? { id: shift.id, warehouseId: shift.warehouseId ?? null } : null)
+      } catch (error) {
+        console.error('Error fetching active shift:', error)
+      }
+    }
+    void loadCurrentShift()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   // Refetch items when search changes (server-side filtering)
   useEffect(() => {
     // Skip if still in initial loading
@@ -405,7 +432,10 @@ export default function POSPage() {
           vehicleId: selectedVehicle?.id,
           cartItems: cart,
           subtotal,
-          warehouseId: posWarehouse?.id,
+          // Station 1.8: the stock location and the shift of the hold. With an
+          // open shift the cart belongs to the stock location of that shift.
+          warehouseId: activeShift?.warehouseId ?? posWarehouse?.id,
+          posOpeningEntryId: activeShift?.id,
           // R2: the revision of the hold that is updated. Another cashier that re-held
           // the cart in the meantime renewed it: the server refuses this update then.
           ...(reHoldId ? { heldSaleRevision: recalledHoldRevision ?? undefined } : {}),
@@ -421,11 +451,14 @@ export default function POSPage() {
         clearCart()
         fetchHeldSales()
       } else {
-        const error = (await res.json().catch(() => ({}))) as { error?: string }
+        const error = (await res.json().catch(() => ({}))) as { error?: string; reason?: string }
         // R2: the hold was changed by another cashier: the cart stays, the cashier has to
         // recall the hold again before it is held or paid.
+        // Station 1.8: a rule conflict of the server carries a stable reason and
+        // its own message (a shift that does not fit this hold, a branch that does
+        // not fit this cart): that message is the one the cashier has to read.
         toast.error(
-          res.status === 409
+          res.status === 409 && !error.reason
             ? 'The held sale was changed by another cashier. Recall the hold again.'
             : error.error || 'Failed to hold sale'
         )
@@ -1124,7 +1157,10 @@ export default function POSPage() {
       amountPaid: effectiveCashCardPaid,
       creditAmount: creditUsed,
       addOverpaymentToCredit: false, // POS always returns change
-      warehouseId: posWarehouse?.id,
+      // Station 1.8: the stock location and the shift of the sale. With an
+      // open shift the sale belongs to the stock location of that shift.
+      warehouseId: activeShift?.warehouseId ?? posWarehouse?.id,
+      posOpeningEntryId: activeShift?.id,
       // A recalled hold is consumed by this sale, it is not deleted before it (K4).
       heldSaleId: recalledHeldSaleId || undefined,
       // R2: the revision of the hold this sale pays. Another cashier that re-held the cart
@@ -1157,7 +1193,11 @@ export default function POSPage() {
       refundAmount, // Amount to refund
       refundMethod, // 'cash', 'card', or 'credit'
       // Issue #9: Return stock to original sale's warehouse, not current POS warehouse
-      warehouseId: returnAgainstSale?.warehouseId || posWarehouse?.id,
+      // Station 1.8: with an open shift the stock comes back to the stock
+      // location of that shift; the server refuses a return that belongs to
+      // another branch.
+      warehouseId: activeShift?.warehouseId ?? (returnAgainstSale?.warehouseId || posWarehouse?.id),
+      posOpeningEntryId: activeShift?.id,
     }
   }
 

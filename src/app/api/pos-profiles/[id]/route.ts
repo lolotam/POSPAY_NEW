@@ -35,7 +35,10 @@ export async function GET(
 
     return await withTenant(session.user.tenantId, async (db) => {
       const profile = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, id),
+        where: and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ),
         with: {
           warehouse: true,
           defaultCustomer: true,
@@ -280,6 +283,18 @@ export async function PUT(
       // Update user assignments if provided
       const resolvedUserAssignments = userAssignments || (userIds !== undefined ? userIds.map((uid: string) => ({ userId: uid })) : undefined)
       if (resolvedUserAssignments !== undefined) {
+        // Station 1.8, K2: the assignments that are removed are locked FOR
+        // UPDATE before they are deleted, so a removal serializes with a
+        // checkout that locks the same assignment row.
+        await db
+          .select({ id: posProfileUsers.id })
+          .from(posProfileUsers)
+          .where(and(
+            eq(posProfileUsers.posProfileId, id),
+            eq(posProfileUsers.tenantId, session.user.tenantId),
+          ))
+          .for('update')
+
         await db.delete(posProfileUsers)
           .where(and(eq(posProfileUsers.posProfileId, id), eq(posProfileUsers.tenantId, session.user.tenantId)))
 
@@ -383,9 +398,12 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
-      // Check if profile exists
+      // Check if profile exists (WSR-012: the tenant is filtered explicitly)
       const existing = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, id),
+        where: and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ),
       })
 
       if (!existing) {
@@ -394,7 +412,10 @@ export async function DELETE(
 
       // Check if this is the only profile
       const profileCount = await db.query.posProfiles.findMany({
-        where: eq(posProfiles.status, 'active'),
+        where: and(
+          eq(posProfiles.status, 'active'),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ),
       })
 
       if (profileCount.length === 1 && profileCount[0].id === id) {
@@ -404,7 +425,10 @@ export async function DELETE(
       }
 
       // Delete the profile (cascades will handle child records)
-      await db.delete(posProfiles).where(eq(posProfiles.id, id))
+      await db.delete(posProfiles).where(and(
+        eq(posProfiles.id, id),
+        eq(posProfiles.tenantId, session.user.tenantId),
+      ))
 
       logAndBroadcast(session.user.tenantId, 'pos-profile', 'deleted', id)
 

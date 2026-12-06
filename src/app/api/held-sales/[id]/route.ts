@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { authWithCompany } from '@/lib/auth'
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { heldSales } from '@/lib/db/schema'
@@ -14,6 +14,8 @@ import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/references'
 import { sameHoldRevision } from '@/lib/held-sales/revision'
+import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single held sale (for recall)
@@ -74,7 +76,11 @@ export async function PUT(
 
     const parsed = await validateBody(request, createHeldSaleSchema)
     if (!parsed.success) return parsed.response
-    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours, heldSaleRevision } = parsed.data
+    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours, heldSaleRevision, posOpeningEntryId } = parsed.data
+
+    // The actor is the resolved tenant user: the shift of a hold can only be
+    // bound to the shift of the cashier that holds the cart.
+    const userId = await resolveUserIdRequired(session)
 
     // R2: a re-hold says which revision of the hold it updates. Without it the caller
     // cannot prove that it holds the current hold, so the hold is left alone.
@@ -98,7 +104,7 @@ export async function PUT(
       // never released twice (station 1.10, F9).
       type HeldSaleUpdate =
         | { error: null; status: number; row: typeof heldSales.$inferSelect | null }
-        | { error: string; status: number; row: null }
+        | { error: string; status: number; row: null; reason?: string }
 
       const updated = await db.transaction(async (tx): Promise<HeldSaleUpdate> => {
         const [currentHold] = await tx
@@ -119,6 +125,34 @@ export async function PUT(
           return { error: 'Held sale was changed by another cashier', status: 409, row: null }
         }
 
+        // Station 1.8, K7: the shift of a hold is bound. It can neither be
+        // rebound nor cleared, and an omitted field keeps the stored value.
+        // The stock location of the hold: an omitted field keeps the stored
+        // value, so a re-hold never clears it (K7).
+        if (
+          (posOpeningEntryId === null && currentHold.posOpeningEntryId) ||
+          (posOpeningEntryId &&
+            currentHold.posOpeningEntryId &&
+            posOpeningEntryId !== currentHold.posOpeningEntryId)
+        ) {
+          return {
+            error: 'The held cart is bound to a shift and cannot be moved to another shift.',
+            status: 409,
+            row: null,
+            reason: 'HELD_SHIFT_MISMATCH',
+          }
+        }
+
+        const nextOpeningEntryId =
+          posOpeningEntryId === undefined
+            ? currentHold.posOpeningEntryId
+            : posOpeningEntryId ?? null
+
+        // The stock location of the hold: an omitted field keeps the stored
+        // value, so a re-hold never clears it (K7).
+        const nextWarehouseId =
+          warehouseId === undefined ? currentHold.warehouseId : warehouseId ?? null
+
         // F6: the references of the hold must belong to the tenant. The foreign keys
         // of the table only check that the row exists, so every reference is checked
         // here with an explicit tenant filter (WSR-012), inside the transaction that
@@ -126,10 +160,63 @@ export async function PUT(
         const references = await resolveHeldSaleReferences(
           tx as unknown as TenantDb,
           session.user.tenantId,
-          { customerId, vehicleId, warehouseId },
+          { customerId, vehicleId, warehouseId: nextWarehouseId },
         )
         if (!references.ok) {
           return { error: references.error, status: 400, row: null }
+        }
+
+        // The branch of the hold after this update.
+        let nextBranchId = currentHold.branchId
+        try {
+          if (nextOpeningEntryId) {
+            if (currentHold.posOpeningEntryId) {
+              // The shift of the hold is kept: the branch of the hold is the
+              // branch of that shift.
+              const parent = await resolveBranch(
+                tx as unknown as TenantDb,
+                session.user.tenantId,
+                { kind: 'parent', table: 'held_sales', id },
+                { allowLegacyCompany: true }
+              )
+              nextBranchId = branchIdOf(parent)
+            } else {
+              // A hold that was not bound yet may be bound to the shift of
+              // the cashier that re-holds it.
+              const shift = await resolveBranch(
+                tx as unknown as TenantDb,
+                session.user.tenantId,
+                {
+                  kind: 'shift',
+                  openingEntryId: nextOpeningEntryId,
+                  actorUserId: userId,
+                  requestedWarehouseId: nextWarehouseId,
+                },
+                { allowLegacyCompany: true }
+              )
+              nextBranchId = branchIdOf(shift)
+            }
+          } else if (nextWarehouseId) {
+            const warehouse = await resolveBranch(
+              tx as unknown as TenantDb,
+              session.user.tenantId,
+              { kind: 'warehouse', warehouseId: nextWarehouseId },
+              { allowLegacyCompany: true }
+            )
+            nextBranchId = branchIdOf(warehouse)
+          }
+        } catch (error) {
+          const conflict = hierarchyErrorResponse(error)
+          if (conflict) {
+            const body = (await conflict.json()) as { error?: string; reason?: string }
+            return {
+              error: body.error ?? 'The held cart does not fit this update.',
+              status: conflict.status,
+              row: null,
+              reason: body.reason,
+            }
+          }
+          throw error
         }
 
         // The hold number is kept: the hold of the cashier stays the same hold.
@@ -140,7 +227,11 @@ export async function PUT(
           .set({
             customerId: customerId || null,
             vehicleId: vehicleId || null,
-            warehouseId: warehouseId || null,
+            // Station 1.8: the stock location, the shift and the branch of the
+            // hold are kept when the request does not name them.
+            warehouseId: nextWarehouseId,
+            branchId: nextBranchId,
+            posOpeningEntryId: nextOpeningEntryId,
             customerName: customerName || null,
             vehiclePlate: vehiclePlate || null,
             vehicleDescription: vehicleDescription || null,
@@ -161,7 +252,10 @@ export async function PUT(
       // A reference outside the tenant is refused before the hold is written, and a hold
       // that another cashier changed is refused with 409 (station 1.10, R2).
       if (updated.error) {
-        return NextResponse.json({ error: updated.error }, { status: updated.status })
+        return NextResponse.json(
+          { error: updated.error, ...(updated.reason ? { reason: updated.reason } : {}) },
+          { status: updated.status }
+        )
       }
 
       if (!updated.row) {
@@ -175,6 +269,16 @@ export async function PUT(
       return NextResponse.json(updated.row)
     })
   } catch (error) {
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
+    const message = error instanceof Error ? error.message : ''
+    if (message === 'USER_NOT_FOUND') {
+      return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+    }
+
     logError('api/held-sales/[id]', error)
     return NextResponse.json({ error: 'Failed to update held sale' }, { status: 500 })
   }

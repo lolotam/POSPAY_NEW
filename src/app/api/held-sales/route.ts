@@ -13,6 +13,8 @@ import { toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/references'
+import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all held sales for the tenant
 // Query params:
@@ -72,7 +74,7 @@ export async function POST(request: NextRequest) {
 
     const parsed = await validateBody(request, createHeldSaleSchema)
     if (!parsed.success) return parsed.response
-    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours } = parsed.data
+    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours, posOpeningEntryId } = parsed.data
 
     // Calculate expiration timestamp (the same policy for a new hold and for a re-hold)
     const expiresAt = computeHoldExpiry(expirationHours)
@@ -93,14 +95,63 @@ export async function POST(request: NextRequest) {
       // F6: the references of the hold must belong to the tenant. The foreign keys of
       // the table only check that the row exists, so every reference is checked here
       // with an explicit tenant filter (WSR-012). The same check runs on the update
-      // of a hold.
+      // of a hold. The check runs before the branch of the hold is resolved, so a
+      // reference outside the tenant keeps its own answer.
       const references = await resolveHeldSaleReferences(db, session.user.tenantId, {
         customerId,
         vehicleId,
-        warehouseId,
+        warehouseId: warehouseId ?? null,
       })
       if (!references.ok) {
         return NextResponse.json({ error: references.error }, { status: 400 })
+      }
+
+      // Station 1.8: the branch of the hold. A hold that names a shift takes
+      // the branch and the stock location of that shift; a hold without a
+      // shift takes the branch of its stock location; a hold without either
+      // takes the default branch of the company. The branch is never taken
+      // from the request.
+      let holdBranchId: string | null = null
+      let holdWarehouseId: string | null = warehouseId ?? null
+      try {
+        if (posOpeningEntryId) {
+          const shift = await resolveBranch(
+            db,
+            session.user.tenantId,
+            {
+              kind: 'shift',
+              openingEntryId: posOpeningEntryId,
+              actorUserId: userId,
+              requestedWarehouseId: holdWarehouseId,
+            },
+            { allowLegacyCompany: true }
+          )
+          if (shift.kind !== 'shift') {
+            throw new Error('BRANCH_SOURCE_MISMATCH')
+          }
+          holdBranchId = shift.branchId
+          holdWarehouseId = shift.warehouseId
+        } else if (holdWarehouseId) {
+          const warehouse = await resolveBranch(
+            db,
+            session.user.tenantId,
+            { kind: 'warehouse', warehouseId: holdWarehouseId },
+            { allowLegacyCompany: true }
+          )
+          holdBranchId = branchIdOf(warehouse)
+        } else {
+          const defaultBranch = await resolveBranch(
+            db,
+            session.user.tenantId,
+            { kind: 'default' },
+            { allowLegacyCompany: true }
+          )
+          holdBranchId = branchIdOf(defaultBranch)
+        }
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return conflict
+        throw error
       }
 
       if (references.customer && !resolvedCustomerName) {
@@ -137,7 +188,11 @@ export async function POST(request: NextRequest) {
           holdNumber,
           customerId: customerId || null,
           vehicleId: vehicleId || null,
-          warehouseId: warehouseId || null,
+          warehouseId: holdWarehouseId,
+          // Station 1.8: the branch the hold was taken at and the shift it
+          // was taken in.
+          branchId: holdBranchId,
+          posOpeningEntryId: posOpeningEntryId ?? null,
           // Denormalized fields for display
           customerName: resolvedCustomerName || null,
           vehiclePlate: resolvedVehiclePlate || null,
@@ -159,6 +214,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

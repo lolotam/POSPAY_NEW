@@ -3,7 +3,7 @@ import crypto from 'crypto'
 import { NextRequest } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, customers, customerCreditTransactions } from '@/lib/db/schema'
+import { sales, customers, customerCreditTransactions, warehouses } from '@/lib/db/schema'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
@@ -75,6 +75,34 @@ function buildSession() {
   }
 }
 
+/**
+ * The chain of a select on the mock handle of this file.
+ *
+ * Station 1.8: the routes resolve the branch of the company before they price
+ * a cart, so the mock answers the branch and the stock location queries of the
+ * resolver as well. The company of these tests has no branch yet (its
+ * hierarchy was never created), so the branch queries answer with no row and
+ * the stamps of the writes stay empty.
+ */
+function makeSelectChain(rowsFor: (table: unknown) => unknown[]) {
+  const build = (table?: unknown) => {
+    const chain: Record<string, unknown> = {}
+    chain.from = jest.fn((nextTable: unknown) => build(nextTable))
+    chain.innerJoin = jest.fn(() => chain)
+    chain.where = jest.fn(() => chain)
+    chain.limit = jest.fn(() => chain)
+    chain.orderBy = jest.fn(() => chain)
+    chain.for = jest.fn(() => chain)
+    chain.groupBy = jest.fn(() => Promise.resolve([]))
+    chain.then = (resolve: (value: unknown[]) => void) => {
+      resolve(rowsFor(table))
+      return chain
+    }
+    return chain
+  }
+  return build()
+}
+
 describe('Sales and payment store-credit guards', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -94,12 +122,9 @@ describe('Sales and payment store-credit guards', () => {
       const transactionSpy = jest.fn()
       const insertSpy = jest.fn()
 
-      const selectChain = {
-        from: jest.fn().mockReturnThis(),
-        innerJoin: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        groupBy: jest.fn().mockResolvedValue([]),
-      }
+      const selectChain = makeSelectChain((table) =>
+        table === warehouses ? [{ id: warehouseId, branchId: null }] : []
+      )
 
       mockWithTenant.mockImplementation(
         async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
@@ -310,12 +335,9 @@ describe('Sales and payment store-credit guards', () => {
       const customerId = crypto.randomUUID()
       const saleId = crypto.randomUUID()
 
-      const selectChain = {
-        from: jest.fn().mockReturnThis(),
-        innerJoin: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        groupBy: jest.fn().mockResolvedValue([]),
-      }
+      const selectChain = makeSelectChain((table) =>
+        table === warehouses ? [{ id: warehouseId, branchId: null }] : []
+      )
 
       const txInsertSpy = jest.fn((table: unknown) => ({
         values: jest.fn(() => {

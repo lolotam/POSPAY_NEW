@@ -782,9 +782,13 @@ async function loadOpeningEntry(
   tx: TenantDb,
   tenantId: string,
   openingEntryId: string
-): Promise<{ warehouseId: string | null; posProfileId: string }> {
+): Promise<{ warehouseId: string | null; posProfileId: string; branchId: string | null }> {
   const openingRows = await tx
-    .select({ warehouseId: posOpeningEntries.warehouseId, posProfileId: posOpeningEntries.posProfileId })
+    .select({
+      warehouseId: posOpeningEntries.warehouseId,
+      posProfileId: posOpeningEntries.posProfileId,
+      branchId: posOpeningEntries.branchId,
+    })
     .from(posOpeningEntries)
     .where(and(eq(posOpeningEntries.tenantId, tenantId), eq(posOpeningEntries.id, openingEntryId)))
     .limit(1)
@@ -863,4 +867,15 @@ export async function assertReopenReady(
   }
 
   await assertShiftBranchReady(tx, tenantId, profile, warehouse)
+
+  // Station 1.8: the shift reopens at the branch it was opened at. A register
+  // and a stock location that were moved to another branch cannot reopen it,
+  // even when the id of the stock location did not change (section 5).
+  const reopeningBranchId = profile.branchId ?? warehouse?.branchId ?? null
+  if ((opening.branchId ?? null) !== reopeningBranchId) {
+    throw new HierarchyConflictError(
+      'BRANCH_MISMATCH',
+      'This shift cannot be reopened: its register or its stock location was moved to another branch.'
+    )
+  }
 }

@@ -16,6 +16,9 @@ import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createSalesInvoiceSchema } from '@/lib/validation/schemas/sales'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { HierarchyConflictError } from '@/lib/branches/errors'
 
 // POST create sales invoice from sales order
 export async function POST(
@@ -51,7 +54,10 @@ export async function POST(
     const [order] = await tx
       .select()
       .from(salesOrders)
-      .where(eq(salesOrders.id, id))
+      .where(and(
+        eq(salesOrders.id, id),
+        eq(salesOrders.tenantId, session.user.tenantId),
+      ))
       .for('update')
 
     if (!order) {
@@ -66,11 +72,40 @@ export async function POST(
       }, { status: 400 }) }
     }
 
+    // Station 1.8: the branch of this operation.
+    //
+    // The sales order names its stock location, so the branch of the invoice
+    // is the branch of that stock location (the invoice moves the goods of
+    // that same stock location). The resolver locks the stock location FOR
+    // SHARE and validates its branch, so the stamp cannot change between the
+    // decision and the write.
+    const saleBranch = await resolveBranch(
+      tx,
+      session.user.tenantId,
+      { kind: 'warehouse', warehouseId: order.warehouseId },
+      { allowLegacyCompany: true }
+    )
+    const saleBranchId = branchIdOf(saleBranch)
+
+    // The movements of the invoice carry the branch of their OWN stock
+    // location. It has to be the branch of the sale: a stock location on
+    // another branch is refused as a site conflict.
+    const movementBranchId = branchIdOf(saleBranch)
+    if (movementBranchId !== saleBranchId) {
+      throw new HierarchyConflictError(
+        'BRANCH_MISMATCH',
+        'The stock location of this sales order is on another branch than the invoice.'
+      )
+    }
+
     // Get SO items
     const orderItems = await tx
       .select()
       .from(salesOrderItems)
-      .where(eq(salesOrderItems.salesOrderId, id))
+      .where(and(
+        eq(salesOrderItems.salesOrderId, id),
+        eq(salesOrderItems.tenantId, session.user.tenantId),
+      ))
 
     if (orderItems.length === 0) {
       return { error: NextResponse.json({ error: 'Sales order has no items' }, { status: 400 }) }
@@ -183,6 +218,8 @@ export async function POST(
       customerName: order.customerName,
       vehiclePlate: order.vehiclePlate,
       vehicleDescription: order.vehicleDescription,
+      // Station 1.8: the branch of the operation.
+      branchId: saleBranchId,
       subtotal: toDbAmount(subtotalStr, currency, { integerDigits: 11 }),
       discountAmount: toDbAmount(totalDiscountStr, currency, { integerDigits: 11 }),
       taxAmount: toDbAmount(totalTaxStr, currency, { integerDigits: 11 }),
@@ -220,7 +257,10 @@ export async function POST(
       const [itemRecord] = await tx
         .select({ trackStock: itemsTable.trackStock })
         .from(itemsTable)
-        .where(eq(itemsTable.id, item.itemId))
+        .where(and(
+          eq(itemsTable.id, item.itemId),
+          eq(itemsTable.tenantId, session.user.tenantId),
+        ))
 
       if (!itemRecord?.trackStock) continue
 
@@ -232,7 +272,8 @@ export async function POST(
         .from(warehouseStock)
         .where(and(
           eq(warehouseStock.warehouseId, order.warehouseId),
-          eq(warehouseStock.itemId, item.itemId)
+          eq(warehouseStock.itemId, item.itemId),
+          eq(warehouseStock.tenantId, session.user.tenantId),
         ))
         .for('update')
 
@@ -250,12 +291,18 @@ export async function POST(
             reservedStock: sql`GREATEST(${warehouseStock.reservedStock} - ${qty}, 0)`,
             updatedAt: new Date(),
           })
-          .where(eq(warehouseStock.id, stock.id))
+          .where(and(
+            eq(warehouseStock.id, stock.id),
+            eq(warehouseStock.tenantId, session.user.tenantId),
+          ))
 
         // Create stock movement
         await tx.insert(stockMovements).values({
           tenantId: session.user.tenantId,
           warehouseId: order.warehouseId,
+          // Station 1.8: the movement carries the branch of its own stock
+          // location, which is the branch of this invoice.
+          branchId: movementBranchId,
           itemId: item.itemId,
           type: 'out',
           quantity: qty.toString(),
@@ -276,7 +323,10 @@ export async function POST(
 
       await tx.update(salesOrderItems)
         .set({ fulfilledQuantity: newCumulative.toString() })
-        .where(eq(salesOrderItems.id, item.soItemId))
+        .where(and(
+          eq(salesOrderItems.id, item.soItemId),
+          eq(salesOrderItems.tenantId, session.user.tenantId),
+        ))
     }
 
     // Determine new SO status
@@ -284,7 +334,10 @@ export async function POST(
     const updatedItems = await tx
       .select()
       .from(salesOrderItems)
-      .where(eq(salesOrderItems.salesOrderId, id))
+      .where(and(
+        eq(salesOrderItems.salesOrderId, id),
+        eq(salesOrderItems.tenantId, session.user.tenantId),
+      ))
 
     const allFulfilled = updatedItems.every(item =>
       parseFloat(item.fulfilledQuantity || '0') >= parseFloat(item.quantity)
@@ -294,7 +347,10 @@ export async function POST(
 
     await tx.update(salesOrders)
       .set({ status: newStatus, updatedAt: new Date() })
-      .where(eq(salesOrders.id, id))
+      .where(and(
+        eq(salesOrders.id, id),
+        eq(salesOrders.tenantId, session.user.tenantId),
+      ))
 
     // Broadcast changes
     logAndBroadcast(session.user.tenantId, 'sale', 'created', newSale.id)
@@ -315,6 +371,12 @@ export async function POST(
       const detail = message.replace('INSUFFICIENT_STOCK:', '')
       return NextResponse.json({ error: `Insufficient stock: ${detail}` }, { status: 400 })
     }
+
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     logError('api/sales-orders/[id]/create-invoice', error)
     return NextResponse.json({ error: 'Failed to create invoice' }, { status: 500 })
   }

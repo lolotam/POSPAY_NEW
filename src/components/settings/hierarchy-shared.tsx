@@ -34,6 +34,7 @@ const KNOWN_HIERARCHY_REASONS: ReadonlySet<string> = new Set<HierarchyReason>([
   'BRANCH_CODE_TAKEN',
   'SHIFT_NOT_OPEN',
   'HELD_SHIFT_MISMATCH',
+  'RETURN_OTHER_BRANCH',
 ])
 
 export type SettingsTranslator = ReturnType<typeof useTranslations<'settings'>>

@@ -20,6 +20,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { layawayCompleteSchema } from '@/lib/validation/schemas/layaways'
 import { stripNullValues, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { HierarchyConflictError } from '@/lib/branches/errors'
 
 // POST complete a layaway (convert to sale)
 export async function POST(
@@ -63,7 +66,10 @@ export async function POST(
     const [layaway] = await tx
       .select()
       .from(layaways)
-      .where(eq(layaways.id, id))
+      .where(and(
+        eq(layaways.id, id),
+        eq(layaways.tenantId, session.user.tenantId),
+      ))
       .for('update')
 
     if (!layaway) {
@@ -103,7 +109,10 @@ export async function POST(
         total: layawayItems.total,
       })
       .from(layawayItems)
-      .where(eq(layawayItems.layawayId, id))
+      .where(and(
+        eq(layawayItems.layawayId, id),
+        eq(layawayItems.tenantId, session.user.tenantId),
+      ))
 
     // Get warehouse - use provided or default
     let warehouseId = body.warehouseId
@@ -111,7 +120,8 @@ export async function POST(
       const defaultWarehouse = await tx.query.warehouses.findFirst({
         where: and(
           eq(warehouses.isDefault, true),
-          eq(warehouses.isActive, true)
+          eq(warehouses.isActive, true),
+          eq(warehouses.tenantId, session.user.tenantId),
         ),
       })
       if (defaultWarehouse) {
@@ -119,7 +129,10 @@ export async function POST(
       } else {
         // Fallback: get any active warehouse
         const anyWarehouse = await tx.query.warehouses.findFirst({
-          where: eq(warehouses.isActive, true),
+          where: and(
+            eq(warehouses.isActive, true),
+            eq(warehouses.tenantId, session.user.tenantId),
+          ),
         })
         if (anyWarehouse) {
           warehouseId = anyWarehouse.id
@@ -135,6 +148,33 @@ export async function POST(
       }
     }
 
+    // Station 1.8: the branch of this operation.
+    //
+    // The layaway itself carries no branch, so the branch of the sale is the
+    // branch of the stock location the completion moves the goods from. The
+    // resolver locks that stock location FOR SHARE and validates its branch,
+    // so the stamp cannot change between the decision and the write.
+    const saleBranch = await resolveBranch(
+      tx,
+      session.user.tenantId,
+      { kind: 'warehouse', warehouseId },
+      { allowLegacyCompany: true }
+    )
+    const saleBranchId = branchIdOf(saleBranch)
+
+    // Every movement of this sale moves the goods of the stock location of the
+    // sale, so it carries the branch of THAT stock location. The branch of the
+    // movement and the branch of the sale have to agree: a stock location on
+    // another branch is refused as a site conflict instead of being stamped
+    // with the branch of the sale.
+    const movementBranchId = branchIdOf(saleBranch)
+    if (movementBranchId !== saleBranchId) {
+      throw new HierarchyConflictError(
+        'BRANCH_MISMATCH',
+        'The stock location of this layaway is on another branch than the sale.'
+      )
+    }
+
     // Check stock availability with reservation awareness before creating the sale
     // This prevents overselling items reserved by work orders, held sales, or estimates
     const reservedFromWO = await tx
@@ -146,13 +186,16 @@ export async function POST(
       .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
       .where(and(
         eq(workOrders.status, 'draft'),
-        eq(workOrders.warehouseId, warehouseId!)
+        eq(workOrders.warehouseId, warehouseId!),
+        eq(workOrders.tenantId, session.user.tenantId),
+        eq(workOrderParts.tenantId, session.user.tenantId),
       ))
       .groupBy(workOrderParts.itemId)
 
     const heldSalesData = await tx.query.heldSales.findMany({
       where: and(
         eq(heldSales.warehouseId, warehouseId!),
+        eq(heldSales.tenantId, session.user.tenantId),
         sql`${heldSales.expiresAt} > NOW()`
       ),
     })
@@ -168,6 +211,8 @@ export async function POST(
         and(
           eq(insuranceEstimates.holdStock, true),
           eq(insuranceEstimates.warehouseId, warehouseId!),
+          eq(insuranceEstimates.tenantId, session.user.tenantId),
+          eq(insuranceEstimateItems.tenantId, session.user.tenantId),
           sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
           sql`${insuranceEstimateItems.itemId} IS NOT NULL`
         )
@@ -203,14 +248,18 @@ export async function POST(
       const [itemRecord] = await tx
         .select({ id: itemsTable.id, trackStock: itemsTable.trackStock })
         .from(itemsTable)
-        .where(eq(itemsTable.id, item.itemId))
+        .where(and(
+          eq(itemsTable.id, item.itemId),
+          eq(itemsTable.tenantId, session.user.tenantId),
+        ))
       if (itemRecord?.trackStock) {
         const [stock] = await tx
           .select({ currentStock: warehouseStock.currentStock })
           .from(warehouseStock)
           .where(and(
             eq(warehouseStock.warehouseId, warehouseId),
-            eq(warehouseStock.itemId, item.itemId)
+            eq(warehouseStock.itemId, item.itemId),
+            eq(warehouseStock.tenantId, session.user.tenantId),
           ))
         const currentStock = stock ? parseFloat(stock.currentStock) : 0
         const reserved = reservedMap.get(item.itemId) || 0
@@ -255,6 +304,8 @@ export async function POST(
       invoiceNo,
       customerId: layaway.customerId,
       warehouseId,
+      // Station 1.8: the branch of the operation.
+      branchId: saleBranchId,
       subtotal: toDbAmount(saleSubtotal, currency, { integerDigits: 11 }),
       taxAmount: toDbAmount(saleTaxAmount, currency, { integerDigits: 11 }),
       taxBreakdown: toTaxBreakdownJson(saleTaxBreakdown ?? null),
@@ -300,7 +351,10 @@ export async function POST(
         const [itemRecord] = await tx
           .select({ id: itemsTable.id, trackStock: itemsTable.trackStock, costPrice: itemsTable.costPrice })
           .from(itemsTable)
-          .where(eq(itemsTable.id, item.itemId))
+          .where(and(
+            eq(itemsTable.id, item.itemId),
+            eq(itemsTable.tenantId, session.user.tenantId),
+          ))
 
         // Accumulate COGS from item cost prices
         if (itemRecord?.costPrice) {
@@ -314,7 +368,8 @@ export async function POST(
             .from(warehouseStock)
             .where(and(
               eq(warehouseStock.warehouseId, warehouseId),
-              eq(warehouseStock.itemId, item.itemId)
+              eq(warehouseStock.itemId, item.itemId),
+              eq(warehouseStock.tenantId, session.user.tenantId),
             ))
             .for('update')
 
@@ -333,13 +388,19 @@ export async function POST(
                 currentStock: sql`${warehouseStock.currentStock} - ${quantity}`,
                 updatedAt: new Date(),
               })
-              .where(eq(warehouseStock.id, existingStock.id))
+              .where(and(
+                eq(warehouseStock.id, existingStock.id),
+                eq(warehouseStock.tenantId, session.user.tenantId),
+              ))
           }
 
           // Create stock movement record
           await tx.insert(stockMovements).values({
             tenantId: session.user.tenantId,
             warehouseId,
+            // Station 1.8: the movement carries the branch of its own stock
+            // location, which is the branch of this sale.
+            branchId: movementBranchId,
             itemId: item.itemId,
             type: 'out',
             quantity: Math.abs(quantity).toString(),
@@ -357,6 +418,8 @@ export async function POST(
     await tx.insert(payments).values({
       tenantId: session.user.tenantId,
       saleId: newSale.id,
+      // Station 1.8: the payment copies the branch of the sale it pays.
+      branchId: newSale.branchId,
       amount: toDbAmount(layaway.paidAmount, currency, { integerDigits: 11 }),
       method: 'cash', // Summary payment method
       reference: `Layaway payments from ${layaway.layawayNo}`,
@@ -387,7 +450,10 @@ export async function POST(
         status: 'completed',
         updatedAt: new Date(),
       })
-      .where(eq(layaways.id, id))
+      .where(and(
+        eq(layaways.id, id),
+        eq(layaways.tenantId, session.user.tenantId),
+      ))
 
     return {
       data: {
@@ -403,6 +469,12 @@ export async function POST(
     if (message.startsWith('Insufficient stock')) {
       return NextResponse.json({ error: message }, { status: 400 })
     }
+
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(err)
+    if (hierarchyResponse) return hierarchyResponse
+
     return NextResponse.json({ error: message }, { status: 500 })
   }
 

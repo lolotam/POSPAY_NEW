@@ -28,6 +28,7 @@ export type HierarchyReason =
   | 'BRANCH_CODE_TAKEN'
   | 'SHIFT_NOT_OPEN'
   | 'HELD_SHIFT_MISMATCH'
+  | 'RETURN_OTHER_BRANCH'
 
 /** A rule of the hierarchy was broken; the route turns it into a 409. */
 export class HierarchyConflictError extends Error {
