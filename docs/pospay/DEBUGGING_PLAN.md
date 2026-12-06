@@ -1,6 +1,8 @@
 # POSPAY_NEW — Debugging & Hardening Plan
 
-Status date: 2026-12-01. Scope: the fork of Retail Smart ERP checked out in this repository.
+**Refreshed 2026-12-06** against `pospay/main` at `5c06a85` (merged PRs up to #97): every finding still open on 2026-12-01, the owner decisions D2, D6 and D7, and the Railway-only deploy notes were re-checked against the code, the migrations and the merged PRs. Re-checked rows carry a line starting "Status 2026-12-06". Counts and gate figures not marked with that date are from 2026-12-01 and were not re-measured. PR #96 (security B2) was still open when this was written and is not counted as fixed.
+
+Status date of the original pass: 2026-12-01. Scope: the fork of Retail Smart ERP checked out in this repository.
 
 This plan records what was **found**, what was **fixed** in this pass, and what is **still open**.
 It does not claim the code base is bug-free. "Fixed" means changed in the working tree and checked
@@ -23,6 +25,8 @@ network (§2.2); every other statement about database behaviour is from reading 
 Measured 2026-12-01, with no `DATABASE_URL` set. Type check, migration numbering and unit tests
 were re-measured after the SC2 and PB6 fixes; lint was last run on the whole tree after migration 0125
 and on the changed files since. The build and dependency audit rows were not rerun.
+
+Status 2026-12-06: not re-run in this refresh (no dependencies are installed in the docs worktree). PR #94's description reports for its own head: type check clean, `validate:migrations` 0000–0139, a second `drizzle-kit generate` empty, and the full Jest run at 244 suites / 2,769 tests (implementer-reported). CI (`.github/workflows/ci.yml`, PRs #1–#3, 2026-12-02) now runs the project gates on every pull request; it has no `npm audit` step.
 
 ### 1.1 Gate notes
 
@@ -49,7 +53,7 @@ and on the changed files since. The build and dependency audit rows were not rer
     `patch-package`) and `glob`/`minimatch`. Dev dependencies are installed in the deploy image, so
     they are present there, but no request path runs them. The fixed `cross-spawn` releases
     (7.1.0–7.1.2) were two to three days old on 2026-12-01; re-check and update once they have aged.
-- **Coverage is thin.** 21 unit-test files cover a code base of about 1,390 source files. The 70 %
+- **Coverage is thin.** 21 unit-test files covered a code base of about 1,390 source files on 2026-12-01; on 2026-12-06 `src` holds 243 test files, 77 of them in-process PGlite suites (counted by file name). The 70 %
   coverage threshold in `jest.config.js` is only applied with `--coverage`, and that run is not a
   gate yet. The 43 Playwright specs were not run: they need a seeded database and the `E2E_*`
   variables.
@@ -76,7 +80,7 @@ and on the changed files since. The build and dependency audit rows were not rer
 | F28 | `npm run lint` failed with 47 errors: `require()` flagged in CommonJS Node scripts (24), Playwright's `use` fixture callback flagged as a React hook (2), `any` in e2e specs, one script and one page (12), `prefer-const` (5), and impure calls during render (4, see F29). | `eslint.config.mjs` now treats root and `scripts/` `.js` files as CommonJS and switches the hooks rule off for `e2e/`; the remaining errors were fixed in the code, with no `eslint-disable` added. |
 | F29 | Both "new label template" pages (`barcode/label-templates/new`, `settings/label-templates/new`) built element ids with `Date.now()` and `Math.random()` during render, so the preset data handed to the designer changed on every re-render. | The preset data is computed once per mount. The two pages are duplicates of each other; merging them is refactor work. |
 | F6 (part) | Tenant isolation silently fell back to application filters when `DATABASE_APP_ROLE` was unset. | `withTenant` and `withTenantTransaction` now throw before taking a pool client when `NODE_ENV=production` and `DATABASE_APP_ROLE` is unset or empty (`src/lib/db/tenant-context.ts`). The check runs at call time, not module load, because `next build` runs with `NODE_ENV=production`. Behaviour outside production is unchanged. In production, after `SET LOCAL ROLE`, the first call also reads `rolsuper` and `rolbypassrls` for `current_user` from `pg_roles` and refuses (rolling back, callback never run) when the role is missing, a superuser, or has `BYPASSRLS`. Only a passing check is cached, per process. Covered by mocked-client tests in `src/lib/db/__tests__/tenant-context.test.ts`; not exercised against a real database. What stays open is in §3, F6. |
-| F12 | `npm start` ran `db:migrate` and continued on failure; `railway.json` used keys that are not Railway config (`postdeploy`, `variables`). | `npm start` is now `node server.js` and never migrates. `railway.json` adds `$schema` and runs `npm run db:migrate` as `deploy.preDeployCommand`, so a failed migration stops the deploy. `SKIP_MIGRATIONS` and `REQUIRE_MIGRATIONS` are gone. `nixpacks.toml` installs dev dependencies, so `drizzle-kit` is available at pre-deploy. Hosts other than Railway must run `npm run db:migrate` themselves (README, "Production deployment"). **Not exercised on Railway.** |
+| F12 | `npm start` ran `db:migrate` and continued on failure; `railway.json` used keys that are not Railway config (`postdeploy`, `variables`). | `npm start` is now `node server.js` and never migrates. `railway.json` adds `$schema` and runs `npm run db:migrate` as `deploy.preDeployCommand`, so a failed migration stops the deploy. `SKIP_MIGRATIONS` and `REQUIRE_MIGRATIONS` are gone. `nixpacks.toml` installs dev dependencies, so `drizzle-kit` is available at pre-deploy. Hosts other than Railway must run `npm run db:migrate` themselves (README, "Production deployment"). **Not exercised on Railway.** Status 2026-12-06: Railway is no longer the deploy target. Production is set up on Dokploy with `/bin/sh -c "npm run db:migrate && npm start"` as the run command (owner decision 2026-12-05; `DEPLOY_DOKPLOY.md` §1, PRs #93 and #95); `npm start` itself still never migrates. `railway.json` and the README lines on Railway (README.md:72, 144) remain in the tree and are stale for hosting; `nixpacks.toml` is still the Dokploy builder. The Dokploy path was not exercised by this refresh. |
 | F13 | `drizzle/meta/_journal.json.bak` and `.bak2` were tracked. | Deleted. |
 | F18 | The sys-control dashboard queried the database while the build generated pages. | `export const dynamic = 'force-dynamic'` on `src/app/sys-control/(protected)/page.tsx`. |
 | F20 | `validateFormula` never parsed, so `base *` and `(base + gross` passed validation. | A syntax-only parser (`SyntaxChecker` in `src/lib/payroll/formula-engine.ts`) now runs during validation; unknown identifiers are still allowed. The `test.failing` marker is removed. |
@@ -169,7 +173,7 @@ connection, so it does not exercise row locks).
 
 ### 2.1 Actions outside the code (owner decisions)
 
-- **Git history still contains the removed secrets and seed hash.** Treat them as public. The upstream
+- **Git history still contains the removed secrets and seed hash.** Status 2026-12-06: `lolotam/POSPAY_NEW` starts at one commit, `a806427 PosPay: initial import` (439 commits on `main` now), so the new repository does not carry the old history; the secrets are still in the upstream history. Treat them as public. The upstream
   owner must rotate them; for POSPAY_NEW, start the new GitHub repository from a fresh history
   (squashed import) rather than pushing this history.
 - **Any database already migrated from upstream contains the seeded super-admin row** from `0029`.
@@ -251,7 +255,10 @@ account". Timing is equalised by bcrypt work only, not measured. The numbering i
 *Plan:* add `npm audit --omit=dev` to CI; update `cross-spawn` in dev tooling once the fixed release
 has aged.
 
+*Status 2026-12-06: Still open, unchanged.* `package.json` still pins `overrides.exceljs.uuid` to 11.1.1 (lines 81–82), and `ci.yml` has no `npm audit` step, so the plan item is not done. The audit itself was not re-run (no dependencies installed here), so the 0-vulnerability figure is from 2026-12-01.
+
 **F6. Tenant isolation: what is still open after the production guard (§2).**
+*Status 2026-12-06: Partly fixed.* Fixed 2026-12-05 by PR #89 (WSR-004, owner decision "two logins"): `withTenant` and `withTenantTransaction` use `DATABASE_URL`, the `pospay_tenant` login (migration 0138); the raw `db` client and `withoutTenant` use `DATABASE_PRIVILEGED_URL` (`src/lib/db/pool.ts`). The tenant login is refused when it can become a superuser, has `BYPASSRLS`, or is a member of a role that owns a table in `public` (`src/lib/db/login-checks.ts` lines 5–14 and 36–41), and `server.ts` runs that check before it listens. That closes the two items below ("the role owns no tenant table" and the `RESET ROLE` back to a privileged login) for tenant traffic. Still open: no two-tenant test on a real PostgreSQL (PGlite only); the routes on the raw privileged client (F8b) are outside RLS; an injected `set_config('app.tenant_id', …)` can still select another tenant inside RLS. The counts in the original text below are from 2026-12-01.
 The application's login must itself be able to bypass RLS: `withoutTenant` runs `RESET ROLE`, 107 API
 route files use the raw `db` client, and 106 of the 185 tenant tables use `FORCE ROW LEVEL SECURITY`,
 which binds even the table owner (static; counted as `pgTable`s in `schema.ts` with a `tenant_id`
@@ -272,7 +279,7 @@ The same file records the dev fallback: with `DATABASE_APP_ROLE` unset outside p
 own pool that logs in directly as a role without bypass, so that a SQL injection inside a tenant
 query cannot `RESET ROLE` back to the privileged login.
 
-**F7. RLS coverage of tenant tables.** A unit test now checks, from the journaled migrations only,
+**F7. RLS coverage of tenant tables.** *Status 2026-12-06: Partly fixed.* Migration 0138 (PR #89, 2026-12-05) revokes `INSERT/UPDATE/DELETE` from `app_user` on the platform tables and the RLS-exempt tenant tables, except the writes tenant routes make (`tenants` UPDATE, `collection_files` INSERT/DELETE, `account_tenants` UPDATE), and revokes `TRUNCATE`, `TRIGGER` and `REFERENCES` on every table; `app-user-grants.pglite.test.ts` pins the exact sets. Still open: `SELECT` is unchanged, so `app_user` can still read platform tables such as `accounts`, and the three kept writes have no RLS. The 180 of 185 count below was not re-measured. A unit test now checks, from the journaled migrations only,
 that every `pgTable` with a `tenant_id` column has RLS enabled and a policy. Result: 180 of 185
 tenant tables are covered. Five are exempt on purpose, as the header of
 `drizzle/0099_missing_rls_policies.sql` states: `account_sessions`, `account_tenants`,
@@ -292,6 +299,7 @@ writing anonymous error rows through it for A5); they are listed in
 `src/__tests__/fixtures/tenant-isolation-allowlist.json` (`withoutTenantCallers`), and
 `src/__tests__/tenant-isolation-inventory.test.ts` fails when a new caller appears without an entry.
 *Plan:* audit the five call sites and keep new uses to `sys-control`, auth and cron paths.
+*Status 2026-12-06: Partly fixed.* The allowlist (`withoutTenantCallers`) now lists six callers outside `src/lib/db/`: the two currency routes (WSR-009), `client-errors/route.ts`, `lib/ai/error-logger.ts`, `lib/auth/resolve-user.ts` and `lib/auth/sync-account-password.ts` (AC6). Each has a stated reason and the ratchet test still guards the list. Since 0138 `withoutTenant` runs on the privileged pool. The sixth caller is why the count above (five) is out of date.
 
 **F8b. 130 API route files bypass the tenant wrapper or use the raw `db` client** (132 until
 `vehicle-types/route.ts` dropped the raw client and `client-errors/route.ts` moved to
@@ -374,6 +382,7 @@ answers 404 for a row it cannot see. Tested on PGlite with the `app_user` role
 (`src/app/api/__tests__/ai-error-logs-routes.pglite.test.ts`). System rows are now written only on
 the privileged login, which must be superuser or `BYPASSRLS`; not verified in any deployment.
 *Plan:* audit the remaining categories, largest first (`account`, `sys-control`).
+*Status 2026-12-06: Partly fixed.* The allowlist now lists 127 route files (was 130): account 35, sys-control 22, wrapped-plus-raw-db 18, tenant-session-no-db 11, public 11, auth-flow 8, auth-or-internal 7, tenant-raw-db 7, cron 4, payment-callback 3, static-file 1, plus 32 `rawDbModules` entries (26 still marked `unreviewed`, 6 with a stated reason). The drop from 130 was not diffed route by route. Every listed route has had one static review (`F8B_ROUTE_AUDIT.md`), and the AC, SC, PB and TS findings are fixed except PB9, which the owner accepted as is (2026-12-02). What remains: the routes still run on the raw privileged client rather than `withTenant` (a SQL injection there leaves RLS, F6); the SC8 leftovers (admin device cookie, read limits on the coupon and price GETs) are in PR #96, open and not merged; the inspection category and checklist item routes answering 200 for a row they cannot change was not re-checked.
 
 **F8c. `drizzle/rls_comprehensive.sql` and `drizzle/triggers.sql` sit outside the journal** and are
 applied by hand (`apply_rls_fix.sh`). The journaled migrations already enable RLS on the same tenant
@@ -383,6 +392,7 @@ RLS on `subscription_payments`, which `0099` lists as intentionally exempt, and 
 in `CODE_STATUS_REVIEW.md`). A database that had the file applied behaves differently from one built
 with `db:migrate` alone.
 *Plan:* decide the intended state, fold it into the baseline migration (F9), delete the loose files.
+*Status 2026-12-06: Still open.* `drizzle/rls_comprehensive.sql` and `drizzle/triggers.sql` are still in the tree, with `apply_rls_fix.sh` and `add-indexes.sql` at the root, and the two files still disagree with the journal as described. Owner decision 2026-12-05: neither file is applied on the Dokploy production database, which is built from `db:migrate` alone (`DEPLOY_DOKPLOY.md` §7 item 4).
 
 ### P1 — migrations and deploy
 
@@ -392,7 +402,7 @@ and later migrations run `GRANT … TO app_user` unguarded, but the role is firs
 unless `app_user` was created beforehand. `0073` also runs `GRANT app_user TO postgres`, which
 assumes a role named `postgres` exists: where it does not, migration 0073 itself fails, and where
 the login has another name the app cannot `SET LOCAL ROLE app_user`.
-*Workaround, now in the README:* `CREATE ROLE app_user NOLOGIN;` before the first migration, and
+*Status 2026-12-06: Fixed in the migrations (static; not run on a real PostgreSQL server).* `0026_unified_file_system.sql` lines 5–10 create `app_user` (guarded) before `0027` runs, and `0073_rls_app_role.sql` lines 29–36 grant it to `CURRENT_USER`, and to `postgres` only if that role exists. So the failure described above does not reproduce on this tree by reading the SQL. Both files are unchanged since the initial import (`a806427`), so no later PR fixed it; the 2026-12-01 text was wrong or stale. README.md:102 already says the migrations create the role. The Dokploy runbook (§5) still creates `app_user` and `pospay_tenant` by hand before the first deploy, for the two-login setup (PR #89; migration 0138 creates `pospay_tenant` NOLOGIN only if it is absent). Original text: *Workaround, now in the README:* `CREATE ROLE app_user NOLOGIN;` before the first migration, and
 grant the role to your login. *Plan:* fix in the baseline migration (F9): create the role first, grant
 to `CURRENT_USER`.
 
@@ -405,14 +415,13 @@ not affected by the ties (but see F17).
 the cleanest path is a **baseline**: squash 0000–0122 into one baseline migration for new
 installations. The owner confirmed on 2026-12-01 that no existing database is carried over (spec
 D7). The squash itself is not started and waits for the owner's explicit go-ahead.
+*Status 2026-12-06: Still open; D7 still waits for the owner's go-ahead.* The journal now has 140 entries (0000–0139), so the squash range quoted above (0000–0122) is out of date. The ties are unchanged: `when` 1770622548063 on 37 entries (idx 20–56), 1771446336993 on 46 entries (idx 63–108), and three pairs (idx 57–58, 59–60, 61–62). No baseline migration exists in `drizzle/`. The Dokploy production database starts empty and is built in one `db:migrate` run, which the ties do not affect.
 
-**F10** is guarded behind `--i-know` (§2); delete both scripts after the baseline.
+**F10** is guarded behind `--i-know` (§2); delete both scripts after the baseline. *Status 2026-12-06: Still open as written.* Both scripts are still in the repository root and still refuse to run without the flag (`rebuild-migration-table.js:85`, `update-drizzle-migrations.js:130`).
 
 **F11. Snapshots are sparse.** Fixed 2026-12-04 (`specs/drizzle-snapshot-repair.md`). The broken stubs
 0109–0117 are replaced by one `0131_snapshot.json` built from `schema.ts`, and `npm run db:generate` now
-gives an empty diff. `schema.ts` still differs from the database built by the migrations in 427 places
-(follow-up: align `schema.ts` with the migrated database). Until that lands, read every generated
-migration by hand before committing it.
+gives an empty diff. The 427 differences between `schema.ts` and the migrated database were closed in three stages on 2026-12-05: stage A, PR #74 (database-only indexes declared in `schema.ts`); stage B, PR #83 (migration 0135, database `NOT NULL` matches `schema.ts`); stage C, PR #85 (`schema.ts` follows the database; migration 0136). `src/lib/db/__tests__/schema-catalog.pglite.test.ts` now fails when `schema.ts` and the migrated catalog differ on tables, columns, types, defaults, enums or foreign keys. PR #94 reports a second `drizzle-kit generate` empty after migration 0139 (implementer-reported; not re-run here), and the newest snapshot is `drizzle/meta/0139_snapshot.json`. *Status 2026-12-06: Fixed.* Reading each generated migration before committing it is still good practice.
 
 F12 and F13 are fixed (§2).
 
@@ -424,15 +433,18 @@ F21 is decided and implemented (§2).
 Client components (e.g. the sys-control send-email page) will show the `NEXT_PUBLIC_SYSTEM_EMAIL_FROM`
 value or the `noreply@<domain>` fallback, which may differ from the address the server sends from.
 *Plan:* set both variables to the same value, or render the address from a server component.
+*Status 2026-12-06: Still open.* `src/lib/config/contact.ts` lines 11–14 are unchanged in logic: `SYSTEM_EMAIL_FROM`, then `NEXT_PUBLIC_SYSTEM_EMAIL_FROM`, then `noreply@<PLATFORM_DOMAIN>`, where `PLATFORM_DOMAIN` falls back to `example.com` when `NEXT_PUBLIC_BASE_DOMAIN` is unset (line 6). The Dokploy runbook sets `NEXT_PUBLIC_BASE_DOMAIN` to `pospay.systems` and `SYSTEM_EMAIL_FROM` to the sender (the owner supplies it, e.g. `PosPay <noreply@pospay.systems>`), and leaves `NEXT_PUBLIC_SYSTEM_EMAIL_FROM` at its default (`DEPLOY_DOKPLOY.md` §6), so client screens would show `noreply@pospay.systems` while the server sends from `SYSTEM_EMAIL_FROM`.
 
 **F15. Upstream market defaults.** Sri Lanka defaults remain: LKR currency, PayHere payments,
 `+94` phone numbers in seeds/e2e data, insurer e-mails in seeds, `retailsmarterp.com` fallbacks in
 `src/middleware.ts` and 40 `src/` files in total, package name `retail-smart-pos-web`.
 *Plan:* covered by the rebrand and localisation phases of the spec.
+*Status 2026-12-06: Partly fixed.* Fixed: upstream branding replaced with PosPay (PR #55) and the upstream fallback domain with `pospay.systems` (PR #57), both 2026-12-05; the platform currency is KWD and the company default is KWD (PRs #13, #69, #80; see F15c); `src/` has one `retailsmarterp` mention left outside tests, a comment (`lib/files/r2.ts:179`); the rest is in `next.config.ts` (F15b). Still open: PayHere code (37 files under `src/` mention it, tests included; the checkout route fails closed for KWD, F15c); LKR in 8 non-test `src` files (exchange-rate table, country data, currency display symbols, PayHere config, the dealership import pages and tax model, the money module's description); `+94` in 15 non-test files and "Sri Lanka" in 26 (counted by text search, not judged one by one); package name `retail-smart-pos-web` (`package.json:2`). Insurer e-mails in seeds were not re-checked.
 
 **F15b. Hard-coded domains beyond env vars:** CSP in `next.config.ts`, the cookie domain in
 `src/lib/auth/account-auth.ts`, middleware fallbacks and the host allow-list reference
 `retailsmarterp.com`. Setting env vars alone will not rebrand the deployment.
+*Status 2026-12-06: Partly fixed.* The middleware fallbacks (`src/middleware.ts` lines 9–10) and the cookie domain (`src/lib/auth/account-auth.ts:18`) now name `pospay.systems` (PR #57, 2026-12-05). Still open: `next.config.ts` lists `cdn.retailsmarterp.com` in `images.remotePatterns` (line 22) and `*.retailsmarterp.com` plus `cdn.retailsmarterp.com` in the CSP `img-src`, `media-src`, `connect-src` (including `wss://`) and `frame-src` (lines 79–82), next to PayHere hosts. No `retailsmarterp` host allow-list was found elsewhere in `src/`.
 
 **F15c. Money precision is fixed at 2 decimals** (282 schema columns with scale 2, and
 `src/lib/utils/currency.ts`). 3-decimal currencies (KWD, BHD, OMR) are unsupported, and the
@@ -440,9 +452,19 @@ currency list and defaults are not Gulf currencies. The owner decided on 2026-12
 them; the scope is in §5 of the specification. PayHere checkout sends `currency: 'LKR'` with a
 2-decimal amount (`src/app/api/payhere/checkout/route.ts`, marked `TODO(gulf-currencies)`); PayHere
 itself may need replacing with a Gulf payment provider.
+*Status 2026-12-06: Partly fixed.* Money precision: money columns moved to scale 3 by migration 0131 (Task-1 PR 4, #20, 2026-12-03) with a shared money module (#19) and exact server maths; `src/lib/db/schema.ts` now has 278 `scale: 3` and 35 `scale: 2` numeric lines (the 35 were not judged one by one). Currencies: the supported list is the six GCC currencies with KWD as default (`src/lib/money/currencies.ts` lines 13–51; #13, 2026-12-03). Platform billing moved from LKR to KWD (D6 PR 1, #80, migration 0134). Still open: PayHere cannot charge KWD, so `POST /api/payhere/checkout` answers 503 `CARD_PAYMENT_UNAVAILABLE` before any write (`route.ts` lines 26–32); no screen calls it any more, and there is no replacement gateway yet (`src/lib/payments` does not exist; connectors are D6 PR 3). The follow-up list `specs/money-3dp/follow-ups.md` still names F4–F6 (commission threshold column, relational reads of `numeric` columns, and screens that round with `Math.round(x * 100) / 100`); `Math.round(… * 100) / 100` appears in 21 non-test files today (not judged money versus non-money). F1 and F3 of that list were fixed by PRs #50 and #66.
 
 **F15d. Legacy route tree** `src/app/(dashboard)` (51 pages) duplicates `src/app/c/[slug]` (207 pages).
 Remove once confirmed unused.
+*Status 2026-12-06: Still open.* Counted today: 51 `page.tsx` files under `src/app/(dashboard)` and 207 under `src/app/c/[slug]`, the same as on 2026-12-01. Nothing in the merged PRs removed the tree.
+
+### Owner decisions D2, D6, D7 (status 2026-12-06)
+
+| ID | Decision | Status | Evidence |
+|---|---|---|---|
+| D2 | Gulf currencies only, KWD default, one currency per tenant, exact 3-decimal money (owner, 2026-12-01 and 2026-12-03) | Implemented for the currency list, defaults and exact money; leftovers in F15 and F15c; "one currency per tenant" not re-verified | `src/lib/money/currencies.ts` lines 13–51 (six GCC codes, default `KWD`); migrations 0130 and 0131; PRs #13, #19, #20, #69 |
+| D6 | SaaS billing: KWD, one yearly plan, Gulf connectors (Tap, MyFatoorah, UPayments) instead of PayHere (owner, 2026-12-05) | Partly done | Done: KWD platform billing (#80, migration 0134), one yearly plan with file-storage cap and plan admin (#91, migration 0137), pricing tiers removed (#94, migration 0139), wallet top-ups paused (#94). Not done: the connectors (D6 PR 3; `src/lib/payments` does not exist), so card payment is unavailable and `POST /api/payhere/checkout` fails closed for KWD |
+| D7 | No existing database is carried over; new installations start from a baseline (owner, 2026-12-01) | Decided; baseline not started, waiting for the owner's go-ahead | No baseline migration in `drizzle/`; journal ties unchanged (F9) |
 
 ## 4. Debugging workflow going forward
 
