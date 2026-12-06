@@ -60,12 +60,24 @@ import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type Res
 import { POS_ITEMS_LIMIT } from '@/components/pos/types'
 import { usePOSBusinessConfig } from '@/hooks/usePOSBusinessConfig'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { useSession } from 'next-auth/react'
+import {
+  beginIntent,
+  clearIntent,
+  classifyResponse,
+  getPendingAttempt,
+  resolveSubmitAttempt,
+  submitCheckout,
+  type CheckoutAttempt,
+  type CheckoutIntentKind,
+} from '@/lib/pos/checkout-intent'
 import { formatItemLabel } from '@/lib/utils/item-display'
 
 export default function POSPage() {
   const { currency: currencyCode } = useCurrency()
   const config = usePOSBusinessConfig()
   const company = useCompany()
+  const { data: session } = useSession()
   const router = useRouter()
   const params = useParams()
 
@@ -101,6 +113,12 @@ export default function POSPage() {
   const [creditAmount, setCreditAmount] = useState('')
   const [customerCredit, setCustomerCredit] = useState(0)
   const [processing, setProcessing] = useState(false)
+  // Idempotency (station 1.10): the tenant, the cashier and the pending checkout attempt
+  const tenantId = company.tenantId
+  const userId = session?.user?.id ?? null
+  const [checkoutIntent, setCheckoutIntent] = useState<{ kind: CheckoutIntentKind; key: string } | null>(null)
+  const [pendingAttempt, setPendingAttempt] = useState<CheckoutAttempt | null>(null)
+  const [conflictNotice, setConflictNotice] = useState<{ open: boolean; kind: CheckoutIntentKind }>({ open: false, kind: 'sale' })
   // Gift card state
   const [giftCardNumber, setGiftCardNumber] = useState('')
   const [giftCardInfo, setGiftCardInfo] = useState<GiftCardInfo | null>(null)
@@ -112,6 +130,8 @@ export default function POSPage() {
 
   // Held sales state
   const [heldSales, setHeldSales] = useState<HeldSale[]>([])
+  // The hold that was recalled into the cart. The sale consumes it, nothing deletes it here (K4).
+  const [recalledHeldSaleId, setRecalledHeldSaleId] = useState<string | null>(null)
   const [showHeldSalesModal, setShowHeldSalesModal] = useState(false)
   const [holdingInProgress, setHoldingInProgress] = useState(false)
 
@@ -496,6 +516,92 @@ export default function POSPage() {
 
   // ─── Cart Functions ───────────────────────────────────────────
 
+  // ─── Checkout Intent (station 1.10) ─────────────────────────────
+
+  // The key is minted when the cart starts, not when Pay is pressed.
+  useEffect(() => {
+    if (!userId || cart.length === 0) return
+    const kind: CheckoutIntentKind = isReturnMode ? 'return' : 'sale'
+    setCheckoutIntent((previous) =>
+      previous && previous.kind === kind
+        ? previous
+        : { kind, key: beginIntent({ tenantId, userId, kind }) }
+    )
+  }, [cart.length, isReturnMode, tenantId, userId])
+
+  // A checkout of this cashier that was never confirmed is offered for a resend.
+  useEffect(() => {
+    if (!userId) return
+    const kinds: CheckoutIntentKind[] = ['sale', 'return']
+    for (const kind of kinds) {
+      const attempt = getPendingAttempt({ tenantId, userId, kind })
+      if (attempt) {
+        setPendingAttempt(attempt)
+        toast.warning('An earlier checkout was not confirmed. Resend it or discard it.')
+        return
+      }
+    }
+  }, [tenantId, userId])
+
+  /** Sends the stored attempt again: the same body with the same key. */
+  async function resendPendingAttempt() {
+    if (!pendingAttempt || !userId) return
+    setProcessing(true)
+    try {
+      const result = await submitCheckout({ fetchImpl: fetch, attempt: pendingAttempt })
+      if (result.networkError) {
+        toast.error('No answer from the server. The attempt stays pending, try again.')
+        return
+      }
+      const outcome = classifyResponse(result.status)
+      if (outcome === 'done') {
+        const sale = (result.json ?? {}) as { id?: string; invoiceNo?: string; total?: string }
+        clearIntent({ tenantId, userId, kind: pendingAttempt.kind })
+        setPendingAttempt(null)
+        setCheckoutIntent(null)
+        toast.success('The earlier checkout was completed.')
+        if (sale.id) setLastSaleId(sale.id)
+        if (sale.invoiceNo) {
+          const total = Math.abs(parseFloat(sale.total || ''))
+          setLastSale({
+            invoiceNo: sale.invoiceNo,
+            total: Number.isFinite(total) ? total : 0,
+            isReturn: pendingAttempt.kind === 'return',
+          })
+        }
+        fetchItems(debouncedItemSearch || undefined, posWarehouse?.id, selectedCategory)
+      } else if (outcome === 'retry-same') {
+        toast.error('The server did not confirm the attempt. It stays pending, try again.')
+      } else if (outcome === 'conflict') {
+        setConflictNotice({ open: true, kind: pendingAttempt.kind })
+        toast.error('An earlier attempt with different content exists. Check the last sale.')
+      } else {
+        const error = result.json as { error?: string } | null
+        toast.error(error?.error || 'The earlier attempt was rejected. Check the last sale.')
+      }
+    } finally {
+      setProcessing(false)
+    }
+  }
+
+  /** Drops the stored attempt: the cashier decides that it must not be sent again. */
+  function discardPendingAttempt() {
+    if (!pendingAttempt || !userId) return
+    clearIntent({ tenantId, userId, kind: pendingAttempt.kind })
+    setPendingAttempt(null)
+    setCheckoutIntent(null)
+    toast.info('The pending attempt was discarded.')
+  }
+
+  /** The cashier confirms that an earlier attempt with other content must be dropped. */
+  function discardConflictingAttempt() {
+    if (!userId) return
+    clearIntent({ tenantId, userId, kind: conflictNotice.kind })
+    setConflictNotice({ open: false, kind: 'sale' })
+    setCheckoutIntent(null)
+    toast.info('The earlier attempt was discarded. The next payment starts a new sale.')
+  }
+
   function addToCart(item: Item) {
     // Serial-tracked items need serial picker first
     if (item.trackSerialNumbers && !isReturnMode) {
@@ -745,6 +851,12 @@ export default function POSPage() {
     setTipAmount(0)
     setGiftCardNumber('')
     setGiftCardInfo(null)
+    setRecalledHeldSaleId(null)
+    setCheckoutIntent(null)
+    if (userId) {
+      clearIntent({ tenantId, userId, kind: 'sale' })
+      clearIntent({ tenantId, userId, kind: 'return' })
+    }
   }
 
   // ─── Restaurant Functions ───────────────────────────────────
@@ -949,12 +1061,9 @@ export default function POSPage() {
       setSelectedVehicle(null)
     }
 
-    try {
-      await fetch(`/api/held-sales/${heldSale.id}`, { method: 'DELETE' })
-      fetchHeldSales()
-    } catch (error) {
-      console.error('Error deleting held sale:', error)
-    }
+    // The hold is not deleted here (station 1.10, K4): the sale body carries the hold id and the
+    // sale transaction locks the hold, uses it and deletes it.
+    setRecalledHeldSaleId(heldSale.id)
 
     setShowHeldSalesModal(false)
     toast.success(`Recalled ${heldSale.holdNumber}`)
@@ -1046,6 +1155,10 @@ export default function POSPage() {
     setCart([])
     setSelectedCustomer(null)
     setSelectedVehicle(null)
+    setCheckoutIntent(null)
+    if (userId) {
+      clearIntent({ tenantId, userId, kind: 'return' })
+    }
   }
 
   // ─── Vehicle Mismatch Handlers ────────────────────────────────
@@ -1237,44 +1350,70 @@ export default function POSPage() {
 
     if (isReturnMode) {
       const refundAmount = Math.abs(total)
+      const body = {
+        customerId: selectedCustomer?.id,
+        warehouseId: posWarehouse?.id,
+        costCenterId: posProfile?.costCenterId || null,
+        posOpeningEntryId: activeShift?.id,
+        cartItems: cart,
+        paymentMethod: refundMethod,
+        subtotal,
+        discount: discountAmount,
+        tax,
+        total,
+        amountPaid: 0,
+        creditAmount: 0,
+        addOverpaymentToCredit: refundMethod === 'credit',
+        isReturn: true,
+        returnAgainst: returnAgainstSale?.id,
+        refundAmount,
+        refundMethod,
+      }
+
       setProcessing(true)
       try {
-        const res = await fetch('/api/sales', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            customerId: selectedCustomer?.id,
-            warehouseId: posWarehouse?.id,
-            costCenterId: posProfile?.costCenterId || null,
-            posOpeningEntryId: activeShift?.id,
-            cartItems: cart,
-            paymentMethod: refundMethod,
-            subtotal,
-            discount: discountAmount,
-            tax,
-            total,
-            amountPaid: 0,
-            creditAmount: 0,
-            addOverpaymentToCredit: refundMethod === 'credit',
-            isReturn: true,
-            returnAgainst: returnAgainstSale?.id,
-            refundAmount,
-            refundMethod,
-          }),
+        if (!userId) {
+          toast.error('The cashier session is missing, the return was not sent.')
+          return
+        }
+        const resolved = resolveSubmitAttempt({
+          tenantId,
+          userId,
+          kind: 'return',
+          endpoint: '/api/sales',
+          body,
+          intentKey: checkoutIntent?.kind === 'return' ? checkoutIntent.key : null,
         })
+        if (!resolved.stored) {
+          toast.error('The attempt could not be saved in this browser, the return was not sent.')
+          return
+        }
 
-        if (res.ok) {
-          const sale = await res.json()
+        const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
+        if (result.networkError) {
+          toast.error('No answer from the server. The return was not confirmed, pay again to resend the same request.')
+          return
+        }
+
+        const outcome = classifyResponse(result.status)
+        if (outcome === 'done') {
+          const sale = (result.json ?? {}) as { id?: string; invoiceNo?: string; total?: string }
           clearCart()
           setShowPayment(false)
           setAmountPaid('')
           setCreditAmount('')
           fetchItems(debouncedItemSearch || undefined, posWarehouse?.id, selectedCategory)
-          setLastSale({ invoiceNo: sale.invoiceNo, total: Number.isFinite(Math.abs(parseFloat(sale.total))) ? Math.abs(parseFloat(sale.total)) : refundAmount, isReturn: true })
-          setLastSaleId(sale.id)
+          const saleTotal = Math.abs(parseFloat(sale.total || ''))
+          setLastSale({ invoiceNo: sale.invoiceNo || '', total: Number.isFinite(saleTotal) ? saleTotal : refundAmount, isReturn: true })
+          setLastSaleId(sale.id ?? null)
+        } else if (outcome === 'retry-same') {
+          toast.error('The server is busy or the connection failed. The return was not confirmed, pay again to resend the same request.')
+        } else if (outcome === 'conflict') {
+          setConflictNotice({ open: true, kind: 'return' })
+          toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
         } else {
-          const error = await res.json()
-          toast.error(error.error || 'Failed to process return')
+          const error = result.json as { error?: string } | null
+          toast.error(error?.error || 'Failed to process return')
         }
       } catch (error) {
         console.error('Error processing return:', error)
@@ -1321,49 +1460,76 @@ export default function POSPage() {
         ? cashCardPaid
         : (compareMoney(toAmountText(cashCardPaid), remainingAfterCreditText, currencyCode) < 0 ? cashCardPaid : remainingAfterCredit)
 
+    const body = {
+      customerId: selectedCustomer?.id,
+      vehicleId: selectedVehicle?.id,
+      warehouseId: posWarehouse?.id,
+      costCenterId: posProfile?.costCenterId || null,
+      posOpeningEntryId: activeShift?.id,
+      customerName: selectedCustomer?.name,
+      vehiclePlate: selectedVehicle?.licensePlate,
+      vehicleDescription: selectedVehicle ? `${selectedVehicle.year ? `${selectedVehicle.year} ` : ''}${selectedVehicle.make} ${selectedVehicle.model}` : undefined,
+      cartItems: cartWithTax.map((ci) => ({
+        ...ci,
+        unitPrice: moneyText(ci.unitPrice, currencyCode),
+        total: moneyText(ci.total, currencyCode),
+      })),
+      paymentMethod,
+      subtotal: moneyText(subtotal, currencyCode),
+      discount: moneyText(discountAmount, currencyCode),
+      discountType: saleDiscount.value > 0 ? saleDiscount.type : undefined,
+      discountReason: saleDiscount.value > 0 ? saleDiscount.reason : undefined,
+      tax: moneyText(tax, currencyCode),
+      taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
+      total: payableTotalText,
+      amountPaid: effectiveCashCardPaid,
+      creditAmount: creditUsed,
+      addOverpaymentToCredit: false,
+      loyaltyPointsRedeemed: loyaltyRedeemPoints > 0 ? loyaltyRedeemPoints : undefined,
+      loyaltyRedeemValue: loyaltyRedeemValue > 0 ? loyaltyRedeemValue : undefined,
+      restaurantOrderId: restaurantOrderId || undefined,
+      tipAmount: tip > 0 ? tip : undefined,
+      giftCardId: paymentMethod === 'gift_card' && giftCardInfo ? giftCardInfo.id : undefined,
+      // A recalled hold is consumed by this sale, it is not deleted before it (K4).
+      heldSaleId: recalledHeldSaleId || undefined,
+    }
+
     setProcessing(true)
     try {
-      const res = await fetch('/api/sales', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerId: selectedCustomer?.id,
-          vehicleId: selectedVehicle?.id,
-          warehouseId: posWarehouse?.id,
-          costCenterId: posProfile?.costCenterId || null,
-          posOpeningEntryId: activeShift?.id,
-          customerName: selectedCustomer?.name,
-          vehiclePlate: selectedVehicle?.licensePlate,
-          vehicleDescription: selectedVehicle ? `${selectedVehicle.year ? `${selectedVehicle.year} ` : ''}${selectedVehicle.make} ${selectedVehicle.model}` : undefined,
-          cartItems: cartWithTax.map((ci) => ({
-            ...ci,
-            unitPrice: moneyText(ci.unitPrice, currencyCode),
-            total: moneyText(ci.total, currencyCode),
-          })),
-          paymentMethod,
-          subtotal: moneyText(subtotal, currencyCode),
-          discount: moneyText(discountAmount, currencyCode),
-          discountType: saleDiscount.value > 0 ? saleDiscount.type : undefined,
-          discountReason: saleDiscount.value > 0 ? saleDiscount.reason : undefined,
-          tax: moneyText(tax, currencyCode),
-          taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
-          total: payableTotalText,
-          amountPaid: effectiveCashCardPaid,
-          creditAmount: creditUsed,
-          addOverpaymentToCredit: false,
-          loyaltyPointsRedeemed: loyaltyRedeemPoints > 0 ? loyaltyRedeemPoints : undefined,
-          loyaltyRedeemValue: loyaltyRedeemValue > 0 ? loyaltyRedeemValue : undefined,
-          restaurantOrderId: restaurantOrderId || undefined,
-          tipAmount: tip > 0 ? tip : undefined,
-          giftCardId: paymentMethod === 'gift_card' && giftCardInfo ? giftCardInfo.id : undefined,
-        }),
+      if (!userId) {
+        toast.error('The cashier session is missing, the sale was not sent.')
+        return
+      }
+      const resolved = resolveSubmitAttempt({
+        tenantId,
+        userId,
+        kind: 'sale',
+        endpoint: '/api/sales',
+        body,
+        intentKey: checkoutIntent?.kind === 'sale' ? checkoutIntent.key : null,
       })
+      if (!resolved.stored) {
+        toast.error('The attempt could not be saved in this browser, the sale was not sent.')
+        return
+      }
 
-      if (res.ok) {
-        const sale = await res.json()
+      const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
+      if (result.networkError) {
+        toast.error('No answer from the server. The sale was not confirmed, pay again to resend the same request.')
+        return
+      }
+
+      const outcome = classifyResponse(result.status)
+      if (outcome === 'done') {
+        const sale = (result.json ?? {}) as {
+          id?: string
+          invoiceNo?: string
+          total?: string
+          generatedGiftCards?: { cardNumber: string; balance: number }[]
+        }
 
         // Complete restaurant order with skipSaleCreation (POS handles payment)
-        if (restaurantOrderId) {
+        if (restaurantOrderId && sale.id) {
           fetch(`/api/restaurant-orders/${restaurantOrderId}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
@@ -1385,13 +1551,15 @@ export default function POSPage() {
         }
 
         const saleTotal = payableTotal
+        const consumedHoldId = recalledHeldSaleId
         clearCart()
         setShowPayment(false)
         setAmountPaid('')
         setCreditAmount('')
         fetchItems(debouncedItemSearch || undefined, posWarehouse?.id, selectedCategory)
-        setLastSale({ invoiceNo: sale.invoiceNo, total: saleTotal, isReturn: false })
-        setLastSaleId(sale.id)
+        if (consumedHoldId) fetchHeldSales()
+        setLastSale({ invoiceNo: sale.invoiceNo || '', total: saleTotal, isReturn: false })
+        setLastSaleId(sale.id ?? null)
         // Show generated gift card numbers
         if (sale.generatedGiftCards?.length) {
           const cards = sale.generatedGiftCards as { cardNumber: string; balance: number }[]
@@ -1399,9 +1567,14 @@ export default function POSPage() {
             toast.success(`Gift Card Created: ${card.cardNumber} — Balance: ${currencyCode} ${displayMoney(card.balance, currencyCode)}`)
           }
         }
+      } else if (outcome === 'retry-same') {
+        toast.error('The server is busy or the connection failed. The sale was not confirmed, pay again to resend the same request.')
+      } else if (outcome === 'conflict') {
+        setConflictNotice({ open: true, kind: 'sale' })
+        toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
       } else {
-        const error = await res.json()
-        toast.error(error.error || 'Failed to complete sale')
+        const error = result.json as { error?: string } | null
+        toast.error(error?.error || 'Failed to complete sale')
       }
     } catch (error) {
       console.error('Error completing sale:', error)
@@ -1781,6 +1954,29 @@ export default function POSPage() {
         onDismiss={() => { setLastSale(null); setLastSaleId(null) }}
         onPrintReceipt={printReceiptForSale}
         printingReceipt={printingReceipt}
+      />
+
+      <ConfirmModal
+        isOpen={pendingAttempt !== null}
+        onClose={discardPendingAttempt}
+        onConfirm={resendPendingAttempt}
+        title="Unfinished Checkout"
+        message="An earlier checkout was not confirmed. Resend it with the same request, or discard it."
+        confirmText="Resend"
+        cancelText="Discard"
+        variant="warning"
+        processing={processing}
+      />
+
+      <ConfirmModal
+        isOpen={conflictNotice.open}
+        onClose={() => setConflictNotice({ open: false, kind: 'sale' })}
+        onConfirm={discardConflictingAttempt}
+        title="Earlier Attempt Exists"
+        message="An earlier attempt with different content exists. Check the last sale before starting a new one, then discard the earlier attempt."
+        confirmText="Discard Attempt"
+        cancelText="Keep"
+        variant="warning"
       />
 
       <ConfirmModal
