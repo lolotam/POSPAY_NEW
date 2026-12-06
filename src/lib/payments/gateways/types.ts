@@ -135,6 +135,8 @@ export interface GatewayVerifiedEvent extends GatewayEventPeek {
   currency: string | null
   /** The status of a refund event, as the provider reports it. */
   refundStatus: string | null
+  /** The provider's id for a refund event (`Refund.Id`). */
+  refundId: string | null
   /**
    * The amount a refund event refunded, in the currency of the account.
    *
@@ -143,6 +145,8 @@ export interface GatewayVerifiedEvent extends GatewayEventPeek {
   refundAmount: string | null
   /** The status of a dispute event, as the provider reports it. */
   disputeStatus: string | null
+  /** The provider's id for a dispute event (`Dispute.DisputeTransactionId`). */
+  disputeId: string | null
 }
 
 /**

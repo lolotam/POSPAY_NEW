@@ -152,6 +152,39 @@ export function platformConnectionFromEnv(provider: GatewayProvider): GatewayCon
 }
 
 /**
+ * The platform connection used for webhook verification.
+ *
+ * Unlike `platformConnectionFromEnv`, only `MYFATOORAH_WEBHOOK_SECRET` is required
+ * here so verified refund and dispute events can still be flagged even when the
+ * API key or base currency is missing. Payment webhooks still require full
+ * configuration (`apiKey` and matching `baseCurrency`) before processing.
+ */
+export function platformWebhookConnectionFromEnv(
+  provider: GatewayProvider,
+): GatewayConnection | null {
+  if (provider !== 'myfatoorah') return null
+
+  const webhookSecret = (process.env.MYFATOORAH_WEBHOOK_SECRET ?? '').trim()
+  if (!webhookSecret) return null
+
+  const apiKey = (process.env.MYFATOORAH_API_KEY ?? '').trim()
+  const mode = readGatewayMode(process.env.MYFATOORAH_MODE)
+
+  return {
+    id: platformConnectionId('myfatoorah', mode),
+    ownerScope: 'platform',
+    tenantId: null,
+    provider: 'myfatoorah',
+    mode,
+    baseCurrency: readMyfatoorahBaseCurrency(process.env.MYFATOORAH_BASE_CURRENCY) ?? '',
+    credentials: {
+      apiKey,
+      webhookSecret,
+    },
+  }
+}
+
+/**
  * The seam a tenant connection source will plug into.
  *
  * The webhook pipeline resolves the connection of the transaction it handles, so a
@@ -179,5 +212,23 @@ export const envConnectionSource: ConnectionSource = {
   },
   async getPlatformConnection(provider: GatewayProvider): Promise<GatewayConnection | null> {
     return platformConnectionFromEnv(provider)
+  },
+}
+
+/**
+ * Webhook connection source: resolves connections as long as the webhook secret
+ * exists, allowing verified refunds/disputes to be flagged even without an API key.
+ */
+export const envWebhookConnectionSource: ConnectionSource = {
+  async getConnection(connectionId: string): Promise<GatewayConnection | null> {
+    const parsed = parsePlatformConnectionId(connectionId)
+    if (!parsed) return null
+    const connection = platformWebhookConnectionFromEnv(parsed.provider)
+    if (!connection) return null
+    if (connection.mode !== parsed.mode) return null
+    return connection
+  },
+  async getPlatformConnection(provider: GatewayProvider): Promise<GatewayConnection | null> {
+    return platformWebhookConnectionFromEnv(provider)
   },
 }

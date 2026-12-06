@@ -5127,6 +5127,11 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   // row: a checkout that was started three days ago and paid an hour ago is a
   // payment of an hour ago.
   succeededAt: timestamp('succeeded_at', { withTimezone: true }),
+  // Set when a verified refund or dispute webhook arrives: flags the row for
+  // manual review without changing its payment status.
+  reviewRequired: boolean('review_required').notNull().default(false),
+  reviewReason: text('review_reason'),
+  reviewFlaggedAt: timestamp('review_flagged_at', { withTimezone: true }),
 }, (table) => [
   index('idx_gateway_transactions_account').on(table.accountId),
   index('idx_gateway_transactions_order_ref').on(table.orderRef),

@@ -41,6 +41,7 @@ interface BillingConfig {
 interface GatewayEnvVarStatus {
   name: string
   configured: boolean
+  statusLabel?: string
   note?: string
 }
 
@@ -631,8 +632,11 @@ export default function SettingsPage() {
                               <span className="text-pp-xs text-pp-fg-muted">({envVar.note})</span>
                             )}
                           </div>
-                          <Badge tone={envVar.configured ? 'success' : 'danger'} dot>
-                            {envVar.configured ? 'Configured' : 'Missing'}
+                          <Badge
+                            tone={envVar.statusLabel ? 'neutral' : envVar.configured ? 'success' : 'danger'}
+                            dot
+                          >
+                            {envVar.statusLabel ?? (envVar.configured ? 'Configured' : 'Missing')}
                           </Badge>
                         </li>
                       ))}

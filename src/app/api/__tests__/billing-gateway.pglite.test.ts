@@ -1222,7 +1222,7 @@ describe('the card checkout of the platform (PGlite)', () => {
       expect(rows[0].status).toBe('pending')
     })
 
-    it('records a dispute on a duplicate payment as needs_review', async () => {
+    it('flags a dispute on a duplicate payment without changing its duplicate status', async () => {
       await testDb.insert(schema.gatewayTransactions).values({
         provider: 'myfatoorah',
         ownerScope: 'platform',
@@ -1262,9 +1262,11 @@ describe('the card checkout of the platform (PGlite)', () => {
       expect(res.status).toBe(200)
 
       const afterDispute = await testDb.select().from(schema.gatewayTransactions)
-      expect(afterDispute.find((row) => row.orderRef === 'PP-DUPLICATE')?.status).toBe(
-        'needs_review',
-      )
+      const disputedRow = afterDispute.find((row) => row.orderRef === 'PP-DUPLICATE')
+      expect(disputedRow?.status).toBe('duplicate')
+      expect(disputedRow?.reviewRequired).toBe(true)
+      expect(disputedRow?.reviewReason).toBe('dispute')
+      expect(disputedRow?.reviewFlaggedAt).not.toBeNull()
     })
 
     it('sets a payment that cannot be applied to needs_review', async () => {
@@ -2244,8 +2246,8 @@ describe('the card checkout of the platform (PGlite)', () => {
         })
       }
 
-      describe('refunds and disputes go to needs_review', () => {
-        it('records every verified refund event and moves non-final rows to needs_review without money math', async () => {
+      describe('refunds and disputes flag for review without changing status', () => {
+        it('records every verified refund event and flags success rows without changing status', async () => {
           const orderRef = await checkoutAndOrder()
           await deliverWebhook(paymentEvent(orderRef))
 
@@ -2255,12 +2257,15 @@ describe('the card checkout of the platform (PGlite)', () => {
           expect(res.status).toBe(200)
 
           const rows = await testDb.select().from(schema.gatewayTransactions)
-          expect(rows[0].status).toBe('needs_review')
+          expect(rows[0].status).toBe('success')
+          expect(rows[0].reviewRequired).toBe(true)
+          expect(rows[0].reviewReason).toBe('refund')
+          expect(rows[0].reviewFlaggedAt).not.toBeNull()
           const events = rows[0].events as Array<Record<string, unknown>>
           expect(events.some((entry) => entry.eventCode === 'REFUND_STATUS_CHANGED')).toBe(true)
         })
 
-        it('records every verified dispute event and moves non-final rows to needs_review without auto-setting charged_back', async () => {
+        it('records every verified dispute event and flags rows without changing status', async () => {
           const orderRef = await checkoutAndOrder()
           await deliverWebhook(paymentEvent(orderRef))
 
@@ -2268,12 +2273,15 @@ describe('the card checkout of the platform (PGlite)', () => {
           expect(res.status).toBe(200)
 
           const rows = await testDb.select().from(schema.gatewayTransactions)
-          expect(rows[0].status).toBe('needs_review')
+          expect(rows[0].status).toBe('success')
+          expect(rows[0].reviewRequired).toBe(true)
+          expect(rows[0].reviewReason).toBe('dispute')
+          expect(rows[0].reviewFlaggedAt).not.toBeNull()
           const events = rows[0].events as Array<Record<string, unknown>>
           expect(events.some((entry) => entry.eventCode === 'DISPUTE_STATUS_CHANGED')).toBe(true)
         })
 
-        it('leaves refunded and charged_back rows unchanged while recording the event', async () => {
+        it('leaves refunded and charged_back rows unchanged while flagging and recording the event', async () => {
           await insertOrder('PP-ALREADY-REFUNDED', {
             providerRef: 'inv-refunded',
             status: 'refunded',
@@ -2295,8 +2303,12 @@ describe('the card checkout of the platform (PGlite)', () => {
           const refRow = rows.find((r) => r.orderRef === 'PP-ALREADY-REFUNDED')
           const cbRow = rows.find((r) => r.orderRef === 'PP-ALREADY-CB')
           expect(refRow?.status).toBe('refunded')
+          expect(refRow?.reviewRequired).toBe(true)
+          expect(refRow?.reviewReason).toBe('refund')
           expect((refRow?.events as Array<Record<string, unknown>>).some((e) => e.eventCode === 'REFUND_STATUS_CHANGED')).toBe(true)
           expect(cbRow?.status).toBe('charged_back')
+          expect(cbRow?.reviewRequired).toBe(true)
+          expect(cbRow?.reviewReason).toBe('dispute')
           expect((cbRow?.events as Array<Record<string, unknown>>).some((e) => e.eventCode === 'DISPUTE_STATUS_CHANGED')).toBe(true)
         })
       })
@@ -2336,7 +2348,7 @@ describe('the card checkout of the platform (PGlite)', () => {
           expect(subscription?.isPaid).toBe(true)
         })
 
-        it('records verified refund and dispute webhooks and sets needs_review with 200 even when base currency is missing or non-KWD', async () => {
+        it('records verified refund and dispute webhooks and flags them with 200 even when base currency is missing or non-KWD', async () => {
           await insertOrder('PP-UNCONF-REFUND', {
             providerRef: 'inv-unconf-refund',
             status: 'success',
@@ -2366,9 +2378,13 @@ describe('the card checkout of the platform (PGlite)', () => {
           const rows = await testDb.select().from(schema.gatewayTransactions)
           const rRow = rows.find((r) => r.orderRef === 'PP-UNCONF-REFUND')
           const dRow = rows.find((r) => r.orderRef === 'PP-UNCONF-DISPUTE')
-          expect(rRow?.status).toBe('needs_review')
+          expect(rRow?.status).toBe('success')
+          expect(rRow?.reviewRequired).toBe(true)
+          expect(rRow?.reviewReason).toBe('refund')
           expect((rRow?.events as Array<Record<string, unknown>>).some((e) => e.eventCode === 'REFUND_STATUS_CHANGED')).toBe(true)
-          expect(dRow?.status).toBe('needs_review')
+          expect(dRow?.status).toBe('success')
+          expect(dRow?.reviewRequired).toBe(true)
+          expect(dRow?.reviewReason).toBe('dispute')
           expect((dRow?.events as Array<Record<string, unknown>>).some((e) => e.eventCode === 'DISPUTE_STATUS_CHANGED')).toBe(true)
         })
 
@@ -2485,6 +2501,282 @@ describe('the card checkout of the platform (PGlite)', () => {
             await pglite.exec("SET TimeZone = 'UTC'")
           }
         })
+      })
+    })
+
+    describe('the sixth review round (flag-only refund/dispute & signed-only lookup)', () => {
+      async function insertOrder(
+        orderRef: string,
+        overrides: Partial<typeof schema.gatewayTransactions.$inferInsert> = {},
+      ) {
+        await testDb.insert(schema.gatewayTransactions).values({
+          provider: 'myfatoorah',
+          ownerScope: 'platform',
+          connectionId: PLATFORM_CONNECTION_ID,
+          accountId: ACCOUNT_ID,
+          subscriptionId: SUBSCRIPTION_ID,
+          orderRef,
+          providerRef: String(INVOICE_ID),
+          amount: '50.000',
+          currency: 'KWD',
+          periodMonths: 12,
+          status: 'pending',
+          ...overrides,
+        })
+      }
+
+      it('refund on success keeps status success + flagged, and a second renewal within 24h is a duplicate', async () => {
+        const orderRef = await checkoutAndOrder()
+        await deliverWebhook(paymentEvent(orderRef))
+
+        const refundRes = await deliverWebhook(
+          refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '30', '20', '111147'),
+        )
+        expect(refundRes.status).toBe(200)
+
+        const afterRefund = await testDb.select().from(schema.gatewayTransactions)
+        expect(afterRefund[0].status).toBe('success')
+        expect(afterRefund[0].reviewRequired).toBe(true)
+        expect(afterRefund[0].reviewReason).toBe('refund')
+        expect(afterRefund[0].reviewFlaggedAt).not.toBeNull()
+
+        // Crossing check still sees the success row.
+        const crossing = await findCompetingGatewayPayment(testDb, {
+          subscriptionId: SUBSCRIPTION_ID,
+          pendingCompanyId: null,
+        })
+        expect(crossing?.orderRef).toBe(orderRef)
+
+        // A second renewal within 24h is still detected as a duplicate.
+        await insertOrder('PP-SECOND-WITHIN-24H', {
+          providerRef: 'inv-second-24h',
+          status: 'pending',
+          createdAt: new Date(),
+        })
+        setPaidStatus('PP-SECOND-WITHIN-24H', 'inv-second-24h')
+        const secondRes = await deliverWebhook(
+          paymentEvent('PP-SECOND-WITHIN-24H', 'inv-second-24h'),
+        )
+        expect(secondRes.status).toBe(200)
+
+        const allRows = await testDb.select().from(schema.gatewayTransactions)
+        expect(allRows.find((r) => r.orderRef === 'PP-SECOND-WITHIN-24H')?.status).toBe(
+          'duplicate',
+        )
+      })
+
+      it('refund arrives before a late paid confirmation -> paid still applies, plus the flag stays', async () => {
+        const orderRef = await checkoutAndOrder()
+
+        const refundRes = await deliverWebhook(
+          refundEvent(orderRef, INVOICE_ID, 'CANCELED', '50', '0', '111200'),
+        )
+        expect(refundRes.status).toBe(200)
+
+        const afterRefund = await testDb.select().from(schema.gatewayTransactions)
+        expect(afterRefund[0].status).toBe('pending')
+        expect(afterRefund[0].reviewRequired).toBe(true)
+        expect(afterRefund[0].reviewReason).toBe('refund')
+        expect(afterRefund[0].reviewFlaggedAt).not.toBeNull()
+
+        const paidRes = await deliverWebhook(paymentEvent(orderRef))
+        expect(paidRes.status).toBe(200)
+
+        const afterPaid = await testDb.select().from(schema.gatewayTransactions)
+        expect(afterPaid[0].status).toBe('success')
+        expect(afterPaid[0].reviewRequired).toBe(true)
+        expect(afterPaid[0].reviewReason).toBe('refund')
+        expect(afterPaid[0].reviewFlaggedAt).not.toBeNull()
+
+        const subscription = await testDb.query.subscriptions.findFirst({
+          where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+        })
+        expect(subscription?.status).toBe('active')
+        expect(subscription?.isPaid).toBe(true)
+
+        const events = afterPaid[0].events as Array<Record<string, unknown>>
+        expect(events.some((e) => e.eventCode === 'REFUND_STATUS_CHANGED')).toBe(true)
+        expect(events.some((e) => e.eventCode === 'PAYMENT_STATUS_CHANGED' && e.outcome === 'success')).toBe(true)
+      })
+
+      it('two refunds (10 then 15) keep both entries in events with id, amount, currency, provider status and received time', async () => {
+        const orderRef = await checkoutAndOrder()
+        await deliverWebhook(paymentEvent(orderRef))
+
+        const r1 = await deliverWebhook(
+          refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '10', '40', 'ref-10'),
+        )
+        expect(r1.status).toBe(200)
+
+        const r2 = await deliverWebhook(
+          refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '15', '25', 'ref-15'),
+        )
+        expect(r2.status).toBe(200)
+
+        const rows = await testDb.select().from(schema.gatewayTransactions)
+        expect(rows[0].status).toBe('success')
+        expect(rows[0].reviewRequired).toBe(true)
+        expect(rows[0].reviewReason).toBe('refund')
+
+        const events = rows[0].events as Array<Record<string, unknown>>
+        const refundEntries = events.filter((e) => e.eventCode === 'REFUND_STATUS_CHANGED')
+        expect(refundEntries).toHaveLength(2)
+        expect(refundEntries[0]).toMatchObject({
+          eventCode: 'REFUND_STATUS_CHANGED',
+          refundId: 'ref-10',
+          amount: '10',
+          currency: 'KWD',
+          providerStatus: 'REFUNDED',
+        })
+        expect(typeof refundEntries[0].at).toBe('string')
+        expect(refundEntries[1]).toMatchObject({
+          eventCode: 'REFUND_STATUS_CHANGED',
+          refundId: 'ref-15',
+          amount: '15',
+          currency: 'KWD',
+          providerStatus: 'REFUNDED',
+        })
+        expect(typeof refundEntries[1].at).toBe('string')
+
+        const lastEvent = rows[0].lastEvent as Record<string, unknown>
+        expect(valueAtPath(lastEvent, 'Data.Refund.Id')).toBe('ref-15')
+      })
+
+      it('an A-signed refund whose unsigned body points at B leaves B untouched and returns 401', async () => {
+        await insertOrder('PP-B', {
+          providerRef: 'inv-B',
+          status: 'success',
+        })
+
+        // Signed fields carry ReferencedInvoice.Id = 'inv-A' (no row in PosPay),
+        // while unsigned body fields (ReferencedInvoice.ExternalIdentifier, CustomerReference,
+        // Refund.InvoiceId, Invoice.Id) all point at B.
+        const aSignedPointingAtB = {
+          Event: {
+            Code: 2,
+            Name: 'REFUND_STATUS_CHANGED',
+            CountryIsoCode: 'KWT',
+            CreationDate: '2025-05-13T06:06:19.000Z',
+            Reference: 'WH-128044',
+          },
+          Data: {
+            Refund: {
+              Id: 'ref-A',
+              Reference: '2025000058',
+              Status: 'CANCELED',
+              InvoiceId: 'inv-B',
+            },
+            Amount: {
+              BaseCurrency: 'KWD',
+              ValueInBaseCurrency: '50',
+            },
+            ReferencedInvoice: {
+              Id: 'inv-A',
+              ExternalIdentifier: 'PP-B',
+            },
+            CustomerReference: 'PP-B',
+            Invoice: {
+              Id: 'inv-B',
+              ExternalIdentifier: 'PP-B',
+            },
+          },
+        }
+
+        const res = await deliverWebhook(aSignedPointingAtB)
+        expect(res.status).toBe(401)
+
+        const rows = await testDb.select().from(schema.gatewayTransactions)
+        const rowB = rows.find((r) => r.orderRef === 'PP-B')
+        expect(rowB?.status).toBe('success')
+        expect(rowB?.reviewRequired).toBe(false)
+        expect(rowB?.reviewReason).toBeNull()
+        expect(rowB?.reviewFlaggedAt).toBeNull()
+        expect(rowB?.events).toEqual([])
+      })
+
+      it('an A-signed dispute whose ExternalIdentifier/CustomerReference points at B leaves B untouched and returns 401', async () => {
+        await insertOrder('PP-B-DISP', {
+          providerRef: 'inv-B-disp',
+          status: 'success',
+        })
+
+        const payload = disputeEvent('PP-B-DISP', 'inv-A-disp', 'LOST')
+        const res = await deliverWebhook(payload)
+        expect(res.status).toBe(401)
+
+        const rows = await testDb.select().from(schema.gatewayTransactions)
+        const rowB = rows.find((r) => r.orderRef === 'PP-B-DISP')
+        expect(rowB?.status).toBe('success')
+        expect(rowB?.reviewRequired).toBe(false)
+        expect(rowB?.events).toEqual([])
+      })
+
+      it('allows verified refund/dispute flagging (200) when webhook secret exists but API key and base currency are missing, while payment gets 503', async () => {
+        await insertOrder('PP-NO-KEY-REFUND', {
+          providerRef: 'inv-no-key-refund',
+          status: 'success',
+        })
+        await insertOrder('PP-NO-KEY-PAY', {
+          providerRef: 'inv-no-key-pay',
+          status: 'pending',
+        })
+
+        const prevKey = process.env.MYFATOORAH_API_KEY
+        const prevCurr = process.env.MYFATOORAH_BASE_CURRENCY
+        delete process.env.MYFATOORAH_API_KEY
+        delete process.env.MYFATOORAH_BASE_CURRENCY
+        try {
+          const refundRes = await deliverWebhook(
+            refundEvent('PP-NO-KEY-REFUND', 'inv-no-key-refund', 'REFUNDED', '20', '30', 'ref-no-key'),
+          )
+          expect(refundRes.status).toBe(200)
+
+          const payRes = await deliverWebhook(
+            paymentEvent('PP-NO-KEY-PAY', 'inv-no-key-pay'),
+          )
+          expect(payRes.status).toBe(503)
+        } finally {
+          if (prevKey === undefined) delete process.env.MYFATOORAH_API_KEY
+          else process.env.MYFATOORAH_API_KEY = prevKey
+          if (prevCurr === undefined) delete process.env.MYFATOORAH_BASE_CURRENCY
+          else process.env.MYFATOORAH_BASE_CURRENCY = prevCurr
+        }
+
+        const rows = await testDb.select().from(schema.gatewayTransactions)
+        const rRow = rows.find((r) => r.orderRef === 'PP-NO-KEY-REFUND')
+        const pRow = rows.find((r) => r.orderRef === 'PP-NO-KEY-PAY')
+        expect(rRow?.status).toBe('success')
+        expect(rRow?.reviewRequired).toBe(true)
+        expect(rRow?.reviewReason).toBe('refund')
+        expect(pRow?.status).toBe('pending')
+      })
+
+      it('returns 503 for both refund and payment webhooks when webhook secret is missing', async () => {
+        await insertOrder('PP-NO-SECRET', {
+          providerRef: 'inv-no-secret',
+          status: 'success',
+        })
+
+        const prevSecret = process.env.MYFATOORAH_WEBHOOK_SECRET
+        delete process.env.MYFATOORAH_WEBHOOK_SECRET
+        try {
+          const refundRes = await deliverWebhook(
+            refundEvent('PP-NO-SECRET', 'inv-no-secret'),
+          )
+          expect(refundRes.status).toBe(503)
+
+          const payRes = await deliverWebhook(
+            paymentEvent('PP-NO-SECRET', 'inv-no-secret'),
+          )
+          expect(payRes.status).toBe(503)
+        } finally {
+          if (prevSecret === undefined) delete process.env.MYFATOORAH_WEBHOOK_SECRET
+          else process.env.MYFATOORAH_WEBHOOK_SECRET = prevSecret
+        }
+
+        const rows = await testDb.select().from(schema.gatewayTransactions)
+        expect(rows[0].reviewRequired).toBe(false)
+        expect(rows[0].events).toEqual([])
       })
     })
   })

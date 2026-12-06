@@ -9,6 +9,7 @@ describe('getGatewayStatus', () => {
     'MYFATOORAH_WEBHOOK_SECRET',
     'MYFATOORAH_MODE',
     'MYFATOORAH_BASE_CURRENCY',
+    'NEXT_PUBLIC_APP_URL',
   ] as const
 
   const savedEnv: Record<string, string | undefined> = {}
@@ -26,11 +27,12 @@ describe('getGatewayStatus', () => {
     }
   })
 
-  it('reports the four env vars with configured/missing status and never exposes their values', () => {
+  it('reports the five env vars with configured/missing status and never exposes their values', () => {
     process.env.MYFATOORAH_API_KEY = 'secret-api-key-value'
     process.env.MYFATOORAH_WEBHOOK_SECRET = 'secret-webhook-value'
     process.env.MYFATOORAH_MODE = 'test'
     process.env.MYFATOORAH_BASE_CURRENCY = 'KWD'
+    process.env.NEXT_PUBLIC_APP_URL = 'https://pospay.example.com'
 
     const status = getGatewayStatus('myfatoorah')
     expect(status.configured).toBe(true)
@@ -39,12 +41,40 @@ describe('getGatewayStatus', () => {
       { name: 'MYFATOORAH_WEBHOOK_SECRET', configured: true },
       { name: 'MYFATOORAH_MODE', configured: true },
       { name: 'MYFATOORAH_BASE_CURRENCY', configured: true, note: 'Must be KWD' },
+      {
+        name: 'NEXT_PUBLIC_APP_URL',
+        configured: true,
+        note: 'Required for return/callback URLs',
+      },
     ])
 
     const serialized = JSON.stringify(status)
     expect(serialized).not.toContain('secret-api-key-value')
     expect(serialized).not.toContain('secret-webhook-value')
     expect(serialized).not.toContain('"KWD"')
+    expect(serialized).not.toContain('https://pospay.example.com')
+  })
+
+  it('shows MYFATOORAH_MODE as default: test when unset and marks NEXT_PUBLIC_APP_URL missing when unset', () => {
+    process.env.MYFATOORAH_API_KEY = 'secret-api-key-value'
+    process.env.MYFATOORAH_WEBHOOK_SECRET = 'secret-webhook-value'
+    delete process.env.MYFATOORAH_MODE
+    process.env.MYFATOORAH_BASE_CURRENCY = 'KWD'
+    delete process.env.NEXT_PUBLIC_APP_URL
+
+    const status = getGatewayStatus('myfatoorah')
+    expect(status.configured).toBe(true)
+    expect(status.mode).toBe('test')
+    expect(status.envVars.find((v) => v.name === 'MYFATOORAH_MODE')).toEqual({
+      name: 'MYFATOORAH_MODE',
+      configured: false,
+      statusLabel: 'default: test',
+    })
+    expect(status.envVars.find((v) => v.name === 'NEXT_PUBLIC_APP_URL')).toEqual({
+      name: 'NEXT_PUBLIC_APP_URL',
+      configured: false,
+      note: 'Required for return/callback URLs',
+    })
   })
 
   it('marks MYFATOORAH_BASE_CURRENCY missing when absent or not KWD', () => {

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
-  envConnectionSource,
-  platformConnectionFromEnv,
+  envWebhookConnectionSource,
   platformConnectionIds,
+  platformWebhookConnectionFromEnv,
 } from '@/lib/payments/gateways/connections'
 import { handleGatewayWebhook } from '@/lib/payments/gateways/webhook'
 import { isGatewayProvider } from '@/lib/payments/gateways/types'
@@ -26,9 +26,10 @@ export async function POST(
       return NextResponse.json({ error: 'Unknown payment provider' }, { status: 404 })
     }
 
-    // Without a configured connection no signature can be trusted, so refuse
-    // before reading the body.
-    const connection = platformConnectionFromEnv(provider)
+    // Without a webhook secret no signature can be verified, so refuse before
+    // reading the body. Verified refund/dispute events can still be flagged
+    // when the secret exists even if the API key or base currency is missing.
+    const connection = platformWebhookConnectionFromEnv(provider)
     if (!connection) {
       logError(
         'api/billing/webhook',
@@ -38,7 +39,7 @@ export async function POST(
     }
 
     const rawBody = await request.text()
-    const outcome = await handleGatewayWebhook(envConnectionSource, rawBody, request.headers, {
+    const outcome = await handleGatewayWebhook(envWebhookConnectionSource, rawBody, request.headers, {
       provider,
       ownerScope: 'platform',
       // The route of the platform serves the platform connections only, so the

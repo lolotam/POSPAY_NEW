@@ -462,7 +462,7 @@ describe('MyFatoorah connector (unit)', () => {
       expect(event?.amount).toBe('10')
     })
 
-    it('accepts the refund event of the documentation and reads its referenced invoice', () => {
+    it('accepts the refund event of the documentation and reads ONLY its signed referenced invoice', () => {
       const payload = refundEventPayload()
       const gateway = createMyfatoorahGateway(CONNECTION, recordingFetch([], []))
 
@@ -474,11 +474,13 @@ describe('MyFatoorah connector (unit)', () => {
       expect(event).not.toBeNull()
       expect(event?.eventCode).toBe('REFUND_STATUS_CHANGED')
       expect(event?.providerRef).toBe('5620277')
-      expect(event?.orderRef).toBe('PP-ORDER-1')
+      // ReferencedInvoice.ExternalIdentifier is unsigned for REFUND_STATUS_CHANGED.
+      expect(event?.orderRef).toBeNull()
+      expect(event?.refundId).toBe('111147')
       expect(event?.refundStatus).toBe('REFUNDED')
     })
 
-    it('accepts the dispute event of the documentation', () => {
+    it('accepts the dispute event of the documentation and reads its signed invoice id', () => {
       const payload = disputeEventPayload()
       const gateway = createMyfatoorahGateway(CONNECTION, recordingFetch([], []))
 
@@ -489,8 +491,25 @@ describe('MyFatoorah connector (unit)', () => {
 
       expect(event).not.toBeNull()
       expect(event?.eventCode).toBe('DISPUTE_STATUS_CHANGED')
+      expect(event?.providerRef).toBe('5897264')
+      expect(event?.disputeId).toBe('112')
       expect(event?.disputeStatus).toBe('PENDING')
       expect(event?.orderRef).toBe('PP-ORDER-1')
+    })
+
+    it('ignores unsigned Refund.InvoiceId and ReferencedInvoice.ExternalIdentifier on refund peek', () => {
+      const payload = {
+        Event: { Code: 2, Name: 'REFUND_STATUS_CHANGED' },
+        Data: {
+          Refund: { Id: 999, Status: 'REFUNDED', InvoiceId: 'unsigned-inv-B' },
+          Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: '10' },
+          ReferencedInvoice: { Id: '', ExternalIdentifier: 'PP-B' },
+          CustomerReference: 'PP-B',
+        },
+      }
+      const peek = parseMyfatoorahEvent(JSON.stringify(payload))
+      expect(peek?.providerRef).toBeNull()
+      expect(peek?.orderRef).toBeNull()
     })
 
     it('refuses a payload whose signature was computed with another secret', () => {

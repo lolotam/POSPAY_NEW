@@ -100,6 +100,12 @@ export interface GatewayTransactionRow {
   lastCheckedStatus?: string | null
   /** The moment the payment became a success. */
   succeededAt?: Date | null
+  /** Whether a verified refund or dispute flagged this row for manual review. */
+  reviewRequired?: boolean
+  /** Reason for the review flag ('refund' | 'dispute'). */
+  reviewReason?: string | null
+  /** When the review flag was set. */
+  reviewFlaggedAt?: Date | null
   /** The audit trail of the events this transaction received. */
   events?: unknown
 }
@@ -213,18 +219,23 @@ export async function handleGatewayWebhook(
     return { kind: 'invalid_signature' }
   }
 
-  // 4. Every verified refund or dispute event is recorded in the events log
-  //    and moves the row to needs_review (leaving refunded/charged_back intact).
-  //    Full refund handling moves to a later PR.
+  // 4. Every verified refund or dispute event is flagged for manual review
+  //    (review_required, review_reason, review_flagged_at) and appended to events
+  //    without ever changing `status`. Full refund handling moves to a later PR.
   if (
     event.eventCode === 'REFUND_STATUS_CHANGED' ||
     event.eventCode === 'DISPUTE_STATUS_CHANGED'
   ) {
-    return recordRefundOrDisputeNeedsReview(row, event)
+    return flagRefundOrDisputeForReview(row, event)
   }
 
-  // 5. For payment events, an unconfigured or non-KWD connection changes nothing
-  //    and responds 503 so the provider retries once configuration is fixed.
+  // 5. For payment events, an unconfigured (missing API key or non-KWD) connection
+  //    changes nothing and responds 503 so the provider retries once configuration is fixed.
+  if (!connection.credentials.apiKey) {
+    const reason = 'The payment provider connection is missing an API key'
+    logError('api/billing/webhook', new Error(reason + ' (order ' + row.orderRef + ')'))
+    return { kind: 'unconfigured', reason }
+  }
   if (!connectionSettlesCurrency(connection, row.currency)) {
     const reason = 'The account of the payment provider is not in the currency of the order'
     logError('api/billing/webhook', new Error(reason + ' (order ' + row.orderRef + ')'))
@@ -268,17 +279,34 @@ async function findTransactionCandidates(
   ownerScope: GatewayOwnerScope,
   connectionIds?: readonly string[],
 ): Promise<GatewayTransactionRow[]> {
+  const isRefundOrDispute =
+    peek.eventCode === 'REFUND_STATUS_CHANGED' ||
+    peek.eventCode === 'DISPUTE_STATUS_CHANGED'
+
   const conditions = []
-  if (peek.orderRef) {
-    conditions.push(eq(gatewayTransactions.orderRef, peek.orderRef))
-  }
-  if (peek.providerRef) {
-    conditions.push(
-      and(
-        eq(gatewayTransactions.provider, provider),
-        eq(gatewayTransactions.providerRef, peek.providerRef),
-      ),
-    )
+  if (isRefundOrDispute) {
+    // Refund and dispute events must match ONLY by the signed invoice reference
+    // against provider_ref, never by an order/customer reference.
+    if (peek.providerRef) {
+      conditions.push(
+        and(
+          eq(gatewayTransactions.provider, provider),
+          eq(gatewayTransactions.providerRef, peek.providerRef),
+        ),
+      )
+    }
+  } else {
+    if (peek.orderRef) {
+      conditions.push(eq(gatewayTransactions.orderRef, peek.orderRef))
+    }
+    if (peek.providerRef) {
+      conditions.push(
+        and(
+          eq(gatewayTransactions.provider, provider),
+          eq(gatewayTransactions.providerRef, peek.providerRef),
+        ),
+      )
+    }
   }
   if (conditions.length === 0) return []
 
@@ -850,45 +878,59 @@ async function rememberProviderRef(
 }
 
 /**
- * Records a verified refund or dispute event and sends the row to manual review.
+ * Flags a transaction for manual review when a verified refund or dispute arrives.
  *
- * Full refund handling moves to a later PR. Every verified refund or dispute
- * event is recorded into the events log, adds no money math, never auto-sets
- * `refunded` or `charged_back`, and sets the row to `needs_review` from any
- * state except `refunded` and `charged_back`.
+ * A refund or dispute event NEVER changes `status`: `success` rows keep counting
+ * in duplicate/crossing checks, and `pending` rows can still become `success` when
+ * a late paid confirmation arrives. Every event is appended to `events` with its
+ * id, amount, currency, provider status, and received time, and `last_event` is updated.
  */
-async function recordRefundOrDisputeNeedsReview(
+async function flagRefundOrDisputeForReview(
   row: GatewayTransactionRow,
   event: GatewayVerifiedEvent,
 ): Promise<GatewayWebhookOutcome> {
-  const outcome = event.eventCode === 'REFUND_STATUS_CHANGED' ? 'refund' : 'dispute'
+  const isRefund = event.eventCode === 'REFUND_STATUS_CHANGED'
+  const reason = isRefund ? 'refund' : 'dispute'
+  const entry = eventEntry(
+    event,
+    reason,
+    isRefund
+      ? {
+          refundId: event.refundId ?? null,
+          amount: event.refundAmount ?? event.amount ?? null,
+          currency: event.currency ?? null,
+          providerStatus: event.refundStatus ?? null,
+        }
+      : {
+          disputeId: event.disputeId ?? null,
+          amount: event.amount ?? null,
+          currency: event.currency ?? null,
+          providerStatus: event.disputeStatus ?? null,
+        },
+  )
+
   const [updated] = await db
     .update(gatewayTransactions)
     .set({
-      status: sql`CASE
-        WHEN ${gatewayTransactions.status} IN ('refunded', 'charged_back')
-          THEN ${gatewayTransactions.status}
-        ELSE 'needs_review'
-      END`,
+      reviewRequired: true,
+      reviewReason: reason,
+      reviewFlaggedAt: sql`now()`,
       lastEvent: lastEventValue(event.raw ?? null),
-      events: appendedEvents(eventEntry(event, outcome)),
+      events: appendedEvents(entry),
       updatedAt: new Date(),
     })
     .where(eq(gatewayTransactions.id, row.id))
     .returning({ status: gatewayTransactions.status })
 
-  const resultingStatus = updated?.status ?? row.status
-  if (resultingStatus === 'refunded' || resultingStatus === 'charged_back') {
-    return { kind: 'already_final', status: resultingStatus }
+  if (!updated) {
+    return { kind: 'not_found' }
   }
 
-  const reason =
-    event.eventCode === 'REFUND_STATUS_CHANGED'
-      ? 'Refund event received; awaiting manual review'
-      : 'Dispute event received; awaiting manual review'
-
-  logError('api/billing/webhook', new Error(reason + ' for order ' + row.orderRef))
-  return { kind: 'needs_review', reason }
+  const logMessage = isRefund
+    ? 'Refund event received; flagged for manual review'
+    : 'Dispute event received; flagged for manual review'
+  logError('api/billing/webhook', new Error(logMessage + ' for order ' + row.orderRef))
+  return { kind: 'recorded', status: updated.status }
 }
 
 /**

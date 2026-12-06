@@ -63,6 +63,8 @@ export function isGatewayConfigured(provider: GatewayProvider): boolean {
 export interface GatewayEnvVarStatus {
   name: string
   configured: boolean
+  /** Optional status label when a default applies instead of Missing (e.g. "default: test"). */
+  statusLabel?: string
   /** Optional requirement note (never an actual env value). */
   note?: string
 }
@@ -81,6 +83,7 @@ function getProviderEnvVars(provider: GatewayProvider): GatewayEnvVarStatus[] {
   if (provider !== 'myfatoorah') return []
 
   const rawMode = (process.env.MYFATOORAH_MODE ?? '').trim().toLowerCase()
+  const modeConfigured = rawMode === 'test' || rawMode === 'live'
   const baseCurrency = readMyfatoorahBaseCurrency(process.env.MYFATOORAH_BASE_CURRENCY)
 
   return [
@@ -94,12 +97,18 @@ function getProviderEnvVars(provider: GatewayProvider): GatewayEnvVarStatus[] {
     },
     {
       name: 'MYFATOORAH_MODE',
-      configured: rawMode === 'test' || rawMode === 'live',
+      configured: modeConfigured,
+      ...(modeConfigured ? {} : { statusLabel: 'default: test' }),
     },
     {
       name: 'MYFATOORAH_BASE_CURRENCY',
       configured: baseCurrency === MYFATOORAH_BASE_CURRENCY,
       note: 'Must be ' + MYFATOORAH_BASE_CURRENCY,
+    },
+    {
+      name: 'NEXT_PUBLIC_APP_URL',
+      configured: (process.env.NEXT_PUBLIC_APP_URL ?? '').trim() !== '',
+      note: 'Required for return/callback URLs',
     },
   ]
 }

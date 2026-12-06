@@ -298,11 +298,28 @@ export function parseMyfatoorahEvent(rawBody: string): MyfatoorahEvent | null {
   const eventCode = MYFATOORAH_EVENT_CODES[numericCode] ?? 'EVENT_' + String(numericCode)
   const data = payloadData(payload)
 
+  // Refund and dispute events must only look up rows using the signed invoice
+  // reference from the documented signature fields:
+  // - REFUND_STATUS_CHANGED signs `ReferencedInvoice.Id` (no orderRef is signed)
+  // - DISPUTE_STATUS_CHANGED signs `Invoice.Id` (and `Invoice.ExternalIdentifier`)
+  let orderRef: string | null
+  let providerRef: string | null
+  if (eventCode === 'REFUND_STATUS_CHANGED') {
+    orderRef = null
+    providerRef = textValue(valueAtPath(data, 'ReferencedInvoice.Id'))
+  } else if (eventCode === 'DISPUTE_STATUS_CHANGED') {
+    orderRef = textValue(valueAtPath(data, 'Invoice.ExternalIdentifier'))
+    providerRef = textValue(valueAtPath(data, 'Invoice.Id'))
+  } else {
+    orderRef = firstString(data, ORDER_REFERENCE_PATHS)
+    providerRef = firstString(data, PROVIDER_REFERENCE_PATHS)
+  }
+
   return {
     eventCode,
     handled: (MYFATOORAH_APPLIED_EVENT_CODES as readonly string[]).includes(eventCode),
-    orderRef: firstString(data, ORDER_REFERENCE_PATHS),
-    providerRef: firstString(data, PROVIDER_REFERENCE_PATHS),
+    orderRef,
+    providerRef,
     data,
     raw: payload,
   }
@@ -476,14 +493,17 @@ class MyfatoorahGateway implements PaymentGateway {
       currency: normalizeMyfatoorahCurrency(
         firstString(parsed.data, [
           ['Amount', 'BaseCurrency'],
+          ['ReferencedInvoice', 'BaseCurrency'],
           ['Invoice', 'BaseCurrency'],
           ['Currency'],
         ]),
       ),
       refundStatus: firstString(parsed.data, [['Refund', 'Status']]),
+      refundId: textValue(valueAtPath(parsed.data, 'Refund.Id')),
       // Full refund handling moves to a later PR.
-      refundAmount: firstString(parsed.data, [['Amount', 'ValueInBaseCurrency']]),
+      refundAmount: textValue(valueAtPath(parsed.data, 'Amount.ValueInBaseCurrency')),
       disputeStatus: firstString(parsed.data, [['Dispute', 'Status']]),
+      disputeId: textValue(valueAtPath(parsed.data, 'Dispute.DisputeTransactionId')),
       raw: parsed.raw,
     }
   }
