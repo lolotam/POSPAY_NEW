@@ -136,6 +136,13 @@ export interface GatewayVerifiedEvent extends GatewayEventPeek {
   /** The status of a refund event, as the provider reports it. */
   refundStatus: string | null
   /**
+   * The id of the refund the provider names.
+   *
+   * It is the identity of the refund, so the same refund is counted once
+   * however many times it is delivered.
+   */
+  refundId: string | null
+  /**
    * The amount a refund event refunded, in the currency of the account.
    *
    * It is the only money field of a refund event that the signature covers,
@@ -180,6 +187,16 @@ export interface GatewayStatusResult {
   orderRef: string
   /** The exact decimal text the provider reported; the authority for the comparison. */
   amount: string
+  /**
+   * The moment the money arrived, as the provider says it.
+   *
+   * It is the time of the payment, never the time the invoice was made: an
+   * invoice may sit open for days, and a payment is compared with another
+   * payment by the moments their money arrived.
+   *
+   * It is null when the provider names no time at all.
+   */
+  paidAt: Date | null
 }
 
 /**

@@ -476,6 +476,9 @@ describe('MyFatoorah connector (unit)', () => {
       expect(event?.providerRef).toBe('5620277')
       expect(event?.orderRef).toBe('PP-ORDER-1')
       expect(event?.refundStatus).toBe('REFUNDED')
+      // The id of the refund is the identity of the refund: the same refund
+      // is counted once however many times it is delivered.
+      expect(event?.refundId).toBe('111147')
     })
 
     it('accepts the dispute event of the documentation', () => {
@@ -874,6 +877,65 @@ describe('MyFatoorah connector (unit)', () => {
       const body = JSON.parse(recorded[0].init?.body ?? '{}') as Record<string, unknown>
       expect(body.Key).toBe('PP-ORDER-1')
       expect(body.KeyType).toBe('CustomerReference')
+    })
+
+    it('reads the moment the money arrived from the transaction of the invoice', async () => {
+      const gateway = createMyfatoorahGateway(
+        CONNECTION,
+        recordingFetch(
+          [
+            {
+              Data: {
+                InvoiceId: 300034,
+                InvoiceStatus: 'Paid',
+                CustomerReference: 'PP-ORDER-1',
+                InvoiceValue: 50,
+                InvoiceTransactions: [
+                  {
+                    TransactionStatus: 'Succss',
+                    TransactionDate: '2026-10-29T20:11:07.7495486Z',
+                  },
+                ],
+              },
+            },
+          ],
+          [],
+        ),
+      )
+
+      const result = await gateway.fetchStatus('300034')
+
+      expect(result.paidAt?.toISOString()).toBe('2026-10-29T20:11:07.749Z')
+    })
+
+    it('falls back to the moment of the check when the provider names no time', async () => {
+      const gateway = createMyfatoorahGateway(
+        CONNECTION,
+        recordingFetch(
+          [
+            {
+              Data: {
+                InvoiceId: 300034,
+                InvoiceStatus: 'Paid',
+                CustomerReference: 'PP-ORDER-1',
+                InvoiceValue: 50,
+                InvoiceTransactions: [],
+              },
+            },
+          ],
+          [],
+        ),
+      )
+
+      const before = Date.now()
+      const result = await gateway.fetchStatus('300034')
+      const after = Date.now()
+
+      // The moment the invoice was opened is never used: an invoice may sit
+      // open for days.
+      expect(result.paidAt).not.toBeNull()
+      expect(result.paidAt!.getTime()).toBeGreaterThanOrEqual(before)
+      expect(result.paidAt!.getTime()).toBeLessThanOrEqual(after)
     })
 
     it('fails when the provider answers without an amount', async () => {

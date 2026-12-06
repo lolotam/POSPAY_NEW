@@ -1,3 +1,4 @@
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { GATEWAY_PROVIDERS } from './types'
 import type { GatewayConnection, GatewayMode, GatewayProvider } from './types'
 
@@ -60,17 +61,52 @@ export function parsePlatformConnectionId(connectionId: string): PlatformConnect
  * in another currency: the platform then refuses to take a payment instead of
  * granting a plan for money it did not receive.
  */
-export const MYFATOORAH_BASE_CURRENCY = 'KWD'
+export const MYFATOORAH_BASE_CURRENCY = PLATFORM_BILLING_CURRENCY
 
 /**
- * The base currency the MyFatoorah account of the platform is in.
+ * The base currency the MyFatoorah account of the platform declares.
  *
- * The environment may name it, so an account that is not in the Kuwaiti dinar
- * can declare itself and be refused instead of being paid in another currency.
+ * The environment has to name it, so an account that is not in the Kuwaiti
+ * dinar can declare itself and be refused instead of being paid in another
+ * currency.
+ *
+ * A value that is not there is no declaration at all: the currency of such an
+ * account is unknown, and an account with an unknown currency may not take
+ * money.
  */
-export function readMyfatoorahBaseCurrency(raw?: string): string {
+export function readMyfatoorahBaseCurrency(raw?: string): string | null {
   const code = (raw ?? '').trim().toUpperCase()
-  return code === '' ? MYFATOORAH_BASE_CURRENCY : code
+  return code === '' ? null : code
+}
+
+/**
+ * Whether a connection may settle a payment of a currency.
+ *
+ * The provider writes every invoice in the base currency of the account, so a
+ * connection that declares no currency, or another one, may not settle a
+ * payment of our own currency: the amount of the invoice is then an amount of
+ * another money.
+ */
+export function connectionSettlesCurrency(
+  connection: GatewayConnection,
+  currency: string,
+): boolean {
+  return connection.baseCurrency !== '' && connection.baseCurrency === currency
+}
+
+/**
+ * Whether the platform connection may take money for the plan.
+ *
+ * The account of the platform has to declare the currency of the plan. An
+ * account that declares none, or another one, writes its invoices in a
+ * currency that is not ours, so the platform refuses to take the payment
+ * instead of granting a plan for money it did not receive.
+ */
+export function isPlatformConnectionUsable(
+  connection: GatewayConnection | null,
+): connection is GatewayConnection {
+  if (!connection) return false
+  return connectionSettlesCurrency(connection, MYFATOORAH_BASE_CURRENCY)
 }
 
 /** The environment a connection talks to. Anything but "live" is the sandbox. */
@@ -104,8 +140,10 @@ export function platformConnectionFromEnv(provider: GatewayProvider): GatewayCon
     provider: 'myfatoorah',
     mode,
     // The account of the platform declares the currency of its invoices. Every
-    // amount the provider answers with is in this currency.
-    baseCurrency: readMyfatoorahBaseCurrency(process.env.MYFATOORAH_BASE_CURRENCY),
+    // amount the provider answers with is in this currency. An account that
+    // declares none carries an empty currency, and every caller sees that it
+    // may not settle our money.
+    baseCurrency: readMyfatoorahBaseCurrency(process.env.MYFATOORAH_BASE_CURRENCY) ?? '',
     credentials: {
       apiKey,
       webhookSecret,

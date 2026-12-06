@@ -130,6 +130,66 @@ export function normalizeMyfatoorahCurrency(value: string | null | undefined): s
   return code
 }
 
+/**
+ * The statuses of a transaction that did not take the money.
+ *
+ * The provider publishes the status of a transaction with the invoice. A
+ * transaction that is not one of these took the money, so the time it
+ * published is the time the money arrived.
+ */
+const FAILED_TRANSACTION_STATUSES = [
+  'FAILED',
+  'FAIL',
+  'CANCELED',
+  'CANCELLED',
+  'EXPIRED',
+  'DECLINED',
+  'REJECTED',
+  'VOIDED',
+  'VOID',
+]
+
+/** Reads a moment of time out of the text of the provider. */
+function readDate(value: unknown): Date | null {
+  const text = textValue(value)
+  if (!text) return null
+  const date = new Date(text)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+/**
+ * The moment the provider says the money arrived.
+ *
+ * The provider publishes the time of a transaction with the invoice, and the
+ * time of a transaction that took the money is the time the money arrived.
+ *
+ * The creation time of the invoice is never read here: an invoice is opened
+ * long before it is paid, and the moment it was opened says nothing about the
+ * moment the money came.
+ */
+function readProviderPaidAt(data: unknown): Date | null {
+  const transactions = valueAtPath(data, 'InvoiceTransactions')
+  const list = Array.isArray(transactions) ? transactions : []
+
+  const times: number[] = []
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue
+    const record = entry as Record<string, unknown>
+    const status = textValue(record.TransactionStatus)?.trim().toUpperCase() ?? ''
+    if (FAILED_TRANSACTION_STATUSES.includes(status)) continue
+    const date =
+      readDate(record.TransactionDate) ?? readDate(record.PaymentDate) ?? readDate(record.PaidDate)
+    if (date) times.push(date.getTime())
+  }
+
+  if (times.length > 0) return new Date(Math.max(...times))
+
+  // The provider names no time of a transaction: the invoice may name one.
+  return (
+    readDate(valueAtPath(data, 'Invoice.PaidDate')) ?? readDate(valueAtPath(data, 'PaidDate'))
+  )
+}
+
 /** Reads a dotted path out of a parsed JSON payload. */
 function valueAtPath(root: unknown, path: string): unknown {
   let current: unknown = root
@@ -436,6 +496,9 @@ class MyfatoorahGateway implements PaymentGateway {
         ]),
       ),
       refundStatus: firstString(parsed.data, [['Refund', 'Status']]),
+      // The id of the refund is the identity of the refund: the same refund is
+      // counted once however many times it is delivered.
+      refundId: firstString(parsed.data, [['Refund', 'Id']]),
       // The refunded amount is the only money field of a refund event that the
       // signature covers, so it is the only one a decision may be made of. The
       // value of the invoice and what is left of it are not signed, and they
@@ -491,6 +554,12 @@ class MyfatoorahGateway implements PaymentGateway {
         ['Invoice', 'ExternalIdentifier'],
       ]) ?? ''
 
+    // The moment the money arrived. The provider publishes it with the
+    // invoice; when it publishes none, the moment of the check is the moment
+    // of the answer. The moment the invoice was opened is never used: an
+    // invoice may sit open for days.
+    const paidAt = readProviderPaidAt(data) ?? (status === 'paid' ? new Date() : null)
+
     return {
       status,
       amountMinor,
@@ -499,6 +568,7 @@ class MyfatoorahGateway implements PaymentGateway {
       providerRef: textValue(data.InvoiceId) ?? reference,
       orderRef,
       amount,
+      paidAt,
     }
   }
 

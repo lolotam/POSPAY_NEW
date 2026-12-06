@@ -5106,6 +5106,12 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   orderRef: varchar('order_ref', { length: 100 }).notNull().unique('gateway_transactions_order_ref_key'),
   providerRef: varchar('provider_ref', { length: 100 }),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  // The money that came back, added up over every refund of this payment.
+  // The provider refunds in parts, so the parts are added up here and the
+  // payment is refunded when they reach the amount of the order.
+  refundedAmount: decimal('refunded_amount', { precision: 14, scale: 3 })
+    .notNull()
+    .default('0'),
   currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
   periodMonths: integer('period_months').notNull().default(12),
   status: gatewayTransactionStatusEnum('status').notNull().default('pending'),

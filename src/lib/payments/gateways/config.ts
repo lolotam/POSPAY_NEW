@@ -1,5 +1,5 @@
 import { createGateway } from './index'
-import { platformConnectionFromEnv } from './connections'
+import { isPlatformConnectionUsable, platformConnectionFromEnv } from './connections'
 import { isConnectorVisible } from './visibility'
 import {
   defaultGatewayFetch,
@@ -43,9 +43,15 @@ export function getGatewayFetchImpl(): GatewayFetch {
   return gatewayFetchImpl
 }
 
-/** Whether a provider is configured well enough to take a payment. */
+/**
+ * Whether a provider is configured well enough to take a payment.
+ *
+ * A provider is configured when its secrets are there and when the account of
+ * the provider declares the currency of the plan: an account that declares no
+ * currency, or another one, is not an account the platform may take money of.
+ */
 export function isGatewayConfigured(provider: GatewayProvider): boolean {
-  return platformConnectionFromEnv(provider) !== null
+  return isPlatformConnectionUsable(platformConnectionFromEnv(provider))
 }
 
 /** What the platform may show about a provider. It never carries a secret. */
@@ -59,10 +65,11 @@ export interface GatewayStatus {
 /** The status of a provider, for the admin screen. */
 export function getGatewayStatus(provider: GatewayProvider): GatewayStatus {
   const connection = platformConnectionFromEnv(provider)
+  const configured = isPlatformConnectionUsable(connection)
   return {
     provider,
-    configured: connection !== null,
-    mode: connection ? connection.mode : null,
+    configured,
+    mode: configured ? connection.mode : null,
   }
 }
 
@@ -81,7 +88,7 @@ export interface ActivePlatformGateway {
 export function getActivePlatformGateway(): ActivePlatformGateway | null {
   for (const provider of PLATFORM_GATEWAY_PROVIDERS) {
     const connection = platformConnectionFromEnv(provider)
-    if (!connection) continue
+    if (!isPlatformConnectionUsable(connection)) continue
     return { connection, gateway: createGateway(connection, gatewayFetchImpl) }
   }
   return null
@@ -97,7 +104,10 @@ export function getActivePlatformGateway(): ActivePlatformGateway | null {
 export async function resolvePlatformGateway(): Promise<ActivePlatformGateway | null> {
   for (const provider of PLATFORM_GATEWAY_PROVIDERS) {
     const connection = platformConnectionFromEnv(provider)
-    if (!connection) continue
+    // An account of the provider that declares no currency, or another one,
+    // is not offered: the money of the customer would not be the money of the
+    // plan.
+    if (!isPlatformConnectionUsable(connection)) continue
     if (!(await isConnectorVisible(provider))) continue
     return { connection, gateway: createGateway(connection, gatewayFetchImpl) }
   }

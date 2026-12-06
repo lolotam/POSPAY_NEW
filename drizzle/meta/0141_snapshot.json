@@ -9512,6 +9512,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "refunded_amount": {
+          "name": "refunded_amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
         "currency": {
           "name": "currency",
           "type": "varchar(3)",

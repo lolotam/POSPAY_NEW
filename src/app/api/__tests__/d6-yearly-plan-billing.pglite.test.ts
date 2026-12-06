@@ -159,6 +159,10 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     process.env.MYFATOORAH_API_KEY = 'test_fake_key'
     process.env.MYFATOORAH_WEBHOOK_SECRET = 'test_fake_secret'
     process.env.MYFATOORAH_MODE = 'test'
+    // The account of the provider declares the currency of its invoices: the
+    // platform only offers a card payment of an account that is in the
+    // currency of the plan.
+    process.env.MYFATOORAH_BASE_CURRENCY = 'KWD'
     setGatewayFetchImpl(gatewayFetch)
 
     pglite = new PGlite()

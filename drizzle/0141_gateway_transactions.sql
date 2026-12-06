@@ -36,6 +36,10 @@ CREATE TABLE "gateway_transactions" (
 	"order_ref" varchar(100) NOT NULL,
 	"provider_ref" varchar(100),
 	"amount" numeric(14, 3) NOT NULL,
+	-- The money that came back, added up over every refund of this payment.
+	-- The provider refunds in parts, so the parts are added up here and the
+	-- payment is refunded when they reach the amount of the order.
+	"refunded_amount" numeric(14, 3) DEFAULT '0' NOT NULL,
 	"currency" varchar(3) DEFAULT 'KWD' NOT NULL,
 	"period_months" integer DEFAULT 12 NOT NULL,
 	"status" "gateway_transaction_status" DEFAULT 'pending' NOT NULL,
