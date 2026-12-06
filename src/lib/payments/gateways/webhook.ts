@@ -460,6 +460,21 @@ export async function applyPaidPayment(
       return { kind: 'already_final' as const, status: locked.status }
     }
 
+    // A row flagged by a refund or dispute before it became `success` must never
+    // activate or extend a subscription: move it to `needs_review` for human review.
+    if (
+      locked.reviewRequired ||
+      locked.reviewReason === 'refund' ||
+      locked.reviewReason === 'dispute'
+    ) {
+      const reason =
+        locked.reviewReason === 'dispute'
+          ? 'The payment carries a dispute flag and cannot activate without review'
+          : 'The payment carries a refund flag and cannot activate without review'
+      await markNeedsReview(tx, locked, event, reason)
+      return { kind: 'needs_review' as const, reason }
+    }
+
     // A payment that another payment of the same plan already covered is a duplicate:
     // it is recorded for the admin and never applied. It never credits the wallet
     // either (owner rule WSR-013).
@@ -881,33 +896,68 @@ async function rememberProviderRef(
  * Flags a transaction for manual review when a verified refund or dispute arrives.
  *
  * A refund or dispute event NEVER changes `status`: `success` rows keep counting
- * in duplicate/crossing checks, and `pending` rows can still become `success` when
- * a late paid confirmation arrives. Every event is appended to `events` with its
- * id, amount, currency, provider status, and received time, and `last_event` is updated.
+ * in duplicate/crossing checks (no auto-reversal; full refund handling is deferred),
+ * while non-`success` rows flagged here are blocked from activation inside `applyPaidPayment`
+ * and moved to `needs_review`. Only fields covered by the webhook signature plus our
+ * own received time are persisted in `events` and `last_event`.
  */
 async function flagRefundOrDisputeForReview(
   row: GatewayTransactionRow,
   event: GatewayVerifiedEvent,
 ): Promise<GatewayWebhookOutcome> {
+  const receivedAt = new Date().toISOString()
   const isRefund = event.eventCode === 'REFUND_STATUS_CHANGED'
   const reason = isRefund ? 'refund' : 'dispute'
-  const entry = eventEntry(
-    event,
-    reason,
-    isRefund
-      ? {
-          refundId: event.refundId ?? null,
-          amount: event.refundAmount ?? event.amount ?? null,
-          currency: event.currency ?? null,
-          providerStatus: event.refundStatus ?? null,
-        }
-      : {
-          disputeId: event.disputeId ?? null,
-          amount: event.amount ?? null,
-          currency: event.currency ?? null,
-          providerStatus: event.disputeStatus ?? null,
-        },
-  )
+
+  const entry = isRefund
+    ? {
+        at: receivedAt,
+        eventCode: event.eventCode,
+        outcome: reason,
+        refundId: event.refundId ?? null,
+        amount: event.refundAmount ?? event.amount ?? null,
+        referencedInvoiceId: event.providerRef ?? null,
+        providerStatus: event.refundStatus ?? null,
+      }
+    : {
+        at: receivedAt,
+        eventCode: event.eventCode,
+        outcome: reason,
+        disputeId: event.disputeId ?? null,
+        providerStatus: event.disputeStatus ?? null,
+        invoiceId: event.providerRef ?? null,
+        orderRef: event.orderRef ?? null,
+      }
+
+  const signedLastEvent = {
+    receivedAt,
+    eventCode: event.eventCode,
+    Data:
+      event.signedData ??
+      (isRefund
+        ? {
+            Refund: {
+              Id: event.refundId ?? null,
+              Status: event.refundStatus ?? null,
+            },
+            Amount: {
+              ValueInBaseCurrency: event.refundAmount ?? event.amount ?? null,
+            },
+            ReferencedInvoice: {
+              Id: event.providerRef ?? null,
+            },
+          }
+        : {
+            Dispute: {
+              DisputeTransactionId: event.disputeId ?? null,
+              Status: event.disputeStatus ?? null,
+            },
+            Invoice: {
+              Id: event.providerRef ?? null,
+              ExternalIdentifier: event.orderRef ?? null,
+            },
+          }),
+  }
 
   const [updated] = await db
     .update(gatewayTransactions)
@@ -915,7 +965,7 @@ async function flagRefundOrDisputeForReview(
       reviewRequired: true,
       reviewReason: reason,
       reviewFlaggedAt: sql`now()`,
-      lastEvent: lastEventValue(event.raw ?? null),
+      lastEvent: lastEventValue(signedLastEvent),
       events: appendedEvents(entry),
       updatedAt: new Date(),
     })

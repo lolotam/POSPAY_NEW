@@ -147,6 +147,13 @@ export interface GatewayVerifiedEvent extends GatewayEventPeek {
   disputeStatus: string | null
   /** The provider's id for a dispute event (`Dispute.DisputeTransactionId`). */
   disputeId: string | null
+  /**
+   * The subset of `Data` fields covered by the webhook signature for this event type.
+   *
+   * Used for refund and dispute audit logs (`events` and `last_event`) so unsigned
+   * fields such as `BaseCurrency` or dispute `Amount` are never persisted as verified.
+   */
+  signedData?: Record<string, unknown> | null
 }
 
 /**

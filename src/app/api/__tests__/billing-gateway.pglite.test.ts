@@ -2565,7 +2565,7 @@ describe('the card checkout of the platform (PGlite)', () => {
         )
       })
 
-      it('refund arrives before a late paid confirmation -> paid still applies, plus the flag stays', async () => {
+      it('refund arrives before a late paid confirmation -> moves to needs_review with no activation and no extension', async () => {
         const orderRef = await checkoutAndOrder()
 
         const refundRes = await deliverWebhook(
@@ -2583,7 +2583,7 @@ describe('the card checkout of the platform (PGlite)', () => {
         expect(paidRes.status).toBe(200)
 
         const afterPaid = await testDb.select().from(schema.gatewayTransactions)
-        expect(afterPaid[0].status).toBe('success')
+        expect(afterPaid[0].status).toBe('needs_review')
         expect(afterPaid[0].reviewRequired).toBe(true)
         expect(afterPaid[0].reviewReason).toBe('refund')
         expect(afterPaid[0].reviewFlaggedAt).not.toBeNull()
@@ -2591,15 +2591,18 @@ describe('the card checkout of the platform (PGlite)', () => {
         const subscription = await testDb.query.subscriptions.findFirst({
           where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
         })
-        expect(subscription?.status).toBe('active')
-        expect(subscription?.isPaid).toBe(true)
+        expect(subscription?.status).toBe('trial')
+        expect(subscription?.isPaid).toBe(false)
+        expect(subscription?.currentPeriodEnd).toBeNull()
 
         const events = afterPaid[0].events as Array<Record<string, unknown>>
         expect(events.some((e) => e.eventCode === 'REFUND_STATUS_CHANGED')).toBe(true)
-        expect(events.some((e) => e.eventCode === 'PAYMENT_STATUS_CHANGED' && e.outcome === 'success')).toBe(true)
+        expect(
+          events.some((e) => e.eventCode === 'PAYMENT_STATUS_CHANGED' && e.outcome === 'needs_review'),
+        ).toBe(true)
       })
 
-      it('two refunds (10 then 15) keep both entries in events with id, amount, currency, provider status and received time', async () => {
+      it('two refunds (10 then 15) keep both entries in events with signed fields only and received time', async () => {
         const orderRef = await checkoutAndOrder()
         await deliverWebhook(paymentEvent(orderRef))
 
@@ -2623,23 +2626,28 @@ describe('the card checkout of the platform (PGlite)', () => {
         expect(refundEntries).toHaveLength(2)
         expect(refundEntries[0]).toMatchObject({
           eventCode: 'REFUND_STATUS_CHANGED',
+          outcome: 'refund',
           refundId: 'ref-10',
           amount: '10',
-          currency: 'KWD',
+          referencedInvoiceId: String(INVOICE_ID),
           providerStatus: 'REFUNDED',
         })
+        expect(refundEntries[0]).not.toHaveProperty('currency')
         expect(typeof refundEntries[0].at).toBe('string')
         expect(refundEntries[1]).toMatchObject({
           eventCode: 'REFUND_STATUS_CHANGED',
+          outcome: 'refund',
           refundId: 'ref-15',
           amount: '15',
-          currency: 'KWD',
+          referencedInvoiceId: String(INVOICE_ID),
           providerStatus: 'REFUNDED',
         })
+        expect(refundEntries[1]).not.toHaveProperty('currency')
         expect(typeof refundEntries[1].at).toBe('string')
 
         const lastEvent = rows[0].lastEvent as Record<string, unknown>
         expect(valueAtPath(lastEvent, 'Data.Refund.Id')).toBe('ref-15')
+        expect(valueAtPath(lastEvent, 'Data.Amount.BaseCurrency')).toBeUndefined()
       })
 
       it('an A-signed refund whose unsigned body points at B leaves B untouched and returns 401', async () => {
@@ -2777,6 +2785,222 @@ describe('the card checkout of the platform (PGlite)', () => {
         const rows = await testDb.select().from(schema.gatewayTransactions)
         expect(rows[0].reviewRequired).toBe(false)
         expect(rows[0].events).toEqual([])
+      })
+    })
+
+    describe('the seventh review round (no activation after refund, signed-only audit, NEXT_PUBLIC_APP_URL)', () => {
+      it('P0: Paid check result -> refund flagged before apply -> apply results in needs_review with no activation and no extension', async () => {
+        await testDb.insert(schema.pendingCompanies).values({
+          id: PENDING_COMPANY_ID,
+          accountId: ACCOUNT_ID,
+          name: 'Refund Before Apply Co',
+          slug: 'refund-before-apply-co',
+          businessType: 'retail',
+          country: 'KW',
+          dateFormat: 'YYYY-MM-DD',
+          timeFormat: '12h',
+          billingCycle: 'yearly',
+          status: 'pending_payment',
+          expiresAt: new Date(Date.now() + 7 * 86_400_000),
+        })
+
+        const checkoutRes = await checkoutPost(
+          buildCheckoutRequest({ pendingCompanyId: PENDING_COMPANY_ID }),
+        )
+        expect(checkoutRes.status).toBe(200)
+        const { orderRef } = (await checkoutRes.json()) as { orderRef: string }
+        const [initialRow] = await testDb.select().from(schema.gatewayTransactions)
+        expect(initialRow.providerRef).toBe(String(INVOICE_ID))
+
+        // Paid check returns Paid, then pauses at the gate right before applyPaidPayment runs.
+        setPaidStatus(orderRef, INVOICE_ID, 50)
+        gatedStatusCall = statusCallCount
+        const paymentPromise = deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
+        for (let attempt = 0; attempt < 100 && !openStatusGate; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 10))
+        }
+        expect(openStatusGate).not.toBeNull()
+
+        // Before the apply writes, a full refund webhook arrives and flags the row.
+        const refundRes = await deliverWebhook(
+          refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '50', '0', 'ref-full-race'),
+        )
+        expect(refundRes.status).toBe(200)
+
+        // Release the Paid check so apply runs on the locked row.
+        openStatusGate?.()
+        const paidRes = await paymentPromise
+        expect(paidRes.status).toBe(200)
+
+        const [finalRow] = await testDb.select().from(schema.gatewayTransactions)
+        expect(finalRow.status).toBe('needs_review')
+        expect(finalRow.reviewRequired).toBe(true)
+        expect(finalRow.reviewReason).toBe('refund')
+
+        // No company was activated.
+        const pending = await testDb.query.pendingCompanies.findFirst({
+          where: eq(schema.pendingCompanies.id, PENDING_COMPANY_ID),
+        })
+        expect(pending?.status).toBe('pending_payment')
+        const tenant = await testDb.query.tenants.findFirst({
+          where: eq(schema.tenants.slug, 'refund-before-apply-co'),
+        })
+        expect(tenant).toBeUndefined()
+
+        // Events recorded both the refund flag and the blocked apply.
+        const events = finalRow.events as Array<Record<string, unknown>>
+        expect(events.some((e) => e.eventCode === 'REFUND_STATUS_CHANGED')).toBe(true)
+        expect(
+          events.some((e) => e.eventCode === 'PAYMENT_STATUS_CHANGED' && e.outcome === 'needs_review'),
+        ).toBe(true)
+      })
+
+      it('P0: subscription row flagged with refund or dispute before apply results in needs_review with no extension', async () => {
+        const orderRef = await checkoutAndOrder()
+        setPaidStatus(orderRef, INVOICE_ID, 50)
+
+        const disputeRes = await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'PENDING'))
+        expect(disputeRes.status).toBe(200)
+
+        const paidRes = await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
+        expect(paidRes.status).toBe(200)
+
+        const [row] = await testDb.select().from(schema.gatewayTransactions)
+        expect(row.status).toBe('needs_review')
+        expect(row.reviewRequired).toBe(true)
+        expect(row.reviewReason).toBe('dispute')
+
+        const subscription = await testDb.query.subscriptions.findFirst({
+          where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+        })
+        expect(subscription?.status).toBe('trial')
+        expect(subscription?.isPaid).toBe(false)
+        expect(subscription?.currentPeriodEnd).toBeNull()
+      })
+
+      it('P1: an unsigned BaseCurrency: USD is not stored as the refund currency in events or last_event', async () => {
+        const orderRef = await checkoutAndOrder()
+        await deliverWebhook(paymentEvent(orderRef))
+
+        const forgedCurrencyRefund = refundEvent(
+          orderRef,
+          INVOICE_ID,
+          'REFUNDED',
+          '10',
+          '40',
+          'ref-usd-spoof',
+        ) as {
+          Data: {
+            Amount: { BaseCurrency: string; ValueInBaseCurrency: string }
+            ReferencedInvoice: { BaseCurrency: string; Id: string; ExternalIdentifier: string }
+          }
+        }
+        forgedCurrencyRefund.Data.Amount.BaseCurrency = 'USD'
+        forgedCurrencyRefund.Data.ReferencedInvoice.BaseCurrency = 'USD'
+        forgedCurrencyRefund.Data.ReferencedInvoice.ExternalIdentifier = 'PP-OTHER-ORDER'
+
+        const res = await deliverWebhook(forgedCurrencyRefund)
+        expect(res.status).toBe(200)
+
+        const [row] = await testDb.select().from(schema.gatewayTransactions)
+        const events = row.events as Array<Record<string, unknown>>
+        const refundEntry = events.find((e) => e.eventCode === 'REFUND_STATUS_CHANGED')
+        expect(refundEntry).toBeDefined()
+        expect(refundEntry).not.toHaveProperty('currency')
+        expect(refundEntry).toMatchObject({
+          eventCode: 'REFUND_STATUS_CHANGED',
+          outcome: 'refund',
+          refundId: 'ref-usd-spoof',
+          amount: '10',
+          referencedInvoiceId: String(INVOICE_ID),
+          providerStatus: 'REFUNDED',
+        })
+        expect(typeof refundEntry?.at).toBe('string')
+        expect(JSON.stringify(refundEntry)).not.toContain('USD')
+
+        const lastEvent = row.lastEvent as Record<string, unknown>
+        expect(valueAtPath(lastEvent, 'Data.Refund.Id')).toBe('ref-usd-spoof')
+        expect(valueAtPath(lastEvent, 'Data.Amount.ValueInBaseCurrency')).toBe('10')
+        expect(valueAtPath(lastEvent, 'Data.Amount.BaseCurrency')).toBeUndefined()
+        expect(valueAtPath(lastEvent, 'Data.ReferencedInvoice.BaseCurrency')).toBeUndefined()
+        expect(valueAtPath(lastEvent, 'Data.ReferencedInvoice.ExternalIdentifier')).toBeUndefined()
+        expect(typeof lastEvent.receivedAt).toBe('string')
+        expect(JSON.stringify(lastEvent)).not.toContain('USD')
+      })
+
+      it('P1: dispute audit entries in events and last_event store only signed fields and received time (no amount or currency)', async () => {
+        const orderRef = await checkoutAndOrder()
+        await deliverWebhook(paymentEvent(orderRef))
+
+        const res = await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'LOST'))
+        expect(res.status).toBe(200)
+
+        const [row] = await testDb.select().from(schema.gatewayTransactions)
+        const events = row.events as Array<Record<string, unknown>>
+        const disputeEntry = events.find((e) => e.eventCode === 'DISPUTE_STATUS_CHANGED')
+        expect(disputeEntry).toBeDefined()
+        expect(disputeEntry).not.toHaveProperty('amount')
+        expect(disputeEntry).not.toHaveProperty('currency')
+        expect(disputeEntry).toMatchObject({
+          eventCode: 'DISPUTE_STATUS_CHANGED',
+          outcome: 'dispute',
+          disputeId: '112',
+          providerStatus: 'LOST',
+          invoiceId: String(INVOICE_ID),
+          orderRef,
+        })
+        expect(typeof disputeEntry?.at).toBe('string')
+
+        const lastEvent = row.lastEvent as Record<string, unknown>
+        expect(valueAtPath(lastEvent, 'Data.Dispute.DisputeTransactionId')).toBe(112)
+        expect(valueAtPath(lastEvent, 'Data.Dispute.Status')).toBe('LOST')
+        expect(valueAtPath(lastEvent, 'Data.Amount')).toBeUndefined()
+        expect(valueAtPath(lastEvent, 'Data.Dispute.Reason')).toBeUndefined()
+        expect(typeof lastEvent.receivedAt).toBe('string')
+      })
+
+      it('P2: checkout refuses with 503 CARD_PAYMENT_UNAVAILABLE when NEXT_PUBLIC_APP_URL is not a valid absolute URL', async () => {
+        const prevAppUrl = process.env.NEXT_PUBLIC_APP_URL
+        const prevMode = process.env.MYFATOORAH_MODE
+        try {
+          process.env.MYFATOORAH_MODE = 'test'
+          process.env.NEXT_PUBLIC_APP_URL = 'pospay.example.com'
+
+          const resInvalid = await checkoutPost(
+            buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }),
+          )
+          expect(resInvalid.status).toBe(503)
+          expect(await resInvalid.json()).toMatchObject({
+            code: 'CARD_PAYMENT_UNAVAILABLE',
+          })
+
+          process.env.NEXT_PUBLIC_APP_URL = 'http://pospay.example.com'
+          const resHttp = await checkoutPost(
+            buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }),
+          )
+          expect(resHttp.status).toBe(503)
+          expect(await resHttp.json()).toMatchObject({
+            code: 'CARD_PAYMENT_UNAVAILABLE',
+          })
+
+          process.env.MYFATOORAH_MODE = 'live'
+          process.env.NEXT_PUBLIC_APP_URL = 'http://localhost:3000'
+          const resLocalhostLive = await checkoutPost(
+            buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }),
+          )
+          expect(resLocalhostLive.status).toBe(503)
+          expect(await resLocalhostLive.json()).toMatchObject({
+            code: 'CARD_PAYMENT_UNAVAILABLE',
+          })
+
+          const rows = await testDb.select().from(schema.gatewayTransactions)
+          expect(rows).toHaveLength(0)
+        } finally {
+          if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL
+          else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl
+          if (prevMode === undefined) delete process.env.MYFATOORAH_MODE
+          else process.env.MYFATOORAH_MODE = prevMode
+        }
       })
     })
   })

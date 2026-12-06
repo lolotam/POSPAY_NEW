@@ -3,6 +3,7 @@ import {
   isPlatformConnectionUsable,
   MYFATOORAH_BASE_CURRENCY,
   platformConnectionFromEnv,
+  readGatewayMode,
   readMyfatoorahBaseCurrency,
 } from './connections'
 import { isConnectorVisible } from './visibility'
@@ -10,6 +11,7 @@ import {
   defaultGatewayFetch,
   type GatewayConnection,
   type GatewayFetch,
+  type GatewayMode,
   type GatewayProvider,
   type PaymentGateway,
 } from './types'
@@ -79,11 +81,40 @@ export interface GatewayStatus {
   envVars: GatewayEnvVarStatus[]
 }
 
+/**
+ * Parses and validates `NEXT_PUBLIC_APP_URL` for payment gateway return/callback URLs.
+ *
+ * Requires an absolute `https:` URL. In `test` mode only, `http://localhost`
+ * (with or without a port) is also accepted.
+ */
+export function parseGatewayAppUrl(
+  rawUrl: string | undefined,
+  mode: GatewayMode,
+): URL | null {
+  const trimmed = (rawUrl ?? '').trim()
+  if (!trimmed) return null
+
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return null
+  }
+
+  if (parsed.username !== '' || parsed.password !== '') return null
+  if (parsed.protocol === 'https:') return parsed
+  if (mode === 'test' && parsed.protocol === 'http:' && parsed.hostname === 'localhost') {
+    return parsed
+  }
+  return null
+}
+
 function getProviderEnvVars(provider: GatewayProvider): GatewayEnvVarStatus[] {
   if (provider !== 'myfatoorah') return []
 
   const rawMode = (process.env.MYFATOORAH_MODE ?? '').trim().toLowerCase()
   const modeConfigured = rawMode === 'test' || rawMode === 'live'
+  const effectiveMode = readGatewayMode(process.env.MYFATOORAH_MODE)
   const baseCurrency = readMyfatoorahBaseCurrency(process.env.MYFATOORAH_BASE_CURRENCY)
 
   return [
@@ -107,7 +138,7 @@ function getProviderEnvVars(provider: GatewayProvider): GatewayEnvVarStatus[] {
     },
     {
       name: 'NEXT_PUBLIC_APP_URL',
-      configured: (process.env.NEXT_PUBLIC_APP_URL ?? '').trim() !== '',
+      configured: parseGatewayAppUrl(process.env.NEXT_PUBLIC_APP_URL, effectiveMode) !== null,
       note: 'Required for return/callback URLs',
     },
   ]

@@ -101,4 +101,52 @@ describe('getGatewayStatus', () => {
       note: 'Must be KWD',
     })
   })
+
+  it('marks NEXT_PUBLIC_APP_URL configured only for absolute https URLs or http://localhost in test mode', () => {
+    process.env.MYFATOORAH_API_KEY = 'secret-api-key-value'
+    process.env.MYFATOORAH_WEBHOOK_SECRET = 'secret-webhook-value'
+    process.env.MYFATOORAH_BASE_CURRENCY = 'KWD'
+
+    // Domain without scheme is invalid
+    process.env.MYFATOORAH_MODE = 'test'
+    process.env.NEXT_PUBLIC_APP_URL = 'pospay.example.com'
+    expect(
+      getGatewayStatus('myfatoorah').envVars.find((v) => v.name === 'NEXT_PUBLIC_APP_URL')
+        ?.configured,
+    ).toBe(false)
+
+    // Non-localhost http: is invalid even in test mode
+    process.env.NEXT_PUBLIC_APP_URL = 'http://pospay.example.com'
+    expect(
+      getGatewayStatus('myfatoorah').envVars.find((v) => v.name === 'NEXT_PUBLIC_APP_URL')
+        ?.configured,
+    ).toBe(false)
+
+    // http://localhost is allowed in test mode (explicit or default)
+    process.env.NEXT_PUBLIC_APP_URL = 'http://localhost:3000'
+    expect(
+      getGatewayStatus('myfatoorah').envVars.find((v) => v.name === 'NEXT_PUBLIC_APP_URL')
+        ?.configured,
+    ).toBe(true)
+
+    delete process.env.MYFATOORAH_MODE
+    expect(
+      getGatewayStatus('myfatoorah').envVars.find((v) => v.name === 'NEXT_PUBLIC_APP_URL')
+        ?.configured,
+    ).toBe(true)
+
+    // http://localhost is rejected in live mode
+    process.env.MYFATOORAH_MODE = 'live'
+    expect(
+      getGatewayStatus('myfatoorah').envVars.find((v) => v.name === 'NEXT_PUBLIC_APP_URL')
+        ?.configured,
+    ).toBe(false)
+
+    // https: is accepted in live mode
+    process.env.NEXT_PUBLIC_APP_URL = 'https://pospay.example.com'
+    expect(
+      getGatewayStatus('myfatoorah').envVars.find((v) => v.name === 'NEXT_PUBLIC_APP_URL')
+        ?.configured,
+    ).toBe(true)
+  })
 })

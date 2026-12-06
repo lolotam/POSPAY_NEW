@@ -495,6 +495,59 @@ describe('MyFatoorah connector (unit)', () => {
       expect(event?.disputeId).toBe('112')
       expect(event?.disputeStatus).toBe('PENDING')
       expect(event?.orderRef).toBe('PP-ORDER-1')
+      // Amount and currency are unsigned on DISPUTE_STATUS_CHANGED.
+      expect(event?.amount).toBeNull()
+      expect(event?.refundAmount).toBeNull()
+      expect(event?.currency).toBeNull()
+      expect(event?.signedData).toEqual({
+        Dispute: {
+          DisputeTransactionId: 112,
+          Status: 'PENDING',
+        },
+        Invoice: {
+          Id: '5897264',
+          Status: 'PAID',
+          ExternalIdentifier: 'PP-ORDER-1',
+        },
+        Transaction: {
+          Status: 'SUCCESS',
+          PaymentId: '07075897264282534874',
+        },
+      })
+    })
+
+    it('drops unsigned BaseCurrency on REFUND_STATUS_CHANGED and keeps only signed fields in signedData', () => {
+      const payload = refundEventPayload() as {
+        Data: {
+          Amount: { BaseCurrency: string; ValueInBaseCurrency: string }
+          ReferencedInvoice: { BaseCurrency: string; Id: string }
+        }
+      }
+      payload.Data.Amount.BaseCurrency = 'USD'
+      payload.Data.ReferencedInvoice.BaseCurrency = 'USD'
+      const gateway = createMyfatoorahGateway(CONNECTION, recordingFetch([], []))
+
+      const event = gateway.verifyWebhook(
+        JSON.stringify(payload),
+        headers({ 'MyFatoorah-Signature': signEvent(payload, REFUND_EVENT_FIELDS) }),
+      )
+
+      expect(event).not.toBeNull()
+      expect(event?.currency).toBeNull()
+      expect(event?.refundAmount).toBe('30')
+      expect(event?.signedData).toEqual({
+        Refund: {
+          Id: '111147',
+          Status: 'REFUNDED',
+        },
+        Amount: {
+          ValueInBaseCurrency: '30',
+        },
+        ReferencedInvoice: {
+          Id: '5620277',
+        },
+      })
+      expect(JSON.stringify(event?.signedData)).not.toContain('USD')
     })
 
     it('ignores unsigned Refund.InvoiceId and ReferencedInvoice.ExternalIdentifier on refund peek', () => {

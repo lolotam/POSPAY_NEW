@@ -185,6 +185,33 @@ function valueAtPath(root: unknown, path: string): unknown {
   return current
 }
 
+/**
+ * Extracts only the fields covered by the provider's webhook signature,
+ * preserving their nested `Data` structure and omitting all unsigned fields.
+ */
+function pickSignedData(
+  data: Record<string, unknown>,
+  fields: readonly string[],
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
+  for (const field of fields) {
+    const value = valueAtPath(data, field)
+    if (value === undefined) continue
+    const segments = field.split('.')
+    let cursor: Record<string, unknown> = result
+    for (let i = 0; i < segments.length - 1; i++) {
+      const segment = segments[i]
+      const existing = cursor[segment]
+      if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
+        cursor[segment] = {}
+      }
+      cursor = cursor[segment] as Record<string, unknown>
+    }
+    cursor[segments[segments.length - 1]] = value
+  }
+  return result
+}
+
 /** The text a signed field contributes: a missing value is an empty value. */
 function canonicalValue(value: unknown): string {
   if (value === null || value === undefined) return ''
@@ -484,26 +511,43 @@ class MyfatoorahGateway implements PaymentGateway {
     const expected = myfatoorahSignature(canonical, secret)
     if (!signaturesMatch(expected, signature)) return null
 
+    const signedData = pickSignedData(parsed.data, fields)
+    const isRefund = parsed.eventCode === 'REFUND_STATUS_CHANGED'
+    const isDispute = parsed.eventCode === 'DISPUTE_STATUS_CHANGED'
+
+    // For refund events, only Amount.ValueInBaseCurrency is signed (BaseCurrency is NOT).
+    // For dispute events, neither amount nor currency is signed.
+    const signedAmount = isDispute
+      ? null
+      : textValue(valueAtPath(parsed.data, 'Amount.ValueInBaseCurrency'))
+    const signedCurrency =
+      isRefund || isDispute
+        ? null
+        : normalizeMyfatoorahCurrency(
+            firstString(parsed.data, [
+              ['Amount', 'BaseCurrency'],
+              ['ReferencedInvoice', 'BaseCurrency'],
+              ['Invoice', 'BaseCurrency'],
+              ['Currency'],
+            ]),
+          )
+
     return {
       eventCode: parsed.eventCode,
       handled: true,
       orderRef: parsed.orderRef,
       providerRef: parsed.providerRef,
-      amount: textValue(valueAtPath(parsed.data, 'Amount.ValueInBaseCurrency')),
-      currency: normalizeMyfatoorahCurrency(
-        firstString(parsed.data, [
-          ['Amount', 'BaseCurrency'],
-          ['ReferencedInvoice', 'BaseCurrency'],
-          ['Invoice', 'BaseCurrency'],
-          ['Currency'],
-        ]),
-      ),
-      refundStatus: firstString(parsed.data, [['Refund', 'Status']]),
-      refundId: textValue(valueAtPath(parsed.data, 'Refund.Id')),
+      amount: signedAmount,
+      currency: signedCurrency,
+      refundStatus: isRefund ? firstString(parsed.data, [['Refund', 'Status']]) : null,
+      refundId: isRefund ? textValue(valueAtPath(parsed.data, 'Refund.Id')) : null,
       // Full refund handling moves to a later PR.
-      refundAmount: textValue(valueAtPath(parsed.data, 'Amount.ValueInBaseCurrency')),
-      disputeStatus: firstString(parsed.data, [['Dispute', 'Status']]),
-      disputeId: textValue(valueAtPath(parsed.data, 'Dispute.DisputeTransactionId')),
+      refundAmount: isRefund ? signedAmount : null,
+      disputeStatus: isDispute ? firstString(parsed.data, [['Dispute', 'Status']]) : null,
+      disputeId: isDispute
+        ? textValue(valueAtPath(parsed.data, 'Dispute.DisputeTransactionId'))
+        : null,
+      signedData,
       raw: parsed.raw,
     }
   }
