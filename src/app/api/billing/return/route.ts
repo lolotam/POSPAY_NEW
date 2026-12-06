@@ -8,44 +8,26 @@ import { createGateway } from '@/lib/payments/gateways/index'
 import { getGatewayFetchImpl } from '@/lib/payments/gateways/config'
 import {
   applyGatewayStatus,
-  markNeedsReview,
   type GatewayTransactionRow,
 } from '@/lib/payments/gateways/webhook'
 import { logError } from '@/lib/ai/error-logger'
 
 // GET /api/billing/return - where the provider sends the customer back.
 //
-// The webhook may not have arrived yet, so the status is read from the provider here
-// as well and the payment is applied on the same path. The pipeline is idempotent: a
-// payment that is already applied changes nothing.
+// Only two paths may change payment state: the signed webhook and an owner-session
+// return. A sessionless visitor never calls the provider and never changes any row:
+// it always receives the neutral /account/billing?payment=processing redirect.
 //
-// Three rules keep this path from becoming a way to look at payments and to spend
-// the query quota of the provider:
-//
-// - a payment that is already settled is never asked about again;
-// - a payment is asked about at most once every thirty seconds, and once every
-//   five seconds for the owner of the order, who is the one who waits for the
-//   answer of the provider;
-// - a visitor that cannot be identified learns nothing about the payment: the
-//   answer is the neutral one, and only the owner of the order sees its status.
-
-/**
- * How long the provider is not asked about the same payment again.
- *
- * The provider charges for every answer, and a customer may come back to the page
- * of the provider as often as he likes. One answer every thirty seconds is enough
- * to settle a payment.
- */
-export const PROVIDER_RECHECK_SECONDS = 30
+// For the owner of the order:
+// - a payment that is already settled (or in needs_review) is never asked about again;
+// - an unconfigured connector changes nothing and redirects neutrally;
+// - the provider is asked at most once every five seconds via an atomic reservation.
 
 /**
  * How long the owner of the order is not asked about the same payment again.
  *
- * The owner is not held by the window of a visitor: he is the one who waits
- * for the answer of the provider, and the answer is what settles the payment.
- * The window is short all the same, because the provider charges for every
- * answer and a customer may come back to the page of the provider as often
- * as he likes.
+ * The window is short because the owner is waiting for confirmation, while an
+ * atomic reservation prevents concurrent visits from spending provider quota.
  */
 export const OWNER_RECHECK_SECONDS = 5
 
@@ -70,27 +52,23 @@ export const NO_RECHECK_GATEWAY_STATUSES = [
 
 export async function GET(request: NextRequest) {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
-  const orderRef = request.nextUrl.searchParams.get('orderRef')
-  // The provider sends the id of the payment it made back to us. It is not
-  // read: a query parameter is not a proof that the customer paid, and it may
-  // not open the throttle of the provider.
+  const session = await accountAuth()
+  const accountId = session?.user?.accountId
 
+  // A sessionless return never calls the provider and never changes any row.
+  if (!accountId) {
+    return NextResponse.redirect(neutralBillingUrl(baseUrl))
+  }
+
+  const orderRef = request.nextUrl.searchParams.get('orderRef')
   if (!orderRef) {
     return NextResponse.redirect(new URL('/account?error=missing_order', baseUrl).toString())
   }
 
-  const session = await accountAuth()
-  const accountId = session?.user?.accountId
-
   const row = await db.query.gatewayTransactions.findFirst({
     where: eq(gatewayTransactions.orderRef, orderRef),
   })
-  if (!row) {
-    // A visitor that cannot be identified learns nothing: the answer is the
-    // same for an order that does not exist and for one that does.
-    if (!accountId) {
-      return NextResponse.redirect(neutralBillingUrl(baseUrl))
-    }
+  if (!row || row.accountId !== accountId) {
     return NextResponse.redirect(
       new URL('/account?error=transaction_not_found', baseUrl).toString(),
     )
@@ -98,56 +76,33 @@ export async function GET(request: NextRequest) {
 
   const transaction = row as GatewayTransactionRow
 
-  // Another account's order gets the same answer as an unknown order reference.
-  const isOwner = !!accountId && accountId === transaction.accountId
-  if (accountId && !isOwner) {
-    return NextResponse.redirect(
-      new URL('/account?error=transaction_not_found', baseUrl).toString(),
-    )
-  }
-
-  // The provider is asked about a payment that is not settled yet.
-  //
-  // The check is reserved before the provider is asked, so two visits at the
-  // same moment ask the provider once: only the writer that wins the
-  // reservation calls the provider. The owner of the order has a shorter
-  // window than a visitor, because the owner is the one who waits for the
-  // answer of the provider.
   let asked = false
 
   if (!(NO_RECHECK_GATEWAY_STATUSES as readonly string[]).includes(transaction.status)) {
     const connection = await envConnectionSource.getConnection(transaction.connectionId)
 
-    // The account of the provider may not settle our money: an account that
-    // declares no currency, or another one, writes its invoices in a currency
-    // that is not ours. The payment waits for a person and is never a success.
+    // When the connector is unconfigured or its base currency cannot settle the
+    // order, change nothing and return the neutral redirect so the row recovers
+    // once configuration is fixed.
     if (!connection || !connectionSettlesCurrency(connection, transaction.currency)) {
-      await markNeedsReview(
-        db,
-        transaction,
-        null,
-        'The account of the payment provider is not in the currency of the order',
-      )
-    } else {
-      const reserved = await reserveProviderCheck(
-        transaction.id,
-        isOwner ? OWNER_RECHECK_SECONDS : PROVIDER_RECHECK_SECONDS,
-      )
-      if (reserved) {
-        try {
-          const gateway = createGateway(connection, getGatewayFetchImpl())
-          // The provider is asked by the id of the invoice when there is one, and
-          // by our own order reference when the id was never written: the
-          // reference is what the provider knows the invoice by.
-          const reference = transaction.providerRef ?? transaction.orderRef
-          const keyType = transaction.providerRef ? 'InvoiceId' : 'CustomerReference'
-          const status = await gateway.fetchStatus(reference, keyType)
-          asked = true
-          await applyGatewayStatus(transaction, status)
-        } catch (error) {
-          // The status of the order is still shown; the webhook will finish the work.
-          logError('api/billing/return', error)
-        }
+      return NextResponse.redirect(neutralBillingUrl(baseUrl))
+    }
+
+    const reserved = await reserveProviderCheck(transaction.id, OWNER_RECHECK_SECONDS)
+    if (reserved) {
+      try {
+        const gateway = createGateway(connection, getGatewayFetchImpl())
+        // The provider is asked by the id of the invoice when there is one, and
+        // by our own order reference when the id was never written: the
+        // reference is what the provider knows the invoice by.
+        const reference = transaction.providerRef ?? transaction.orderRef
+        const keyType = transaction.providerRef ? 'InvoiceId' : 'CustomerReference'
+        const status = await gateway.fetchStatus(reference, keyType)
+        asked = true
+        await applyGatewayStatus(transaction, status)
+      } catch (error) {
+        // The status of the order is still shown; the webhook will finish the work.
+        logError('api/billing/return', error)
       }
     }
   }
@@ -169,12 +124,6 @@ export async function GET(request: NextRequest) {
         updatedAt: new Date(),
       })
       .where(eq(gatewayTransactions.id, transaction.id))
-  }
-
-  // A visitor that cannot be identified learns nothing about the payment: the
-  // status is not told and the order reference is not carried along.
-  if (!isOwner) {
-    return NextResponse.redirect(neutralBillingUrl(baseUrl))
   }
 
   const redirectUrl = await billingPageUrl(baseUrl, transaction, status, orderRef)

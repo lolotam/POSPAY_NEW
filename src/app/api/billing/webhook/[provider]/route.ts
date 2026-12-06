@@ -54,6 +54,11 @@ export async function POST(
         // not be able to learn that the invoice belongs to PosPay.
         // The reason is written to the log of the server, never to the answer.
         return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
+      case 'unconfigured':
+        return NextResponse.json(
+          { error: 'Payment provider not configured' },
+          { status: 503 },
+        )
       case 'gateway_error':
         return NextResponse.json(
           { error: 'The payment provider could not be reached' },

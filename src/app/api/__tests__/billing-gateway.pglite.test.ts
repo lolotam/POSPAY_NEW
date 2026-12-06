@@ -1222,41 +1222,7 @@ describe('the card checkout of the platform (PGlite)', () => {
       expect(rows[0].status).toBe('pending')
     })
 
-    it('leaves a successful payment successful when only a part of it was refunded', async () => {
-      const orderRef = await checkoutAndOrder()
-      await deliverWebhook(paymentEvent(orderRef))
-
-      const subscriptionAfterSuccess = await testDb.query.subscriptions.findFirst({
-        where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-      })
-
-      // The refund of the documentation refunds 30 of 64.32: a part of the money.
-      const res = await deliverWebhook(refundEvent(orderRef))
-      expect(res.status).toBe(200)
-
-      const rows = await testDb.select().from(schema.gatewayTransactions)
-      expect(rows[0].status).toBe('success')
-
-      const subscriptionAfterRefund = await testDb.query.subscriptions.findFirst({
-        where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-      })
-      expect(subscriptionAfterRefund?.currentPeriodEnd?.getTime()).toBe(
-        subscriptionAfterSuccess?.currentPeriodEnd?.getTime(),
-      )
-    })
-
-    it('changes nothing when the refund was cancelled', async () => {
-      const orderRef = await checkoutAndOrder()
-      await deliverWebhook(paymentEvent(orderRef))
-
-      const res = await deliverWebhook(refundEvent(orderRef, INVOICE_ID, 'CANCELED'))
-      expect(res.status).toBe(200)
-
-      const rows = await testDb.select().from(schema.gatewayTransactions)
-      expect(rows[0].status).toBe('success')
-    })
-
-    it('records a dispute on a duplicate payment', async () => {
+    it('records a dispute on a duplicate payment as needs_review', async () => {
       await testDb.insert(schema.gatewayTransactions).values({
         provider: 'myfatoorah',
         ownerScope: 'platform',
@@ -1297,7 +1263,7 @@ describe('the card checkout of the platform (PGlite)', () => {
 
       const afterDispute = await testDb.select().from(schema.gatewayTransactions)
       expect(afterDispute.find((row) => row.orderRef === 'PP-DUPLICATE')?.status).toBe(
-        'charged_back',
+        'needs_review',
       )
     })
 
@@ -1459,7 +1425,7 @@ describe('the card checkout of the platform (PGlite)', () => {
       expect(returnRes.headers.get('location')).toContain('transaction_not_found')
     })
 
-    it('works without a session, tells nothing about the payment and shows no account data', async () => {
+    it('sessionless return never calls the provider, never changes any row, and redirects to neutral billing', async () => {
       const res = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
       const body = (await res.json()) as { orderRef: string }
       const [row] = await testDb.select().from(schema.gatewayTransactions)
@@ -1467,24 +1433,27 @@ describe('the card checkout of the platform (PGlite)', () => {
 
       // The session expired while the customer was on the page of the provider.
       ;(auth as jest.Mock).mockResolvedValue(null)
+      const beforeCalls = statusCallCount
       const returnRes = await returnGet(
-        new NextRequest('http://localhost/api/billing/return?orderRef=' + body.orderRef),
+        new NextRequest('http://localhost/api/billing/return?orderRef=' + body.orderRef + '&paymentId=PM-1'),
       )
       expect(returnRes.status).toBe(307)
 
       const location = returnRes.headers.get('location') ?? ''
-      // The status of the payment is not told to a visitor that cannot be
-      // identified: the answer is the neutral one.
       expect(location).toContain('/account/billing')
       expect(location).toContain('payment=processing')
       expect(location).not.toContain('payment=success')
       expect(location).not.toContain('payment=failed')
-      // Nothing of the account is shown: no company, no tenant.
       expect(location).not.toContain('/account/subscription/')
 
-      // The payment is still applied.
+      // Never calls the provider and never changes any row.
+      expect(statusCallCount).toBe(beforeCalls)
       const rows = await testDb.select().from(schema.gatewayTransactions)
-      expect(rows[0].status).toBe('success')
+      expect(rows[0].status).toBe('pending')
+      const subscription = await testDb.query.subscriptions.findFirst({
+        where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+      })
+      expect(subscription?.status).toBe('trial')
     })
 
     it('ends with a single apply when the return and the webhook race', async () => {
@@ -1595,34 +1564,6 @@ describe('the card checkout of the platform (PGlite)', () => {
 
         expect(statusCallCount).toBe(before)
       })
-
-      it('asks the provider at most once every 30 seconds', async () => {
-        const orderRef = await checkoutAndOrder()
-        setStatusPayload({
-          InvoiceId: INVOICE_ID,
-          InvoiceStatus: 'Pending',
-          InvoiceValue: 50,
-          InvoiceDisplayValue: '50.000 KD',
-          CustomerReference: orderRef,
-          InvoiceTransactions: [],
-        })
-
-        // The throttle is for a visitor that cannot be identified: he learns
-        // nothing from the answer anyway.
-        ;(auth as jest.Mock).mockResolvedValue(null)
-
-        const before = statusCallCount
-        await returnGet(
-          new NextRequest('http://localhost/api/billing/return?orderRef=' + orderRef),
-        )
-        const afterFirst = statusCallCount
-        expect(afterFirst).toBe(before + 1)
-
-        await returnGet(
-          new NextRequest('http://localhost/api/billing/return?orderRef=' + orderRef),
-        )
-        expect(statusCallCount).toBe(afterFirst)
-      })
     })
 
     describe('the audit trail', () => {
@@ -1694,57 +1635,6 @@ describe('the card checkout of the platform (PGlite)', () => {
 
         const rows = await testDb.select().from(schema.gatewayTransactions)
         expect(rows[0].status).toBe('success')
-      })
-
-      it('sends a payment of an account that is not in the currency of the plan to a review', async () => {
-        // The account of the provider is in another currency: the amount of the
-        // invoice is in that currency, so it is not the money of the plan. The
-        // invoice is shown in the currency of the plan, and that display must
-        // not hide the truth: this is the "50 BHD shown as KWD" case.
-        const orderRef = 'PP-ACCOUNT-IN-BHD'
-        await testDb.insert(schema.gatewayTransactions).values({
-          provider: 'myfatoorah',
-          ownerScope: 'platform',
-          connectionId: PLATFORM_CONNECTION_ID,
-          accountId: ACCOUNT_ID,
-          subscriptionId: SUBSCRIPTION_ID,
-          orderRef,
-          providerRef: String(INVOICE_ID),
-          amount: '50.000',
-          currency: 'KWD',
-          periodMonths: 12,
-          status: 'pending',
-        })
-
-        setStatusPayload({
-          InvoiceId: INVOICE_ID,
-          InvoiceStatus: 'Paid',
-          InvoiceValue: 50,
-          InvoiceDisplayValue: '50.000 KWD',
-          CustomerReference: orderRef,
-          InvoiceTransactions: [],
-        })
-
-        const previous = process.env.MYFATOORAH_BASE_CURRENCY
-        process.env.MYFATOORAH_BASE_CURRENCY = 'BHD'
-        try {
-          const res = await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
-          expect(res.status).toBe(200)
-        } finally {
-          if (previous === undefined) delete process.env.MYFATOORAH_BASE_CURRENCY
-          else process.env.MYFATOORAH_BASE_CURRENCY = previous
-        }
-
-        // The account of the provider may not settle our money: the payment
-        // waits for a person instead of being a success.
-        const rows = await testDb.select().from(schema.gatewayTransactions)
-        expect(rows[0].status).toBe('needs_review')
-
-        const subscription = await testDb.query.subscriptions.findFirst({
-          where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-        })
-        expect(subscription?.status).toBe('trial')
-        expect(subscription?.currentPeriodEnd).toBeNull()
       })
 
       it('refuses a checkout whose invoice comes back in another currency', async () => {
@@ -1846,60 +1736,6 @@ describe('the card checkout of the platform (PGlite)', () => {
         expect(rows.find((row) => row.orderRef === 'PP-WITHOUT-REFERENCE')?.status).toBe(
           'success',
         )
-      })
-    })
-
-    describe('the refunds and the disputes', () => {
-      it('leaves a pending payment pending when only a part of it was refunded', async () => {
-        const orderRef = await checkoutAndOrder()
-
-        const res = await deliverWebhook(refundEvent(orderRef))
-        expect(res.status).toBe(200)
-
-        const rows = await testDb.select().from(schema.gatewayTransactions)
-        expect(rows[0].status).toBe('pending')
-      })
-
-      it('marks the payment refunded when the whole amount of the order was refunded', async () => {
-        const orderRef = await checkoutAndOrder()
-        await deliverWebhook(paymentEvent(orderRef))
-
-        // The signed amount of the refund is exactly the amount of our order:
-        // the whole money of the order came back.
-        const res = await deliverWebhook(
-          refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '50', '0'),
-        )
-        expect(res.status).toBe(200)
-
-        const rows = await testDb.select().from(schema.gatewayTransactions)
-        expect(rows[0].status).toBe('refunded')
-      })
-
-      it('leaves a won dispute to the event trail alone', async () => {
-        const orderRef = await checkoutAndOrder()
-        await deliverWebhook(paymentEvent(orderRef))
-
-        const res = await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'RESOLVED'))
-        expect(res.status).toBe(200)
-
-        const rows = await testDb.select().from(schema.gatewayTransactions)
-        expect(rows[0].status).toBe('success')
-
-        const events = rows[0].events as Array<Record<string, unknown>>
-        expect(events.some((entry) => entry.eventCode === 'DISPUTE_STATUS_CHANGED')).toBe(
-          true,
-        )
-      })
-
-      it('marks a lost dispute as charged back', async () => {
-        const orderRef = await checkoutAndOrder()
-        await deliverWebhook(paymentEvent(orderRef))
-
-        const res = await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'LOST'))
-        expect(res.status).toBe(200)
-
-        const rows = await testDb.select().from(schema.gatewayTransactions)
-        expect(rows[0].status).toBe('charged_back')
       })
     })
 
@@ -2045,42 +1881,6 @@ describe('the card checkout of the platform (PGlite)', () => {
       })
     })
 
-    describe('the refunds', () => {
-      it('marks a payment refunded when the signed amount is the amount of the order', async () => {
-        const orderRef = await checkoutAndOrder()
-        await deliverWebhook(paymentEvent(orderRef))
-
-        // The signed amount is exactly the amount of our order: the whole money
-        // of the order came back.
-        await deliverWebhook(refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '50', '0'))
-
-        const rows = await testDb.select().from(schema.gatewayTransactions)
-        expect(rows[0].status).toBe('refunded')
-      })
-
-      it('never believes a remaining balance that the signature does not cover', async () => {
-        const orderRef = await checkoutAndOrder()
-        await deliverWebhook(paymentEvent(orderRef))
-
-        // The signed amount is 30 of our 50, and the event claims that nothing
-        // is left of the invoice. The claim is not signed, so it is not read.
-        await deliverWebhook(refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '30', '0'))
-
-        const rows = await testDb.select().from(schema.gatewayTransactions)
-        expect(rows[0].status).toBe('success')
-      })
-
-      it('leaves a payment that was refunded in part what it was', async () => {
-        const orderRef = await checkoutAndOrder()
-        await deliverWebhook(paymentEvent(orderRef))
-
-        await deliverWebhook(refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '30', '20'))
-
-        const rows = await testDb.select().from(schema.gatewayTransactions)
-        expect(rows[0].status).toBe('success')
-      })
-    })
-
     describe('the throttle of the return', () => {
       it('activates the payment when a paid return arrives after the window of the owner', async () => {
         const orderRef = await checkoutAndOrder()
@@ -2124,54 +1924,6 @@ describe('the card checkout of the platform (PGlite)', () => {
         })
         expect(subscription?.status).toBe('active')
         expect(subscription?.currentPeriodEnd).not.toBeNull()
-      })
-
-      it('does not ask the provider again when the return carries the id of a new payment', async () => {
-        const orderRef = await checkoutAndOrder()
-
-        setStatusPayload({
-          InvoiceId: INVOICE_ID,
-          InvoiceStatus: 'Pending',
-          InvoiceValue: 50,
-          InvoiceDisplayValue: '50.000 KD',
-          CustomerReference: orderRef,
-          InvoiceTransactions: [],
-        })
-
-        // The session expired while the customer was on the page of the provider.
-        ;(auth as jest.Mock).mockResolvedValue(null)
-
-        await returnGet(
-          new NextRequest('http://localhost/api/billing/return?orderRef=' + orderRef),
-        )
-
-        setPaidStatus(orderRef, INVOICE_ID)
-        const before = statusCallCount
-        const returnRes = await returnGet(
-          new NextRequest(
-            'http://localhost/api/billing/return?orderRef=' + orderRef + '&paymentId=PM-1',
-          ),
-        )
-        expect(returnRes.status).toBe(307)
-        // A payment id in the url is not a proof that the customer paid: the
-        // throttle holds this query like it holds every other one.
-        expect(statusCallCount).toBe(before)
-
-        // Outside the window the provider is asked, and the payment is applied.
-        await testDb
-          .update(schema.gatewayTransactions)
-          .set({ lastCheckedAt: new Date(Date.now() - 40_000) })
-          .where(eq(schema.gatewayTransactions.orderRef, orderRef))
-
-        await returnGet(
-          new NextRequest(
-            'http://localhost/api/billing/return?orderRef=' + orderRef + '&paymentId=PM-1',
-          ),
-        )
-        expect(statusCallCount).toBe(before + 1)
-
-        const rows = await testDb.select().from(schema.gatewayTransactions)
-        expect(rows[0].status).toBe('success')
       })
     })
 
@@ -2272,37 +2024,6 @@ describe('the card checkout of the platform (PGlite)', () => {
         expect(rows.find((row) => row.orderRef === orderRef)?.status).toBe('duplicate')
       })
     })
-
-    describe('the disputes', () => {
-      it('records a dispute that is still pending without taking the money away', async () => {
-        const orderRef = await checkoutAndOrder()
-        await deliverWebhook(paymentEvent(orderRef))
-
-        const res = await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'PENDING'))
-        expect(res.status).toBe(200)
-
-        const rows = await testDb.select().from(schema.gatewayTransactions)
-        expect(rows[0].status).toBe('success')
-
-        const events = rows[0].events as Array<Record<string, unknown>>
-        expect(events.some((entry) => entry.eventCode === 'DISPUTE_STATUS_CHANGED')).toBe(
-          true,
-        )
-      })
-
-      it('records a dispute that waits for a document without taking the money away', async () => {
-        const orderRef = await checkoutAndOrder()
-        await deliverWebhook(paymentEvent(orderRef))
-
-        const res = await deliverWebhook(
-          disputeEvent(orderRef, INVOICE_ID, 'DOCUMENTREQUEST'),
-        )
-        expect(res.status).toBe(200)
-
-        const rows = await testDb.select().from(schema.gatewayTransactions)
-        expect(rows[0].status).toBe('success')
-      })
-    })
   })
 
     describe('the language of the payment page', () => {
@@ -2373,12 +2094,9 @@ describe('the card checkout of the platform (PGlite)', () => {
       }
 
       describe('the throttle of the return', () => {
-        it('asks the provider once when two returns without a session arrive together', async () => {
+        it('asks the provider once when two owner returns arrive together', async () => {
           const orderRef = await checkoutAndOrder()
           setPendingStatus(orderRef)
-
-          // The session expired while the customer was on the page of the provider.
-          ;(auth as jest.Mock).mockResolvedValue(null)
 
           const before = statusCallCount
           await Promise.all([
@@ -2390,31 +2108,9 @@ describe('the card checkout of the platform (PGlite)', () => {
             ),
           ])
 
-          // The check is reserved before the provider is asked, so the second
-          // visit loses the reservation and asks nothing.
+          // The check is reserved atomically before the provider is asked, so
+          // the second visit loses the reservation and asks nothing.
           expect(statusCallCount).toBe(before + 1)
-        })
-
-        it('does not ask the provider for a return with a payment id inside the window', async () => {
-          const orderRef = await checkoutAndOrder()
-          setPendingStatus(orderRef)
-
-          ;(auth as jest.Mock).mockResolvedValue(null)
-
-          const before = statusCallCount
-          await returnGet(
-            new NextRequest('http://localhost/api/billing/return?orderRef=' + orderRef),
-          )
-          const afterFirst = statusCallCount
-          expect(afterFirst).toBe(before + 1)
-
-          // A payment id in the url is not a proof that the customer paid.
-          await returnGet(
-            new NextRequest(
-              'http://localhost/api/billing/return?orderRef=' + orderRef + '&paymentId=PM-1',
-            ),
-          )
-          expect(statusCallCount).toBe(afterFirst)
         })
 
         it('asks the owner of the order at most once every five seconds', async () => {
@@ -2504,60 +2200,6 @@ describe('the card checkout of the platform (PGlite)', () => {
         })
       })
 
-      describe('the refunds of a payment', () => {
-        it('counts the parts of a refund that add up to the amount of the order', async () => {
-          const orderRef = await checkoutAndOrder()
-          await deliverWebhook(paymentEvent(orderRef))
-
-          // Thirty came back first: a part of the money of the order.
-          await deliverWebhook(
-            refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '30', '20', 'refund-1'),
-          )
-          let rows = await testDb.select().from(schema.gatewayTransactions)
-          expect(rows[0].status).toBe('success')
-          expect(rows[0].refundedAmount).toBe('30.000')
-
-          // And twenty more: the whole money of the order came back.
-          await deliverWebhook(
-            refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '20', '0', 'refund-2'),
-          )
-          rows = await testDb.select().from(schema.gatewayTransactions)
-          expect(rows[0].status).toBe('refunded')
-          expect(rows[0].refundedAmount).toBe('50.000')
-        })
-
-        it('counts the same refund only once when it is delivered twice', async () => {
-          const orderRef = await checkoutAndOrder()
-          await deliverWebhook(paymentEvent(orderRef))
-
-          await deliverWebhook(
-            refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '30', '20', 'refund-1'),
-          )
-          await deliverWebhook(
-            refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '30', '20', 'refund-1'),
-          )
-
-          const rows = await testDb.select().from(schema.gatewayTransactions)
-          expect(rows[0].refundedAmount).toBe('30.000')
-          expect(rows[0].status).toBe('success')
-        })
-
-        it('sends a refund that is more than the order to a review', async () => {
-          const orderRef = await checkoutAndOrder()
-          await deliverWebhook(paymentEvent(orderRef))
-
-          // The provider refunded more than the order was for: an anomaly that
-          // a person has to settle.
-          await deliverWebhook(
-            refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '60', '0', 'refund-1'),
-          )
-
-          const rows = await testDb.select().from(schema.gatewayTransactions)
-          expect(rows[0].status).toBe('needs_review')
-          expect(rows[0].refundedAmount).toBe('60.000')
-        })
-      })
-
       describe('the currency of the account of the provider', () => {
         it('refuses the checkout when the account declares no currency', async () => {
           const previous = process.env.MYFATOORAH_BASE_CURRENCY
@@ -2578,32 +2220,159 @@ describe('the card checkout of the platform (PGlite)', () => {
           const rows = await testDb.select().from(schema.gatewayTransactions)
           expect(rows).toHaveLength(0)
         })
+      })
+    })
 
-        it('sends a webhook of an account in another currency to a review', async () => {
+    describe('the fifth review round (simplify + remaining fixes)', () => {
+      async function insertOrder(
+        orderRef: string,
+        overrides: Partial<typeof schema.gatewayTransactions.$inferInsert> = {},
+      ) {
+        await testDb.insert(schema.gatewayTransactions).values({
+          provider: 'myfatoorah',
+          ownerScope: 'platform',
+          connectionId: PLATFORM_CONNECTION_ID,
+          accountId: ACCOUNT_ID,
+          subscriptionId: SUBSCRIPTION_ID,
+          orderRef,
+          providerRef: String(INVOICE_ID),
+          amount: '50.000',
+          currency: 'KWD',
+          periodMonths: 12,
+          status: 'pending',
+          ...overrides,
+        })
+      }
+
+      describe('refunds and disputes go to needs_review', () => {
+        it('records every verified refund event and moves non-final rows to needs_review without money math', async () => {
           const orderRef = await checkoutAndOrder()
+          await deliverWebhook(paymentEvent(orderRef))
+
+          const res = await deliverWebhook(
+            refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '30', '20', '111147'),
+          )
+          expect(res.status).toBe(200)
+
+          const rows = await testDb.select().from(schema.gatewayTransactions)
+          expect(rows[0].status).toBe('needs_review')
+          const events = rows[0].events as Array<Record<string, unknown>>
+          expect(events.some((entry) => entry.eventCode === 'REFUND_STATUS_CHANGED')).toBe(true)
+        })
+
+        it('records every verified dispute event and moves non-final rows to needs_review without auto-setting charged_back', async () => {
+          const orderRef = await checkoutAndOrder()
+          await deliverWebhook(paymentEvent(orderRef))
+
+          const res = await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'LOST'))
+          expect(res.status).toBe(200)
+
+          const rows = await testDb.select().from(schema.gatewayTransactions)
+          expect(rows[0].status).toBe('needs_review')
+          const events = rows[0].events as Array<Record<string, unknown>>
+          expect(events.some((entry) => entry.eventCode === 'DISPUTE_STATUS_CHANGED')).toBe(true)
+        })
+
+        it('leaves refunded and charged_back rows unchanged while recording the event', async () => {
+          await insertOrder('PP-ALREADY-REFUNDED', {
+            providerRef: 'inv-refunded',
+            status: 'refunded',
+          })
+          await insertOrder('PP-ALREADY-CB', {
+            providerRef: 'inv-cb',
+            status: 'charged_back',
+          })
+
+          const r1 = await deliverWebhook(
+            refundEvent('PP-ALREADY-REFUNDED', 'inv-refunded', 'REFUNDED', '50', '0', '999'),
+          )
+          expect(r1.status).toBe(200)
+
+          const r2 = await deliverWebhook(disputeEvent('PP-ALREADY-CB', 'inv-cb', 'LOST'))
+          expect(r2.status).toBe(200)
+
+          const rows = await testDb.select().from(schema.gatewayTransactions)
+          const refRow = rows.find((r) => r.orderRef === 'PP-ALREADY-REFUNDED')
+          const cbRow = rows.find((r) => r.orderRef === 'PP-ALREADY-CB')
+          expect(refRow?.status).toBe('refunded')
+          expect((refRow?.events as Array<Record<string, unknown>>).some((e) => e.eventCode === 'REFUND_STATUS_CHANGED')).toBe(true)
+          expect(cbRow?.status).toBe('charged_back')
+          expect((cbRow?.events as Array<Record<string, unknown>>).some((e) => e.eventCode === 'DISPUTE_STATUS_CHANGED')).toBe(true)
+        })
+      })
+
+      describe('unconfigured connector', () => {
+        it('responds 503 on payment webhook when unconfigured, leaves row pending, then recovers to success + applied when fixed', async () => {
+          const orderRef = await checkoutAndOrder()
+
+          const previous = process.env.MYFATOORAH_BASE_CURRENCY
+          delete process.env.MYFATOORAH_BASE_CURRENCY
+          try {
+            const unconfiguredRes = await deliverWebhook(paymentEvent(orderRef))
+            expect(unconfiguredRes.status).toBe(503)
+
+            const midRows = await testDb.select().from(schema.gatewayTransactions)
+            expect(midRows[0].status).toBe('pending')
+            const midSub = await testDb.query.subscriptions.findFirst({
+              where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+            })
+            expect(midSub?.status).toBe('trial')
+          } finally {
+            if (previous === undefined) delete process.env.MYFATOORAH_BASE_CURRENCY
+            else process.env.MYFATOORAH_BASE_CURRENCY = previous
+          }
+
+          // Config is fixed to KWD and the provider retries the paid webhook.
+          const recoveredRes = await deliverWebhook(paymentEvent(orderRef))
+          expect(recoveredRes.status).toBe(200)
+
+          const rows = await testDb.select().from(schema.gatewayTransactions)
+          expect(rows[0].status).toBe('success')
+
+          const subscription = await testDb.query.subscriptions.findFirst({
+            where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+          })
+          expect(subscription?.status).toBe('active')
+          expect(subscription?.isPaid).toBe(true)
+        })
+
+        it('records verified refund and dispute webhooks and sets needs_review with 200 even when base currency is missing or non-KWD', async () => {
+          await insertOrder('PP-UNCONF-REFUND', {
+            providerRef: 'inv-unconf-refund',
+            status: 'success',
+          })
+          await insertOrder('PP-UNCONF-DISPUTE', {
+            providerRef: 'inv-unconf-dispute',
+            status: 'success',
+          })
 
           const previous = process.env.MYFATOORAH_BASE_CURRENCY
           process.env.MYFATOORAH_BASE_CURRENCY = 'BHD'
           try {
-            const res = await deliverWebhook(paymentEvent(orderRef))
-            expect(res.status).toBe(200)
+            const refundRes = await deliverWebhook(
+              refundEvent('PP-UNCONF-REFUND', 'inv-unconf-refund'),
+            )
+            expect(refundRes.status).toBe(200)
+
+            const disputeRes = await deliverWebhook(
+              disputeEvent('PP-UNCONF-DISPUTE', 'inv-unconf-dispute', 'PENDING'),
+            )
+            expect(disputeRes.status).toBe(200)
           } finally {
             if (previous === undefined) delete process.env.MYFATOORAH_BASE_CURRENCY
             else process.env.MYFATOORAH_BASE_CURRENCY = previous
           }
 
           const rows = await testDb.select().from(schema.gatewayTransactions)
-          expect(rows[0].status).toBe('needs_review')
-
-          // Nothing was applied: no plan for money of another currency.
-          const subscription = await testDb.query.subscriptions.findFirst({
-            where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-          })
-          expect(subscription?.status).toBe('trial')
-          expect(subscription?.currentPeriodEnd).toBeNull()
+          const rRow = rows.find((r) => r.orderRef === 'PP-UNCONF-REFUND')
+          const dRow = rows.find((r) => r.orderRef === 'PP-UNCONF-DISPUTE')
+          expect(rRow?.status).toBe('needs_review')
+          expect((rRow?.events as Array<Record<string, unknown>>).some((e) => e.eventCode === 'REFUND_STATUS_CHANGED')).toBe(true)
+          expect(dRow?.status).toBe('needs_review')
+          expect((dRow?.events as Array<Record<string, unknown>>).some((e) => e.eventCode === 'DISPUTE_STATUS_CHANGED')).toBe(true)
         })
 
-        it('sends the return of an account in another currency to a review', async () => {
+        it('does nothing and returns neutral redirect on owner return when unconfigured', async () => {
           const orderRef = await checkoutAndOrder()
 
           const previous = process.env.MYFATOORAH_BASE_CURRENCY
@@ -2614,44 +2383,107 @@ describe('the card checkout of the platform (PGlite)', () => {
               new NextRequest('http://localhost/api/billing/return?orderRef=' + orderRef),
             )
             expect(res.status).toBe(307)
-            // The provider is not asked: its account may not settle our money.
             expect(statusCallCount).toBe(before)
+            const location = res.headers.get('location') ?? ''
+            expect(location).toContain('/account/billing')
+            expect(location).toContain('payment=processing')
           } finally {
             if (previous === undefined) delete process.env.MYFATOORAH_BASE_CURRENCY
             else process.env.MYFATOORAH_BASE_CURRENCY = previous
           }
 
           const rows = await testDb.select().from(schema.gatewayTransactions)
-          expect(rows[0].status).toBe('needs_review')
+          expect(rows[0].status).toBe('pending')
         })
       })
 
-      describe('the disputes', () => {
-        it('records a dispute with no status without taking the money away', async () => {
-          const orderRef = await checkoutAndOrder()
-          await deliverWebhook(paymentEvent(orderRef))
+      describe('paid time and InProgress attempts', () => {
+        it('marks a 23h Succss plus a 25h InProgress attempt as duplicate', async () => {
+          const firstPaidAt = new Date('2026-09-17T10:00:00.000Z')
+          const secondSuccessAt = new Date(firstPaidAt.getTime() + 23 * 3600 * 1000)
+          const secondInProgressAt = new Date(firstPaidAt.getTime() + 25 * 3600 * 1000)
 
-          const res = await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, ''))
+          await insertOrder('PP-FIRST-23H', {
+            providerRef: 'inv-first-23h',
+            status: 'success',
+            createdAt: firstPaidAt,
+            succeededAt: firstPaidAt,
+          })
+          await insertOrder('PP-SECOND-23H', {
+            providerRef: 'inv-second-23h',
+            status: 'pending',
+            createdAt: secondSuccessAt,
+          })
+
+          setStatusPayload({
+            InvoiceId: 'inv-second-23h',
+            InvoiceStatus: 'Paid',
+            InvoiceValue: 50,
+            InvoiceDisplayValue: '50.000 KD',
+            CustomerReference: 'PP-SECOND-23H',
+            InvoiceTransactions: [
+              {
+                TransactionStatus: 'Succss',
+                TransactionDate: secondSuccessAt.toISOString(),
+              },
+              {
+                TransactionStatus: 'InProgress',
+                TransactionDate: secondInProgressAt.toISOString(),
+              },
+            ],
+          })
+
+          const res = await deliverWebhook(paymentEvent('PP-SECOND-23H', 'inv-second-23h'))
           expect(res.status).toBe(200)
 
           const rows = await testDb.select().from(schema.gatewayTransactions)
-          expect(rows[0].status).toBe('success')
-
-          const events = rows[0].events as Array<Record<string, unknown>>
-          expect(events.some((entry) => entry.eventCode === 'DISPUTE_STATUS_CHANGED')).toBe(
-            true,
-          )
+          expect(rows.find((r) => r.orderRef === 'PP-SECOND-23H')?.status).toBe('duplicate')
         })
+      })
 
-        it('records a dispute with an unknown status without taking the money away', async () => {
-          const orderRef = await checkoutAndOrder()
-          await deliverWebhook(paymentEvent(orderRef))
+      describe('time zones (Asia/Kuwait)', () => {
+        it('computes duplicate and crossing windows on timestamptz accurately under SET TimeZone = Asia/Kuwait', async () => {
+          await pglite.exec("SET TimeZone = 'Asia/Kuwait'")
+          try {
+            const firstPaidAt = new Date('2026-09-17T10:00:00.000Z')
+            const secondPaidAt = new Date('2026-09-18T08:00:00.000Z') // 22 hours later
 
-          const res = await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'MYSTERY'))
-          expect(res.status).toBe(200)
+            await insertOrder('PP-TZ-FIRST', {
+              providerRef: 'inv-tz-first',
+              status: 'success',
+              createdAt: firstPaidAt,
+              succeededAt: firstPaidAt,
+            })
+            await insertOrder('PP-TZ-SECOND', {
+              providerRef: 'inv-tz-second',
+              status: 'pending',
+              createdAt: secondPaidAt,
+            })
 
-          const rows = await testDb.select().from(schema.gatewayTransactions)
-          expect(rows[0].status).toBe('success')
+            setPaidStatus('PP-TZ-SECOND', 'inv-tz-second', 50, secondPaidAt)
+            const res = await deliverWebhook(paymentEvent('PP-TZ-SECOND', 'inv-tz-second'))
+            expect(res.status).toBe(200)
+
+            const rows = await testDb.select().from(schema.gatewayTransactions)
+            expect(rows.find((r) => r.orderRef === 'PP-TZ-SECOND')?.status).toBe('duplicate')
+
+            // Crossing window: a payment that succeeded 22 hours ago is still inside the 24h crossing window.
+            const recentPaidAt = new Date(Date.now() - 22 * 3600 * 1000)
+            await insertOrder('PP-TZ-CROSSING', {
+              providerRef: 'inv-tz-crossing',
+              status: 'success',
+              createdAt: recentPaidAt,
+              succeededAt: recentPaidAt,
+            })
+
+            const crossing = await findCompetingGatewayPayment(testDb, {
+              subscriptionId: SUBSCRIPTION_ID,
+              pendingCompanyId: null,
+            })
+            expect(crossing?.orderRef).toBe('PP-TZ-CROSSING')
+          } finally {
+            await pglite.exec("SET TimeZone = 'UTC'")
+          }
         })
       })
     })

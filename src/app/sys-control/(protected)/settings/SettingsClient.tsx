@@ -37,11 +37,19 @@ interface BillingConfig {
   storageCriticalPercent: number
 }
 
+/** Status of a single environment variable for a provider. Never carries values. */
+interface GatewayEnvVarStatus {
+  name: string
+  configured: boolean
+  note?: string
+}
+
 /** The status of a payment gateway. It never carries a secret. */
 interface GatewayProviderStatus {
   provider: string
   configured: boolean
   mode: 'test' | 'live' | null
+  envVars?: GatewayEnvVarStatus[]
 }
 
 interface VolumeTier {
@@ -591,37 +599,48 @@ export default function SettingsPage() {
           ) : (
             <div className="space-y-[12px]">
               {gatewayProviders.map((provider) => (
-                <div key={provider.provider} className="flex flex-wrap items-center gap-[12px]">
-                  <div
-                    aria-hidden="true"
-                    className={cn(
-                      'size-3 rounded-full',
-                      provider.configured ? 'bg-pp-success' : 'bg-pp-danger',
-                    )}
-                  />
-                  <span className="font-medium text-pp-fg">
-                    {provider.provider === 'myfatoorah' ? 'MyFatoorah' : provider.provider}{' '}
-                    {provider.configured ? 'is configured and active' : 'is not configured'}
-                  </span>
-                  {provider.configured && provider.mode && (
-                    <span className="text-pp-sm text-pp-fg-muted">
-                      Mode: {provider.mode === 'test' ? 'Test (sandbox)' : 'Live (production)'}
+                <div key={provider.provider} className="space-y-[10px]">
+                  <div className="flex flex-wrap items-center gap-[12px]">
+                    <div
+                      aria-hidden="true"
+                      className={cn(
+                        'size-3 rounded-full',
+                        provider.configured ? 'bg-pp-success' : 'bg-pp-danger',
+                      )}
+                    />
+                    <span className="font-medium text-pp-fg">
+                      {provider.provider === 'myfatoorah' ? 'MyFatoorah' : provider.provider}{' '}
+                      {provider.configured ? 'is configured and active' : 'is not configured'}
                     </span>
+                    {provider.configured && provider.mode && (
+                      <span className="text-pp-sm text-pp-fg-muted">
+                        Mode: {provider.mode === 'test' ? 'Test (sandbox)' : 'Live (production)'}
+                      </span>
+                    )}
+                  </div>
+                  {provider.envVars && provider.envVars.length > 0 && (
+                    <ul className="divide-y divide-pp-border rounded-pp-md border border-pp-border bg-pp-surface-2">
+                      {provider.envVars.map((envVar) => (
+                        <li
+                          key={envVar.name}
+                          className="flex flex-wrap items-center justify-between gap-[8px] px-[12px] py-[8px]"
+                        >
+                          <div className="flex flex-wrap items-center gap-[8px]">
+                            <code className="font-mono text-pp-xs text-pp-fg">{envVar.name}</code>
+                            {envVar.note && (
+                              <span className="text-pp-xs text-pp-fg-muted">({envVar.note})</span>
+                            )}
+                          </div>
+                          <Badge tone={envVar.configured ? 'success' : 'danger'} dot>
+                            {envVar.configured ? 'Configured' : 'Missing'}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
               ))}
             </div>
-          )}
-          {gatewayProviders.some((provider) => !provider.configured) && (
-            <p className="mt-[12px] text-pp-sm text-pp-fg-muted">
-              Set the following environment variables to enable card payments:
-              <code className="mt-[8px] block rounded-pp-md bg-pp-surface-2 p-[12px] font-mono text-pp-xs">
-                MYFATOORAH_API_KEY=&quot;...&quot;<br />
-                MYFATOORAH_WEBHOOK_SECRET=&quot;...&quot;<br />
-                MYFATOORAH_MODE=&quot;test&quot; (or &quot;live&quot;)<br />
-                NEXT_PUBLIC_APP_URL=&quot;https://your-app.com&quot;
-              </code>
-            </p>
           )}
         </CardBody>
       </Card>

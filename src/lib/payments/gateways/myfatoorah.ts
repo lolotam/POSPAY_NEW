@@ -131,23 +131,13 @@ export function normalizeMyfatoorahCurrency(value: string | null | undefined): s
 }
 
 /**
- * The statuses of a transaction that did not take the money.
+ * The statuses of a transaction that successfully took the money.
  *
- * The provider publishes the status of a transaction with the invoice. A
- * transaction that is not one of these took the money, so the time it
- * published is the time the money arrived.
+ * MyFatoorah publishes `Succss` (the provider's spelling in GetPaymentStatus)
+ * and `Paid`/`Success`. InProgress, Failed, and other non-success attempts
+ * must be ignored when computing when the payment succeeded.
  */
-const FAILED_TRANSACTION_STATUSES = [
-  'FAILED',
-  'FAIL',
-  'CANCELED',
-  'CANCELLED',
-  'EXPIRED',
-  'DECLINED',
-  'REJECTED',
-  'VOIDED',
-  'VOID',
-]
+const SUCCESS_TRANSACTION_STATUSES = ['SUCCSS', 'SUCCESS', 'PAID']
 
 /** Reads a moment of time out of the text of the provider. */
 function readDate(value: unknown): Date | null {
@@ -160,12 +150,10 @@ function readDate(value: unknown): Date | null {
 /**
  * The moment the provider says the money arrived.
  *
- * The provider publishes the time of a transaction with the invoice, and the
- * time of a transaction that took the money is the time the money arrived.
- *
- * The creation time of the invoice is never read here: an invoice is opened
- * long before it is paid, and the moment it was opened says nothing about the
- * moment the money came.
+ * Uses only the date of a transaction with a success status (`Succss`/`Paid`),
+ * picking the earliest successful one if there are several. Ignores
+ * `InProgress` and `Failed` attempts. Returns null when no successful
+ * transaction has a date so the caller falls back to the check time.
  */
 function readProviderPaidAt(data: unknown): Date | null {
   const transactions = valueAtPath(data, 'InvoiceTransactions')
@@ -176,18 +164,15 @@ function readProviderPaidAt(data: unknown): Date | null {
     if (!entry || typeof entry !== 'object') continue
     const record = entry as Record<string, unknown>
     const status = textValue(record.TransactionStatus)?.trim().toUpperCase() ?? ''
-    if (FAILED_TRANSACTION_STATUSES.includes(status)) continue
+    if (!SUCCESS_TRANSACTION_STATUSES.includes(status)) continue
     const date =
       readDate(record.TransactionDate) ?? readDate(record.PaymentDate) ?? readDate(record.PaidDate)
     if (date) times.push(date.getTime())
   }
 
-  if (times.length > 0) return new Date(Math.max(...times))
+  if (times.length > 0) return new Date(Math.min(...times))
 
-  // The provider names no time of a transaction: the invoice may name one.
-  return (
-    readDate(valueAtPath(data, 'Invoice.PaidDate')) ?? readDate(valueAtPath(data, 'PaidDate'))
-  )
+  return null
 }
 
 /** Reads a dotted path out of a parsed JSON payload. */
@@ -496,13 +481,7 @@ class MyfatoorahGateway implements PaymentGateway {
         ]),
       ),
       refundStatus: firstString(parsed.data, [['Refund', 'Status']]),
-      // The id of the refund is the identity of the refund: the same refund is
-      // counted once however many times it is delivered.
-      refundId: firstString(parsed.data, [['Refund', 'Id']]),
-      // The refunded amount is the only money field of a refund event that the
-      // signature covers, so it is the only one a decision may be made of. The
-      // value of the invoice and what is left of it are not signed, and they
-      // are never read.
+      // Full refund handling moves to a later PR.
       refundAmount: firstString(parsed.data, [['Amount', 'ValueInBaseCurrency']]),
       disputeStatus: firstString(parsed.data, [['Dispute', 'Status']]),
       raw: parsed.raw,

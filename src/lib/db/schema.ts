@@ -5106,12 +5106,6 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   orderRef: varchar('order_ref', { length: 100 }).notNull().unique('gateway_transactions_order_ref_key'),
   providerRef: varchar('provider_ref', { length: 100 }),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
-  // The money that came back, added up over every refund of this payment.
-  // The provider refunds in parts, so the parts are added up here and the
-  // payment is refunded when they reach the amount of the order.
-  refundedAmount: decimal('refunded_amount', { precision: 14, scale: 3 })
-    .notNull()
-    .default('0'),
   currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
   periodMonths: integer('period_months').notNull().default(12),
   status: gatewayTransactionStatusEnum('status').notNull().default('pending'),
@@ -5120,21 +5114,19 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   // Every event the provider sent for this transaction, so a later event never hides
   // the one that went wrong.
   events: jsonb('events').notNull().default('[]'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-  // The last time the provider was asked about this row. The return of the customer
-  // re-checks the provider at most once every 30 seconds, so a repeated visit
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  // The last time the provider was asked about this row. The owner return
+  // re-checks the provider at most once every 5 seconds, so repeated visits
   // cannot spend the query quota of the provider.
-  lastCheckedAt: timestamp('last_checked_at'),
-  // The status the row was in when the provider was asked the last time. The
-  // throttle of the return only holds a repeat check when the last check
-  // answered with the same status, and never a status that is settled.
+  lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+  // The status the row was in when the provider was asked the last time.
   lastCheckedStatus: varchar('last_checked_status', { length: 32 }),
   // The moment the payment became a success. The crossing window of the card
   // and the bank deposit counts from this moment, not from the creation of the
   // row: a checkout that was started three days ago and paid an hour ago is a
   // payment of an hour ago.
-  succeededAt: timestamp('succeeded_at'),
+  succeededAt: timestamp('succeeded_at', { withTimezone: true }),
 }, (table) => [
   index('idx_gateway_transactions_account').on(table.accountId),
   index('idx_gateway_transactions_order_ref').on(table.orderRef),

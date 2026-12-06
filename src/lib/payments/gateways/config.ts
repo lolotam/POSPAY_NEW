@@ -1,5 +1,10 @@
 import { createGateway } from './index'
-import { isPlatformConnectionUsable, platformConnectionFromEnv } from './connections'
+import {
+  isPlatformConnectionUsable,
+  MYFATOORAH_BASE_CURRENCY,
+  platformConnectionFromEnv,
+  readMyfatoorahBaseCurrency,
+} from './connections'
 import { isConnectorVisible } from './visibility'
 import {
   defaultGatewayFetch,
@@ -54,12 +59,49 @@ export function isGatewayConfigured(provider: GatewayProvider): boolean {
   return isPlatformConnectionUsable(platformConnectionFromEnv(provider))
 }
 
+/** Status of a single environment variable for a provider. Never carries values. */
+export interface GatewayEnvVarStatus {
+  name: string
+  configured: boolean
+  /** Optional requirement note (never an actual env value). */
+  note?: string
+}
+
 /** What the platform may show about a provider. It never carries a secret. */
 export interface GatewayStatus {
   provider: GatewayProvider
   configured: boolean
   /** The environment the provider would be used in; null when it is not configured. */
   mode: 'test' | 'live' | null
+  /** Per-variable configured/missing status; never includes values. */
+  envVars: GatewayEnvVarStatus[]
+}
+
+function getProviderEnvVars(provider: GatewayProvider): GatewayEnvVarStatus[] {
+  if (provider !== 'myfatoorah') return []
+
+  const rawMode = (process.env.MYFATOORAH_MODE ?? '').trim().toLowerCase()
+  const baseCurrency = readMyfatoorahBaseCurrency(process.env.MYFATOORAH_BASE_CURRENCY)
+
+  return [
+    {
+      name: 'MYFATOORAH_API_KEY',
+      configured: (process.env.MYFATOORAH_API_KEY ?? '').trim() !== '',
+    },
+    {
+      name: 'MYFATOORAH_WEBHOOK_SECRET',
+      configured: (process.env.MYFATOORAH_WEBHOOK_SECRET ?? '').trim() !== '',
+    },
+    {
+      name: 'MYFATOORAH_MODE',
+      configured: rawMode === 'test' || rawMode === 'live',
+    },
+    {
+      name: 'MYFATOORAH_BASE_CURRENCY',
+      configured: baseCurrency === MYFATOORAH_BASE_CURRENCY,
+      note: 'Must be ' + MYFATOORAH_BASE_CURRENCY,
+    },
+  ]
 }
 
 /** The status of a provider, for the admin screen. */
@@ -70,6 +112,7 @@ export function getGatewayStatus(provider: GatewayProvider): GatewayStatus {
     provider,
     configured,
     mode: configured ? connection.mode : null,
+    envVars: getProviderEnvVars(provider),
   }
 }
 

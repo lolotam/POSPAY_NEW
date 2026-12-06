@@ -476,9 +476,6 @@ describe('MyFatoorah connector (unit)', () => {
       expect(event?.providerRef).toBe('5620277')
       expect(event?.orderRef).toBe('PP-ORDER-1')
       expect(event?.refundStatus).toBe('REFUNDED')
-      // The id of the refund is the identity of the refund: the same refund
-      // is counted once however many times it is delivered.
-      expect(event?.refundId).toBe('111147')
     })
 
     it('accepts the dispute event of the documentation', () => {
@@ -906,6 +903,72 @@ describe('MyFatoorah connector (unit)', () => {
       const result = await gateway.fetchStatus('300034')
 
       expect(result.paidAt?.toISOString()).toBe('2026-10-29T20:11:07.749Z')
+    })
+
+    it('ignores InProgress and Failed attempts and picks the earliest successful transaction date', async () => {
+      const earliestSuccess = '2026-10-29T10:00:00.000Z'
+      const laterSuccess = '2026-10-29T11:00:00.000Z'
+      const inProgress = '2026-10-29T12:00:00.000Z'
+      const failed = '2026-10-29T13:00:00.000Z'
+
+      const gateway = createMyfatoorahGateway(
+        CONNECTION,
+        recordingFetch(
+          [
+            {
+              Data: {
+                InvoiceId: 300034,
+                InvoiceStatus: 'Paid',
+                CustomerReference: 'PP-ORDER-1',
+                InvoiceValue: 50,
+                InvoiceTransactions: [
+                  { TransactionStatus: 'InProgress', TransactionDate: inProgress },
+                  { TransactionStatus: 'Failed', TransactionDate: failed },
+                  { TransactionStatus: 'Paid', TransactionDate: laterSuccess },
+                  { TransactionStatus: 'Succss', TransactionDate: earliestSuccess },
+                ],
+              },
+            },
+          ],
+          [],
+        ),
+      )
+
+      const result = await gateway.fetchStatus('300034')
+
+      expect(result.paidAt?.toISOString()).toBe(earliestSuccess)
+    })
+
+    it('falls back to the check time when only InProgress or Failed attempts have dates', async () => {
+      const gateway = createMyfatoorahGateway(
+        CONNECTION,
+        recordingFetch(
+          [
+            {
+              Data: {
+                InvoiceId: 300034,
+                InvoiceStatus: 'Paid',
+                CustomerReference: 'PP-ORDER-1',
+                InvoiceValue: 50,
+                InvoiceTransactions: [
+                  { TransactionStatus: 'InProgress', TransactionDate: '2026-10-29T12:00:00.000Z' },
+                  { TransactionStatus: 'Failed', TransactionDate: '2026-10-29T13:00:00.000Z' },
+                  { TransactionStatus: 'Succss' },
+                ],
+              },
+            },
+          ],
+          [],
+        ),
+      )
+
+      const before = Date.now()
+      const result = await gateway.fetchStatus('300034')
+      const after = Date.now()
+
+      expect(result.paidAt).not.toBeNull()
+      expect(result.paidAt!.getTime()).toBeGreaterThanOrEqual(before)
+      expect(result.paidAt!.getTime()).toBeLessThanOrEqual(after)
     })
 
     it('falls back to the moment of the check when the provider names no time', async () => {

@@ -7,9 +7,9 @@ import {
   subscriptions,
   tenants,
 } from '@/lib/db/schema'
-import { compareMoneyExact, toDbAmount } from '@/lib/money'
+import { compareMoneyExact } from '@/lib/money'
 import { findApprovedBankDeposit } from '@/lib/billing/payment-crossing'
-import { AMOUNT_INTEGER_DIGITS, getCurrentPlan } from '@/lib/billing/plan'
+import { getCurrentPlan } from '@/lib/billing/plan'
 import { planExpiresAtFor } from '@/lib/billing/plan-expiry'
 import {
   activateCompanyFromPending,
@@ -115,9 +115,8 @@ export type GatewayWebhookOutcome =
   | { kind: 'applied'; subscriptionId: string | null }
   | { kind: 'duplicate' }
   | { kind: 'needs_review'; reason: string }
+  | { kind: 'unconfigured'; reason: string }
   | { kind: 'mismatch'; reason: string }
-  | { kind: 'chargeback' }
-  | { kind: 'refund' }
   | { kind: 'already_final'; status: string }
 
 /** The options of the pipeline. */
@@ -214,23 +213,22 @@ export async function handleGatewayWebhook(
     return { kind: 'invalid_signature' }
   }
 
-  // The account of the provider may not settle our money. An account that
-  // declares no currency, or another one, writes its invoices in a currency
-  // that is not ours, so the payment waits for a person: it is never a
-  // success, and no plan is granted for it.
-  if (!connectionSettlesCurrency(connection, row.currency)) {
-    const reason = 'The account of the payment provider is not in the currency of the order'
-    await markNeedsReview(db, row, event, reason)
-    return { kind: 'needs_review', reason }
+  // 4. Every verified refund or dispute event is recorded in the events log
+  //    and moves the row to needs_review (leaving refunded/charged_back intact).
+  //    Full refund handling moves to a later PR.
+  if (
+    event.eventCode === 'REFUND_STATUS_CHANGED' ||
+    event.eventCode === 'DISPUTE_STATUS_CHANGED'
+  ) {
+    return recordRefundOrDisputeNeedsReview(row, event)
   }
 
-  // 4. Apply the event. A refund and a dispute carry their own status, and the
-  //    signature was verified with the connection of the row.
-  if (event.eventCode === 'REFUND_STATUS_CHANGED') {
-    return recordRefund(row, event)
-  }
-  if (event.eventCode === 'DISPUTE_STATUS_CHANGED') {
-    return recordChargeback(row, event)
+  // 5. For payment events, an unconfigured or non-KWD connection changes nothing
+  //    and responds 503 so the provider retries once configuration is fixed.
+  if (!connectionSettlesCurrency(connection, row.currency)) {
+    const reason = 'The account of the payment provider is not in the currency of the order'
+    logError('api/billing/webhook', new Error(reason + ' (order ' + row.orderRef + ')'))
+    return { kind: 'unconfigured', reason }
   }
 
   const providerRef = row.providerRef ?? event.providerRef
@@ -651,10 +649,9 @@ async function hasCompetingPaidPayment(
         eq(gatewayTransactions.connectionId, row.connectionId),
         target,
         // Two payments of the same plan are one payment taken twice when their
-        // money arrived at the same time: the window counts the moments the
-        // payments were paid, on both sides, and never the moments their
-        // invoices were opened.
-        sql`abs(extract(epoch from (COALESCE(${gatewayTransactions.succeededAt}, ${gatewayTransactions.createdAt})::timestamptz - ${paidAt}::timestamptz))) <= ${DUPLICATE_PAYMENT_WINDOW_HOURS * 3600}`,
+        // money arrived at the same time: computed in SQL on timestamptz columns
+        // so PostgreSQL session TimeZone never shifts the window.
+        sql`abs(extract(epoch from (COALESCE(${gatewayTransactions.succeededAt}, ${gatewayTransactions.createdAt}) - ${paidAt}::timestamptz))) <= ${DUPLICATE_PAYMENT_WINDOW_HOURS * 3600}`,
       ),
     )
     .limit(1)
@@ -853,242 +850,45 @@ async function rememberProviderRef(
 }
 
 /**
- * The dispute statuses that take the money away.
+ * Records a verified refund or dispute event and sends the row to manual review.
  *
- * The provider publishes the status of the dispute, and the statuses it
- * publishes are `PENDING`, `RESOLVED` and `LOST` (`DOCUMENTREQUEST` is a type of
- * dispute, not a status). Only a final dispute that was lost takes the money
- * away: a dispute that is still pending, or that waits for a document, is a
- * dispute that is still open, and it is only recorded.
- *
- * A dispute that was won (`RESOLVED`) or that was cancelled never takes the
- * money either.
+ * Full refund handling moves to a later PR. Every verified refund or dispute
+ * event is recorded into the events log, adds no money math, never auto-sets
+ * `refunded` or `charged_back`, and sets the row to `needs_review` from any
+ * state except `refunded` and `charged_back`.
  */
-export const CHARGEBACK_DISPUTE_STATUSES = ['LOST']
-
-/**
- * Records a chargeback.
- *
- * The subscription and the wallet stay as they are: a chargeback goes to manual
- * review (owner decision 2026-12-06). A chargeback on a duplicate payment is recorded
- * too: the money was taken twice and one of the two takes is disputed.
- *
- * A dispute that was won or cancelled changes nothing: the money of the customer
- * stays with the customer, and the dispute is only recorded.
- */
-async function recordChargeback(
+async function recordRefundOrDisputeNeedsReview(
   row: GatewayTransactionRow,
-  event: GatewayVerifiedEvent | null,
+  event: GatewayVerifiedEvent,
 ): Promise<GatewayWebhookOutcome> {
-  const disputeStatus = (event?.disputeStatus ?? '').trim().toUpperCase()
-
-  // Only a dispute that was lost takes the money away. A dispute with no
-  // status, with an unknown status, that is still open or that was won is
-  // only recorded: it says nothing about the money of the customer.
-  if (!CHARGEBACK_DISPUTE_STATUSES.includes(disputeStatus)) {
-    await recordEventOnly(
-      db,
-      row.id,
-      event,
-      'dispute-' + (disputeStatus || 'unknown').toLowerCase(),
-    )
-    logError(
-      'api/billing/webhook',
-      new Error(
-        'A dispute arrived for order ' + row.orderRef + ' with the status ' +
-          (disputeStatus || 'unknown') + ': nothing was changed',
-      ),
-    )
-    return { kind: 'recorded', status: row.status }
-  }
-
-  const [recorded] = await db
+  const outcome = event.eventCode === 'REFUND_STATUS_CHANGED' ? 'refund' : 'dispute'
+  const [updated] = await db
     .update(gatewayTransactions)
     .set({
-      status: 'charged_back',
-      lastEvent: lastEventValue(event?.raw ?? null),
-      events: appendedEvents(eventEntry(event, 'charged_back')),
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(gatewayTransactions.id, row.id),
-        inArray(gatewayTransactions.status, ['success', 'duplicate']),
-      ),
-    )
-    .returning({ id: gatewayTransactions.id })
-
-  if (!recorded) {
-    await recordEventOnly(db, row.id, event, 'dispute')
-    return { kind: 'already_final', status: row.status }
-  }
-
-  logError(
-    'api/billing/webhook',
-    new Error(
-      'Chargeback after success for order ' + row.orderRef +
-        ': subscription left unchanged for manual review',
-    ),
-  )
-  return { kind: 'chargeback' }
-}
-
-/**
- * Records a refund.
- *
- * Only a refund that really happened changes the row: a cancelled refund changes
- * nothing, so the payment of the customer stays a success.
- *
- * The provider refunds in parts, so the parts are added up. The money that came
- * back is added in the database, once per refund: the id of the refund is the
- * identity of the refund, so the same refund is counted once however many times
- * it is delivered.
- *
- * A refund that leaves money on the invoice is a part of the money: the payment
- * of the customer stays what it was. A refund that reaches the amount of the
- * order sets the payment to refunded. A refund that goes over the amount of the
- * order is an anomaly: the payment waits for a person.
- */
-async function recordRefund(
-  row: GatewayTransactionRow,
-  event: GatewayVerifiedEvent | null,
-): Promise<GatewayWebhookOutcome> {
-  const refundStatus = (event?.refundStatus ?? '').trim().toUpperCase()
-
-  if (refundStatus !== 'REFUNDED') {
-    await recordEventOnly(db, row.id, event, 'refund-' + (refundStatus || 'unknown'))
-    logError(
-      'api/billing/webhook',
-      new Error(
-        'A refund arrived for order ' + row.orderRef + ' with the status ' +
-          (refundStatus || 'unknown') + ': nothing was changed',
-      ),
-    )
-    return { kind: 'recorded', status: row.status }
-  }
-
-  // The signed amount decides, and the id of the refund says which refund it
-  // is. An event without one of them is only recorded: the money that came
-  // back is never counted from a field the signature does not cover.
-  const signedAmount = event?.refundAmount ?? null
-  const refundId = event?.refundId ?? null
-  if (signedAmount === null || refundId === null) {
-    await recordEventOnly(db, row.id, event, 'refund-unknown-amount')
-    logError(
-      'api/billing/webhook',
-      new Error(
-        'A refund without a signed amount or without an id arrived for order ' +
-          row.orderRef + ': the payment stays ' + row.status,
-      ),
-    )
-    return { kind: 'recorded', status: row.status }
-  }
-
-  let amount: string
-  try {
-    amount = toDbAmount(signedAmount, row.currency, AMOUNT_INTEGER_DIGITS)
-  } catch {
-    await recordEventOnly(db, row.id, event, 'refund-unknown-amount')
-    logError(
-      'api/billing/webhook',
-      new Error(
-        'A refund with an amount that is not money arrived for order ' +
-          row.orderRef + ': the payment stays ' + row.status,
-      ),
-    )
-    return { kind: 'recorded', status: row.status }
-  }
-
-  const counted = await addRefundedAmount(row, event, amount, refundId)
-  if (!counted) {
-    // The refund was counted already: the same refund is never counted twice.
-    await recordEventOnly(db, row.id, event, 'refund-already-counted')
-    return { kind: 'recorded', status: row.status }
-  }
-
-  const refunded = counted.refundedAmount
-  const orderAmount = counted.amount
-
-  if (compareMoneyExact(refunded, orderAmount) === 0) {
-    logError(
-      'api/billing/webhook',
-      new Error(
-        'Refund recorded for order ' + row.orderRef +
-          ': the whole money of the order came back',
-      ),
-    )
-    return { kind: 'refund' }
-  }
-
-  if (compareMoneyExact(refunded, orderAmount) > 0) {
-    // More money came back than the order was for: an anomaly a person has to
-    // settle.
-    const reason = 'The refunds of the order are more than the amount of the order'
-    logError(
-      'api/billing/webhook',
-      new Error(
-        reason + ' (order ' + row.orderRef + ', refunded ' + refunded + ' of ' +
-          orderAmount + ')',
-      ),
-    )
-    return { kind: 'needs_review', reason }
-  }
-
-  // A part of the money came back: the payment stays what it was.
-  return { kind: 'recorded', status: row.status }
-}
-
-/**
- * Adds the money of a refund to the money that came back.
- *
- * The addition and the event happen in one statement, so two deliveries of the
- * same refund cannot both add their amount: the statement only touches a row
- * whose trail does not carry the id of the refund yet.
- *
- * The statement decides the status of the row as well: the payment is refunded
- * when the money that came back reaches the amount of the order, and it waits
- * for a person when it goes over it.
- */
-async function addRefundedAmount(
-  row: GatewayTransactionRow,
-  event: GatewayVerifiedEvent | null,
-  amount: string,
-  refundId: string,
-): Promise<{ refundedAmount: string; amount: string; status: string } | null> {
-  const [counted] = await db
-    .update(gatewayTransactions)
-    .set({
-      refundedAmount: sql`${gatewayTransactions.refundedAmount} + ${amount}`,
       status: sql`CASE
-        WHEN ${gatewayTransactions.refundedAmount} + ${amount} = ${gatewayTransactions.amount}
-          AND ${gatewayTransactions.status} IN ('pending', 'success', 'duplicate')
-          THEN 'refunded'
-        WHEN ${gatewayTransactions.refundedAmount} + ${amount} > ${gatewayTransactions.amount}
-          AND ${gatewayTransactions.status} <> 'needs_review'
-          THEN 'needs_review'
-        ELSE ${gatewayTransactions.status}
+        WHEN ${gatewayTransactions.status} IN ('refunded', 'charged_back')
+          THEN ${gatewayTransactions.status}
+        ELSE 'needs_review'
       END`,
-      lastEvent: lastEventValue(event?.raw ?? null),
-      events: appendedEvents(eventEntry(event, 'refund', { refundId, amount })),
+      lastEvent: lastEventValue(event.raw ?? null),
+      events: appendedEvents(eventEntry(event, outcome)),
       updatedAt: new Date(),
     })
-    .where(
-      and(
-        eq(gatewayTransactions.id, row.id),
-        sql`NOT EXISTS (
-          SELECT 1
-          FROM jsonb_array_elements(COALESCE(${gatewayTransactions.events}, '[]'::jsonb)) AS entry
-          WHERE entry->>'refundId' = ${refundId}
-        )`,
-      ),
-    )
-    .returning({
-      refundedAmount: gatewayTransactions.refundedAmount,
-      amount: gatewayTransactions.amount,
-      status: gatewayTransactions.status,
-    })
+    .where(eq(gatewayTransactions.id, row.id))
+    .returning({ status: gatewayTransactions.status })
 
-  return counted ?? null
+  const resultingStatus = updated?.status ?? row.status
+  if (resultingStatus === 'refunded' || resultingStatus === 'charged_back') {
+    return { kind: 'already_final', status: resultingStatus }
+  }
+
+  const reason =
+    event.eventCode === 'REFUND_STATUS_CHANGED'
+      ? 'Refund event received; awaiting manual review'
+      : 'Dispute event received; awaiting manual review'
+
+  logError('api/billing/webhook', new Error(reason + ' for order ' + row.orderRef))
+  return { kind: 'needs_review', reason }
 }
 
 /**

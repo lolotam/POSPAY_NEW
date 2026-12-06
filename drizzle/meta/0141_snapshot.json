@@ -9512,13 +9512,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "refunded_amount": {
-          "name": "refunded_amount",
-          "type": "numeric(14, 3)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
         "currency": {
           "name": "currency",
           "type": "varchar(3)",
@@ -9556,21 +9549,21 @@
         },
         "created_at": {
           "name": "created_at",
-          "type": "timestamp",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
         },
         "updated_at": {
           "name": "updated_at",
-          "type": "timestamp",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
         },
         "last_checked_at": {
           "name": "last_checked_at",
-          "type": "timestamp",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -9582,7 +9575,7 @@
         },
         "succeeded_at": {
           "name": "succeeded_at",
-          "type": "timestamp",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

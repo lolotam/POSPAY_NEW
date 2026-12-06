@@ -36,29 +36,23 @@ CREATE TABLE "gateway_transactions" (
 	"order_ref" varchar(100) NOT NULL,
 	"provider_ref" varchar(100),
 	"amount" numeric(14, 3) NOT NULL,
-	-- The money that came back, added up over every refund of this payment.
-	-- The provider refunds in parts, so the parts are added up here and the
-	-- payment is refunded when they reach the amount of the order.
-	"refunded_amount" numeric(14, 3) DEFAULT '0' NOT NULL,
 	"currency" varchar(3) DEFAULT 'KWD' NOT NULL,
 	"period_months" integer DEFAULT 12 NOT NULL,
 	"status" "gateway_transaction_status" DEFAULT 'pending' NOT NULL,
 	"last_event" jsonb,
 	"events" jsonb DEFAULT '[]'::jsonb NOT NULL,
-	"created_at" timestamp DEFAULT now() NOT NULL,
-	"updated_at" timestamp DEFAULT now() NOT NULL,
-	-- The last time the provider was asked about this row. The return of the
-	-- customer re-checks the provider at most once every 30 seconds, so a
-	-- repeated visit cannot spend the query quota of the provider.
-	"last_checked_at" timestamp,
-	-- The status the row was in when the provider was asked the last time. The
-	-- throttle of the return only holds a repeat check when the last check
-	-- answered with the same status, and never a status that is settled.
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	-- The last time the provider was asked about this row. The owner return
+	-- re-checks the provider at most once every 5 seconds, so repeated visits
+	-- cannot spend the query quota of the provider.
+	"last_checked_at" timestamp with time zone,
+	-- The status the row was in when the provider was asked the last time.
 	"last_checked_status" varchar(32),
 	-- The moment the payment became a success. The crossing window of the card
 	-- and the bank deposit counts from this moment, not from the creation of
 	-- the row.
-	"succeeded_at" timestamp,
+	"succeeded_at" timestamp with time zone,
 	CONSTRAINT "gateway_transactions_order_ref_key" UNIQUE("order_ref"),
 	CONSTRAINT "gateway_transactions_owner_scope_tenant_check" CHECK (("gateway_transactions"."owner_scope" = 'platform' AND "gateway_transactions"."tenant_id" IS NULL) OR ("gateway_transactions"."owner_scope" = 'tenant' AND "gateway_transactions"."tenant_id" IS NOT NULL))
 );
