@@ -25,7 +25,15 @@ interface StepCountryProps {
 
 export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange, onNext }: StepCountryProps) {
   const canContinue = country && tosAccepted
+  // The dialog keeps the type it was opened with until it closes, so the title does
+  // not flip back to the terms while the exit animation runs.
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null)
+  const [legalType, setLegalType] = useState<'terms' | 'privacy'>('terms')
+
+  const openLegal = (type: 'terms' | 'privacy') => {
+    setLegalType(type)
+    setLegalModal(type)
+  }
 
   return (
     <div>
@@ -87,8 +95,8 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
             <span
               role="button"
               tabIndex={0}
-              onClick={(e) => { e.preventDefault(); setLegalModal('terms') }}
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setLegalModal('terms') } }}
+              onClick={(e) => { e.preventDefault(); openLegal('terms') }}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openLegal('terms') } }}
               className="text-emerald-400 hover:underline font-medium cursor-pointer"
             >
               Terms of Service
@@ -97,8 +105,8 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
             <span
               role="button"
               tabIndex={0}
-              onClick={(e) => { e.preventDefault(); setLegalModal('privacy') }}
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setLegalModal('privacy') } }}
+              onClick={(e) => { e.preventDefault(); openLegal('privacy') }}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openLegal('privacy') } }}
               className="text-emerald-400 hover:underline font-medium cursor-pointer"
             >
               Privacy Policy
@@ -118,7 +126,7 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
       <LegalModal
         isOpen={legalModal !== null}
         onClose={() => setLegalModal(null)}
-        type={legalModal || 'terms'}
+        type={legalType}
       />
     </div>
   )

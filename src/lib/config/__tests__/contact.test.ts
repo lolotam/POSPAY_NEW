@@ -59,3 +59,48 @@ describe('contact config', () => {
     })
   })
 })
+
+
+describe('the tel href of a phone number', () => {
+  beforeEach(() => {
+    jest.resetModules()
+  })
+
+  it('strips the spaces of a spaced number and keeps the leading plus', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { toTelHref } = require('../contact')
+
+    expect(toTelHref('+965 5000 0000')).toBe('+96550000000')
+  })
+
+  it('strips the other separators a dialler cannot read', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { toTelHref } = require('../contact')
+
+    expect(toTelHref('+965 (5000) 0000-0')).toBe('+965500000000')
+    expect(toTelHref('+965-5000-0000')).toBe('+96550000000')
+    expect(toTelHref('+965.5000.0000')).toBe('+96550000000')
+  })
+
+  it('keeps a number that has no plus sign as it is', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { toTelHref } = require('../contact')
+
+    expect(toTelHref('96550000000')).toBe('96550000000')
+  })
+
+  it('trims the number before it strips the separators', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { toTelHref } = require('../contact')
+
+    expect(toTelHref('  +965 5000 0000  ')).toBe('+96550000000')
+  })
+
+  it('gives an empty href for a number that holds no digits', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { toTelHref } = require('../contact')
+
+    expect(toTelHref('')).toBe('')
+    expect(toTelHref('  ')).toBe('')
+  })
+})

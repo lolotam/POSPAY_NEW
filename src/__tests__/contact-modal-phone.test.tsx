@@ -83,7 +83,8 @@ describe('the contact modal of the platform', () => {
     // The dialog renders into a portal, so the links live in the document.
     const link = document.body.querySelector('a[href^="tel:"]')
     expect(link).not.toBeNull()
-    expect(link?.getAttribute('href')).toBe('tel:+965 5000 0000')
+    // A dialler cannot read the separators, so the href keeps the digits only.
+    expect(link?.getAttribute('href')).toBe('tel:+96550000000')
     expect(link?.textContent).toContain('+965 5000 0000')
   })
 

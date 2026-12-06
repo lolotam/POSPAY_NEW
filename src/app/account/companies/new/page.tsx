@@ -14,7 +14,8 @@ import {
 } from 'lucide-react'
 import { AIConsentModal } from '@/components/modals'
 import { PLATFORM_BILLING_CURRENCY, DEFAULT_CURRENCY_CODE, currencyDecimals } from '@/lib/money/currencies'
-import { gccCountries, dateFormats, timeFormats, getCountryDefaults, resolveGccCountry, DEFAULT_GCC_COUNTRY } from '@/lib/utils/countries'
+import { gccCountries, dateFormats, timeFormats, getCountryDefaults, DEFAULT_GCC_COUNTRY } from '@/lib/utils/countries'
+import { useGeoCountryPreselect, type GeoCountryTouched } from './useGeoCountryPreselect'
 import { formatCurrencyWithSymbol, getExchangeRate } from '@/lib/utils/currency'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
@@ -187,7 +188,7 @@ function NewCompanyForm() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [slugTouched, setSlugTouched] = useState(false)
-  const countryTouched = useRef(false)
+  const geoTouched = useRef<GeoCountryTouched>({ country: false, dateFormat: false, timeFormat: false })
   const [slugStatus, setSlugStatus] = useState<{ available?: boolean; reason?: string; checking?: boolean } | null>(null)
 
   useEffect(() => {
@@ -278,20 +279,10 @@ function NewCompanyForm() {
   }, [typeFromUrl, hasExistingCompanies, checkingCompanies])
 
   // Preselect the country from the visitor's location. Only the six GCC countries are
-  // offered, so a location outside them keeps the Kuwait default.
-  useEffect(() => {
-    let cancelled = false
-    fetch('/api/geoip')
-      .then(res => (res.ok ? res.json() : null))
-      .then(data => {
-        if (cancelled || !data?.country || countryTouched.current) return
-        const country = resolveGccCountry(data.country)
-        const defaults = getCountryDefaults(country)
-        setFormData(prev => ({ ...prev, country, dateFormat: defaults.dateFormat, timeFormat: defaults.timeFormat }))
-      })
-      .catch(() => {})
-    return () => { cancelled = true }
-  }, [])
+  // offered, so a location outside them keeps the Kuwait default. The answer arrives
+  // late, so it applies only while the visitor has touched neither the country nor
+  // the date and time formats.
+  useGeoCountryPreselect(setFormData, geoTouched)
 
   const generateSlug = (name: string) => {
     return name
@@ -320,7 +311,7 @@ function NewCompanyForm() {
   }
 
   const handleCountryChange = (countryCode: string) => {
-    countryTouched.current = true
+    geoTouched.current.country = true
     const defaults = getCountryDefaults(countryCode)
     setFormData((prev) => ({
       ...prev,
@@ -710,7 +701,10 @@ function NewCompanyForm() {
                     <FieldLabel>Date Format <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
                     <Select
                       value={formData.dateFormat || null}
-                      onValueChange={(value) => setFormData((prev) => ({ ...prev, dateFormat: (value as string | null) ?? '' }))}
+                      onValueChange={(value) => {
+                        geoTouched.current.dateFormat = true
+                        setFormData((prev) => ({ ...prev, dateFormat: (value as string | null) ?? '' }))
+                      }}
                     >
                       <SelectTrigger id="dateFormat" aria-required="true" className="min-h-[44px] xl:min-h-0">
                         <SelectValue placeholder="Select format" />
@@ -730,7 +724,10 @@ function NewCompanyForm() {
                     <FieldLabel>Time Format <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
                     <Select
                       value={formData.timeFormat || null}
-                      onValueChange={(value) => setFormData((prev) => ({ ...prev, timeFormat: (value as string | null) ?? '' }))}
+                      onValueChange={(value) => {
+                        geoTouched.current.timeFormat = true
+                        setFormData((prev) => ({ ...prev, timeFormat: (value as string | null) ?? '' }))
+                      }}
                     >
                       <SelectTrigger id="timeFormat" aria-required="true" className="min-h-[44px] xl:min-h-0">
                         <SelectValue placeholder="Select format" />

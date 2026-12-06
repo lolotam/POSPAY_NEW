@@ -8,6 +8,7 @@ import { toast } from '@/components/ui/toast'
 import { CURRENCIES as SUPPORTED_CURRENCIES } from '@/lib/money/currencies'
 import { isAppLocale } from '@/i18n/config'
 import { readLocaleCookie, writeLocaleCookie } from '@/i18n/cookie'
+import { withSavedTimezone } from './timezone-options'
 
 const TIMEZONES = [
   { value: 'UTC', label: 'UTC' },
@@ -97,7 +98,12 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
 
   const selectFields = [
     { label: 'Language', icon: Globe, value: preferences.language, key: 'language', options: LANGUAGES },
-    { label: 'Timezone', value: preferences.timezone, key: 'timezone', options: TIMEZONES },
+    {
+      label: 'Timezone',
+      value: preferences.timezone,
+      key: 'timezone',
+      options: withSavedTimezone(TIMEZONES, preferences.timezone),
+    },
     { label: 'Date Format', icon: Calendar, value: preferences.dateFormat, key: 'dateFormat', options: DATE_FORMATS },
     { label: 'Currency', value: preferences.currency, key: 'currency', options: CURRENCY_OPTIONS, hint: 'This currency is used to display amounts in your account. Your wallet balance is always shown in the currency the platform charges in.' },
   ]

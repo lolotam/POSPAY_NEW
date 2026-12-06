@@ -13,6 +13,19 @@ export const PLATFORM_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN || 'example.c
  */
 export const CONTACT_PHONE = process.env.NEXT_PUBLIC_CONTACT_PHONE?.trim() || ''
 
+/**
+ * The `tel:` href of a phone number: the digits only, with a leading `+` kept.
+ * A spaced number such as `+965 5000 0000` becomes `+96550000000`, because
+ * a dialler cannot read the separators. The number shown to the reader keeps
+ * its own spacing.
+ */
+export function toTelHref(phone: string): string {
+  const trimmed = phone.trim()
+  const prefix = trimmed.startsWith('+') ? '+' : ''
+
+  return `${prefix}${trimmed.replace(/\D/g, '')}`
+}
+
 /** The WhatsApp link of CONTACT_PHONE; empty when no phone is set. */
 export const CONTACT_WHATSAPP_HREF = CONTACT_PHONE
   ? `https://wa.me/${CONTACT_PHONE.replace(/\D/g, '')}`

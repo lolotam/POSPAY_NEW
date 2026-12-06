@@ -6,7 +6,7 @@ import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { Textarea } from '@ui-sdk/react/textarea'
 import { Phone, MessageSquare, Send, Loader2 } from 'lucide-react'
-import { CONTACT_EMAILS, CONTACT_PHONE, CONTACT_WHATSAPP_HREF } from '@/lib/config/contact'
+import { CONTACT_EMAILS, CONTACT_PHONE, CONTACT_WHATSAPP_HREF, toTelHref } from '@/lib/config/contact'
 
 interface ContactModalProps {
   isOpen: boolean
@@ -65,7 +65,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
         {CONTACT_PHONE && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Button
-              render={<a href={`tel:${CONTACT_PHONE}`} />}
+              render={<a href={`tel:${toTelHref(CONTACT_PHONE)}`} />}
               className="w-full h-auto flex items-center gap-3 p-4 rounded-pp-md border border-pp-border bg-pp-surface text-pp-fg text-sm font-normal justify-start whitespace-normal no-underline hover:bg-pp-surface-2 transition-colors"
             >
               <div className="w-10 h-10 rounded-pp-sm bg-pp-info-soft flex items-center justify-center flex-shrink-0">

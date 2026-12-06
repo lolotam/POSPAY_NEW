@@ -18,7 +18,7 @@ import {
   Loader2,
   Send
 } from 'lucide-react'
-import { CONTACT_EMAILS, CONTACT_PHONE } from '@/lib/config/contact'
+import { CONTACT_EMAILS, CONTACT_PHONE, toTelHref } from '@/lib/config/contact'
 
 interface FAQItem {
   question: string
@@ -184,7 +184,7 @@ export default function SupportPage() {
               <div>
                 <h3 className="font-semibold text-gray-900 dark:text-white">Phone Support</h3>
                 <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                  <a href={`tel:${contactPhone}`} className="hover:underline">
+                  <a href={`tel:${toTelHref(contactPhone)}`} className="hover:underline">
                     {contactPhone}
                   </a>
                 </p>
