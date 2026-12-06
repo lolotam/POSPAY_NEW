@@ -88,7 +88,25 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(neutralBillingUrl(baseUrl))
     }
 
-    const reserved = await reserveProviderCheck(transaction.id, OWNER_RECHECK_SECONDS)
+    // The track id of the return url is the attempt the customer paid with.
+    // UPayments names every attempt with a reference of its own, so the
+    // attempt of the return url is the one the provider is asked about: the
+    // row may still carry the attempt that failed.
+    const trackId =
+      transaction.provider === 'upayments'
+        ? readTrackId(request) ?? transaction.providerRef
+        : transaction.providerRef
+
+    // UPayments knows a transaction by its track id only: without one
+    // there is nothing to ask the provider about.
+    const canAsk = transaction.provider !== 'upayments' || trackId !== null
+
+    // The throttle is reserved only when the provider is really asked: a
+    // visit that asks nothing must not spend the reservation of the next one.
+    const reserved = canAsk
+      ? await reserveProviderCheck(transaction.id, OWNER_RECHECK_SECONDS)
+      : false
+
     if (reserved) {
       try {
         const gateway = createGateway(connection, getGatewayFetchImpl())
@@ -97,9 +115,33 @@ export async function GET(request: NextRequest) {
         // reference is what the provider knows the payment by. A connector that
         // cannot look a payment up by our reference refuses the call, and the
         // page stays what it is: the webhook finishes the work.
-        const reference = transaction.providerRef ?? transaction.orderRef
-        const keyType = transaction.providerRef ? 'providerRef' : 'orderRef'
+        //
+        // UPayments names the track id of a transaction only once the customer
+        // chose a payment method, so the row of the payment may carry none.
+        // The track id of the return url is then read, and the answer of the
+        // provider is only accepted when it is about our own order.
+        const reference = trackId ?? transaction.orderRef
+        const keyType = trackId ? 'providerRef' : 'orderRef'
         const status = await gateway.fetchStatus(reference, keyType)
+
+        if (
+          transaction.provider === 'upayments' &&
+          status.orderRef !== transaction.orderRef
+        ) {
+          // The answer of the provider is about another order: nothing of
+          // it is written, and the customer goes back to the neutral page.
+          logError(
+            'api/billing/return',
+            new Error(
+              'UPayments answered about the order ' +
+                status.orderRef +
+                ', not about the order ' +
+                transaction.orderRef,
+            ),
+          )
+          return NextResponse.redirect(neutralBillingUrl(baseUrl))
+        }
+
         asked = true
         await applyGatewayStatus(transaction, status)
       } catch (error) {
@@ -130,6 +172,21 @@ export async function GET(request: NextRequest) {
 
   const redirectUrl = await billingPageUrl(baseUrl, transaction, status, orderRef)
   return NextResponse.redirect(redirectUrl)
+}
+
+/**
+ * The track id of a payment of UPayments, as the customer comes back with it.
+ *
+ * UPayments puts the track id of the transaction in the query of the return
+ * url. It is only a hint: the answer of the provider is checked against the
+ * order of the row before anything is written.
+ */
+function readTrackId(request: NextRequest): string | null {
+  const value =
+    request.nextUrl.searchParams.get('track_id') ??
+    request.nextUrl.searchParams.get('trackId')
+  const text = (value ?? '').trim()
+  return text === '' ? null : text
 }
 
 /**

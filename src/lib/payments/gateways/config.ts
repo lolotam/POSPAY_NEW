@@ -10,6 +10,7 @@ import {
   readGatewayMode,
 } from './connections'
 import { isConnectorVisible } from './visibility'
+import { resolveGatewayAppUrl } from './app-url'
 import { readConnectorMode, readPrimaryConnector } from './settings'
 import {
   defaultGatewayFetch,
@@ -35,7 +36,11 @@ import {
  * connector the platform pays with is the one the super admin chose, and the
  * checkout uses only that one.
  */
-export const PLATFORM_GATEWAY_PROVIDERS: readonly GatewayProvider[] = ['myfatoorah', 'tap']
+export const PLATFORM_GATEWAY_PROVIDERS: readonly GatewayProvider[] = [
+  'myfatoorah',
+  'tap',
+  'upayments',
+]
 
 /**
  * The HTTP client the platform gateways use.
@@ -107,51 +112,6 @@ export interface GatewayModeStatus {
   mode: GatewayMode
   /** Whether the secrets of that environment are there. */
   configured: boolean
-}
-
-/**
- * Parses and validates `NEXT_PUBLIC_APP_URL` for payment gateway return/callback URLs.
- *
- * Requires an absolute `https:` URL. In the sandbox only, `http://localhost`
- * (with or without a port) is also accepted.
- */
-export function parseGatewayAppUrl(
-  rawUrl: string | undefined,
-  mode: GatewayMode,
-): URL | null {
-  const trimmed = (rawUrl ?? '').trim()
-  if (!trimmed) return null
-
-  let parsed: URL
-  try {
-    parsed = new URL(trimmed)
-  } catch {
-    return null
-  }
-
-  if (parsed.username !== '' || parsed.password !== '') return null
-  if (parsed.protocol === 'https:') return parsed
-  if (mode === 'sandbox' && parsed.protocol === 'http:' && parsed.hostname === 'localhost') {
-    return parsed
-  }
-  return null
-}
-
-/**
- * Resolves the app base URL for payment gateway return/callback URLs.
- *
- * In the sandbox only, an unset `NEXT_PUBLIC_APP_URL` falls back to
- * `http://localhost:3000`. Whenever `NEXT_PUBLIC_APP_URL` is set (or in the
- * live environment), it must pass `parseGatewayAppUrl`.
- */
-export function resolveGatewayAppUrl(
-  rawUrl: string | undefined,
-  mode: GatewayMode,
-): URL | null {
-  const trimmed = (rawUrl ?? '').trim()
-  const candidate =
-    trimmed !== '' ? trimmed : mode === 'sandbox' ? 'http://localhost:3000' : ''
-  return parseGatewayAppUrl(candidate, mode)
 }
 
 /**
@@ -284,7 +244,52 @@ function getProviderEnvVars(
     ]
   }
 
-  // UPayments arrives in the next release: it has no environment yet.
+  if (provider === 'upayments') {
+    const rawMode = (process.env.UPAYMENTS_MODE ?? '').trim().toLowerCase()
+    const modeConfigured = rawMode === 'sandbox' || rawMode === 'test' || rawMode === 'live'
+    const baseCurrency = readBaseCurrency('upayments')
+
+    return [
+      envVarStatus(
+        'UPAYMENTS_SANDBOX_API_KEY',
+        (process.env.UPAYMENTS_SANDBOX_API_KEY ?? '').trim(),
+        null,
+      ),
+      envVarStatus(
+        'UPAYMENTS_SANDBOX_SECRET_KEY',
+        (process.env.UPAYMENTS_SANDBOX_SECRET_KEY ?? '').trim(),
+        null,
+      ),
+      envVarStatus(
+        'UPAYMENTS_LIVE_API_KEY',
+        (process.env.UPAYMENTS_LIVE_API_KEY ?? '').trim(),
+        null,
+      ),
+      envVarStatus(
+        'UPAYMENTS_LIVE_SECRET_KEY',
+        (process.env.UPAYMENTS_LIVE_SECRET_KEY ?? '').trim(),
+        null,
+      ),
+      {
+        name: 'UPAYMENTS_MODE',
+        configured: modeConfigured,
+        ...(modeConfigured ? {} : { statusLabel: 'default: sandbox' }),
+      },
+      {
+        name: 'UPAYMENTS_BASE_CURRENCY',
+        configured: baseCurrency === PLATFORM_BASE_CURRENCY,
+        note: 'Must be ' + PLATFORM_BASE_CURRENCY,
+      },
+      {
+        name: 'NEXT_PUBLIC_APP_URL',
+        // The url is checked for the environment the connector is in: the
+        // local url is only a url of the sandbox.
+        configured: resolveGatewayAppUrl(process.env.NEXT_PUBLIC_APP_URL, activeMode) !== null,
+        note: 'Required for return/callback URLs',
+      },
+    ]
+  }
+
   return []
 }
 
@@ -398,3 +403,7 @@ export async function resolvePlatformGateway(): Promise<ActivePlatformGateway | 
   const resolution = await resolvePlatformGatewayWithDiagnostics()
   return resolution.ready ? resolution.active : null
 }
+
+// The address of the application is read and validated in one module: the
+// card, the checkout and the connections all read it the same way.
+export { parseGatewayAppUrl, resolveGatewayAppUrl } from './app-url'

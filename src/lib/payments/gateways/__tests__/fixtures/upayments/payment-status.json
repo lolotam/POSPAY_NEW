@@ -1,0 +1,14 @@
+{
+  "status": true,
+  "message": "Payment status",
+  "data": {
+    "transaction": {
+      "track_id": "1234567890",
+      "merchant_requested_order_id": "PP-ORDER-1",
+      "result": "CAPTURED",
+      "total_price": "50.000",
+      "currency_type": "KWD",
+      "transaction_date": "2024-11-20 10:30:00"
+    }
+  }
+}

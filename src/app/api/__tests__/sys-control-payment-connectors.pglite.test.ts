@@ -218,6 +218,12 @@ describe('the payment connectors of the super admin (PGlite)', () => {
       'MYFATOORAH_LIVE_WEBHOOK_SECRET',
       'MYFATOORAH_MODE',
       'MYFATOORAH_BASE_CURRENCY',
+      'UPAYMENTS_SANDBOX_API_KEY',
+      'UPAYMENTS_SANDBOX_SECRET_KEY',
+      'UPAYMENTS_LIVE_API_KEY',
+      'UPAYMENTS_LIVE_SECRET_KEY',
+      'UPAYMENTS_MODE',
+      'UPAYMENTS_BASE_CURRENCY',
     ] as const
 
     const savedEnv: Record<string, string | undefined> = {}
@@ -349,6 +355,40 @@ describe('the payment connectors of the super admin (PGlite)', () => {
       const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'myfatoorah' }))
       expect(res.status).toBe(409)
     })
+
+    it('chooses UPayments as the connector of the platform', async () => {
+      process.env.UPAYMENTS_SANDBOX_API_KEY = 'upayments_api_key'
+      process.env.UPAYMENTS_SANDBOX_SECRET_KEY = 'upayments_secret_key'
+      process.env.UPAYMENTS_BASE_CURRENCY = 'KWD'
+
+      const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'upayments' }))
+      expect(res.status).toBe(200)
+
+      const body = (await res.json()) as { key?: string; value?: Record<string, unknown> }
+      expect(body.key).toBe(PRIMARY_KEY)
+      expect(body.value).toEqual({ provider: 'upayments' })
+
+      const [setting] = await testDb.select().from(schema.systemSettings)
+      expect(setting.key).toBe(PRIMARY_KEY)
+      expect(setting.value).toEqual({ provider: 'upayments' })
+
+      const audit = await testDb.select().from(schema.adminAuditLogs)
+      expect(audit).toHaveLength(1)
+      expect(audit[0].details).toEqual({
+        key: PRIMARY_KEY,
+        provider: 'upayments',
+        from: null,
+        to: 'upayments',
+      })
+    })
+
+    it('refuses UPayments while it is not set up for its environment', async () => {
+      const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'upayments' }))
+      expect(res.status).toBe(409)
+
+      const rows = await testDb.select().from(schema.systemSettings)
+      expect(rows).toHaveLength(0)
+    })
   })
 
   describe('the environment of a connector', () => {
@@ -361,6 +401,12 @@ describe('the payment connectors of the super admin (PGlite)', () => {
       'MYFATOORAH_LIVE_API_KEY',
       'MYFATOORAH_LIVE_WEBHOOK_SECRET',
       'MYFATOORAH_MODE',
+      'UPAYMENTS_SANDBOX_API_KEY',
+      'UPAYMENTS_SANDBOX_SECRET_KEY',
+      'UPAYMENTS_LIVE_API_KEY',
+      'UPAYMENTS_LIVE_SECRET_KEY',
+      'UPAYMENTS_MODE',
+      'UPAYMENTS_BASE_CURRENCY',
     ] as const
 
     const savedEnv: Record<string, string | undefined> = {}
@@ -447,6 +493,40 @@ describe('the payment connectors of the super admin (PGlite)', () => {
         provider: 'tap',
         from: 'live',
         to: 'sandbox',
+      })
+    })
+
+    it('refuses the live environment of UPayments when it is not set up for it', async () => {
+      const res = await putConnectorMode(buildModeRequest({ provider: 'upayments', mode: 'live' }))
+      expect(res.status).toBe(409)
+
+      const rows = await testDb.select().from(schema.systemSettings)
+      expect(rows).toHaveLength(0)
+    })
+
+    it('switches UPayments to the live environment and writes what it did to the trail', async () => {
+      process.env.UPAYMENTS_LIVE_API_KEY = 'upayments_live_api_key'
+      process.env.UPAYMENTS_LIVE_SECRET_KEY = 'upayments_live_secret_key'
+
+      const res = await putConnectorMode(buildModeRequest({ provider: 'upayments', mode: 'live' }))
+      expect(res.status).toBe(200)
+
+      const body = (await res.json()) as { key?: string; mode?: string }
+      expect(body.key).toBe(MODE_KEY)
+      expect(body.mode).toBe('live')
+
+      const [setting] = await testDb.select().from(schema.systemSettings)
+      expect(setting.key).toBe(MODE_KEY)
+      expect(setting.value).toEqual({ upayments: 'live' })
+
+      const audit = await testDb.select().from(schema.adminAuditLogs)
+      expect(audit).toHaveLength(1)
+      expect(audit[0].superAdminId).toBe(SUPER_ADMIN_ID)
+      expect(audit[0].details).toEqual({
+        key: MODE_KEY,
+        provider: 'upayments',
+        from: 'sandbox',
+        to: 'live',
       })
     })
 

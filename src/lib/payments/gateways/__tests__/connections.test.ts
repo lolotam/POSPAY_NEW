@@ -12,6 +12,7 @@ import {
   platformConnectionIds,
   platformConnectionIdsForMode,
   platformWebhookConfigured,
+  platformWebhookConnectionForMode,
   readBaseCurrency,
   readGatewayMode,
   tapCredentialsForMode,
@@ -38,6 +39,13 @@ describe('the environment of a provider', () => {
     'MYFATOORAH_LIVE_WEBHOOK_SECRET',
     'MYFATOORAH_MODE',
     'MYFATOORAH_BASE_CURRENCY',
+    'UPAYMENTS_SANDBOX_API_KEY',
+    'UPAYMENTS_SANDBOX_SECRET_KEY',
+    'UPAYMENTS_LIVE_API_KEY',
+    'UPAYMENTS_LIVE_SECRET_KEY',
+    'UPAYMENTS_MODE',
+    'UPAYMENTS_BASE_CURRENCY',
+    'NEXT_PUBLIC_APP_URL',
   ] as const
 
   const savedEnv: Record<string, string | undefined> = {}
@@ -252,9 +260,54 @@ describe('the environment of a provider', () => {
       expect(live?.mode).toBe('live')
     })
 
-    it('has no connection for UPayments yet', () => {
+    it('has no connection for UPayments without the keys of its environment', () => {
       expect(platformConnectionForMode('upayments', 'sandbox')).toBeNull()
       expect(platformConnectionForMode('upayments', 'live')).toBeNull()
+
+      // The API key alone is not enough: the secret key signs the outgoing
+      // calls and the notifications of the provider.
+      process.env.UPAYMENTS_SANDBOX_API_KEY = 'upayments_api_key'
+      expect(platformConnectionForMode('upayments', 'sandbox')).toBeNull()
+
+      process.env.UPAYMENTS_SANDBOX_SECRET_KEY = 'upayments_secret_key'
+      process.env.UPAYMENTS_BASE_CURRENCY = 'KWD'
+
+      const sandbox = platformConnectionForMode('upayments', 'sandbox')
+      expect(sandbox?.id).toBe('platform:upayments:sandbox')
+      expect(sandbox?.mode).toBe('sandbox')
+      expect(sandbox?.baseCurrency).toBe('KWD')
+      expect(sandbox?.credentials.apiKey).toBe('upayments_api_key')
+      expect(sandbox?.credentials.webhookSecret).toBe('upayments_secret_key')
+      // The url of the webhook is built once, from the address of the
+      // application: the signature of a notification covers it.
+      expect(sandbox?.webhookUrl).toBe('http://localhost:3000/api/billing/webhook/upayments')
+    })
+
+    it('has no webhook connection of UPayments when the url of the webhook cannot be built', () => {
+      process.env.UPAYMENTS_SANDBOX_SECRET_KEY = 'upayments_secret_key'
+
+      // The signature of a notification of UPayments covers the url of the
+      // webhook: a url that cannot be built is a connection that can never
+      // verify anything.
+      process.env.NEXT_PUBLIC_APP_URL = 'not a url'
+      expect(platformWebhookConnectionForMode('upayments', 'sandbox')).toBeNull()
+      expect(platformWebhookConfigured('upayments')).toBe(false)
+
+      process.env.NEXT_PUBLIC_APP_URL = 'https://app.example'
+      expect(platformWebhookConnectionForMode('upayments', 'sandbox')?.webhookUrl).toBe(
+        'https://app.example/api/billing/webhook/upayments',
+      )
+    })
+
+    it('never takes the secret key of UPayments from its API key', () => {
+      process.env.UPAYMENTS_SANDBOX_API_KEY = 'upayments_api_key'
+      expect(isModeConfigured('upayments', 'sandbox')).toBe(false)
+      expect(platformWebhookConfigured('upayments')).toBe(false)
+
+      process.env.UPAYMENTS_SANDBOX_SECRET_KEY = 'upayments_secret_key'
+      expect(isModeConfigured('upayments', 'sandbox')).toBe(true)
+      expect(isModeConfigured('upayments', 'live')).toBe(false)
+      expect(platformWebhookConfigured('upayments')).toBe(true)
     })
   })
 
@@ -328,5 +381,8 @@ describe('the environment of a provider', () => {
     expect(platformWebhookConfigured('tap')).toBe(true)
 
     expect(platformWebhookConfigured('upayments')).toBe(false)
+
+    process.env.UPAYMENTS_SANDBOX_SECRET_KEY = 'upayments_secret_key'
+    expect(platformWebhookConfigured('upayments')).toBe(true)
   })
 })

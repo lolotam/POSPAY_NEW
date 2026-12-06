@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
 import { accounts, gatewayTransactions, pendingCompanies, subscriptions } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { AMOUNT_INTEGER_DIGITS, getCurrentPlanPrice } from '@/lib/billing/plan'
 import { toDbAmount, toMinor } from '@/lib/money'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
@@ -54,7 +54,7 @@ function gatewayLanguage(request: NextRequest, accountLanguage: string | null): 
  * The reason and the invoice id are kept in the trail of the order: the money of
  * the customer may have been taken, and only a person can settle it.
  */
-async function failCheckout(orderRef: string, reason: string, invoiceId?: string) {
+async function failCheckout(orderRef: string, reason: string, invoiceId?: string | null) {
   await db
     .update(gatewayTransactions)
     .set({
@@ -312,7 +312,12 @@ export async function POST(request: NextRequest) {
     try {
       await db
         .update(gatewayTransactions)
-        .set({ providerRef: checkout.providerRef, updatedAt: new Date() })
+        .set({
+          // The reference of the provider is written when the row carries
+          // none: a reference that is already written is never replaced.
+          providerRef: sql`coalesce(${gatewayTransactions.providerRef}, ${checkout.providerRef ?? null})`,
+          updatedAt: new Date(),
+        })
         .where(eq(gatewayTransactions.orderRef, orderRef))
     } catch (error) {
       // The invoice exists, but our row does not know its id: the money of the
