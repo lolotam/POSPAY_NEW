@@ -1,8 +1,9 @@
 import { db } from '@/lib/db'
 import { eq, and, gte } from 'drizzle-orm'
 import { notificationTemplates, notificationLogs, customers } from '@/lib/db/schema'
+import { toGccCountryCode } from '@/lib/utils/countries'
 import { renderTemplate, type RenderContext } from './templates/renderer'
-import { sendSmsWithLogging } from './sms/send'
+import { sendSmsWithLogging, companyCountry } from './sms/send'
 import { sendEmailWithLogging } from './email/send'
 
 export type TriggerEvent =
@@ -20,6 +21,8 @@ export type TriggerEvent =
 interface TriggerContext extends RenderContext {
   recipientPhone?: string
   recipientEmail?: string
+  /** The country of the recipient, when the caller knows it. */
+  recipientCountry?: string
 }
 
 /**
@@ -51,15 +54,29 @@ export async function triggerNotification(
     let phone = context.recipientPhone
     let email = context.recipientEmail
 
-    if ((!phone || !email) && context.customerId) {
-      const customer = await db.query.customers.findFirst({
-        where: eq(customers.id, context.customerId),
+    // The country of the recipient decides how a number that carries no
+    // country code is read, so the customer is looked up for it as well.
+    let customer: typeof customers.$inferSelect | undefined
+    if (context.customerId && (!phone || !email || !context.recipientCountry)) {
+      customer = await db.query.customers.findFirst({
+        where: and(
+          eq(customers.tenantId, tenantId),
+          eq(customers.id, context.customerId),
+        ),
       })
       if (customer) {
         if (!phone) phone = customer.phone || undefined
         if (!email) email = customer.email || undefined
       }
     }
+
+    // The country of the recipient: the country the caller gave, else the
+    // country of the customer, else the country of the company. Kuwait is the
+    // fallback when none of them names a GCC country.
+    const recipientCountry =
+      toGccCountryCode(context.recipientCountry) ??
+      toGccCountryCode(customer?.country) ??
+      (await companyCountry(tenantId))
 
     // Process each template
     for (const template of templates) {
@@ -99,6 +116,7 @@ export async function triggerNotification(
           message: renderedSms,
           tenantId,
           templateId: template.id,
+          defaultCountry: recipientCountry ?? undefined,
         })
       }
 

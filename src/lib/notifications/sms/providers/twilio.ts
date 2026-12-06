@@ -23,7 +23,7 @@ export async function sendWithTwilio(
   if (!formattedPhone) {
     return {
       success: false,
-      errorMessage: 'Invalid phone number. Expected a GCC number.',
+      errorMessage: 'Invalid phone number. Expected a GCC mobile number.',
     }
   }
 

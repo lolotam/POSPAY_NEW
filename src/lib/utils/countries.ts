@@ -100,6 +100,31 @@ export const gccCountries: Country[] = GCC_COUNTRY_CODES
   .map((code) => countries.find((c) => c.code === code))
   .filter((c): c is Country => c !== undefined)
 
+/**
+ * The GCC country a value names, or null when it names no GCC country.
+ *
+ * The value may be the ISO 3166-1 alpha-2 code of the country ("QA") or its
+ * name ("Qatar"), because the country of a customer is free text while the
+ * country of a company is a code.
+ *
+ * @param value The country as it was written.
+ * @returns The GCC country, or null when the value names no GCC country.
+ */
+export function toGccCountryCode(value: string | null | undefined): GccCountryCode | null {
+  if (!value) return null
+
+  const trimmed = value.trim()
+  if (!trimmed) return null
+
+  const upper = trimmed.toUpperCase()
+  if ((GCC_COUNTRY_CODES as readonly string[]).includes(upper)) {
+    return upper as GccCountryCode
+  }
+
+  const byName = gccCountries.find((country) => country.name.toUpperCase() === upper)
+  return byName ? (byName.code as GccCountryCode) : null
+}
+
 /** Whether a country code is one of the six GCC countries. */
 export function isGccCountry(code: string | null | undefined): boolean {
   return !!code && (GCC_COUNTRY_CODES as readonly string[]).includes(code)

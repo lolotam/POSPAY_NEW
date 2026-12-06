@@ -5,7 +5,7 @@ export * from './types'
 
 // SMS
 export { sendSms, testSmsConnection } from './sms'
-export { sendSmsWithLogging, getSmsUsage } from './sms/send'
+export { sendSmsWithLogging, getSmsUsage, companyCountry, recipientCountry } from './sms/send'
 
 // Email (platform Resend - no tenant config needed)
 export { sendEmail } from './email'

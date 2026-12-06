@@ -4,7 +4,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { eq, and } from 'drizzle-orm'
 import { notificationTemplates } from '@/lib/db/schema'
-import { sendSmsWithLogging, sendEmailWithLogging, renderTemplate } from '@/lib/notifications'
+import { sendSmsWithLogging, sendEmailWithLogging, renderTemplate, companyCountry, recipientCountry } from '@/lib/notifications'
+import type { GccCountryCode } from '@/lib/utils/countries'
 import type { SendNotificationResult } from '@/lib/notifications/types'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation'
@@ -76,6 +77,12 @@ export async function POST(request: Request) {
       }
     }
 
+    // The country of the recipient decides how a number that carries no
+    // country code is read: the country of the customer when the recipient is
+    // a customer, otherwise the country of the company.
+    const company = channel === 'email' ? null : await companyCountry(session.user.tenantId)
+    const knownCustomerCountries = new Map<string, GccCountryCode | null>()
+
     // Send to all recipients
     const results: SendNotificationResult['results'] = []
     let totalSent = 0
@@ -84,6 +91,13 @@ export async function POST(request: Request) {
     for (const recipient of recipients) {
       // Send SMS
       if ((channel === 'sms' || channel === 'both') && finalSmsContent) {
+        const defaultCountry = await recipientCountry(
+          session.user.tenantId,
+          recipient,
+          company,
+          knownCustomerCountries,
+        )
+
         const smsResult = await sendSmsWithLogging({
           to: recipient.contact,
           message: finalSmsContent,
@@ -96,6 +110,7 @@ export async function POST(request: Request) {
           entityId,
           entityReference,
           templateId,
+          defaultCountry,
         })
 
         results.push({

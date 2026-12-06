@@ -5,6 +5,7 @@ import {
   getCountryByCode,
   isGccCountry,
   resolveGccCountry,
+  toGccCountryCode,
 } from '@/lib/utils/countries'
 
 describe('GCC country list', () => {
@@ -35,5 +36,27 @@ describe('GCC country list', () => {
     expect(resolveGccCountry('LK')).toBe('KW')
     expect(resolveGccCountry(null)).toBe('KW')
     expect(resolveGccCountry(undefined)).toBe('KW')
+  })
+})
+
+describe('the GCC country of a value', () => {
+  it('reads a country code', () => {
+    expect(toGccCountryCode('QA')).toBe('QA')
+    expect(toGccCountryCode('qa')).toBe('QA')
+    expect(toGccCountryCode(' SA ')).toBe('SA')
+  })
+
+  it('reads a country name', () => {
+    expect(toGccCountryCode('Qatar')).toBe('QA')
+    expect(toGccCountryCode('United Arab Emirates')).toBe('AE')
+    expect(toGccCountryCode('kuwait')).toBe('KW')
+  })
+
+  it('knows no country for a country outside the GCC', () => {
+    expect(toGccCountryCode('LK')).toBeNull()
+    expect(toGccCountryCode('')).toBeNull()
+    expect(toGccCountryCode('   ')).toBeNull()
+    expect(toGccCountryCode(null)).toBeNull()
+    expect(toGccCountryCode(undefined)).toBeNull()
   })
 })

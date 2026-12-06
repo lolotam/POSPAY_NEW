@@ -1,5 +1,6 @@
 import type { SmsSettings, SendSmsResult } from '../types'
 import { normalizeGccPhoneDigits } from '@/lib/utils/phone'
+import type { GccCountryCode } from '@/lib/utils/countries'
 
 /**
  * Send SMS using ERPNext-style generic HTTP gateway
@@ -7,7 +8,8 @@ import { normalizeGccPhoneDigits } from '@/lib/utils/phone'
 export async function sendSms(
   settings: SmsSettings,
   to: string,
-  message: string
+  message: string,
+  defaultCountry?: GccCountryCode
 ): Promise<SendSmsResult> {
   if (!settings.isEnabled) {
     return {
@@ -23,13 +25,15 @@ export async function sendSms(
     }
   }
 
-  // The recipient is a GCC number, written the way the gateway wants it: the
-  // digits only, without the plus.
-  const formattedPhone = normalizeGccPhoneDigits(to)
+  // The recipient is a GCC mobile number, written the way the gateway wants
+  // it: the digits only, without the plus. A number that carries no country
+  // code belongs to the country of the recipient, which is Kuwait when the
+  // country of the recipient is not known.
+  const formattedPhone = normalizeGccPhoneDigits(to, defaultCountry)
   if (!formattedPhone) {
     return {
       success: false,
-      errorMessage: 'Invalid phone number. Expected a GCC number.',
+      errorMessage: 'Invalid phone number. Expected a GCC mobile number.',
     }
   }
 
