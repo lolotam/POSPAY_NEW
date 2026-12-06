@@ -19,6 +19,7 @@ export type HierarchyReason =
   | 'PROFILE_NOT_FOUND'
   | 'PROFILE_MISMATCH'
   | 'RESOURCE_HAS_HISTORY'
+  | 'RESOURCE_BUSY'
   | 'WAREHOUSE_MISMATCH'
   | 'WAREHOUSE_NOT_FOUND'
   | 'OPENING_ENTRY_NOT_FOUND'
@@ -35,6 +36,22 @@ export class HierarchyConflictError extends Error {
     this.name = 'HierarchyConflictError'
     this.reason = reason
   }
+}
+
+/**
+ * True when the row lock of another transaction is held (Postgres 55P03,
+ * `lock_not_available`).
+ *
+ * The branch writers take the rows they move with `FOR UPDATE NOWAIT`, so a
+ * competing writer shows up as this error instead of a deadlock, and the
+ * caller can answer with a retryable conflict.
+ */
+export function isLockNotAvailable(error: unknown): boolean {
+  if (!error) return false
+  const candidate = error as { code?: unknown; message?: unknown }
+  if (candidate.code === '55P03') return true
+  const message = typeof candidate.message === 'string' ? candidate.message : ''
+  return message.includes('55P03') || message.toLowerCase().includes('could not obtain lock')
 }
 
 /**

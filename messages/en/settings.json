@@ -57,6 +57,7 @@
     "PROFILE_NOT_FOUND": "This register no longer exists.",
     "PROFILE_MISMATCH": "This shift was opened on another register.",
     "RESOURCE_HAS_HISTORY": "This stock location or register already has recorded operations and can only be moved after branch history is recorded.",
+    "RESOURCE_BUSY": "This stock location or register is being used by another operation right now. Try again in a moment.",
     "WAREHOUSE_MISMATCH": "The stock location of this shift no longer matches its register.",
     "WAREHOUSE_NOT_FOUND": "The stock location of this shift no longer exists.",
     "OPENING_ENTRY_NOT_FOUND": "This shift no longer exists.",

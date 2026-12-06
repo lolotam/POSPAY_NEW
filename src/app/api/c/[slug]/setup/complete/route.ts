@@ -12,7 +12,7 @@ import { sendStaffInviteEmail } from '@/lib/email/system-email'
 import { validateBody } from '@/lib/validation/helpers'
 import { setupCompleteSchema } from '@/lib/validation/schemas/settings'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { lockHierarchy } from '@/lib/branches'
+import { hierarchyErrorResponse, lockHierarchy } from '@/lib/branches'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 export async function POST(
@@ -264,6 +264,12 @@ export async function POST(
     if (message === 'QUOTA_EXCEEDED') {
       return NextResponse.json({ error: 'Storage quota exceeded. Please upgrade your plan.' }, { status: 402 })
     }
+
+    // A hierarchy conflict (no active default branch, a stock location
+    // without a branch) is a 409 with its reason, not a 500: the transaction
+    // rolled back, and the owner can fix the hierarchy and try again.
+    const hierarchyConflict = hierarchyErrorResponse(error)
+    if (hierarchyConflict) return hierarchyConflict
 
     // Log detailed error for debugging
     console.error('Setup transaction failed:', error)

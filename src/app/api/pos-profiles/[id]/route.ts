@@ -314,7 +314,6 @@ export async function PUT(
       const completeProfile = await db.query.posProfiles.findFirst({
         where: and(eq(posProfiles.id, id), eq(posProfiles.tenantId, session.user.tenantId)),
         with: {
-          warehouse: true,
           defaultCustomer: true,
           costCenter: true,
           paymentMethods: {
@@ -333,9 +332,30 @@ export async function PUT(
         },
       })
 
+      // The stock location is read with an explicit tenant predicate, not
+      // through the relation (which matches the id only).
+      const profileWarehouse = completeProfile?.warehouseId
+        ? (
+            await db
+              .select()
+              .from(warehouses)
+              .where(
+                and(
+                  eq(warehouses.id, completeProfile.warehouseId),
+                  eq(warehouses.tenantId, session.user.tenantId)
+                )
+              )
+              .limit(1)
+          )[0] ?? null
+        : null
+
       logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id)
 
-      return NextResponse.json(completeProfile)
+      return NextResponse.json(
+        completeProfile
+          ? { ...completeProfile, warehouse: profileWarehouse }
+          : completeProfile
+      )
     })
   } catch (error) {
     logError('api/pos-profiles/[id]', error)

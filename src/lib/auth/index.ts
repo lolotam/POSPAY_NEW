@@ -491,11 +491,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
       }
 
-      // Handle session updates (e.g., business type or tenant name changes)
+      // Handle session updates (e.g., tenant name changes). The business
+      // type is not copied here: the default activity is the authority for
+      // it, and the token got its value from the company row above.
       if (trigger === 'update' && session) {
-        if (session.businessType !== undefined) {
-          token.businessType = session.businessType
-        }
         if (session.tenantName !== undefined) {
           token.tenantName = session.tenantName
         }

@@ -6,6 +6,7 @@ import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Check, ChevronRight, Home, Plus, RefreshCw, ShieldX } from 'lucide-react'
 import type { HierarchyReason } from '@/lib/branches/errors'
+import { isValidTimeZone } from '@/lib/branches/timezone'
 import { cn } from '@/lib/utils'
 
 const KNOWN_HIERARCHY_REASONS: ReadonlySet<string> = new Set<HierarchyReason>([
@@ -24,6 +25,7 @@ const KNOWN_HIERARCHY_REASONS: ReadonlySet<string> = new Set<HierarchyReason>([
   'PROFILE_NOT_FOUND',
   'PROFILE_MISMATCH',
   'RESOURCE_HAS_HISTORY',
+  'RESOURCE_BUSY',
   'WAREHOUSE_MISMATCH',
   'WAREHOUSE_NOT_FOUND',
   'OPENING_ENTRY_NOT_FOUND',
@@ -46,19 +48,10 @@ export function displayLocalizedName(
 }
 
 /**
- * The IANA time zones the runtime knows, plus UTC.
- *
- * The list is built once: a name that is not in it is not an IANA name, so an
- * offset such as "+03:00" is refused (the column stores a zone, not an
- * offset). The server applies the same rule.
+ * The server and the client share one rule for the time zone of a branch.
  */
-const IANA_TIME_ZONES: ReadonlySet<string> = new Set<string>([
-  ...Intl.supportedValuesOf('timeZone'),
-  'UTC',
-])
-
 export function isValidIanaTimeZone(timeZone: string): boolean {
-  return IANA_TIME_ZONES.has(timeZone)
+  return isValidTimeZone(timeZone)
 }
 
 export interface ApiErrorPayload {

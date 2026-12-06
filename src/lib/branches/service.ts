@@ -22,7 +22,7 @@ import {
   warehouses,
 } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { HierarchyConflictError } from './errors'
+import { HierarchyConflictError, isLockNotAvailable } from './errors'
 
 export type ActivityRow = typeof activities.$inferSelect
 export type BranchRow = typeof branches.$inferSelect
@@ -108,23 +108,13 @@ export async function createCompanyHierarchy(
 }
 
 /**
- * The IANA time zones the runtime knows, plus UTC.
+ * True when the value is a time zone name the runtime knows.
  *
- * The list is built once: a name that is not in it is not an IANA name, so an
- * offset such as "+03:00" is refused (the column stores a zone, not an offset).
+ * A null zone inherits the time zone of the tenant, so it is never validated
+ * here. The rule itself lives in `./timezone`, so the server and the client
+ * apply exactly the same one.
  */
-const IANA_TIME_ZONES: ReadonlySet<string> = new Set<string>([
-  ...Intl.supportedValuesOf('timeZone'),
-  'UTC',
-])
-
-/**
- * True when the value is an IANA time zone. A null zone inherits the time zone
- * of the tenant, so it is never validated here.
- */
-export function isValidTimeZone(timeZone: string): boolean {
-  return IANA_TIME_ZONES.has(timeZone)
-}
+export { isValidTimeZone } from './timezone'
 
 // ==================== LOOKUPS ====================
 
@@ -448,36 +438,29 @@ export async function assertActivityActive(
 }
 
 /**
- * The branch of a register and the branch of its stock location have to be
- * the same active branch.
+ * A shift may only open on a register whose stock location sits on the same
+ * active branch.
  *
- * The stock location is read with an explicit tenant predicate (never through
- * a relation load), so a row of another tenant is a missing row, not a
- * silent NULL. A register and a stock location that are not linked to a
- * branch at all (pre-backfill data) stay allowed: that gap is recorded as an
- * accepted risk.
+ * The rows are the ones the caller already read with an explicit tenant
+ * predicate (never through a relation load), so a row of another tenant is a
+ * missing row, not a silent NULL, and the check does not read them twice. A
+ * register and a stock location that are not linked to a branch at all
+ * (pre-backfill data) stay allowed: that gap is recorded as an accepted risk.
  */
-async function assertProfileBranchAgreement(
+export async function assertShiftBranchReady(
   tx: TenantDb,
   tenantId: string,
-  profile: { branchId: string | null; warehouseId: string | null }
+  profile: { branchId: string | null; warehouseId: string | null },
+  warehouse: { branchId: string | null } | null
 ): Promise<void> {
-  let warehouseBranchId: string | null = null
-  if (profile.warehouseId) {
-    const warehouseRows = await tx
-      .select({ branchId: warehouses.branchId })
-      .from(warehouses)
-      .where(and(eq(warehouses.tenantId, tenantId), eq(warehouses.id, profile.warehouseId)))
-      .limit(1)
-    if (warehouseRows.length === 0) {
-      throw new HierarchyConflictError(
-        'WAREHOUSE_NOT_FOUND',
-        'The stock location of this register does not belong to this tenant.'
-      )
-    }
-    warehouseBranchId = warehouseRows[0].branchId ?? null
+  if (profile.warehouseId && !warehouse) {
+    throw new HierarchyConflictError(
+      'WAREHOUSE_NOT_FOUND',
+      'The stock location of this register does not belong to this tenant.'
+    )
   }
 
+  const warehouseBranchId = warehouse?.branchId ?? null
   const profileBranchId = profile.branchId
   if ((profileBranchId || warehouseBranchId) && profileBranchId !== warehouseBranchId) {
     throw new HierarchyConflictError(
@@ -495,32 +478,6 @@ async function assertProfileBranchAgreement(
       'The branch of this register is not active.'
     )
   }
-}
-
-/**
- * A shift may only open on a register whose stock location sits on the same
- * active branch. A register that does not exist is refused, and so is a
- * stock location that does not belong to this tenant.
- */
-export async function assertShiftBranchReady(
-  tx: TenantDb,
-  tenantId: string,
-  profileId: string
-): Promise<void> {
-  const profileRows = await tx
-    .select({ branchId: posProfiles.branchId, warehouseId: posProfiles.warehouseId })
-    .from(posProfiles)
-    .where(and(eq(posProfiles.tenantId, tenantId), eq(posProfiles.id, profileId)))
-    .limit(1)
-  const profile = profileRows[0]
-  if (!profile) {
-    throw new HierarchyConflictError(
-      'PROFILE_NOT_FOUND',
-      'This register does not exist.'
-    )
-  }
-
-  await assertProfileBranchAgreement(tx, tenantId, profile)
 }
 
 /** A register with an open shift cannot be moved or re-pointed. */
@@ -599,19 +556,34 @@ export async function assertResourcesMovable(
 
   // The stock locations are locked first, then the registers: one order
   // everywhere, so two movers cannot wait for each other.
-  if (warehouseIds.length > 0) {
-    await tx
-      .select({ id: warehouses.id })
-      .from(warehouses)
-      .where(and(eq(warehouses.tenantId, tenantId), inArray(warehouses.id, warehouseIds)))
-      .for('update')
-  }
-  if (posProfileIds.length > 0) {
-    await tx
-      .select({ id: posProfiles.id })
-      .from(posProfiles)
-      .where(and(eq(posProfiles.tenantId, tenantId), inArray(posProfiles.id, posProfileIds)))
-      .for('update')
+  //
+  // The lock is taken NOWAIT. A writer that holds a key-share lock on one of
+  // these rows (a stock transfer that inserts a movement, for example) would
+  // wait for us while we wait for it, and that is a deadlock. A row that is
+  // busy is a retryable conflict (RESOURCE_BUSY), not a hang.
+  try {
+    if (warehouseIds.length > 0) {
+      await tx
+        .select({ id: warehouses.id })
+        .from(warehouses)
+        .where(and(eq(warehouses.tenantId, tenantId), inArray(warehouses.id, warehouseIds)))
+        .for('update', { noWait: true })
+    }
+    if (posProfileIds.length > 0) {
+      await tx
+        .select({ id: posProfiles.id })
+        .from(posProfiles)
+        .where(and(eq(posProfiles.tenantId, tenantId), inArray(posProfiles.id, posProfileIds)))
+        .for('update', { noWait: true })
+    }
+  } catch (error) {
+    if (isLockNotAvailable(error)) {
+      throw new HierarchyConflictError(
+        'RESOURCE_BUSY',
+        'This stock location or register is being used by another operation right now. Try again in a moment.'
+      )
+    }
+    throw error
   }
 
   if (posProfileIds.length > 0) {
@@ -827,57 +799,6 @@ async function loadOpeningEntry(
 }
 
 /**
- * The stored warehouse of a shift has to stay the current warehouse of its
- * register, otherwise reopening the shift would move the stock it belongs to.
- *
- * A missing shift, a missing register and a stock location that does not
- * belong to this tenant are refused before anything is written.
- */
-export async function assertOpeningWarehouseMatchesProfile(
-  tx: TenantDb,
-  tenantId: string,
-  openingEntryId: string
-): Promise<void> {
-  const opening = await loadOpeningEntry(tx, tenantId, openingEntryId)
-
-  const profileRows = await tx
-    .select({ warehouseId: posProfiles.warehouseId, branchId: posProfiles.branchId })
-    .from(posProfiles)
-    .where(
-      and(eq(posProfiles.tenantId, tenantId), eq(posProfiles.id, opening.posProfileId))
-    )
-    .limit(1)
-  const profile = profileRows[0]
-  if (!profile) {
-    throw new HierarchyConflictError(
-      'PROFILE_NOT_FOUND',
-      'The register of this shift does not exist.'
-    )
-  }
-
-  if (profile.warehouseId !== opening.warehouseId) {
-    throw new HierarchyConflictError(
-      'WAREHOUSE_MISMATCH',
-      'The stock location of this shift is no longer the one of its register.'
-    )
-  }
-
-  if (profile.warehouseId) {
-    const warehouseRows = await tx
-      .select({ id: warehouses.id })
-      .from(warehouses)
-      .where(and(eq(warehouses.tenantId, tenantId), eq(warehouses.id, profile.warehouseId)))
-      .limit(1)
-    if (warehouseRows.length === 0) {
-      throw new HierarchyConflictError(
-        'WAREHOUSE_NOT_FOUND',
-        'The stock location of this shift does not belong to this tenant.'
-      )
-    }
-  }
-}
-
-/**
  * A cancelled closing entry reopens its shift, so the shift, its register and
  * the stock location have to line up again before the cancellation, the GL
  * reversal and the reconciliation delete happen.
@@ -923,5 +844,23 @@ export async function assertReopenReady(
     )
   }
 
-  await assertProfileBranchAgreement(tx, tenantId, profile)
+  // The stock location of the register is read with an explicit tenant
+  // predicate, so a row of another tenant is a missing row.
+  let warehouse: { branchId: string | null } | null = null
+  if (profile.warehouseId) {
+    const warehouseRows = await tx
+      .select({ branchId: warehouses.branchId })
+      .from(warehouses)
+      .where(and(eq(warehouses.tenantId, tenantId), eq(warehouses.id, profile.warehouseId)))
+      .limit(1)
+    if (warehouseRows.length === 0) {
+      throw new HierarchyConflictError(
+        'WAREHOUSE_NOT_FOUND',
+        'The stock location of this shift does not belong to this tenant.'
+      )
+    }
+    warehouse = warehouseRows[0]
+  }
+
+  await assertShiftBranchReady(tx, tenantId, profile, warehouse)
 }

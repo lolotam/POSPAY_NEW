@@ -36,7 +36,7 @@ import {
   printTemplateDocumentTypes,
 } from './seed-data'
 import type { ServiceGroupSeed } from './seed-data'
-import { getDefaultBranch } from '@/lib/branches'
+import { getDefaultBranch, resolveBranchForNewProfile } from '@/lib/branches'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
@@ -354,8 +354,15 @@ export async function createSeedData(
       })
       if (selectedWarehouse) {
         posUpdate.warehouseId = selectedWarehouse.id
-        // The register follows its stock location.
-        posUpdate.branchId = selectedWarehouse.branchId ?? defaultBranchId
+        // The register follows its stock location, and a stock location
+        // without an active branch is refused like in every other writer:
+        // the branch of the profile would otherwise be NULL or inactive, and
+        // the shift could never open on it.
+        posUpdate.branchId = await resolveBranchForNewProfile(
+          tx as unknown as TenantDb,
+          tenantId,
+          selectedWarehouse.id
+        )
       }
     }
 

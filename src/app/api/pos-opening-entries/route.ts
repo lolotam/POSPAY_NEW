@@ -134,7 +134,7 @@ export async function POST(request: NextRequest) {
       }
 
       const warehouseRows = await db
-        .select({ id: warehouses.id })
+        .select({ id: warehouses.id, branchId: warehouses.branchId })
         .from(warehouses)
         .where(
           and(
@@ -155,7 +155,8 @@ export async function POST(request: NextRequest) {
       const userAccess = await db.query.posProfileUsers.findFirst({
         where: and(
           eq(posProfileUsers.posProfileId, posProfileId),
-          eq(posProfileUsers.userId, session.user.id)
+          eq(posProfileUsers.userId, session.user.id),
+          eq(posProfileUsers.tenantId, session.user.tenantId)
         ),
       })
 
@@ -165,9 +166,15 @@ export async function POST(request: NextRequest) {
       }
 
       // The register and its stock location have to sit on the same active
-      // branch, so a shift never opens on a branch that was deactivated.
+      // branch, so a shift never opens on a branch that was deactivated. The
+      // rows that were read above are passed on, so nothing is read twice.
       try {
-        await assertShiftBranchReady(db, session.user.tenantId, posProfileId)
+        await assertShiftBranchReady(
+          db,
+          session.user.tenantId,
+          profile,
+          warehouseRows[0]
+        )
       } catch (error) {
         const conflict = hierarchyErrorResponse(error)
         if (conflict) return conflict
@@ -178,7 +185,8 @@ export async function POST(request: NextRequest) {
       const existingShift = await db.query.posOpeningEntries.findFirst({
         where: and(
           eq(posOpeningEntries.userId, session.user.id),
-          eq(posOpeningEntries.status, 'open')
+          eq(posOpeningEntries.status, 'open'),
+          eq(posOpeningEntries.tenantId, session.user.tenantId)
         ),
       })
 
