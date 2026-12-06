@@ -232,7 +232,7 @@ describe('scripts/verify-branch-links exported helpers and CLI (PGlite)', () => 
       [TENANT_FOREIGN, whDis.rows[0].id, brFor.rows[0].id]
     )
 
-    // Read-only verification reports every broken category and exits with 1
+    // Read-only verification reports every broken category, writes nothing, and exits with 1
     const dryRun = await runVerification(handle, false)
     expect(dryRun.clean).toBe(false)
     expect(dryRun.tenantsChecked).toBe(4)
@@ -243,31 +243,50 @@ describe('scripts/verify-branch-links exported helpers and CLI (PGlite)', () => 
     expect(dryRun.findings.get('profile_branch_mismatch')).toHaveLength(1)
     expect(dryRun.findings.get('profile_foreign_warehouse')).toHaveLength(1)
 
+    const dryRunActs = await pglite.query<{ id: string }>(
+      `SELECT id FROM activities WHERE tenant_id = $1`,
+      [TENANT_MISSING]
+    )
+    expect(dryRunActs.rows).toHaveLength(0)
+
     const exitCodeBeforeRepair = await runCliEntrypoint(handle)
     expect(exitCodeBeforeRepair).toBe(1)
 
-    // First --repair fixes all repairable issues while leaving the cross-tenant warehouse conflict open
+    // Snapshot TENANT_DISAGREE before repair — a branch mismatch is a conflict, so nothing in that tenant may change
+    const disStateBefore = await loadTenantState(handle, {
+      id: TENANT_DISAGREE,
+      name: 'Disagree Co',
+      business_type: 'supermarket',
+    })
+
+    // First --repair fixes only the two clean tenants and leaves both conflicting tenants untouched
     const firstRepair = await runVerification(handle, true)
-    expect(firstRepair.repairedTenants).toBe(3)
+    expect(firstRepair.repairedTenants).toBe(2)
     expect(firstRepair.repairedActivities).toBe(1)
     expect(firstRepair.repairedBranches).toBe(1)
     expect(firstRepair.repairedWarehouses).toBe(2)
-    expect(firstRepair.repairedProfiles).toBe(4)
+    expect(firstRepair.repairedProfiles).toBe(3)
     expect(firstRepair.findings.has('missing_default_activity')).toBe(false)
     expect(firstRepair.findings.has('missing_default_branch')).toBe(false)
     expect(firstRepair.findings.has('warehouse_null_branch')).toBe(false)
     expect(firstRepair.findings.has('profile_null_branch')).toBe(false)
-    expect(firstRepair.findings.has('profile_branch_mismatch')).toBe(false)
+    expect(firstRepair.findings.get('profile_branch_mismatch')).toHaveLength(1)
     expect(firstRepair.findings.get('profile_foreign_warehouse')).toHaveLength(1)
-    expect(firstRepair.conflicts).toHaveLength(1)
+    expect(firstRepair.conflicts).toHaveLength(2)
+    expect(firstRepair.conflicts.join('\n')).toContain(TENANT_DISAGREE)
+    expect(firstRepair.conflicts.join('\n')).toContain(TENANT_FOREIGN)
     expect(firstRepair.clean).toBe(false)
 
-    // Verify disagreeing profile was aligned to its warehouse's branch (brDisSecond)
-    const repairedDisProf = await pglite.query<{ branch_id: string | null }>(
-      `SELECT branch_id FROM pos_profiles WHERE id = $1`,
-      [profDis.rows[0].id]
+    // Verify TENANT_DISAGREE wrote nothing: profile kept brDisMain and no activity/branch/warehouse changed
+    const disStateAfter = await loadTenantState(handle, {
+      id: TENANT_DISAGREE,
+      name: 'Disagree Co',
+      business_type: 'supermarket',
+    })
+    expect(disStateAfter).toEqual(disStateBefore)
+    expect(disStateAfter.profiles.find((p) => p.id === profDis.rows[0].id)?.branch_id).toBe(
+      brDisMain.rows[0].id
     )
-    expect(repairedDisProf.rows[0].branch_id).toBe(brDisSecond.rows[0].id)
 
     // Second --repair makes 0 changes
     const secondRepair = await runVerification(handle, true)
@@ -278,12 +297,163 @@ describe('scripts/verify-branch-links exported helpers and CLI (PGlite)', () => 
     expect(secondRepair.repairedProfiles).toBe(0)
     expect(secondRepair.clean).toBe(false)
 
-    // Resolve the manual foreign-warehouse conflict -> verification is clean and exits 0
+    // Resolve both manual conflicts -> verification is clean and exits 0
+    await pglite.query(`UPDATE pos_profiles SET branch_id = $1 WHERE id = $2`, [
+      brDisSecond.rows[0].id,
+      profDis.rows[0].id,
+    ])
     await pglite.query(`UPDATE pos_profiles SET warehouse_id = NULL WHERE id = $1`, [profFor.rows[0].id])
     const finalCheck = await runVerification(handle, true)
     expect(finalCheck.clean).toBe(true)
     expect(finalCheck.repairedTenants).toBe(0)
     expect(await runCliEntrypoint(handle)).toBe(0)
+  })
+
+  it('rolls back with no activity created when a tenant missing both defaults has a non-default MAIN branch', async () => {
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, business_type)
+       VALUES ($1, 'Main Taken Co', 'main-taken', 'mt@example.com', 'retail')`,
+      [TENANT_MISSING]
+    )
+    const nonDefaultAct = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'Custom Retail', 'retail', false, true) RETURNING id`,
+      [TENANT_MISSING]
+    )
+    await pglite.query(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'Legacy Main', 'MAIN', false, true)`,
+      [TENANT_MISSING, nonDefaultAct.rows[0].id]
+    )
+    await pglite.query(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'Orphan WH', 'WHO', NULL)`,
+      [TENANT_MISSING]
+    )
+
+    const dryRun = await runVerification(handle, false)
+    expect(dryRun.clean).toBe(false)
+    expect(dryRun.findings.get('missing_default_activity')).toHaveLength(1)
+    expect(dryRun.findings.get('missing_default_branch')).toHaveLength(1)
+    expect(dryRun.findings.get('seed_branch_code_taken')).toHaveLength(1)
+
+    const repair = await runVerification(handle, true)
+    expect(repair.repairedTenants).toBe(0)
+    expect(repair.repairedActivities).toBe(0)
+    expect(repair.repairedBranches).toBe(0)
+    expect(repair.repairedWarehouses).toBe(0)
+    expect(repair.repairedProfiles).toBe(0)
+    expect(repair.conflicts).toHaveLength(1)
+    expect(repair.conflicts[0]).toContain('MAIN')
+    expect(repair.clean).toBe(false)
+
+    // No partial commit: default activity must not be inserted when MAIN is taken
+    const activitiesAfter = await pglite.query<{ id: string; is_default: boolean }>(
+      `SELECT id, is_default FROM activities WHERE tenant_id = $1`,
+      [TENANT_MISSING]
+    )
+    expect(activitiesAfter.rows).toEqual([{ id: nonDefaultAct.rows[0].id, is_default: false }])
+    const whAfter = await pglite.query<{ branch_id: string | null }>(
+      `SELECT branch_id FROM warehouses WHERE tenant_id = $1`,
+      [TENANT_MISSING]
+    )
+    expect(whAfter.rows[0].branch_id).toBeNull()
+  })
+
+  it('preserves existing defaults and non-null links during repair, writes nothing in verify mode, and changes zero rows on second pass', async () => {
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, business_type)
+       VALUES ($1, 'Preserve Co', 'preserve-co', 'p@example.com', 'retail')`,
+      [TENANT_CLEAN]
+    )
+    const customDefaultAct = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'Custom Default Act', 'retail', true, true) RETURNING id`,
+      [TENANT_CLEAN]
+    )
+    const hqDefaultBranch = await pglite.query<{ id: string }>(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'HQ Branch', 'HQ', true, true) RETURNING id`,
+      [TENANT_CLEAN, customDefaultAct.rows[0].id]
+    )
+    const secBranch = await pglite.query<{ id: string }>(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'Secondary', 'SEC', false, true) RETURNING id`,
+      [TENANT_CLEAN, customDefaultAct.rows[0].id]
+    )
+    const whLinked = await pglite.query<{ id: string }>(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'Linked WH', 'WHL', $2) RETURNING id`,
+      [TENANT_CLEAN, secBranch.rows[0].id]
+    )
+    const whNull = await pglite.query<{ id: string }>(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'Null WH', 'WHN', NULL) RETURNING id`,
+      [TENANT_CLEAN]
+    )
+    const profLinked = await pglite.query<{ id: string }>(
+      `INSERT INTO pos_profiles (tenant_id, name, code, warehouse_id, branch_id)
+       VALUES ($1, 'Linked POS', 'POSL', $2, $3) RETURNING id`,
+      [TENANT_CLEAN, whLinked.rows[0].id, secBranch.rows[0].id]
+    )
+    const profNull = await pglite.query<{ id: string }>(
+      `INSERT INTO pos_profiles (tenant_id, name, code, warehouse_id, branch_id)
+       VALUES ($1, 'Null POS', 'POSN', NULL, NULL) RETURNING id`,
+      [TENANT_CLEAN]
+    )
+
+    // Verify mode writes nothing
+    const verifyOnly = await runVerification(handle, false)
+    expect(verifyOnly.clean).toBe(false)
+    expect(verifyOnly.repairedTenants).toBe(0)
+    const whNullVerify = await pglite.query<{ branch_id: string | null }>(
+      `SELECT branch_id FROM warehouses WHERE id = $1`,
+      [whNull.rows[0].id]
+    )
+    expect(whNullVerify.rows[0].branch_id).toBeNull()
+
+    // First repair fills only NULL links and preserves existing defaults & non-null links
+    const firstRepair = await runVerification(handle, true)
+    expect(firstRepair.clean).toBe(true)
+    expect(firstRepair.repairedTenants).toBe(1)
+    expect(firstRepair.repairedActivities).toBe(0)
+    expect(firstRepair.repairedBranches).toBe(0)
+    expect(firstRepair.repairedWarehouses).toBe(1)
+    expect(firstRepair.repairedProfiles).toBe(1)
+
+    const stateAfter = await loadTenantState(handle, {
+      id: TENANT_CLEAN,
+      name: 'Preserve Co',
+      business_type: 'retail',
+    })
+    expect(stateAfter.activities).toHaveLength(1)
+    expect(stateAfter.activities[0]).toMatchObject({
+      id: customDefaultAct.rows[0].id,
+      name: 'Custom Default Act',
+      is_default: true,
+    })
+    expect(stateAfter.branches.find((b) => b.is_default)?.id).toBe(hqDefaultBranch.rows[0].id)
+    expect(stateAfter.warehouses.find((w) => w.id === whLinked.rows[0].id)?.branch_id).toBe(
+      secBranch.rows[0].id
+    )
+    expect(stateAfter.warehouses.find((w) => w.id === whNull.rows[0].id)?.branch_id).toBe(
+      hqDefaultBranch.rows[0].id
+    )
+    expect(stateAfter.profiles.find((p) => p.id === profLinked.rows[0].id)?.branch_id).toBe(
+      secBranch.rows[0].id
+    )
+    expect(stateAfter.profiles.find((p) => p.id === profNull.rows[0].id)?.branch_id).toBe(
+      hqDefaultBranch.rows[0].id
+    )
+
+    // Second repair pass changes zero rows
+    const secondRepair = await runVerification(handle, true)
+    expect(secondRepair.clean).toBe(true)
+    expect(secondRepair.repairedTenants).toBe(0)
+    expect(secondRepair.repairedActivities).toBe(0)
+    expect(secondRepair.repairedBranches).toBe(0)
+    expect(secondRepair.repairedWarehouses).toBe(0)
+    expect(secondRepair.repairedProfiles).toBe(0)
   })
 
   // BUG: repairTenant's `profilesWithoutWarehouse` UPDATE matches profiles whose

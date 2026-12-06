@@ -618,24 +618,28 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       expect(inactiveActRes.status).toBe(409)
       expect(await inactiveActRes.json()).toMatchObject({ reason: 'ACTIVITY_INACTIVE' })
 
-      const longCodeRes = await createBranch(
-        makeRequest('http://localhost/api/branches', 'POST', {
-          activityId: ACT_A_DEFAULT,
-          name: 'Too Long',
-          code: '123456789012345678901',
-        })
-      )
-      expect(longCodeRes.status).toBe(400)
+      for (const invalidCode of ['123456789012345678901', 'ß'.repeat(20)]) {
+        const longCodeRes = await createBranch(
+          makeRequest('http://localhost/api/branches', 'POST', {
+            activityId: ACT_A_DEFAULT,
+            name: 'Too Long',
+            code: invalidCode,
+          })
+        )
+        expect(longCodeRes.status).toBe(400)
+      }
 
-      const badTzRes = await createBranch(
-        makeRequest('http://localhost/api/branches', 'POST', {
-          activityId: ACT_A_DEFAULT,
-          name: 'Mars',
-          code: 'MARS',
-          timezone: 'Mars/Olympus',
-        })
-      )
-      expect(badTzRes.status).toBe(400)
+      for (const invalidTz of ['Mars/Olympus', '+03:00']) {
+        const badTzRes = await createBranch(
+          makeRequest('http://localhost/api/branches', 'POST', {
+            activityId: ACT_A_DEFAULT,
+            name: 'Bad TZ',
+            code: 'BADTZ',
+            timezone: invalidTz,
+          })
+        )
+        expect(badTzRes.status).toBe(400)
+      }
 
       const okRes = await createBranch(
         makeRequest('http://localhost/api/branches', 'POST', {
@@ -808,14 +812,31 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       expect(whRow.branchId).toBe(b2.id)
       expect(profRow.branchId).toBe(b2.id)
 
-      // Repeat is idempotent and emits nothing
+      // Repeat with uppercase UUIDs (even when resources have history) is a no-op, not 409
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.posOpeningEntries).values({
+          tenantId: TENANT_A,
+          entryNumber: 'OPEN-IDEMP-1',
+          posProfileId: profile.id,
+          userId: USER_A,
+          warehouseId: wh.id,
+          status: 'closed',
+        })
+        await tx.insert(schema.stockMovements).values({
+          tenantId: TENANT_A,
+          warehouseId: wh.id,
+          itemId: ITEM_A,
+          type: 'in',
+          quantity: '1.000',
+        })
+      })
       mockLogAndBroadcast.mockClear()
       const repeatRes = await patchBranchAssignments(
-        makeRequest(`http://localhost/api/branches/${b2.id}/assignments`, 'PATCH', {
-          warehouseIds: [wh.id],
-          posProfileIds: [profile.id],
+        makeRequest(`http://localhost/api/branches/${b2.id.toUpperCase()}/assignments`, 'PATCH', {
+          warehouseIds: [wh.id.toUpperCase()],
+          posProfileIds: [profile.id.toUpperCase()],
         }),
-        idParams(b2.id)
+        idParams(b2.id.toUpperCase())
       )
       expect(repeatRes.status).toBe(200)
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
@@ -912,6 +933,55 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       )
       expect(warehouseOnly.status).toBe(409)
       expect(await warehouseOnly.json()).toMatchObject({ reason: 'BRANCH_MISMATCH' })
+
+      const [whStillDefault] = await withoutTenant((tx) =>
+        tx.select().from(schema.warehouses).where(eq(schema.warehouses.id, wh.id))
+      )
+      expect(whStillDefault.branchId).toBe(BRANCH_A_DEFAULT)
+    })
+
+    it('rejects moving a warehouse referenced by pos_opening_entries even after its profile moves to another warehouse', async () => {
+      const b2 = await createExtraBranch(ACT_A_DEFAULT, 'Branch Two', 'BR2')
+      const whOld = await createWarehouseViaApi('WH Shift Hist', 'WHSH')
+      const whNew = await createWarehouseViaApi('WH Replacement', 'WHRP')
+      const profile = await createProfileViaApi('Reg Repointed', whOld.id)
+
+      await withoutTenant((tx) =>
+        tx.insert(schema.posOpeningEntries).values({
+          tenantId: TENANT_A,
+          entryNumber: 'OPEN-WH-HIST-1',
+          posProfileId: profile.id,
+          userId: USER_A,
+          warehouseId: whOld.id,
+          status: 'closed',
+        })
+      )
+
+      // Move profile to whNew on the same branch so whOld has no linked profiles anymore
+      const repointRes = await updatePosProfile(
+        makeRequest(`http://localhost/api/pos-profiles/${profile.id}`, 'PUT', {
+          warehouseId: whNew.id,
+        }),
+        idParams(profile.id)
+      )
+      expect(repointRes.status).toBe(200)
+
+      mockLogAndBroadcast.mockClear()
+      const moveWhOld = await patchBranchAssignments(
+        makeRequest(`http://localhost/api/branches/${b2.id}/assignments`, 'PATCH', {
+          warehouseIds: [whOld.id],
+          posProfileIds: [],
+        }),
+        idParams(b2.id)
+      )
+      expect(moveWhOld.status).toBe(409)
+      expect(await moveWhOld.json()).toMatchObject({ reason: 'RESOURCE_HAS_HISTORY' })
+      expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+
+      const [whOldRow] = await withoutTenant((tx) =>
+        tx.select().from(schema.warehouses).where(eq(schema.warehouses.id, whOld.id))
+      )
+      expect(whOldRow.branchId).toBe(BRANCH_A_DEFAULT)
     })
 
     it('rejects inactive destination branch (409) and foreign-tenant resource/branch IDs (404)', async () => {
@@ -938,8 +1008,18 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_B, 'owner'))
       const whB = await createWarehouseViaApi('WH B', 'WHB')
 
-      // Tenant A tries to move Tenant B's warehouse into Tenant A's branch -> 404
+      // Tenant A tries to move Tenant B's warehouse into Tenant A's INACTIVE branch -> 404 (ownership checked first)
       mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A, 'owner'))
+      const foreignToInactiveRes = await patchBranchAssignments(
+        makeRequest(`http://localhost/api/branches/${inactiveBranch.id}/assignments`, 'PATCH', {
+          warehouseIds: [whA.id, whB.id],
+          posProfileIds: [],
+        }),
+        idParams(inactiveBranch.id)
+      )
+      expect(foreignToInactiveRes.status).toBe(404)
+
+      // Tenant A tries to move Tenant B's warehouse into Tenant A's active branch -> 404
       const b2 = await createExtraBranch(ACT_A_DEFAULT, 'Active B2', 'ACTB2')
       const foreignWhRes = await patchBranchAssignments(
         makeRequest(`http://localhost/api/branches/${b2.id}/assignments`, 'PATCH', {
@@ -1058,6 +1138,92 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       expect(refusedRes.status).toBe(409)
       expect(await refusedRes.json()).toMatchObject({ reason: 'RESOURCE_HAS_HISTORY' })
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+
+      const [profStillOnB2] = await withoutTenant((tx) =>
+        tx.select().from(schema.posProfiles).where(eq(schema.posProfiles.id, profile.id))
+      )
+      expect(profStillOnB2.warehouseId).toBe(wh2.id)
+      expect(profStillOnB2.branchId).toBe(b2.id)
+    })
+
+    it.each([
+      {
+        label: 'missing default branch',
+        patchBranch: { isDefault: false, isActive: true },
+      },
+      {
+        label: 'inactive default branch',
+        patchBranch: { isDefault: true, isActive: false },
+      },
+    ])('refuses POST /api/warehouses with 409 HIERARCHY_NOT_READY when tenant has $label', async ({ patchBranch }) => {
+      await withoutTenant((tx) =>
+        tx
+          .update(schema.branches)
+          .set(patchBranch)
+          .where(eq(schema.branches.id, BRANCH_A_DEFAULT))
+      )
+
+      mockLogAndBroadcast.mockClear()
+      const res = await createWarehouse(
+        makeRequest('http://localhost/api/warehouses', 'POST', {
+          name: 'Blocked WH',
+          code: 'BLKWH',
+        })
+      )
+      expect(res.status).toBe(409)
+      expect(await res.json()).toMatchObject({ reason: 'HIERARCHY_NOT_READY' })
+      expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+
+      const rows = await withoutTenant((tx) =>
+        tx.select().from(schema.warehouses).where(eq(schema.warehouses.tenantId, TENANT_A))
+      )
+      expect(rows).toHaveLength(0)
+    })
+
+    it('refuses creating a POS profile on a warehouse whose branch is inactive (409 BRANCH_INACTIVE) and inserts nothing', async () => {
+      const b2 = await createExtraBranch(ACT_A_DEFAULT, 'Branch Two', 'BR2')
+      const wh = await createWarehouseViaApi('Branch2 WH', 'B2WH')
+      await patchBranchAssignments(
+        makeRequest(`http://localhost/api/branches/${b2.id}/assignments`, 'PATCH', {
+          warehouseIds: [wh.id],
+          posProfileIds: [],
+        }),
+        idParams(b2.id)
+      )
+      const deactRes = await updateBranch(
+        makeRequest(`http://localhost/api/branches/${b2.id}`, 'PATCH', { deactivate: true }),
+        idParams(b2.id)
+      )
+      expect(deactRes.status).toBe(200)
+
+      mockLogAndBroadcast.mockClear()
+      const res = await createPosProfile(
+        makeRequest('http://localhost/api/pos-profiles', 'POST', {
+          name: 'Blocked Reg',
+          warehouseId: wh.id,
+          costCenterId: COST_CENTER_A,
+          userIds: [USER_A],
+        })
+      )
+      expect(res.status).toBe(409)
+      expect(await res.json()).toMatchObject({ reason: 'BRANCH_INACTIVE' })
+      expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+
+      const profiles = await withoutTenant((tx) =>
+        tx.select().from(schema.posProfiles).where(eq(schema.posProfiles.tenantId, TENANT_A))
+      )
+      expect(profiles).toHaveLength(0)
+    })
+
+    it('returns 404 POS profile not found when opening a shift for an unknown profile', async () => {
+      const res = await openPosShift(
+        makeRequest('http://localhost/api/pos-opening-entries', 'POST', {
+          posProfileId: '99999999-9999-4999-8999-999999999999',
+          openingBalances: [{ paymentMethod: 'cash', amount: 0 }],
+        })
+      )
+      expect(res.status).toBe(404)
+      expect(await res.json()).toMatchObject({ error: 'POS profile not found' })
     })
 
     it('refuses opening a shift when profile & warehouse disagree or branch is inactive (409)', async () => {
@@ -1165,6 +1331,69 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
 
       // Closing entry, opening entry, and reconciliation rows are untouched
+      const [closingRow] = await withoutTenant((tx) =>
+        tx.select().from(schema.posClosingEntries).where(eq(schema.posClosingEntries.id, closingId))
+      )
+      const [openingRow] = await withoutTenant((tx) =>
+        tx.select().from(schema.posOpeningEntries).where(eq(schema.posOpeningEntries.id, opening.id))
+      )
+      const reconRows = await withoutTenant((tx) =>
+        tx
+          .select()
+          .from(schema.posClosingReconciliation)
+          .where(eq(schema.posClosingReconciliation.closingEntryId, closingId))
+      )
+      expect(closingRow.status).toBe('submitted')
+      expect(closingRow.cancellationReason).toBeNull()
+      expect(openingRow.status).toBe('closed')
+      expect(reconRows).toHaveLength(1)
+    })
+
+    it('refuses reopening a closed shift when the closing entry profile differs from the opening entry profile (409, nothing written)', async () => {
+      const wh = await createWarehouseViaApi('Shared WH', 'SHRD')
+      const profile1 = await createProfileViaApi('Reg One', wh.id)
+      const profile2 = await createProfileViaApi('Reg Two', wh.id)
+
+      const openRes = await openPosShift(
+        makeRequest('http://localhost/api/pos-opening-entries', 'POST', {
+          posProfileId: profile1.id,
+          openingBalances: [{ paymentMethod: 'cash', amount: 15 }],
+        })
+      )
+      expect(openRes.status).toBe(200)
+      const opening = (await openRes.json()) as { id: string }
+
+      const closeRes = await closePosShift(
+        makeRequest(`http://localhost/api/pos-opening-entries/${opening.id}/close`, 'POST', {
+          actualAmounts: [{ paymentMethod: 'cash', amount: 15 }],
+        }),
+        idParams(opening.id)
+      )
+      expect(closeRes.status).toBe(200)
+      const closeBody = (await closeRes.json()) as { closingEntry: { id: string } }
+      const closingId = closeBody.closingEntry.id
+
+      // Simulate corrupted closing entry pointing to another register
+      await withoutTenant((tx) =>
+        tx
+          .update(schema.posClosingEntries)
+          .set({ posProfileId: profile2.id })
+          .where(eq(schema.posClosingEntries.id, closingId))
+      )
+
+      mockLogAndBroadcast.mockClear()
+      const reopenRes = await updatePosClosingEntry(
+        makeRequest(`http://localhost/api/pos-closing-entries/${closingId}`, 'PUT', {
+          status: 'cancelled',
+          cancellationReason: 'Wrong count',
+        }),
+        idParams(closingId)
+      )
+      if (!reopenRes) throw new Error('Expected reopen response')
+      expect(reopenRes.status).toBe(409)
+      expect(await reopenRes.json()).toMatchObject({ reason: 'PROFILE_MISMATCH' })
+      expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+
       const [closingRow] = await withoutTenant((tx) =>
         tx.select().from(schema.posClosingEntries).where(eq(schema.posClosingEntries.id, closingId))
       )
