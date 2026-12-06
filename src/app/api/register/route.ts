@@ -4,7 +4,7 @@ import { jwtVerify } from 'jose'
 import { db } from '@/lib/db'
 import { accounts } from '@/lib/db/schema'
 import { eq, or } from 'drizzle-orm'
-import { getCurrencyByCountry, getCountryByCode } from '@/lib/utils/countries'
+import { getCurrencyByCountry, isGccCountry } from '@/lib/utils/countries'
 import { logError } from '@/lib/ai/error-logger'
 import { checkRateLimit, recordRateLimitAttempt, REGISTER_RATE_LIMIT } from '@/lib/auth/rate-limit'
 import { getClientIp } from '@/lib/http/client-ip'
@@ -30,11 +30,10 @@ export async function POST(request: NextRequest) {
 
     const { fullName, email, password, country, phone, verificationToken, tosAcceptedAt } = parsed.data
 
-    // Validate country exists in lookup
-    const countryData = getCountryByCode(country)
-    if (!countryData) {
+    // Only the six GCC countries are accepted
+    if (!isGccCountry(country)) {
       return NextResponse.json(
-        { error: 'Invalid country selected' },
+        { error: 'This country is not supported', code: 'COUNTRY_NOT_SUPPORTED' },
         { status: 400 }
       )
     }

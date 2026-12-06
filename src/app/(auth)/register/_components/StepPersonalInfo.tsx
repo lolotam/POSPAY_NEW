@@ -106,7 +106,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
               type="tel"
               value={phone}
               onChange={(e) => onChange('phone', e.target.value)}
-              placeholder="+94 77 123 4567"
+              placeholder="+965 5000 0000"
               required
               className={inputClass}
             />

@@ -88,7 +88,7 @@ const DEFAULT_CONTACT_INFO: ContactInfo = {
   whatsapp: '',
   address: '',
   companyName: 'PosPay System',
-  businessHours: 'Mon-Fri 9:00 AM - 6:00 PM (IST)',
+  businessHours: 'Sun-Thu 9:00 AM - 6:00 PM (AST)',
 }
 
 export async function getContactInfo(): Promise<ContactInfo> {

@@ -10,7 +10,7 @@ import {
 import { Logo } from '@/components/ui/logo'
 import { MockDashboard } from '@/components/landing/mockups/MockDashboard'
 import { MockBrowserFrame } from '@/components/landing/mockups/MockBrowserFrame'
-import { detectCountryFromTimezone } from '@/lib/utils/countries'
+import { DEFAULT_GCC_COUNTRY, detectCountryFromTimezone, resolveGccCountry } from '@/lib/utils/countries'
 import { ProgressSteps } from './_components/ProgressSteps'
 import { StepCountry } from './_components/StepCountry'
 import { StepPersonalInfo } from './_components/StepPersonalInfo'
@@ -31,7 +31,7 @@ export default function RegisterClient() {
     fullName: '',
     email: '',
     phone: '',
-    country: '',
+    country: DEFAULT_GCC_COUNTRY,
     tosAccepted: false,
     verificationToken: '',
   })
@@ -42,10 +42,9 @@ export default function RegisterClient() {
       .then(data => { if (data?.user) setLoggedInUser(data.user) })
       .catch(() => {})
 
-    const detected = detectCountryFromTimezone()
-    if (detected) {
-      setFormData(prev => ({ ...prev, country: prev.country || detected }))
-    }
+    // Only the six GCC countries are offered; a detection outside them falls back to Kuwait.
+    const detected = resolveGccCountry(detectCountryFromTimezone())
+    setFormData(prev => ({ ...prev, country: detected }))
   }, [])
 
   const handleFieldChange = (field: string, value: string) => {

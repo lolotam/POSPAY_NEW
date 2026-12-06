@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, Suspense } from 'react'
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { AIConsentModal } from '@/components/modals'
 import { PLATFORM_BILLING_CURRENCY, DEFAULT_CURRENCY_CODE, currencyDecimals } from '@/lib/money/currencies'
-import { countries, dateFormats, timeFormats, getCountryDefaults } from '@/lib/utils/countries'
+import { gccCountries, dateFormats, timeFormats, getCountryDefaults, resolveGccCountry, DEFAULT_GCC_COUNTRY } from '@/lib/utils/countries'
 import { formatCurrencyWithSymbol, getExchangeRate } from '@/lib/utils/currency'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
@@ -177,9 +177,9 @@ function NewCompanyForm() {
     email: '',
     phone: '',
     address: '',
-    country: '',
-    dateFormat: '',
-    timeFormat: '',
+    country: DEFAULT_GCC_COUNTRY as string,
+    dateFormat: getCountryDefaults(DEFAULT_GCC_COUNTRY).dateFormat,
+    timeFormat: getCountryDefaults(DEFAULT_GCC_COUNTRY).timeFormat,
   })
   const [aiEnabled, setAiEnabled] = useState(false)
   const [showAIConsent, setShowAIConsent] = useState(false)
@@ -187,6 +187,7 @@ function NewCompanyForm() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [slugTouched, setSlugTouched] = useState(false)
+  const countryTouched = useRef(false)
   const [slugStatus, setSlugStatus] = useState<{ available?: boolean; reason?: string; checking?: boolean } | null>(null)
 
   useEffect(() => {
@@ -276,6 +277,23 @@ function NewCompanyForm() {
     }
   }, [typeFromUrl, hasExistingCompanies, checkingCompanies])
 
+  // Preselect the country from the visitor's location. Only the six GCC countries are
+  // offered, so a location outside them keeps the Kuwait default.
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/geoip')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (cancelled || !data?.country || countryTouched.current) return
+        const country = resolveGccCountry(data.country)
+        const defaults = getCountryDefaults(country)
+        setFormData(prev => ({ ...prev, country, dateFormat: defaults.dateFormat, timeFormat: defaults.timeFormat }))
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+
   const generateSlug = (name: string) => {
     return name
       .toLowerCase()
@@ -303,6 +321,7 @@ function NewCompanyForm() {
   }
 
   const handleCountryChange = (countryCode: string) => {
+    countryTouched.current = true
     const defaults = getCountryDefaults(countryCode)
     setFormData((prev) => ({
       ...prev,
@@ -677,7 +696,7 @@ function NewCompanyForm() {
                       <ChevronDown className="w-4 h-4" aria-hidden="true" />
                     </SelectTrigger>
                     <SelectContent>
-                      {countries.map((country) => (
+                      {gccCountries.map((country) => (
                         <SelectItem key={country.code} value={country.code} label={country.name}>
                           {country.name} ({country.currency})
                           <SelectItemIndicator><Check className="w-4 h-4" aria-hidden="true" /></SelectItemIndicator>

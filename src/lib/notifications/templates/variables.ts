@@ -26,9 +26,9 @@ export const businessVariables: TemplateVariableGroup = {
   description: 'Your business information',
   variables: [
     { key: 'business_name', label: 'Business Name', description: 'Your company name', example: 'Auto Care Center' },
-    { key: 'business_phone', label: 'Business Phone', description: 'Your contact number', example: '0112345678' },
-    { key: 'business_email', label: 'Business Email', description: 'Your email address', example: 'info@autocare.lk' },
-    { key: 'business_address', label: 'Business Address', description: 'Your business address', example: '123 Main St, Colombo' },
+    { key: 'business_phone', label: 'Business Phone', description: 'Your contact number', example: '+965 2222 3333' },
+    { key: 'business_email', label: 'Business Email', description: 'Your email address', example: 'info@autocare.com.kw' },
+    { key: 'business_address', label: 'Business Address', description: 'Your business address', example: '123 Main St, Kuwait City' },
   ],
 }
 
@@ -112,7 +112,7 @@ export const estimateVariables: TemplateVariableGroup = {
     { key: 'estimate_status', label: 'Status', description: 'Current status', example: 'Approved' },
     { key: 'estimate_total', label: 'Total', description: 'Estimate total', example: `${DEFAULT_CURRENCY_CODE} 150,000.00` },
     { key: 'estimate_approved_amount', label: 'Approved Amount', description: 'Insurance approved', example: `${DEFAULT_CURRENCY_CODE} 140,000.00` },
-    { key: 'insurance_company', label: 'Insurance Co.', description: 'Insurance company name', example: 'Sri Lanka Insurance' },
+    { key: 'insurance_company', label: 'Insurance Co.', description: 'Insurance company name', example: 'Gulf Insurance Company' },
     { key: 'claim_no', label: 'Claim #', description: 'Insurance claim number', example: 'CLM-2024-1234' },
   ],
 }

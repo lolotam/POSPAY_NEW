@@ -23,7 +23,6 @@ const TIMEZONES = [
   { value: 'Asia/Bahrain', label: 'Manama (Bahrain)' },
   { value: 'Asia/Muscat', label: 'Muscat (Oman)' },
   { value: 'Asia/Dubai', label: 'Dubai (UAE)' },
-  { value: 'Asia/Colombo', label: 'Sri Lanka' },
   { value: 'Asia/Kolkata', label: 'India' },
   { value: 'Asia/Singapore', label: 'Singapore' },
   { value: 'Asia/Tokyo', label: 'Tokyo (Japan)' },

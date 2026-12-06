@@ -216,7 +216,7 @@ function TermsContent() {
 
       <section>
         <h3 className="text-base font-semibold text-white mt-6 mb-2">17. Governing Law</h3>
-        <p>These terms are governed by the laws of Sri Lanka. Any disputes shall be subject to the exclusive jurisdiction of the courts of Sri Lanka.</p>
+        <p>These terms are governed by the laws of Kuwait. Any disputes shall be subject to the exclusive jurisdiction of the courts of Kuwait.</p>
       </section>
 
       <section>

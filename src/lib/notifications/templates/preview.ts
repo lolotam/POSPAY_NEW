@@ -15,7 +15,7 @@ export function previewTemplate(template: string, currencyCode: string = DEFAULT
     business_name: 'Auto Care Center',
     business_phone: '0112345678',
     business_email: 'info@autocare.lk',
-    business_address: '123 Main St, Colombo',
+    business_address: '123 Main St, Kuwait City',
     customer_name: 'John Doe',
     customer_first_name: 'John',
     customer_phone: '0771234567',

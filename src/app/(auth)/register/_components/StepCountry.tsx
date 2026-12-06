@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { Globe } from 'lucide-react'
-import { countries } from '@/lib/utils/countries'
+import { gccCountries } from '@/lib/utils/countries'
 import { LegalModal } from './LegalModal'
 
 interface StepCountryProps {
@@ -37,8 +37,7 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
               onChange={(e) => onCountryChange(e.target.value)}
               className="w-full pl-10 pr-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all appearance-none"
             >
-              <option value="">Select your country</option>
-              {countries.map((c) => (
+              {gccCountries.map((c) => (
                 <option key={c.code} value={c.code}>
                   {c.name}
                 </option>

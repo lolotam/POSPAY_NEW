@@ -325,7 +325,7 @@ export default function InviteAcceptPage({
                     type="tel"
                     value={formData.phone}
                     onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
-                    placeholder="+94 77 123 4567"
+                    placeholder="+965 5000 0000"
                     className="pl-11"
                     required
                   />
