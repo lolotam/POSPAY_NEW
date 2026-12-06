@@ -50,12 +50,15 @@ function pgliteAsDrizzle(pglite: PGliteType): DbHandle {
   return drizzle(poolWithQuery as unknown as Pool, { schema })
 }
 
-async function runCliEntrypoint(
+async function runCliEntrypointWithOutput(
   handle: DbHandle,
   args: string[] = []
-): Promise<number> {
+): Promise<{ exitCode: number; output: string }> {
   const prevArgv = process.argv
-  const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {})
+  const lines: string[] = []
+  const logSpy = jest.spyOn(console, 'log').mockImplementation((...parts: unknown[]) => {
+    lines.push(parts.map(String).join(' '))
+  })
   const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
 
   let exitResolve!: (code: number) => void
@@ -76,7 +79,8 @@ async function runCliEntrypoint(
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       require('../verify-branch-links')
     })
-    return await exitPromise
+    const exitCode = await exitPromise
+    return { exitCode, output: lines.join('\n') }
   } finally {
     cliHandle = undefined
     process.argv = prevArgv
@@ -84,6 +88,14 @@ async function runCliEntrypoint(
     logSpy.mockRestore()
     errSpy.mockRestore()
   }
+}
+
+async function runCliEntrypoint(
+  handle: DbHandle,
+  args: string[] = []
+): Promise<number> {
+  const { exitCode } = await runCliEntrypointWithOutput(handle, args)
+  return exitCode
 }
 
 const TENANT_CLEAN = '11111111-1111-4111-8111-111111111111'
@@ -566,5 +578,184 @@ describe('scripts/verify-branch-links exported helpers and CLI (PGlite)', () => 
     )
     expect(branchAfter.rows[0].activity_id).toBe(act2.rows[0].id)
     expect(act1.rows[0].id).not.toBe(act2.rows[0].id)
+  })
+
+  it('reports per-tenant NULL operational stamp counts across all 17 columns without failing clean status or exit code', async () => {
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, business_type)
+       VALUES ($1, 'Ops Nulls Co', 'ops-nulls', 'ops@example.com', 'retail'),
+              ($2, 'Ops Clean Co', 'ops-clean', 'clean-ops@example.com', 'retail')`,
+      [TENANT_CLEAN, TENANT_NULLS]
+    )
+
+    const act1 = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'retail', 'retail', true, true) RETURNING id`,
+      [TENANT_CLEAN]
+    )
+    const br1 = await pglite.query<{ id: string }>(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'Ops Nulls Main', 'MAIN', true, true) RETURNING id`,
+      [TENANT_CLEAN, act1.rows[0].id]
+    )
+    const wh1 = await pglite.query<{ id: string }>(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'WH1', 'WH1', $2) RETURNING id`,
+      [TENANT_CLEAN, br1.rows[0].id]
+    )
+    const wh2 = await pglite.query<{ id: string }>(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'WH2', 'WH2', $2) RETURNING id`,
+      [TENANT_CLEAN, br1.rows[0].id]
+    )
+    const prof1 = await pglite.query<{ id: string }>(
+      `INSERT INTO pos_profiles (tenant_id, name, code, warehouse_id, branch_id)
+       VALUES ($1, 'POS1', 'POS1', $2, $3) RETURNING id`,
+      [TENANT_CLEAN, wh1.rows[0].id, br1.rows[0].id]
+    )
+    const user1 = await pglite.query<{ id: string }>(
+      `INSERT INTO users (tenant_id, email, password_hash, full_name)
+       VALUES ($1, 'u@example.com', 'h', 'User 1') RETURNING id`,
+      [TENANT_CLEAN]
+    )
+    const item1 = await pglite.query<{ id: string }>(
+      `INSERT INTO items (tenant_id, name) VALUES ($1, 'Item 1') RETURNING id`,
+      [TENANT_CLEAN]
+    )
+    const sup1 = await pglite.query<{ id: string }>(
+      `INSERT INTO suppliers (tenant_id, name) VALUES ($1, 'Sup 1') RETURNING id`,
+      [TENANT_CLEAN]
+    )
+
+    // Second tenant with clean hierarchy and zero operational rows (must not absorb TENANT_CLEAN's counts).
+    const act2 = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'retail', 'retail', true, true) RETURNING id`,
+      [TENANT_NULLS]
+    )
+    const br2 = await pglite.query<{ id: string }>(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'Ops Clean Main', 'MAIN', true, true) RETURNING id`,
+      [TENANT_NULLS, act2.rows[0].id]
+    )
+    await pglite.query(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'WH B', 'WHB', $2)`,
+      [TENANT_NULLS, br2.rows[0].id]
+    )
+
+    // Seed operational rows in TENANT_CLEAN: 2 sales (1 stamped, 1 NULL branch_id; both NULL original_branch_id),
+    // 1 held_sales (NULL branch_id & pos_opening_entry_id), 1 stock_transfers (from stamped, to NULL),
+    // and 1 NULL-stamped row in each remaining operational table.
+    const open1 = await pglite.query<{ id: string }>(
+      `INSERT INTO pos_opening_entries (tenant_id, entry_number, pos_profile_id, user_id, warehouse_id, branch_id)
+       VALUES ($1, 'OP-1', $2, $3, $4, NULL) RETURNING id`,
+      [TENANT_CLEAN, prof1.rows[0].id, user1.rows[0].id, wh1.rows[0].id]
+    )
+    await pglite.query(
+      `INSERT INTO pos_closing_entries (tenant_id, entry_number, opening_entry_id, pos_profile_id, user_id, opening_time, branch_id)
+       VALUES ($1, 'CL-1', $2, $3, $4, now(), NULL)`,
+      [TENANT_CLEAN, open1.rows[0].id, prof1.rows[0].id, user1.rows[0].id]
+    )
+    const saleStamped = await pglite.query<{ id: string }>(
+      `INSERT INTO sales (tenant_id, invoice_no, branch_id, original_branch_id)
+       VALUES ($1, 'INV-STAMPED', $2, NULL) RETURNING id`,
+      [TENANT_CLEAN, br1.rows[0].id]
+    )
+    const saleNull = await pglite.query<{ id: string }>(
+      `INSERT INTO sales (tenant_id, invoice_no, branch_id, original_branch_id)
+       VALUES ($1, 'INV-NULL', NULL, NULL) RETURNING id`,
+      [TENANT_CLEAN]
+    )
+    await pglite.query(
+      `INSERT INTO held_sales (tenant_id, hold_number, cart_items, branch_id, pos_opening_entry_id)
+       VALUES ($1, 'HOLD-1', '[]'::jsonb, NULL, NULL)`,
+      [TENANT_CLEAN]
+    )
+    await pglite.query(
+      `INSERT INTO payments (tenant_id, sale_id, amount, method, branch_id)
+       VALUES ($1, $2, '10.000', 'cash', NULL)`,
+      [TENANT_CLEAN, saleStamped.rows[0].id]
+    )
+    await pglite.query(
+      `INSERT INTO refunds (tenant_id, sale_id, original_sale_id, amount, method, branch_id)
+       VALUES ($1, $2, $3, '5.000', 'cash', NULL)`,
+      [TENANT_CLEAN, saleNull.rows[0].id, saleStamped.rows[0].id]
+    )
+    await pglite.query(
+      `INSERT INTO stock_movements (tenant_id, warehouse_id, item_id, type, quantity, branch_id)
+       VALUES ($1, $2, $3, 'in', '2.000', NULL)`,
+      [TENANT_CLEAN, wh1.rows[0].id, item1.rows[0].id]
+    )
+    await pglite.query(
+      `INSERT INTO purchase_orders (tenant_id, order_no, supplier_id, warehouse_id, branch_id)
+       VALUES ($1, 'PO-1', $2, $3, NULL)`,
+      [TENANT_CLEAN, sup1.rows[0].id, wh1.rows[0].id]
+    )
+    await pglite.query(
+      `INSERT INTO purchases (tenant_id, purchase_no, branch_id)
+       VALUES ($1, 'PUR-1', NULL)`,
+      [TENANT_CLEAN]
+    )
+    await pglite.query(
+      `INSERT INTO work_orders (tenant_id, order_no, branch_id)
+       VALUES ($1, 'WO-1', NULL)`,
+      [TENANT_CLEAN]
+    )
+    await pglite.query(
+      `INSERT INTO restaurant_orders (tenant_id, order_no, branch_id)
+       VALUES ($1, 'RO-1', NULL)`,
+      [TENANT_CLEAN]
+    )
+    await pglite.query(
+      `INSERT INTO appointments (tenant_id, scheduled_date, scheduled_time, branch_id)
+       VALUES ($1, '2026-12-06', '12:00:00', NULL)`,
+      [TENANT_CLEAN]
+    )
+    await pglite.query(
+      `INSERT INTO day_end_sessions (tenant_id, session_date, branch_id)
+       VALUES ($1, '2026-12-06', NULL)`,
+      [TENANT_CLEAN]
+    )
+    await pglite.query(
+      `INSERT INTO stock_transfers (tenant_id, transfer_no, from_warehouse_id, to_warehouse_id, from_branch_id, to_branch_id)
+       VALUES ($1, 'XF-1', $2, $3, $4, NULL)`,
+      [TENANT_CLEAN, wh1.rows[0].id, wh2.rows[0].id, br1.rows[0].id]
+    )
+
+    const result = await runVerification(handle, false)
+    expect(result.clean).toBe(true)
+    expect(result.findings.size).toBe(0)
+
+    const cleanTenantStamps = result.operationStamps.filter((s) => s.tenantId === TENANT_CLEAN)
+    const emptyTenantStamps = result.operationStamps.filter((s) => s.tenantId === TENANT_NULLS)
+    expect(cleanTenantStamps).toHaveLength(17)
+    expect(emptyTenantStamps).toHaveLength(17)
+    expect(emptyTenantStamps.every((s) => !s.missing && s.nullCount === 0 && s.totalCount === 0)).toBe(true)
+
+    const byKey = new Map(cleanTenantStamps.map((s) => [`${s.table}.${s.column}`, s]))
+    expect(byKey.get('sales.branch_id')).toMatchObject({ nullCount: 1, totalCount: 2, missing: false })
+    expect(byKey.get('sales.original_branch_id')).toMatchObject({ nullCount: 2, totalCount: 2, missing: false })
+    expect(byKey.get('stock_transfers.from_branch_id')).toMatchObject({
+      nullCount: 0,
+      totalCount: 1,
+      missing: false,
+    })
+    expect(byKey.get('stock_transfers.to_branch_id')).toMatchObject({
+      nullCount: 1,
+      totalCount: 1,
+      missing: false,
+    })
+    expect(byKey.get('held_sales.pos_opening_entry_id')).toMatchObject({
+      nullCount: 1,
+      totalCount: 1,
+      missing: false,
+    })
+
+    const { exitCode, output } = await runCliEntrypointWithOutput(handle)
+    expect(exitCode).toBe(0)
+    expect(output).toContain('sales.branch_id: 1 of 2')
+    expect(output).toContain('stock_transfers.to_branch_id: 1 of 1')
+    expect(output).toContain('17 row(s) without a stamp')
   })
 })
