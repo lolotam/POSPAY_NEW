@@ -105,3 +105,62 @@ Station 1.8 owns branch IDs on operational tables, stored operation history, bra
 - **Empty branch provisioning.** Prefer permitting an active branch with zero warehouses during setup, including the seeded main branch. The owner assigns or creates stock locations when needed. An alternative is requiring a first warehouse when enabling stock operations in 1.8. Neither choice calls for synthesizing stock data during upgrade.
 - **Branch allowance.** Prefer an uncapped hook in 1.7. An alternative is an explicit per-plan limit once module control supplies the policy and values.
 - **Verification status.** This specification is based on source inspection. Migration execution, role behavior, concurrency tests and viewport checks are pending implementation.
+
+## 10. Plan-critique revisions (Codex gpt-6.2-astra, 2026-12-06)
+
+Binding; they override §§1–9 where they differ.
+
+- **K1 Migration boundary (§2, §7).** `drizzle-kit migrate` runs the whole file in one transaction, so batch
+  commits inside the migration are impossible. The migration does the DDL **and one atomic backfill** (production
+  is small; no batching). Any conflict (occupied seed name/code, invalid existing default, foreign or unresolved
+  warehouse link) aborts the migration with a `RAISE EXCEPTION` that names the tenant and rows, so nothing is half
+  applied. A separate rerunnable script `scripts/verify-branch-links.ts` (privileged login, read-only by default,
+  `--repair` to apply the same rules per tenant in its own transaction) is the R14 check run after all writers ship;
+  a clean run (zero changes, zero conflicts) is required before 1.8.
+- **K2 No moves of used resources before 1.8 (§§2, 5).** 1.7 has no history column, so moving a register or
+  warehouse that already has operations would rewrite its apparent past. Assignment may move a POS profile only if
+  it has no `pos_opening_entries` row, and a warehouse only if it has no `stock_movements` row and no linked profile
+  that has an opening entry (all tenant-filtered). Otherwise 409 `RESOURCE_HAS_HISTORY` ("can be moved after branch
+  history is recorded"). New branches therefore get new or unused warehouses/registers. 1.8 lifts this after it
+  stamps history. Test: closed-shift fixture cannot be moved.
+- **K3 Lock protocol (§5.3–5.4).** One tenant hierarchy lock: `pg_advisory_xact_lock(hashtext('branch_hierarchy_' ||
+  tenant_id))`, taken first, before reading any mutable eligibility, by: activity/branch writes and assignments, shift
+  open (`src/app/api/pos-opening-entries/route.ts` POST, before its numbering lock), closing-entry cancel/reopen
+  (`src/app/api/pos-closing-entries/[id]/route.ts`), POS profile edit (`src/app/api/pos-profiles/[id]/route.ts`,
+  warehouse change), warehouse create/edit, and setup completion (after its existing tenant-row lock: tenant row →
+  hierarchy lock → anything else). Under the lock re-read the profile, its warehouse, both tenant ids and their
+  branches; a shift may open/reopen only if the profile's branch and its warehouse's branch are the same active
+  branch, and a reopen also requires the stored warehouse of the opening entry to equal the profile's current
+  warehouse — refused before any cancellation, GL or reconciliation write. A warehouse move checks every linked
+  profile (including ones not in the request).
+- **K4 Backfill order (§2).** Resolve warehouses first (null → tenant default branch). Then a null profile branch =
+  its tenant-matched warehouse's branch, or the tenant default if it has no warehouse. A profile whose warehouse
+  belongs to another tenant, or whose non-null branch disagrees with its warehouse's branch, is a conflict (K1
+  abort). Second pass changes zero rows.
+- **K5 Company creation order (§3).** On the same transaction handle: insert tenant → `set_config('app.tenant_id',
+  <new id>, true)` (as each path already does) → create the default activity and branch → the remaining
+  membership/billing writes → commit. Applies to `src/app/api/account/companies/route.ts` POST,
+  `src/lib/billing/activate-company.ts`, and `scripts/test-setup-wizard.ts` (moved into one transaction, or the
+  direct tenant insert replaced by the shared helper). Tests inject a branch-insert failure in both application paths
+  and assert the tenant, hierarchy and membership roll back.
+- **K6 WSR-012 (§3).** Every new hierarchy query, including in setup, activation and the verify script, filters by
+  an explicit tenant id; joins compare tenant on both sides; the compatibility update uses `tenants.id = tenantId`.
+  Add the two tables to `src/__tests__/rls-coverage.test.ts`, plus catalog assertions (FORCE, policy role,
+  USING/WITH CHECK).
+- **K7 `tenants.business_type` writer (§5.1).** The default activity is authoritative. `PUT /api/tenant` stops
+  accepting `businessType` (400 "Change the business type from Settings → Activities"); its Settings caller stops
+  sending it; other tenant settings edits keep working. Test through the existing PUT.
+- **K8 Concurrency tests (§6).** PGlite (single backend) covers migration, roles, rollback and sequential rules only.
+  Two-connection lock tests (open vs deactivate, open vs move, reopen vs move, competing default changes) need a real
+  Postgres; they are recorded as **not verified** until Docker is back.
+- **K9 No shared form conversion (§4).** The new pages use ui-sdk components directly (`Field`, `Input`,
+  `Checkbox`, `Select`, `Dialog`, `Button`) and do not import `src/components/ui/form-elements.tsx`, so no shared
+  hand-written component is touched or converted in 1.7 (its callers — print settings, `InlineEditInput`, POS cart —
+  keep their contract).
+- **K10 1.8 handoff (§§7–9).** The 1.7 PR adds `docs/pospay/specs/branch-writer-map.md`: every 1.8 target-table
+  writer (file, function) and the branch source it will use (profile, warehouse, held sale, restaurant table, work
+  order…). Implementation stays in 1.8; scopes, grant filtering and restrictive policies stay in 1.9.
+- **K11 i18n (§4).** Add `messages/en/settings.json` and `messages/ar/settings.json` (namespace-relative keys,
+  identical key sets), add `settings` to `NAMESPACES` and `AppMessages` in `src/i18n/messages.ts` (type from the
+  English JSON import), and add `activities` / `branches` inside the existing `labels` object of both `nav.json`.
+  Test Arabic key parity and the rendered Arabic nav labels.
