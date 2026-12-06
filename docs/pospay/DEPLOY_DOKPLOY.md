@@ -194,10 +194,17 @@ ALTER ROLE pospay_tenant PASSWORD '<كلمة سرية>';
 
 ## ٩. المهام المجدولة (cron)
 
-مسارات `/api/cron/*` (`cleanup-held-sales` و`enforce-subscriptions` و`calculate-storage` و`refresh-exchange-rates`) تحتاج من يستدعيها بترويسة `Authorization: Bearer $CRON_SECRET`. تُنشأ كـ Schedules في Dokploy داخل حاوية التطبيق، فيُقرأ السر من البيئة ولا يُكتب في الأمر:
+مسارات `/api/cron/*` (`cleanup-held-sales` و`cleanup-idempotency-keys` و`enforce-subscriptions` و`calculate-storage` و`refresh-exchange-rates`) تحتاج من يستدعيها بترويسة `Authorization: Bearer $CRON_SECRET`. تُنشأ كـ Schedules في Dokploy داخل حاوية التطبيق، فيُقرأ السر من البيئة ولا يُكتب في الأمر:
 
 ```sh
 curl -fsS -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/<name>
+```
+
+`cleanup-idempotency-keys` (محطة 1.10) يحذف مفاتيح منع التكرار الأقدم من 7 أيام. يكفي تشغيله مرة يومياً،
+مثلاً `30 3 * * *`، بطلب `POST`:
+
+```sh
+curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/cleanup-idempotency-keys
 ```
 
 ## ١٠. فحص ما بعد النشر
@@ -213,3 +220,29 @@ curl -fsS -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron
 
 - من Dokploy ← Deployments ← نشر سابق ← Rollback.
 - الـ migrations لا ترجع تلقائياً. قبل أي نشر فيه migration خطِر خذ نسخة يدوية من القسم ٨.
+
+### عدّادات الفواتير بعد الرجوع لنسخة أقدم من 1.10
+
+من migration `0140` تأخذ الفواتير أرقام `INV` و`RTN` و`VS` من جدول `document_counters`. النسخة الأقدم من
+1.10 تحسب الرقم من أكبر رقم في `sales` ولا تحدّث العدّاد. لذلك:
+
+- لا تشغّل نسختين من التطبيق (قديمة وجديدة) في نفس الوقت أثناء نشر 1.10.
+- قبل نشر 1.10 تأكّد أن هذا الاستعلام يرجع صفر صفوف، وإلا يتوقّف الـ migration:
+
+  ```sql
+  SELECT tenant_id, invoice_no, count(*) FROM sales GROUP BY 1, 2 HAVING count(*) > 1;
+  ```
+
+- إذا رجعت لنسخة أقدم ثم عدت إلى 1.10، أوقف التطبيق أولاً ثم شغّل هذا قبل تشغيله من جديد، حتى لا يعطي
+  العدّاد رقماً مستعملاً:
+
+  ```sql
+  INSERT INTO document_counters (tenant_id, series, last_value)
+  SELECT tenant_id, split_part(invoice_no, '-', 1), max(split_part(invoice_no, '-', 2)::bigint)
+  FROM sales
+  WHERE invoice_no ~ '^(INV|RTN|VS)-[0-9]{1,18}$'
+  GROUP BY 1, 2
+  ON CONFLICT (tenant_id, series)
+  DO UPDATE SET last_value = GREATEST(document_counters.last_value, EXCLUDED.last_value);
+  ```
+
