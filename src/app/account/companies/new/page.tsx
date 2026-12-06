@@ -293,7 +293,6 @@ function NewCompanyForm() {
     return () => { cancelled = true }
   }, [])
 
-
   const generateSlug = (name: string) => {
     return name
       .toLowerCase()

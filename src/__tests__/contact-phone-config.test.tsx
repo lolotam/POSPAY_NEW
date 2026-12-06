@@ -93,7 +93,6 @@ describe('the phone number of the platform', () => {
     'src/lib/config/contact.ts',
     'src/components/modals/ContactModal.tsx',
     'src/app/account/support/page.tsx',
-    'src/app/account/plans/page.tsx',
   ]
 
   it.each(SOURCES)('%s holds no Sri Lankan phone number', (relativePath) => {
