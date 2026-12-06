@@ -62,7 +62,11 @@ export async function PUT(
       auditDetails.statusChange = { from: subscription.status, to: 'active' }
 
       await db.transaction(async (tx) => {
-        // Lock order: subscription row first, then tenant (same as extend and the cron)
+        // The lock order of the billing paths is
+        //   accounts -> subscriptions -> tenants -> pending_companies ->
+        //   gateway_transactions -> payment_deposits
+        // The subscription row comes first, then the tenant (the same order as
+        // the cron and the confirmation of a payment).
         await tx.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.id, id)).for('update')
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${subscription.tenantId}, true)`)

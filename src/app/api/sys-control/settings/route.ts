@@ -6,6 +6,7 @@ import { adminAudit, withRateLimit, adminRateLimitKey, validateAdminSession } fr
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { sysUpdateSettingSchema } from '@/lib/validation/schemas/sys-control'
+import { PLATFORM_GATEWAY_PROVIDERS, getGatewayStatus } from '@/lib/payments/gateways/config'
 
 // GET /api/sys-control/settings - Get all system settings
 export async function GET(request: NextRequest) {
@@ -22,14 +23,14 @@ export async function GET(request: NextRequest) {
     const key = searchParams.get('key')
 
     if (key) {
-      // PayHere status is derived from env vars, not stored in DB
-      if (key === 'payhere_status') {
-        const configured = !!(process.env.PAYHERE_MERCHANT_ID && process.env.PAYHERE_MERCHANT_SECRET)
+      // The payment gateways are derived from the environment, not stored in the DB.
+      // The answer never carries a secret: it says whether a provider is set up
+      // and which environment it would be used in.
+      if (key === 'payment_gateways_status') {
         return NextResponse.json({
-          key: 'payhere_status',
+          key: 'payment_gateways_status',
           value: {
-            configured,
-            sandbox: process.env.PAYHERE_SANDBOX === 'true',
+            providers: PLATFORM_GATEWAY_PROVIDERS.map((provider) => getGatewayStatus(provider)),
           },
         })
       }

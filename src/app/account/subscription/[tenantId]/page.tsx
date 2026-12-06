@@ -21,6 +21,7 @@ import {
   CheckCircle2,
 } from 'lucide-react'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
+import { Button } from '@ui-sdk/react/button'
 
 interface Plan {
   id: string
@@ -79,6 +80,8 @@ export default function SubscriptionPage({
   const [success, setSuccess] = useState('')
   const [walletBalance, setWalletBalance] = useState<number>(0)
   const [walletCurrency, setWalletCurrency] = useState<string>(PLATFORM_BILLING_CURRENCY)
+  const [payingByCard, setPayingByCard] = useState(false)
+  const [cardError, setCardError] = useState('')
 
   const fetchSubscription = useCallback(async () => {
     try {
@@ -113,6 +116,43 @@ export default function SubscriptionPage({
   useRealtimeDataMultiple([fetchSubscription, fetchWalletBalance], {
     entityType: ['account-subscription', 'account-wallet'],
   })
+
+  /**
+   * Starts a card payment for the yearly plan.
+   *
+   * The amount is never sent from here: the server prices the plan. The answer
+   * carries the page of the payment provider, and the customer pays there.
+   */
+  const handlePayByCard = async () => {
+    if (!data?.canManage || !data.subscription) return
+
+    setPayingByCard(true)
+    setCardError('')
+
+    try {
+      const res = await fetch('/api/billing/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subscriptionId: data.subscription.id }),
+      })
+
+      const body = (await res.json().catch(() => ({}))) as {
+        redirectUrl?: string
+        error?: string
+      }
+
+      if (!res.ok || !body.redirectUrl) {
+        setCardError(body.error || 'Card payment is not available right now.')
+        return
+      }
+
+      window.location.href = body.redirectUrl
+    } catch {
+      setCardError('Card payment is not available right now.')
+    } finally {
+      setPayingByCard(false)
+    }
+  }
 
   const handleToggleCancellation = async () => {
     if (!data?.canManage) return
@@ -352,17 +392,35 @@ export default function SubscriptionPage({
           <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Subscribe</h2>
           <p className="text-gray-500 dark:text-gray-400 mb-4">
             The yearly plan is paid per company per year and includes all the services of
-            that company. Pay by bank deposit from the payments page.
+            that company. Pay by card, or by bank deposit from the payments page.
           </p>
           <div className="flex flex-wrap gap-3">
+            <Button
+              onClick={handlePayByCard}
+              pendingAnnouncement="Starting the payment"
+              disabled={payingByCard}
+              data-variant="primary"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
+            >
+              <CreditCard className="size-4" aria-hidden="true" />
+              {payingByCard ? 'Opening the payment page' : 'Pay by card'}
+            </Button>
             <Link
               href="/account/payments"
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 transition-colors"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
             >
-              <CreditCard className="w-4 h-4" />
+              <CreditCard className="size-4" aria-hidden="true" />
               Pay by Deposit
             </Link>
           </div>
+          {cardError && (
+            <p
+              role="alert"
+              className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300"
+            >
+              {cardError}
+            </p>
+          )}
         </div>
       )}
 

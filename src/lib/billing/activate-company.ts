@@ -44,13 +44,20 @@ export class ActivationError extends Error {
   }
 }
 
+/** The transaction the activation runs in. */
+export type ActivationTx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
 /**
  * Activate a pending company: create the tenant, subscription, user, etc.
  *
  * Uses FOR UPDATE lock on the pending company row to prevent double activation
- * from concurrent PayHere webhooks or admin approval racing each other.
+ * from concurrent payment webhooks or admin approval racing each other.
  *
  * Throws ActivationError with a specific code on failure.
+ *
+ * The activation runs in its own transaction, unless the caller already holds one. The
+ * payment pipeline holds one, so the payment and the company it pays for are committed
+ * together: a payment is never a success without the company behind it.
  */
 export async function activateCompanyFromPending(
   pending: PendingCompanyData,
@@ -60,12 +67,26 @@ export async function activateCompanyFromPending(
    * notified again buys the one month it paid for.
    */
   periodMonths: number = 12,
+  existingTx?: ActivationTx,
 ): Promise<ActivationResult> {
   const now = new Date()
   const currency = getCurrencyByCountry(pending.country)
 
-  const result = await db.transaction(async (tx) => {
+  const run = async (tx: ActivationTx): Promise<ActivationResult> => {
+    // The lock order of the billing paths is
+    //   accounts -> subscriptions -> tenants -> pending_companies ->
+    //   gateway_transactions -> payment_deposits
+    // The account comes first, so the activation never holds the pending
+    // company while it waits for a row another path holds.
+    await tx
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(eq(accounts.id, pending.accountId))
+      .for('update')
+
     // 1. Lock the pending company row and re-check status (prevents double activation)
+    // The tenant and the subscription that are created below are brand new
+    // rows: nobody else can hold them, so they never break the order.
     const [lockedPending] = await tx
       .select()
       .from(pendingCompanies)
@@ -196,7 +217,9 @@ export async function activateCompanyFromPending(
     })
 
     return { tenantId: tenant.id, tenantSlug: tenant.slug, tenantName: tenant.name }
-  })
+  }
+
+  const result = existingTx ? await run(existingTx) : await db.transaction(run)
 
   // Broadcast outside transaction (fire-and-forget)
   broadcastAccountChange(pending.accountId, 'account-site', 'created', result.tenantId)

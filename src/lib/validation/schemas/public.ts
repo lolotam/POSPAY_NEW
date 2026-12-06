@@ -46,15 +46,13 @@ export const clientErrorsSchema = z.object({
   browserInfo: z.any().optional(),
 })
 
-// ==================== PAYHERE CHECKOUT ====================
+// ==================== CARD CHECKOUT ====================
 
-// POST /api/payhere/checkout
-export const payhereCheckoutSchema = z.object({
+// POST /api/billing/checkout
+//
+// The client only says WHAT is paid for. The amount is never taken from the
+// client: the price comes from the plan table on the server.
+export const billingCheckoutSchema = z.object({
   subscriptionId: z.string().uuid().optional(),
   pendingCompanyId: z.string().uuid().optional(),
-  // There is one yearly plan only: a billing cycle is never chosen by the client.
-  // newTierId is still accepted here so the route can refuse an upgrade request
-  // with a clear 400 instead of a schema error.
-  billingCycle: z.enum(['monthly', 'yearly']).optional(),
-  newTierId: z.string().uuid().optional(),
 })

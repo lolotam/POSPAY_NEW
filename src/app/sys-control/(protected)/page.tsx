@@ -301,7 +301,7 @@ export default async function AdminDashboard() {
           icon={<CreditCard aria-hidden="true" className="size-[20px]" />}
           footer={
             <p className="text-pp-sm text-pp-fg-muted">
-              PayHere + bank deposits since {startOfMonth.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+              Legacy PayHere + bank deposits since {startOfMonth.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
             </p>
           }
         />
@@ -318,7 +318,7 @@ export default async function AdminDashboard() {
         />
 
         <MetricTile
-          label="PayHere Transactions"
+          label="PayHere (legacy) Transactions"
           value={String(successfulPayhere[0]?.count || 0)}
           icon={<Zap aria-hidden="true" className="size-[20px]" />}
           footer={
