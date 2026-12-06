@@ -1,7 +1,11 @@
 /** @jest-environment node */
 jest.mock('@/lib/db', () => ({ db: {} }))
 
-import { getGatewayStatus } from '../config'
+import {
+  getGatewayStatus,
+  isPlatformGatewayCheckoutReady,
+} from '../config'
+import { platformConnectionFromEnv } from '../connections'
 
 describe('getGatewayStatus', () => {
   const envKeys = [
@@ -148,5 +152,45 @@ describe('getGatewayStatus', () => {
       getGatewayStatus('myfatoorah').envVars.find((v) => v.name === 'NEXT_PUBLIC_APP_URL')
         ?.configured,
     ).toBe(true)
+  })
+
+  it('marks top-level status.configured false whenever NEXT_PUBLIC_APP_URL fails the checkout readiness check', () => {
+    process.env.MYFATOORAH_API_KEY = 'secret-api-key-value'
+    process.env.MYFATOORAH_WEBHOOK_SECRET = 'secret-webhook-value'
+    process.env.MYFATOORAH_BASE_CURRENCY = 'KWD'
+
+    // Test mode with invalid http:// non-localhost URL -> not configured/active (matches checkout 503)
+    process.env.MYFATOORAH_MODE = 'test'
+    process.env.NEXT_PUBLIC_APP_URL = 'http://pospay.example.com'
+    const invalidTestHttp = getGatewayStatus('myfatoorah')
+    expect(invalidTestHttp.configured).toBe(false)
+    expect(invalidTestHttp.mode).toBeNull()
+    expect(isPlatformGatewayCheckoutReady(platformConnectionFromEnv('myfatoorah'))).toBe(false)
+    expect(
+      invalidTestHttp.envVars.find((v) => v.name === 'NEXT_PUBLIC_APP_URL')?.configured,
+    ).toBe(false)
+
+    // Test mode with domain without scheme -> not configured/active
+    process.env.NEXT_PUBLIC_APP_URL = 'pospay.example.com'
+    expect(getGatewayStatus('myfatoorah').configured).toBe(false)
+    expect(isPlatformGatewayCheckoutReady(platformConnectionFromEnv('myfatoorah'))).toBe(false)
+
+    // Live mode with unset NEXT_PUBLIC_APP_URL -> not configured/active
+    process.env.MYFATOORAH_MODE = 'live'
+    delete process.env.NEXT_PUBLIC_APP_URL
+    expect(getGatewayStatus('myfatoorah').configured).toBe(false)
+    expect(isPlatformGatewayCheckoutReady(platformConnectionFromEnv('myfatoorah'))).toBe(false)
+
+    // Live mode with http://localhost -> not configured/active
+    process.env.NEXT_PUBLIC_APP_URL = 'http://localhost:3000'
+    expect(getGatewayStatus('myfatoorah').configured).toBe(false)
+    expect(isPlatformGatewayCheckoutReady(platformConnectionFromEnv('myfatoorah'))).toBe(false)
+
+    // Live mode with valid https:// URL -> configured and active
+    process.env.NEXT_PUBLIC_APP_URL = 'https://pospay.example.com'
+    const validLive = getGatewayStatus('myfatoorah')
+    expect(validLive.configured).toBe(true)
+    expect(validLive.mode).toBe('live')
+    expect(isPlatformGatewayCheckoutReady(platformConnectionFromEnv('myfatoorah'))).toBe(true)
   })
 })

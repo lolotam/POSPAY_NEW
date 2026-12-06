@@ -118,4 +118,52 @@ describe('sys-control Payment Gateways card', () => {
     // Only NEXT_PUBLIC_APP_URL is Missing, not MYFATOORAH_MODE.
     expect(screen.getAllByText(/^Missing$/i)).toHaveLength(1)
   })
+
+  it('shows "MyFatoorah is not configured" when configured is false even if keys and KWD are configured but NEXT_PUBLIC_APP_URL is invalid', async () => {
+    const gatewayPayload = {
+      providers: [
+        {
+          provider: 'myfatoorah',
+          configured: false,
+          mode: null,
+          envVars: [
+            { name: 'MYFATOORAH_API_KEY', configured: true },
+            { name: 'MYFATOORAH_WEBHOOK_SECRET', configured: true },
+            { name: 'MYFATOORAH_MODE', configured: true },
+            { name: 'MYFATOORAH_BASE_CURRENCY', configured: true, note: 'Must be KWD' },
+            {
+              name: 'NEXT_PUBLIC_APP_URL',
+              configured: false,
+              note: 'Required for return/callback URLs',
+            },
+          ],
+        },
+      ],
+    }
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('payment_gateways_status')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ key: 'payment_gateways_status', value: gatewayPayload }),
+        } as Response
+      }
+      if (url.includes('volume_discounts')) {
+        return { ok: true, status: 200, json: async () => ({ value: { tiers: [] } }) } as Response
+      }
+      if (url.includes('/api/sys-control/coupons')) {
+        return { ok: true, status: 200, json: async () => [] } as Response
+      }
+      return { ok: true, status: 200, json: async () => ({ value: {} }) } as Response
+    }) as unknown as typeof fetch
+
+    render(<SettingsClient />)
+
+    await waitFor(() => {
+      expect(screen.getByText(/MyFatoorah is not configured/i)).toBeInTheDocument()
+    })
+    expect(screen.queryByText(/is configured and active/i)).not.toBeInTheDocument()
+  })
 })

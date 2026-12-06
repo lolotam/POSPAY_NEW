@@ -75,7 +75,7 @@ import { POST as checkoutPost } from '@/app/api/billing/checkout/route'
 import { POST as webhookPost } from '@/app/api/billing/webhook/[provider]/route'
 import { GET as returnGet } from '@/app/api/billing/return/route'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
-import { resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
+import { getGatewayStatus, resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
 import { handleGatewayWebhook } from '@/lib/payments/gateways/webhook'
 import { findCompetingGatewayPayment } from '@/lib/billing/payment-crossing'
 import type {
@@ -2569,7 +2569,7 @@ describe('the card checkout of the platform (PGlite)', () => {
         const orderRef = await checkoutAndOrder()
 
         const refundRes = await deliverWebhook(
-          refundEvent(orderRef, INVOICE_ID, 'CANCELED', '50', '0', '111200'),
+          refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '50', '0', '111200'),
         )
         expect(refundRes.status).toBe(200)
 
@@ -2995,6 +2995,184 @@ describe('the card checkout of the platform (PGlite)', () => {
 
           const rows = await testDb.select().from(schema.gatewayTransactions)
           expect(rows).toHaveLength(0)
+        } finally {
+          if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL
+          else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl
+          if (prevMode === undefined) delete process.env.MYFATOORAH_MODE
+          else process.env.MYFATOORAH_MODE = prevMode
+        }
+      })
+    })
+
+    describe('the eighth review round (money-moving review block + shared checkout/settings predicate)', () => {
+      it('P1: canceled refund, then Paid -> activates subscription and stays flagged for admin visibility', async () => {
+        const orderRef = await checkoutAndOrder()
+        setPaidStatus(orderRef, INVOICE_ID, 50)
+
+        const refundRes = await deliverWebhook(
+          refundEvent(orderRef, INVOICE_ID, 'CANCELED', '50', '0', 'ref-canceled-1'),
+        )
+        expect(refundRes.status).toBe(200)
+
+        const paidRes = await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
+        expect(paidRes.status).toBe(200)
+
+        const [row] = await testDb.select().from(schema.gatewayTransactions)
+        expect(row.status).toBe('success')
+        expect(row.reviewRequired).toBe(true)
+        expect(row.reviewReason).toBe('refund')
+        expect(row.reviewFlaggedAt).not.toBeNull()
+
+        const subscription = await testDb.query.subscriptions.findFirst({
+          where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+        })
+        expect(subscription?.status).toBe('active')
+        expect(subscription?.isPaid).toBe(true)
+        expect(subscription?.currentPeriodEnd).not.toBeNull()
+      })
+
+      it('P1: successful refund, then Paid -> moves to needs_review with no activation', async () => {
+        await testDb.insert(schema.pendingCompanies).values({
+          id: PENDING_COMPANY_ID,
+          accountId: ACCOUNT_ID,
+          name: 'Successful Refund Blocks Co',
+          slug: 'successful-refund-blocks-co',
+          businessType: 'retail',
+          country: 'KW',
+          dateFormat: 'YYYY-MM-DD',
+          timeFormat: '12h',
+          billingCycle: 'yearly',
+          status: 'pending_payment',
+          expiresAt: new Date(Date.now() + 7 * 86_400_000),
+        })
+
+        const checkoutRes = await checkoutPost(
+          buildCheckoutRequest({ pendingCompanyId: PENDING_COMPANY_ID }),
+        )
+        expect(checkoutRes.status).toBe(200)
+        const { orderRef } = (await checkoutRes.json()) as { orderRef: string }
+        setPaidStatus(orderRef, INVOICE_ID, 50)
+
+        const refundRes = await deliverWebhook(
+          refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '50', '0', 'ref-success-1'),
+        )
+        expect(refundRes.status).toBe(200)
+
+        const paidRes = await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
+        expect(paidRes.status).toBe(200)
+
+        const [row] = await testDb.select().from(schema.gatewayTransactions)
+        expect(row.status).toBe('needs_review')
+        expect(row.reviewRequired).toBe(true)
+        expect(row.reviewReason).toBe('refund')
+
+        const pending = await testDb.query.pendingCompanies.findFirst({
+          where: eq(schema.pendingCompanies.id, PENDING_COMPANY_ID),
+        })
+        expect(pending?.status).toBe('pending_payment')
+        const tenant = await testDb.query.tenants.findFirst({
+          where: eq(schema.tenants.slug, 'successful-refund-blocks-co'),
+        })
+        expect(tenant).toBeUndefined()
+      })
+
+      it('P1: FAILED or PENDING refund and WON or CANCELLED dispute keep review_required=true without blocking Paid activation', async () => {
+        const orderRef = await checkoutAndOrder()
+        setPaidStatus(orderRef, INVOICE_ID, 50)
+
+        expect(
+          (await deliverWebhook(refundEvent(orderRef, INVOICE_ID, 'PENDING', '50', '0', 'ref-pend-1'))).status,
+        ).toBe(200)
+        expect(
+          (await deliverWebhook(refundEvent(orderRef, INVOICE_ID, 'FAILED', '50', '0', 'ref-fail-1'))).status,
+        ).toBe(200)
+        expect(
+          (await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'WON'))).status,
+        ).toBe(200)
+        expect(
+          (await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'CANCELLED'))).status,
+        ).toBe(200)
+
+        const paidRes = await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
+        expect(paidRes.status).toBe(200)
+
+        const [row] = await testDb.select().from(schema.gatewayTransactions)
+        expect(row.status).toBe('success')
+        expect(row.reviewRequired).toBe(true)
+
+        const subscription = await testDb.query.subscriptions.findFirst({
+          where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+        })
+        expect(subscription?.status).toBe('active')
+        expect(subscription?.isPaid).toBe(true)
+      })
+
+      it('P1: LOST or OPEN dispute before Paid -> moves to needs_review with no activation', async () => {
+        const orderRef = await checkoutAndOrder()
+        setPaidStatus(orderRef, INVOICE_ID, 50)
+
+        const disputeRes = await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'LOST'))
+        expect(disputeRes.status).toBe(200)
+
+        const paidRes = await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
+        expect(paidRes.status).toBe(200)
+
+        const [row] = await testDb.select().from(schema.gatewayTransactions)
+        expect(row.status).toBe('needs_review')
+        expect(row.reviewRequired).toBe(true)
+        expect(row.reviewReason).toBe('dispute')
+
+        const subscription = await testDb.query.subscriptions.findFirst({
+          where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+        })
+        expect(subscription?.status).toBe('trial')
+        expect(subscription?.isPaid).toBe(false)
+      })
+
+      it('P1: dispute transitioning from PENDING to WON before Paid -> activates and stays flagged', async () => {
+        const orderRef = await checkoutAndOrder()
+        setPaidStatus(orderRef, INVOICE_ID, 50)
+
+        expect(
+          (await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'PENDING'))).status,
+        ).toBe(200)
+        expect(
+          (await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'WON'))).status,
+        ).toBe(200)
+
+        const paidRes = await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
+        expect(paidRes.status).toBe(200)
+
+        const [row] = await testDb.select().from(schema.gatewayTransactions)
+        expect(row.status).toBe('success')
+        expect(row.reviewRequired).toBe(true)
+
+        const subscription = await testDb.query.subscriptions.findFirst({
+          where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+        })
+        expect(subscription?.status).toBe('active')
+        expect(subscription?.isPaid).toBe(true)
+      })
+
+      it('P2: getGatewayStatus and checkout share the exact same readiness predicate for NEXT_PUBLIC_APP_URL', async () => {
+        const prevAppUrl = process.env.NEXT_PUBLIC_APP_URL
+        const prevMode = process.env.MYFATOORAH_MODE
+        try {
+          process.env.MYFATOORAH_MODE = 'test'
+          process.env.NEXT_PUBLIC_APP_URL = 'http://pospay.example.com'
+          expect(getGatewayStatus('myfatoorah').configured).toBe(false)
+          const resHttp = await checkoutPost(
+            buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }),
+          )
+          expect(resHttp.status).toBe(503)
+
+          process.env.MYFATOORAH_MODE = 'live'
+          process.env.NEXT_PUBLIC_APP_URL = 'https://pospay.example.com'
+          expect(getGatewayStatus('myfatoorah').configured).toBe(true)
+          const resLive = await checkoutPost(
+            buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }),
+          )
+          expect(resLive.status).toBe(200)
         } finally {
           if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL
           else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl

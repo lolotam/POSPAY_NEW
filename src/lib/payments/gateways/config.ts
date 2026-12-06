@@ -53,12 +53,11 @@ export function getGatewayFetchImpl(): GatewayFetch {
 /**
  * Whether a provider is configured well enough to take a payment.
  *
- * A provider is configured when its secrets are there and when the account of
- * the provider declares the currency of the plan: an account that declares no
- * currency, or another one, is not an account the platform may take money of.
+ * A provider is configured when its secrets are there, the account declares the
+ * plan currency, and `NEXT_PUBLIC_APP_URL` satisfies the checkout return URL check.
  */
 export function isGatewayConfigured(provider: GatewayProvider): boolean {
-  return isPlatformConnectionUsable(platformConnectionFromEnv(provider))
+  return isPlatformGatewayCheckoutReady(platformConnectionFromEnv(provider))
 }
 
 /** Status of a single environment variable for a provider. Never carries values. */
@@ -109,6 +108,39 @@ export function parseGatewayAppUrl(
   return null
 }
 
+/**
+ * Resolves the app base URL for payment gateway return/callback URLs.
+ *
+ * In `test` mode only, an unset `NEXT_PUBLIC_APP_URL` falls back to
+ * `http://localhost:3000`. Whenever `NEXT_PUBLIC_APP_URL` is set (or in `live`
+ * mode), it must pass `parseGatewayAppUrl`.
+ */
+export function resolveGatewayAppUrl(
+  rawUrl: string | undefined,
+  mode: GatewayMode,
+): URL | null {
+  const trimmed = (rawUrl ?? '').trim()
+  const candidate =
+    trimmed !== '' ? trimmed : mode === 'test' ? 'http://localhost:3000' : ''
+  return parseGatewayAppUrl(candidate, mode)
+}
+
+/**
+ * Single shared readiness predicate used by both the admin settings card and
+ * the billing checkout route.
+ *
+ * A platform connection is ready only when its credentials and base currency
+ * are usable AND `NEXT_PUBLIC_APP_URL` resolves to a valid return/callback URL
+ * for the active gateway mode.
+ */
+export function isPlatformGatewayCheckoutReady(
+  connection: GatewayConnection | null,
+  rawAppUrl: string | undefined = process.env.NEXT_PUBLIC_APP_URL,
+): connection is GatewayConnection {
+  if (!isPlatformConnectionUsable(connection)) return false
+  return resolveGatewayAppUrl(rawAppUrl, connection.mode) !== null
+}
+
 function getProviderEnvVars(provider: GatewayProvider): GatewayEnvVarStatus[] {
   if (provider !== 'myfatoorah') return []
 
@@ -147,7 +179,7 @@ function getProviderEnvVars(provider: GatewayProvider): GatewayEnvVarStatus[] {
 /** The status of a provider, for the admin screen. */
 export function getGatewayStatus(provider: GatewayProvider): GatewayStatus {
   const connection = platformConnectionFromEnv(provider)
-  const configured = isPlatformConnectionUsable(connection)
+  const configured = isPlatformGatewayCheckoutReady(connection)
   return {
     provider,
     configured,
@@ -171,7 +203,7 @@ export interface ActivePlatformGateway {
 export function getActivePlatformGateway(): ActivePlatformGateway | null {
   for (const provider of PLATFORM_GATEWAY_PROVIDERS) {
     const connection = platformConnectionFromEnv(provider)
-    if (!isPlatformConnectionUsable(connection)) continue
+    if (!isPlatformGatewayCheckoutReady(connection)) continue
     return { connection, gateway: createGateway(connection, gatewayFetchImpl) }
   }
   return null
@@ -190,7 +222,7 @@ export async function resolvePlatformGateway(): Promise<ActivePlatformGateway | 
     // An account of the provider that declares no currency, or another one,
     // is not offered: the money of the customer would not be the money of the
     // plan.
-    if (!isPlatformConnectionUsable(connection)) continue
+    if (!isPlatformGatewayCheckoutReady(connection)) continue
     if (!(await isConnectorVisible(provider))) continue
     return { connection, gateway: createGateway(connection, gatewayFetchImpl) }
   }

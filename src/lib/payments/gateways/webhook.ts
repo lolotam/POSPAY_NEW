@@ -460,15 +460,15 @@ export async function applyPaidPayment(
       return { kind: 'already_final' as const, status: locked.status }
     }
 
-    // A row flagged by a refund or dispute before it became `success` must never
-    // activate or extend a subscription: move it to `needs_review` for human review.
-    if (
-      locked.reviewRequired ||
-      locked.reviewReason === 'refund' ||
-      locked.reviewReason === 'dispute'
-    ) {
+    // A row flagged by a money-moving refund or an open/lost dispute before it
+    // became `success` must never activate or extend a subscription: move it to
+    // `needs_review` for human review. Non-blocking events (such as a CANCELED
+    // refund or WON dispute) keep `review_required = true` for admin visibility
+    // while allowing the paid payment to apply normally.
+    const blockingReason = findBlockingReviewReason(locked.events)
+    if (blockingReason) {
       const reason =
-        locked.reviewReason === 'dispute'
+        blockingReason === 'dispute'
           ? 'The payment carries a dispute flag and cannot activate without review'
           : 'The payment carries a refund flag and cannot activate without review'
       await markNeedsReview(tx, locked, event, reason)
@@ -892,14 +892,112 @@ async function rememberProviderRef(
     )
 }
 
+const BLOCKING_REFUND_STATUSES = new Set([
+  'REFUNDED',
+  'SUCCESS',
+  'SUCCSS',
+  'SUCCEEDED',
+  'PARTIALLY_REFUNDED',
+])
+
+const BLOCKING_DISPUTE_STATUSES = new Set([
+  'LOST',
+  'OPEN',
+  'PENDING',
+  'RAISED',
+  'IN_REVIEW',
+  'UNDER_REVIEW',
+  'IN_PROGRESS',
+  'ACTIVE',
+  'DISPUTED',
+  'CHARGEBACK',
+])
+
+function isBlockingRefundStatus(providerStatus: unknown): boolean {
+  if (typeof providerStatus !== 'string') return false
+  return BLOCKING_REFUND_STATUSES.has(providerStatus.trim().toUpperCase())
+}
+
+function isBlockingDisputeStatus(providerStatus: unknown): boolean {
+  if (typeof providerStatus !== 'string') return false
+  return BLOCKING_DISPUTE_STATUSES.has(providerStatus.trim().toUpperCase())
+}
+
+function reviewEventBlocksActivation(eventCode: string, providerStatus: unknown): boolean {
+  if (eventCode === 'REFUND_STATUS_CHANGED') {
+    return isBlockingRefundStatus(providerStatus)
+  }
+  if (eventCode === 'DISPUTE_STATUS_CHANGED') {
+    return isBlockingDisputeStatus(providerStatus)
+  }
+  return false
+}
+
+/**
+ * Inspects the recorded audit trail (`events`) to determine whether any
+ * money-moving refund or open/lost dispute blocks first activation.
+ *
+ * Latest status per refundId / disputeId wins when an identifier is present so
+ * a dispute that transitions from PENDING/OPEN to WON/CANCELLED/RESOLVED no
+ * longer blocks activation, while an independent blocking refund/dispute still
+ * blocks.
+ */
+function findBlockingReviewReason(events: unknown): 'refund' | 'dispute' | null {
+  if (!Array.isArray(events)) return null
+
+  const refundStateById = new Map<string, boolean>()
+  const disputeStateById = new Map<string, boolean>()
+  let anonymousRefundBlocking = false
+  let anonymousDisputeBlocking = false
+
+  for (const rawEntry of events) {
+    if (!rawEntry || typeof rawEntry !== 'object') continue
+    const entry = rawEntry as Record<string, unknown>
+
+    if (entry.eventCode === 'REFUND_STATUS_CHANGED') {
+      const blocks =
+        typeof entry.providerStatus === 'string'
+          ? isBlockingRefundStatus(entry.providerStatus)
+          : entry.blocksActivation === true || entry.blocks_activation === true
+      const refundId = typeof entry.refundId === 'string' && entry.refundId !== '' ? entry.refundId : null
+      if (refundId) {
+        refundStateById.set(refundId, blocks)
+      } else if (blocks) {
+        anonymousRefundBlocking = true
+      }
+    } else if (entry.eventCode === 'DISPUTE_STATUS_CHANGED') {
+      const blocks =
+        typeof entry.providerStatus === 'string'
+          ? isBlockingDisputeStatus(entry.providerStatus)
+          : entry.blocksActivation === true || entry.blocks_activation === true
+      const disputeId =
+        typeof entry.disputeId === 'string' && entry.disputeId !== '' ? entry.disputeId : null
+      if (disputeId) {
+        disputeStateById.set(disputeId, blocks)
+      } else if (blocks) {
+        anonymousDisputeBlocking = true
+      }
+    }
+  }
+
+  if (anonymousDisputeBlocking || Array.from(disputeStateById.values()).some(Boolean)) {
+    return 'dispute'
+  }
+  if (anonymousRefundBlocking || Array.from(refundStateById.values()).some(Boolean)) {
+    return 'refund'
+  }
+  return null
+}
+
 /**
  * Flags a transaction for manual review when a verified refund or dispute arrives.
  *
  * A refund or dispute event NEVER changes `status`: `success` rows keep counting
  * in duplicate/crossing checks (no auto-reversal; full refund handling is deferred),
  * while non-`success` rows flagged here are blocked from activation inside `applyPaidPayment`
- * and moved to `needs_review`. Only fields covered by the webhook signature plus our
- * own received time are persisted in `events` and `last_event`.
+ * only when the recorded events include a money-moving refund or open/lost dispute.
+ * Only fields covered by the webhook signature plus our own received time are persisted
+ * in `events` and `last_event`.
  */
 async function flagRefundOrDisputeForReview(
   row: GatewayTransactionRow,
@@ -908,6 +1006,8 @@ async function flagRefundOrDisputeForReview(
   const receivedAt = new Date().toISOString()
   const isRefund = event.eventCode === 'REFUND_STATUS_CHANGED'
   const reason = isRefund ? 'refund' : 'dispute'
+  const providerStatus = isRefund ? (event.refundStatus ?? null) : (event.disputeStatus ?? null)
+  const blocksActivation = reviewEventBlocksActivation(event.eventCode, providerStatus)
 
   const entry = isRefund
     ? {
@@ -917,16 +1017,18 @@ async function flagRefundOrDisputeForReview(
         refundId: event.refundId ?? null,
         amount: event.refundAmount ?? event.amount ?? null,
         referencedInvoiceId: event.providerRef ?? null,
-        providerStatus: event.refundStatus ?? null,
+        providerStatus,
+        blocksActivation,
       }
     : {
         at: receivedAt,
         eventCode: event.eventCode,
         outcome: reason,
         disputeId: event.disputeId ?? null,
-        providerStatus: event.disputeStatus ?? null,
+        providerStatus,
         invoiceId: event.providerRef ?? null,
         orderRef: event.orderRef ?? null,
+        blocksActivation,
       }
 
   const signedLastEvent = {

@@ -9,7 +9,7 @@ import { toDbAmount, toMinor } from '@/lib/money'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { lockAccount, paymentInProgressBody } from '@/lib/billing/wallet-reservations'
 import { hasPendingGatewayCheckout } from '@/lib/billing/pending-checkout'
-import { parseGatewayAppUrl, resolvePlatformGateway } from '@/lib/payments/gateways/config'
+import { resolveGatewayAppUrl, resolvePlatformGateway } from '@/lib/payments/gateways/config'
 import { appendedEvents } from '@/lib/payments/gateways/events'
 import { LOCALE_COOKIE, toAppLocale } from '@/i18n/config'
 import { logError } from '@/lib/ai/error-logger'
@@ -174,14 +174,10 @@ export async function POST(request: NextRequest) {
 
     const periodMonths = 12
     const orderRef = generateOrderRef()
-    const rawAppUrl = (process.env.NEXT_PUBLIC_APP_URL ?? '').trim()
-    const candidateBaseUrl =
-      rawAppUrl !== ''
-        ? rawAppUrl
-        : connection.mode === 'test'
-          ? 'http://localhost:3000'
-          : ''
-    const parsedAppUrl = parseGatewayAppUrl(candidateBaseUrl, connection.mode)
+    const parsedAppUrl = resolveGatewayAppUrl(
+      process.env.NEXT_PUBLIC_APP_URL,
+      connection.mode,
+    )
     if (!parsedAppUrl) {
       logError(
         'api/billing/checkout',
