@@ -986,8 +986,9 @@ describe('the card checkout of the platform (PGlite)', () => {
       // period, and not to today (which would be half a year short of it).
       const days =
         (wallClockAsInstant(after!) - wallClockAsInstant(before!)) / 86_400_000
-      expect(days).toBeGreaterThan(364)
-      expect(days).toBeLessThan(366)
+      // Twelve calendar months: 365 days, or 366 when the year crosses 29 February.
+      expect(days).toBeGreaterThanOrEqual(365)
+      expect(days).toBeLessThanOrEqual(366)
     })
 
     it('records one of two racing checkouts as a duplicate, whichever arrives first', async () => {
