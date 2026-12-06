@@ -1,14 +1,16 @@
 import { db } from '@/lib/db'
 import { eq, and, gte, sql } from 'drizzle-orm'
-import { smsSettings, notificationLogs, notificationUsage } from '@/lib/db/schema'
+import { smsSettings, notificationLogs, notificationUsage, customers, tenants } from '@/lib/db/schema'
 import type { SendSmsRequest, SendSmsResult, SmsSettings } from '../types'
+import { toGccCountryCode } from '@/lib/utils/countries'
+import type { GccCountryCode } from '@/lib/utils/countries'
 import { sendSms } from './index'
 
 /**
  * Send SMS with full logging and rate limiting
  */
 export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendSmsResult & { logId?: string }> {
-  const { to, message, tenantId, userId, templateId, ...metadata } = request
+  const { to, message, tenantId, userId, templateId, defaultCountry, ...metadata } = request
 
   // 1. Get SMS settings
   const [settings] = await db
@@ -71,7 +73,7 @@ export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendS
   }
 
   // 4. Send SMS
-  const result = await sendSms(settings as SmsSettings, to, message)
+  const result = await sendSms(settings as SmsSettings, to, message, defaultCountry)
 
   // 5. Update log with result
   if (logId) {
@@ -239,4 +241,61 @@ export async function getSmsUsage(tenantId: string): Promise<{
     dailyLimit: settings?.dailyLimit || 500,
     monthlyLimit: settings?.monthlyLimit || 10000,
   }
+}
+
+/**
+ * The country of the company, when it is a GCC country.
+ *
+ * The country decides how a recipient number that carries no country code is
+ * read, so it is looked up before the number is normalized.
+ *
+ * @param tenantId The company the message belongs to.
+ * @returns The country of the company, or null when it names no GCC country.
+ */
+export async function companyCountry(tenantId: string): Promise<GccCountryCode | null> {
+  const tenant = await db.query.tenants.findFirst({
+    where: eq(tenants.id, tenantId),
+    columns: { country: true },
+  })
+
+  return toGccCountryCode(tenant?.country)
+}
+
+/**
+ * The country of a recipient: the country of the customer when the recipient
+ * is a customer, otherwise the country of the company.
+ *
+ * @param tenantId The company the message belongs to.
+ * @param recipient The recipient the message goes to.
+ * @param fallback The country of the company, used when the recipient is not
+ *   a customer or its country is not known.
+ * @param known The countries of the customers looked up so far.
+ * @returns The country of the recipient, or undefined when it is not known.
+ */
+export async function recipientCountry(
+  tenantId: string,
+  recipient: { type?: string; id?: string },
+  fallback: GccCountryCode | null,
+  known: Map<string, GccCountryCode | null>
+): Promise<GccCountryCode | undefined> {
+  if (recipient.type === 'customer' && recipient.id) {
+    let country = known.get(recipient.id)
+
+    if (country === undefined) {
+      const customer = await db.query.customers.findFirst({
+        where: and(
+          eq(customers.tenantId, tenantId),
+          eq(customers.id, recipient.id),
+        ),
+        columns: { country: true },
+      })
+
+      country = toGccCountryCode(customer?.country)
+      known.set(recipient.id, country)
+    }
+
+    if (country) return country
+  }
+
+  return fallback ?? undefined
 }

@@ -4,6 +4,7 @@ import { withTenant } from '@/lib/db'
 import { eq } from 'drizzle-orm'
 import { smsSettings } from '@/lib/db/schema'
 import { sendSms } from '@/lib/notifications/sms'
+import { companyCountry } from '@/lib/notifications/sms/send'
 import type { SmsSettings } from '@/lib/notifications/types'
 import { logError } from '@/lib/ai/error-logger'
 import { requirePermission } from '@/lib/auth/roles'
@@ -24,6 +25,10 @@ export async function POST(request: Request) {
     const parsed = await validateBody(request, testSmsSchema)
     if (!parsed.success) return parsed.response
     const { testPhone } = parsed.data
+
+    // The country of the company decides how a test number that carries no
+    // country code is read.
+    const company = await companyCountry(session.user.tenantId)
 
     return await withTenant(session.user.tenantId, async (db) => {
       // Get current settings
@@ -56,7 +61,7 @@ export async function POST(request: Request) {
       // Send test SMS directly (without logging to avoid database issues)
       const testMessage = `Test message from ${session.user.tenantName || 'your business'}. SMS is working!`
 
-      const result = await sendSms(settings as SmsSettings, testPhone, testMessage)
+      const result = await sendSms(settings as SmsSettings, testPhone, testMessage, company ?? undefined)
 
       if (result.providerResponse) {
         console.error('SMS provider response:', result.providerResponse)

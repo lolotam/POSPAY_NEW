@@ -1,25 +1,6 @@
 import type { SmsSettings, SendSmsResult } from '../types'
-
-/**
- * Format phone number with country code
- * Sri Lanka: 0771234567 → 94771234567
- */
-function formatPhoneNumber(phone: string): string {
-  // Remove spaces, dashes, parentheses
-  let cleaned = phone.replace(/[\s\-\(\)]/g, '')
-
-  // Remove leading + if present
-  if (cleaned.startsWith('+')) {
-    cleaned = cleaned.substring(1)
-  }
-
-  // Sri Lankan number starting with 0 → add 94
-  if (cleaned.startsWith('0') && cleaned.length === 10) {
-    cleaned = '94' + cleaned.substring(1)
-  }
-
-  return cleaned
-}
+import { normalizeGccPhoneDigits } from '@/lib/utils/phone'
+import type { GccCountryCode } from '@/lib/utils/countries'
 
 /**
  * Send SMS using ERPNext-style generic HTTP gateway
@@ -27,7 +8,8 @@ function formatPhoneNumber(phone: string): string {
 export async function sendSms(
   settings: SmsSettings,
   to: string,
-  message: string
+  message: string,
+  defaultCountry?: GccCountryCode
 ): Promise<SendSmsResult> {
   if (!settings.isEnabled) {
     return {
@@ -43,8 +25,17 @@ export async function sendSms(
     }
   }
 
-  // Format phone number with country code
-  const formattedPhone = formatPhoneNumber(to)
+  // The recipient is a GCC mobile number, written the way the gateway wants
+  // it: the digits only, without the plus. A number that carries no country
+  // code belongs to the country of the recipient, which is Kuwait when the
+  // country of the recipient is not known.
+  const formattedPhone = normalizeGccPhoneDigits(to, defaultCountry)
+  if (!formattedPhone) {
+    return {
+      success: false,
+      errorMessage: 'Invalid phone number. Expected a GCC mobile number.',
+    }
+  }
 
   // Build parameters
   const params = new URLSearchParams()
@@ -93,7 +84,7 @@ export async function sendSms(
     }
 
     // Check for success indicators
-    // WebSMS.lk returns "1701" or "1701:messageId" for success
+    // Some gateways answer "1701" or "1701:messageId" for success.
     // Other gateways may return JSON with status fields
     const isSuccess = response.ok && (
       // Plain text success codes
@@ -113,7 +104,7 @@ export async function sendSms(
     if (isSuccess) {
       // Look for common message ID fields
       const messageId =
-        responseData.group_id ||  // WebSMS.lk
+        responseData.group_id ||
         responseData.id ||
         responseData.messageId ||
         responseData.message_id ||

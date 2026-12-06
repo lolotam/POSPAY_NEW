@@ -1,5 +1,7 @@
 // ==================== SMS TYPES ====================
 
+import type { GccCountryCode } from '@/lib/utils/countries'
+
 export type SmsProvider = 'none' | 'websms_lk' | 'twilio' | 'generic_http'
 
 export interface SmsSettings {
@@ -67,6 +69,8 @@ export interface SendSmsRequest {
   message: string
   tenantId: string
   userId?: string
+  /** The country of the recipient, for a number that carries no country code. */
+  defaultCountry?: GccCountryCode
   // Optional metadata for logging
   recipientType?: 'customer' | 'supplier' | 'staff' | 'manual'
   recipientId?: string

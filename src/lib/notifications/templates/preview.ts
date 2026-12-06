@@ -13,12 +13,12 @@ import { displayMoney } from '@/lib/utils/money-values'
 export function previewTemplate(template: string, currencyCode: string = DEFAULT_CURRENCY_CODE): string {
   const sampleData: Record<string, string> = {
     business_name: 'Auto Care Center',
-    business_phone: '0112345678',
+    business_phone: '+965 2222 3333',
     business_email: 'info@autocare.lk',
     business_address: '123 Main St, Kuwait City',
     customer_name: 'John Doe',
     customer_first_name: 'John',
-    customer_phone: '0771234567',
+    customer_phone: '+965 5000 0000',
     customer_email: 'john@example.com',
     vehicle_plate: 'ABC-1234',
     vehicle_make: 'Toyota',

@@ -39,7 +39,7 @@ export const customerVariables: TemplateVariableGroup = {
   variables: [
     { key: 'customer_name', label: 'Customer Name', description: 'Full name of the customer', example: 'John Doe' },
     { key: 'customer_first_name', label: 'First Name', description: 'Customer first name', example: 'John' },
-    { key: 'customer_phone', label: 'Customer Phone', description: 'Customer phone number', example: '0771234567' },
+    { key: 'customer_phone', label: 'Customer Phone', description: 'Customer phone number', example: '+965 5000 0000' },
     { key: 'customer_email', label: 'Customer Email', description: 'Customer email address', example: 'john@example.com' },
   ],
 }

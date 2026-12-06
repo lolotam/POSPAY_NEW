@@ -231,7 +231,7 @@ export default function SmsCenterPage() {
               <Input
                 value={mobileNo}
                 onChange={(e) => setMobileNo(e.target.value)}
-                placeholder="0771234567"
+                placeholder="+965 5000 0000"
                 onKeyDown={(e) => e.key === 'Enter' && addManualNumber()}
               />
               <Button onClick={addManualNumber}>Add</Button>
