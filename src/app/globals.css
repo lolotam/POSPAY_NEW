@@ -226,12 +226,28 @@ html {
   padding: 0.375rem 0.75rem;
 }
 
-/* Compact form elements */
+/* Compact form elements.
+   The padding is a default, not an override, so it lives in Tailwind's base
+   layer: a `ps-*`/`px-*` utility on the field wins over it.
+
+   An unlayered rule beats every layer, and that is what this rule used to
+   be: the bare `padding` overrode the `ps-10` of a field with a leading
+   icon, and the icon sat on top of the text.
+
+   The font size stays unlayered on purpose: it has to beat the `text-*`
+   utilities, which is what keeps the compact legacy look. */
 :where(html:not([data-theme="pospay"])) input,
 :where(html:not([data-theme="pospay"])) select,
 :where(html:not([data-theme="pospay"])) textarea {
   font-size: 0.8125rem;
-  padding: 0.25rem 0.5rem;
+}
+
+@layer base {
+  :where(html:not([data-theme="pospay"])) input,
+  :where(html:not([data-theme="pospay"])) select,
+  :where(html:not([data-theme="pospay"])) textarea {
+    padding: 0.25rem 0.5rem;
+  }
 }
 
 /* Compact buttons */
@@ -1548,7 +1564,12 @@ html {
    ui-sdk parts inside the PosPay scope too. They are restricted to the legacy
    scope with `:where()`, which adds no specificity: each rule keeps the weight
    of the selector it replaces. The PosPay scope gets its own phone defaults
-   in `pospay-theme.css`. */
+   in `pospay-theme.css`.
+
+   The padding is a default, not an override, so it lives in Tailwind's base
+   layer: the `px-*`/`py-*` utilities of a field win over it. An unlayered
+   padding used to beat them, and the leading icon of a field sat on top of
+   the text. */
 @media (max-width: 767px) {
   .touch-target {
     min-height: 44px;
@@ -1559,9 +1580,30 @@ html {
   :where(html:not([data-theme="pospay"])) [role="button"],
   :where(html:not([data-theme="pospay"])) .button-like {
     min-height: 44px;
-    padding: 0.5rem 1rem;
   }
 
+  @layer base {
+    :where(html:not([data-theme="pospay"])) button,
+    :where(html:not([data-theme="pospay"])) [role="button"],
+    :where(html:not([data-theme="pospay"])) .button-like {
+      padding: 0.5rem 1rem;
+    }
+
+    :where(html:not([data-theme="pospay"])) input[type="text"],
+    :where(html:not([data-theme="pospay"])) input[type="email"],
+    :where(html:not([data-theme="pospay"])) input[type="password"],
+    :where(html:not([data-theme="pospay"])) input[type="number"],
+    :where(html:not([data-theme="pospay"])) input[type="tel"],
+    :where(html:not([data-theme="pospay"])) input[type="search"],
+    :where(html:not([data-theme="pospay"])) textarea,
+    :where(html:not([data-theme="pospay"])) select {
+      padding: 0.75rem;
+    }
+  }
+
+  /* The rest of the phone defaults stay unlayered on purpose. The text size
+     has to beat the text-size utilities, or iOS zooms the page when the
+     field is focused, and the full width keeps a bare field on one line. */
   :where(html:not([data-theme="pospay"])) input[type="text"],
   :where(html:not([data-theme="pospay"])) input[type="email"],
   :where(html:not([data-theme="pospay"])) input[type="password"],
@@ -1571,7 +1613,6 @@ html {
   :where(html:not([data-theme="pospay"])) textarea,
   :where(html:not([data-theme="pospay"])) select {
     font-size: 16px; /* Prevents iOS zoom on focus */
-    padding: 0.75rem;
     border-radius: 0.5rem;
     width: 100%;
     max-width: 100%;

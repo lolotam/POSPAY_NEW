@@ -42,7 +42,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
     }
   }
 
-  const inputClass = 'w-full pl-10 pr-11 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+  const inputClass = 'w-full ps-10 pe-11 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
 
   return (
     <div>
@@ -63,7 +63,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
             Password
           </label>
           <div className="relative">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+            <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
             <input
               id="password"
               type={showPassword ? 'text' : 'password'}
@@ -77,7 +77,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
+              className="absolute end-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
             >
               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
@@ -113,7 +113,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
             Confirm Password
           </label>
           <div className="relative">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+            <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
             <input
               id="confirmPassword"
               type={showConfirmPassword ? 'text' : 'password'}
@@ -126,7 +126,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
             <button
               type="button"
               onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
+              className="absolute end-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
             >
               {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>

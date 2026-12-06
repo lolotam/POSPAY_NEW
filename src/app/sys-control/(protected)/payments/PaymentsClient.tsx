@@ -253,7 +253,7 @@ export default function PaymentsPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-pp-2xl font-semibold text-pp-fg">Payments</h1>
-          <p className="mt-1 text-pp-md text-pp-fg-muted">Review PayHere transactions and bank deposit payments</p>
+          <p className="mt-1 text-pp-md text-pp-fg-muted">Review card transactions and bank deposit payments</p>
         </div>
       </div>
 

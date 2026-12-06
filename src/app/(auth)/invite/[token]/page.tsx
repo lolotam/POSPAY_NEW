@@ -268,14 +268,14 @@ export default function InviteAcceptPage({
               <div>
                 <Label htmlFor="existingPassword">Password for your existing account</Label>
                 <div className="relative mt-1">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+                  <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
                   <Input
                     id="existingPassword"
                     type="password"
                     value={formData.password}
                     onChange={(e) => setFormData((prev) => ({ ...prev, password: e.target.value }))}
                     placeholder="Enter your password"
-                    className="pl-11"
+                    className="ps-11"
                     autoComplete="current-password"
                     required
                   />
@@ -304,13 +304,13 @@ export default function InviteAcceptPage({
               <div>
                 <Label htmlFor="fullName">Your Name</Label>
                 <div className="relative mt-1">
-                  <User className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+                  <User className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
                   <Input
                     id="fullName"
                     value={formData.fullName}
                     onChange={(e) => setFormData((prev) => ({ ...prev, fullName: e.target.value }))}
                     placeholder="John Doe"
-                    className="pl-11"
+                    className="ps-11"
                     required
                   />
                 </div>
@@ -319,14 +319,14 @@ export default function InviteAcceptPage({
               <div>
                 <Label htmlFor="phone">Mobile Number</Label>
                 <div className="relative mt-1">
-                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+                  <Phone className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
                   <Input
                     id="phone"
                     type="tel"
                     value={formData.phone}
                     onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
                     placeholder="+965 5000 0000"
-                    className="pl-11"
+                    className="ps-11"
                     required
                   />
                 </div>
@@ -335,14 +335,14 @@ export default function InviteAcceptPage({
               <div>
                 <Label htmlFor="password">Password</Label>
                 <div className="relative mt-1">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+                  <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
                   <Input
                     id="password"
                     type="password"
                     value={formData.password}
                     onChange={(e) => setFormData((prev) => ({ ...prev, password: e.target.value }))}
                     placeholder="Create a password"
-                    className="pl-11"
+                    className="ps-11"
                     required
                     minLength={8}
                   />
@@ -353,14 +353,14 @@ export default function InviteAcceptPage({
               <div>
                 <Label htmlFor="confirmPassword">Confirm Password</Label>
                 <div className="relative mt-1">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+                  <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
                   <Input
                     id="confirmPassword"
                     type="password"
                     value={formData.confirmPassword}
                     onChange={(e) => setFormData((prev) => ({ ...prev, confirmPassword: e.target.value }))}
                     placeholder="Confirm your password"
-                    className="pl-11"
+                    className="ps-11"
                     required
                   />
                 </div>

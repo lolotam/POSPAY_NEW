@@ -371,9 +371,13 @@ html[data-theme="pospay"] body {
  */
 @layer base {
   /* Raw text fields. Checkboxes, radios, ranges, colours and files keep their
-   * native look, and the ui-sdk parts own themselves. */
-  html[data-theme="pospay"] :where(
-      :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])
+   * native look, and the ui-sdk parts own themselves.
+   *
+   * The whole selector sits in one `:where()`, so the rule weighs nothing:
+   * the theme scope contributes no specificity, and a Tailwind utility (`ps-10`
+   * for an icon that sits inside the field) wins over these defaults. */
+  :where(
+      html[data-theme="pospay"] :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])
     ) {
     background-color: var(--pp-surface);
     border: 1px solid var(--pp-border-strong);
@@ -386,23 +390,23 @@ html[data-theme="pospay"] body {
 
   /* A pseudo-element cannot sit inside `:where()`, so the placeholder rule
    * keeps the placeholder outside it and the field selector inside. */
-  html[data-theme="pospay"] :where(
-      :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])
+  :where(
+      html[data-theme="pospay"] :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])
     )::placeholder {
     color: var(--pp-fg-muted);
   }
 
   /* The same ring the ui-sdk inputs use. */
-  html[data-theme="pospay"] :where(
-      :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot]):focus-visible
+  :where(
+      html[data-theme="pospay"] :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot]):focus-visible
     ) {
     border-color: var(--pp-ring);
     outline: 4px solid var(--pp-ring);
     outline-offset: 0;
   }
 
-  html[data-theme="pospay"] :where(
-      :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])[aria-invalid="true"]
+  :where(
+      html[data-theme="pospay"] :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])[aria-invalid="true"]
     ) {
     border-color: var(--pp-danger);
   }
@@ -444,8 +448,8 @@ html[data-theme="pospay"] body {
    * wrapper keeps `display: table`, so the wrapper stays the only scroller and
    * a sticky header keeps sticking to the wrapper. */
   @media screen and (max-width: 767px) {
-    html[data-theme="pospay"] :where(
-        :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])
+    :where(
+        html[data-theme="pospay"] :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])
       ) {
       font-size: 16px; /* Prevents iOS zoom on focus */
       min-height: 44px;

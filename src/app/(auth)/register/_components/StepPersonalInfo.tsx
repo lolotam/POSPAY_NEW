@@ -47,7 +47,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
     }
   }
 
-  const inputClass = 'w-full pl-10 pr-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+  const inputClass = 'w-full ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
 
   return (
     <div>
@@ -62,7 +62,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
             Full Name
           </label>
           <div className="relative">
-            <User className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+            <User className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
             <input
               id="fullName"
               value={fullName}
@@ -79,7 +79,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
             Email Address
           </label>
           <div className="relative">
-            <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+            <Mail className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
             <input
               id="email"
               type="email"
@@ -100,7 +100,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
             Mobile Number
           </label>
           <div className="relative">
-            <Phone className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
+            <Phone className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
             <input
               id="phone"
               type="tel"
