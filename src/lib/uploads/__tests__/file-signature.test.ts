@@ -186,6 +186,28 @@ describe('detectFileType', () => {
     )
   })
 
+  it('reads a valid OOXML ZIP whose comment carries a plausible EOCD record', () => {
+    // The record inside the comment is plausible: its comment length reaches the end of
+    // the buffer and its central directory fits before it, so only the directory itself
+    // tells it apart from the real record. The scan has to go on to the real one.
+    const plausibleEocdInComment = [
+      0x50, 0x4b, 0x05, 0x06, // end of central directory signature
+      0x00, 0x00, // disk number
+      0x00, 0x00, // disk with the central directory
+      0x01, 0x00, // entries on this disk
+      0x01, 0x00, // total entries
+      0x10, 0x00, 0x00, 0x00, // central directory size
+      0x00, 0x00, 0x00, 0x00, // central directory offset
+      0x02, 0x00, // comment length: the record reaches the end of the buffer
+      0x00, 0x00, // the rest of the comment
+    ]
+    const zip = ooxmlZip('xl/workbook.xml', plausibleEocdInComment)
+    expect(detectFileType(zip)?.mime).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    expect(detectFileType(zip)?.extension).toBe('xlsx')
+  })
+
   it('reads a ZIP that carries a folder-like name as a plain ZIP', () => {
     const zip = zipWithEntries(['word/notes.txt'])
     expect(detectFileType(zip)?.mime).toBe('application/zip')
@@ -218,18 +240,29 @@ describe('detectFileType', () => {
     expect(detectFileType(ole)).toBeNull()
   })
 
-  it('walks OLE2 storages (type 1) to reach child streams and ignores empty-name entries', () => {
+  it('does not read a storage named Workbook as a legacy xls workbook', () => {
+    // A document marker counts only when it is a stream: a storage of the same name is
+    // not the workbook of a legacy .xls file.
+    const ole = oleWithStreams(['Workbook'])
+    const dirView = new DataView(ole.buffer, 512 * 3, 512)
+    dirView.setUint8(128 + 0x42, 1) // object type 1 = storage
+    const detected = detectFileType(ole)
+    expect(detected?.mime).toBe('application/x-ole-storage')
+    expect(detected?.extension).not.toBe('xls')
+  })
+
+  it('does not read a workbook that lives inside a nested storage as a legacy xls file', () => {
+    // Only the direct children of the root storage count, so the workbook of a storage
+    // that lives inside another storage is not the workbook of a legacy .xls file.
     const ole = oleWithStreams(['SubStorage', 'Workbook'])
     const dirView = new DataView(ole.buffer, 512 * 3, 512)
     // Make entry 1 a storage (objectType = 1) whose child is entry 2 ("Workbook"), not a sibling.
     dirView.setUint8(128 + 0x42, 1)
     dirView.setUint32(128 + 0x48, 0xffffffff, true)
     dirView.setUint32(128 + 0x4c, 2, true)
-    expect(detectFileType(ole)?.mime).toBe('application/vnd.ms-excel')
-
-    // Clear entry 2's name to empty -> only SubStorage remains -> plain OLE storage.
-    dirView.setUint16(256 + 0x40, 2, true)
-    expect(detectFileType(ole)?.mime).toBe('application/x-ole-storage')
+    const detected = detectFileType(ole)
+    expect(detected?.mime).toBe('application/x-ole-storage')
+    expect(detected?.extension).not.toBe('xls')
   })
 })
 
