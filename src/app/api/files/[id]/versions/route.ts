@@ -5,12 +5,13 @@ import { withTenant } from '@/lib/db'
 import { files, fileVersions } from '@/lib/db/schema'
 import { eq, desc } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { validateFile, storeFile, computeFileHash } from '@/lib/files'
+import { validateFile, storeFile, computeFileHash, generateThumbnail } from '@/lib/files'
 import { logFileAudit, getRequestMeta } from '@/lib/files'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota, invalidateStorageCache } from '@/lib/db/storage-quota'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { checkUploadedFileType, MANAGED_FILE_TYPES } from '@/lib/uploads/file-signature'
 
 // GET list all versions of a file
 export async function GET(
@@ -76,9 +77,6 @@ export async function POST(
     const permError = requirePermission(session, 'manageFiles')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session.user.tenantId, 'file')
-    if (quotaError) return quotaError
-
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -95,8 +93,18 @@ export async function POST(
       return NextResponse.json({ error: validation.error }, { status: 400 })
     }
 
+    // The quota is checked against the uploaded file's own size, so a file bigger than the
+    // remaining space is refused before anything is stored.
+    const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
+    if (quotaError) return quotaError
+
     const bytes = await file.arrayBuffer()
     const buffer = Buffer.from(bytes)
+    // The real type comes from the bytes, never from the MIME type the client sent.
+    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, MANAGED_FILE_TYPES)
+    if (!typeCheck.valid) {
+      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+    }
     const contentHash = computeFileHash(buffer)
 
     return await withTenant(session.user.tenantId, async (db) => {
@@ -126,10 +134,24 @@ export async function POST(
       })
 
       // Upload the new file to R2
-      const stored = await storeFile(buffer, file.name, {
+      // The stored name carries the detected extension: the client file name is a label.
+      const stored = await storeFile(buffer, `upload.${typeCheck.extension}`, {
         tenantSlug: session.user.tenantSlug,
         isPrivate: originalFile.isPrivate,
       })
+
+      // The thumbnail belongs to the content: it is regenerated for the new version and
+      // dropped when the new version is not an image.
+      const r2KeyBase = originalFile.isPrivate
+        ? `private/${session.user.tenantSlug}/${contentHash.substring(0, 2)}/${contentHash.substring(0, 12)}-${Date.now()}`
+        : `${session.user.tenantSlug}/${contentHash.substring(0, 2)}/${contentHash.substring(0, 12)}-${Date.now()}`
+      const thumb = await generateThumbnail(
+        buffer,
+        typeCheck.mime,
+        r2KeyBase,
+        originalFile.isPrivate,
+        session.user.tenantSlug
+      )
 
       // Update the files record with new version info
       const newVersionNumber = (originalFile.versionNumber || 1) + 1
@@ -138,8 +160,11 @@ export async function POST(
           fileUrl: stored.fileUrl,
           fileSize: stored.fileSize,
           contentHash,
-          fileType: file.type,
+          fileType: typeCheck.mime,
           versionNumber: newVersionNumber,
+          thumbnailUrl: thumb?.thumbnailUrl ?? null,
+          imageWidth: thumb?.imageWidth ?? null,
+          imageHeight: thumb?.imageHeight ?? null,
           updatedAt: new Date(),
         })
         .where(eq(files.id, id))

@@ -9,6 +9,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
+import { pngBytes } from '@/test-utils/file-fixtures'
 
 const { PGlite } = (
   Module as unknown as {
@@ -119,6 +120,25 @@ function sha12(bytes: Uint8Array): string {
   return crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12)
 }
 
+// Real file headers: an upload is only accepted when the bytes really are what the client
+// says they are (B3, 2026-12-06). The PNG is the shared valid one (IHDR + IDAT + IEND with
+// real CRCs); the JPEG and the WEBP only need their magic bytes.
+const PNG_BYTES = pngBytes()
+const JPEG_BYTES = new Uint8Array([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46,
+  0x49, 0x46, 0x00, 0x01,
+])
+const WEBP_BYTES = new Uint8Array([
+  0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00,
+  0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20,
+])
+const BYTES_FOR_TYPE: Record<string, Uint8Array<ArrayBuffer>> = {
+  'image/png': PNG_BYTES,
+  'image/jpeg': JPEG_BYTES,
+  'image/jpg': JPEG_BYTES,
+  'image/webp': WEBP_BYTES,
+}
+
 function buildUploadRequest(bytes: Uint8Array<ArrayBuffer>, fileName: string, type: string): NextRequest {
   const form = new FormData()
   form.append('avatar', new File([bytes], fileName, { type }))
@@ -214,7 +234,7 @@ describe('AC9: avatar storage keys scoped per account on /api/account/avatar', (
   })
 
   test('identical images from two accounts do not share an object, and one account deleting leaves the other intact', async () => {
-    const bytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])
+    const bytes = PNG_BYTES
     const hash = sha12(bytes)
 
     const a = await uploadAs(ACCOUNT_A_ID, bytes)
@@ -236,8 +256,8 @@ describe('AC9: avatar storage keys scoped per account on /api/account/avatar', (
   })
 
   test('replacing an avatar stores the new object, removes the old one under the same account folder and repoints avatar_url', async () => {
-    const oldBytes = new Uint8Array([10, 11, 12, 13])
-    const newBytes = new Uint8Array([20, 21, 22, 23])
+    const oldBytes = PNG_BYTES
+    const newBytes = new Uint8Array([...PNG_BYTES, 0x01, 0x02, 0x03, 0x04])
 
     await uploadAs(ACCOUNT_A_ID, oldBytes)
     const oldKey = `avatars/${ACCOUNT_A_ID}/${sha12(oldBytes)}.png`
@@ -254,7 +274,7 @@ describe('AC9: avatar storage keys scoped per account on /api/account/avatar', (
   })
 
   test('uploading the same bytes again keeps the object that avatar_url points at', async () => {
-    const bytes = new Uint8Array([31, 32, 33, 34])
+    const bytes = PNG_BYTES
     const key = `avatars/${ACCOUNT_A_ID}/${sha12(bytes)}.png`
 
     await uploadAs(ACCOUNT_A_ID, bytes)
@@ -268,13 +288,13 @@ describe('AC9: avatar storage keys scoped per account on /api/account/avatar', (
   test('a legacy unscoped avatar object survives both a replacement upload and a delete', async () => {
     const legacyKey = 'avatars/abcdef012345.png'
     const legacyUrl = `${R2_BASE}${legacyKey}`
-    mockObjectStore.set(legacyKey, Buffer.from([9, 9, 9]))
+    mockObjectStore.set(legacyKey, Buffer.from(PNG_BYTES))
     await testDb
       .update(schema.accounts)
       .set({ avatarUrl: legacyUrl })
       .where(eq(schema.accounts.id, ACCOUNT_A_ID))
 
-    const newBytes = new Uint8Array([40, 41, 42, 43])
+    const newBytes = new Uint8Array([...PNG_BYTES, 0x05, 0x06, 0x07, 0x08])
     const uploaded = await uploadAs(ACCOUNT_A_ID, newBytes)
     const newKey = `avatars/${ACCOUNT_A_ID}/${sha12(newBytes)}.png`
 
@@ -297,7 +317,7 @@ describe('AC9: avatar storage keys scoped per account on /api/account/avatar', (
   })
 
   test("an account cannot delete another account's object through its own avatar_url", async () => {
-    const bytes = new Uint8Array([51, 52, 53, 54])
+    const bytes = PNG_BYTES
     const foreignKey = `avatars/${ACCOUNT_B_ID}/${sha12(bytes)}.png`
     mockObjectStore.set(foreignKey, Buffer.from(bytes))
     await testDb
@@ -318,7 +338,7 @@ describe('AC9: avatar storage keys scoped per account on /api/account/avatar', (
     ['image/jpg', 'jpg'],
     ['image/webp', 'webp'],
   ])('upload typed %s with file name "evil.html" is stored with extension .%s', async (type, ext) => {
-    const bytes = new Uint8Array([61, 62, 63, 64])
+    const bytes = BYTES_FOR_TYPE[type]
 
     const res = await uploadAs(ACCOUNT_A_ID, bytes, 'evil.html', type)
 

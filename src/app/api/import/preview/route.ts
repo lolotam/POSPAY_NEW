@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { getEntityConfig, getImportFields } from '@/lib/import-export/entity-config'
-import { parseCsv, parseXlsx, mapColumns, validateRows, checkImportUpload, ImportFileError } from '@/lib/import-export/import-utils'
+import { parseCsv, parseXlsx, mapColumns, validateRows, checkImportUpload, checkImportFileType, ImportFileError } from '@/lib/import-export/import-utils'
 import { LookupCache, type LookupConfig } from '@/lib/import-export/lookup-cache'
 import { withTenant } from '@/lib/db'
 import { sql } from 'drizzle-orm'
@@ -25,11 +25,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'File and entity are required' }, { status: 400 })
     }
 
-    const uploadError = checkImportUpload(file)
-    if (uploadError) {
-      return NextResponse.json({ error: uploadError.error }, { status: uploadError.status })
-    }
-
     const entityConfig = getEntityConfig(entityName)
     if (!entityConfig) {
       return NextResponse.json({ error: `Unknown entity: ${entityName}` }, { status: 400 })
@@ -42,6 +37,25 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, entityConfig.permission as Parameters<typeof requirePermission>[1])
     if (permError) return permError
 
+    // The size and the file name are checked before the bytes are read.
+    const uploadError = checkImportUpload(file)
+    if (uploadError) {
+      return NextResponse.json(
+        { error: uploadError.error, ...(uploadError.code ? { code: uploadError.code } : {}) },
+        { status: uploadError.status }
+      )
+    }
+
+    // The real type comes from the bytes, never from the file name or the MIME type.
+    const fileBytes = await file.arrayBuffer()
+    const typeError = checkImportFileType(file, new Uint8Array(fileBytes))
+    if (typeError) {
+      return NextResponse.json(
+        { error: typeError.error, ...(typeError.code ? { code: typeError.code } : {}) },
+        { status: typeError.status }
+      )
+    }
+
     const businessType = session.user.businessType || undefined
 
     // Parse file
@@ -50,10 +64,10 @@ export async function POST(request: NextRequest) {
 
     try {
       if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
-        const buffer = await file.arrayBuffer()
-        rawRows = await parseXlsx(buffer)
+        rawRows = await parseXlsx(fileBytes)
       } else if (fileName.endsWith('.csv')) {
-        const text = await file.text()
+        // The CSV is decoded from the bytes that were already read and checked.
+        const text = new TextDecoder().decode(fileBytes)
         rawRows = parseCsv(text)
       } else {
         return NextResponse.json({ error: 'Unsupported file format. Use CSV or XLSX.' }, { status: 400 })

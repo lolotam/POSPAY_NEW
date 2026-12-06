@@ -1,19 +1,9 @@
 import crypto from 'crypto'
 import { uploadToR2, deleteFromR2, existsInR2, keyFromUrl, listByPrefix, deleteManyFromR2 } from './r2'
 
-const ALLOWED_EXTENSIONS = new Set([
-  'jpg', 'jpeg', 'png', 'gif', 'webp',
-  // SVG removed: can contain embedded JavaScript (stored XSS risk)
-  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt',
-  'ppt', 'pptx',
-  'mp4', 'mov', 'avi', 'webm', 'ogg',
-  'zip', 'rar', '7z',
-])
-
 const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100MB default
 
 interface ValidateOptions {
-  allowedTypes?: string[]
   maxSize?: number
 }
 
@@ -32,55 +22,22 @@ export function computeFileHash(buffer: Buffer): string {
   return crypto.createHash('sha256').update(buffer).digest('hex')
 }
 
+/**
+ * Check the size of an uploaded file.
+ *
+ * The type of a file is decided by its content, never by the file name or the MIME type the
+ * client sent: that is the job of `checkUploadedFileType` in `@/lib/uploads/file-signature`.
+ * A route that accepts an upload therefore only takes the size check from here.
+ */
 export function validateFile(
-  file: { name: string; type: string; size: number },
+  file: { size: number },
   options?: ValidateOptions
 ): { valid: boolean; error?: string } {
-  const { allowedTypes, maxSize = MAX_FILE_SIZE } = options || {}
+  const maxSize = options?.maxSize ?? MAX_FILE_SIZE
 
-  // Check size
   if (file.size > maxSize) {
     const maxMB = Math.round(maxSize / 1024 / 1024)
     return { valid: false, error: `File too large. Maximum size is ${maxMB}MB` }
-  }
-
-  // Check extension
-  const ext = file.name.split('.').pop()?.toLowerCase()
-  if (!ext || !ALLOWED_EXTENSIONS.has(ext)) {
-    return { valid: false, error: `File type .${ext || 'unknown'} is not allowed` }
-  }
-
-  // Check MIME type if allowedTypes specified
-  if (allowedTypes && !allowedTypes.includes(file.type)) {
-    return { valid: false, error: `File type ${file.type} is not allowed` }
-  }
-
-  // Validate that MIME type matches the file extension to prevent spoofing
-  const extensionMimeMap: Record<string, string[]> = {
-    jpg: ['image/jpeg'], jpeg: ['image/jpeg'], png: ['image/png'],
-    gif: ['image/gif'], webp: ['image/webp'], svg: ['image/svg+xml'],
-    pdf: ['application/pdf'],
-    doc: ['application/msword'], docx: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
-    xls: ['application/vnd.ms-excel'], xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
-    ppt: ['application/vnd.ms-powerpoint'], pptx: ['application/vnd.openxmlformats-officedocument.presentationml.presentation'],
-    csv: ['text/csv', 'text/plain', 'application/csv'],
-    txt: ['text/plain'],
-    mp4: ['video/mp4'], mov: ['video/quicktime'], avi: ['video/x-msvideo'],
-    webm: ['video/webm'], ogg: ['video/ogg', 'audio/ogg'],
-    zip: ['application/zip', 'application/x-zip-compressed'],
-    rar: ['application/x-rar-compressed', 'application/vnd.rar'],
-    '7z': ['application/x-7z-compressed'],
-  }
-  if (ext && file.type && extensionMimeMap[ext]) {
-    const allowedMimes = extensionMimeMap[ext]
-    if (!allowedMimes.includes(file.type) && file.type !== 'application/octet-stream') {
-      return { valid: false, error: `File extension .${ext} does not match content type ${file.type}` }
-    }
-  }
-
-  // Sanitize filename - reject path traversal
-  if (file.name.includes('..') || file.name.includes('/') || file.name.includes('\\')) {
-    return { valid: false, error: 'Invalid file name' }
   }
 
   return { valid: true }
