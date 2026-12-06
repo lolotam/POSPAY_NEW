@@ -20,6 +20,16 @@ export function platformConnectionId(provider: GatewayProvider, mode: GatewayMod
   return 'platform:' + provider + ':' + mode
 }
 
+/**
+ * The ids of the platform connections of a provider.
+ *
+ * The route of the platform only accepts the rows of these connections: a row
+ * of another connection is never read, not even to try a signature on it.
+ */
+export function platformConnectionIds(provider: GatewayProvider): string[] {
+  return [platformConnectionId(provider, 'test'), platformConnectionId(provider, 'live')]
+}
+
 /** The parts of the id of a platform connection. */
 export interface PlatformConnectionId {
   provider: GatewayProvider
@@ -39,6 +49,28 @@ export function parsePlatformConnectionId(connectionId: string): PlatformConnect
   const mode = parts[2] === 'live' ? 'live' : parts[2] === 'test' ? 'test' : null
   if (!mode) return null
   return { provider, mode }
+}
+
+/**
+ * The base currency the platform expects of its MyFatoorah account.
+ *
+ * The provider writes every invoice in the base currency of the account, so
+ * the amount of an invoice is only ours when the account is in the currency of
+ * the plan. The value may be changed by the environment for an account that is
+ * in another currency: the platform then refuses to take a payment instead of
+ * granting a plan for money it did not receive.
+ */
+export const MYFATOORAH_BASE_CURRENCY = 'KWD'
+
+/**
+ * The base currency the MyFatoorah account of the platform is in.
+ *
+ * The environment may name it, so an account that is not in the Kuwaiti dinar
+ * can declare itself and be refused instead of being paid in another currency.
+ */
+export function readMyfatoorahBaseCurrency(raw?: string): string {
+  const code = (raw ?? '').trim().toUpperCase()
+  return code === '' ? MYFATOORAH_BASE_CURRENCY : code
 }
 
 /** The environment a connection talks to. Anything but "live" is the sandbox. */
@@ -71,6 +103,9 @@ export function platformConnectionFromEnv(provider: GatewayProvider): GatewayCon
     tenantId: null,
     provider: 'myfatoorah',
     mode,
+    // The account of the platform declares the currency of its invoices. Every
+    // amount the provider answers with is in this currency.
+    baseCurrency: readMyfatoorahBaseCurrency(process.env.MYFATOORAH_BASE_CURRENCY),
     credentials: {
       apiKey,
       webhookSecret,

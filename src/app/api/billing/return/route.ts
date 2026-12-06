@@ -2,13 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { accountAuth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
 import { gatewayTransactions, subscriptions } from '@/lib/db/schema'
-import { and, eq, isNull, lt, or } from 'drizzle-orm'
+import { and, eq, isNull, lt, ne, or } from 'drizzle-orm'
 import { envConnectionSource } from '@/lib/payments/gateways/connections'
 import { createGateway } from '@/lib/payments/gateways/index'
 import { getGatewayFetchImpl } from '@/lib/payments/gateways/config'
 import {
   applyGatewayStatus,
-  isTerminalGatewayStatus,
   type GatewayTransactionRow,
 } from '@/lib/payments/gateways/webhook'
 import { logError } from '@/lib/ai/error-logger'
@@ -36,28 +35,49 @@ import { logError } from '@/lib/ai/error-logger'
  */
 export const PROVIDER_RECHECK_SECONDS = 30
 
+/**
+ * The statuses a provider check is not needed for.
+ *
+ * A payment that is settled is never asked about again. A payment that waits
+ * for a human is not asked about either: only a person may move it.
+ *
+ * Every other status is asked about, including a payment that was cancelled
+ * (the company of the payment may have been deleted while the customer was on
+ * the page of the provider) and a payment that failed (the customer may pay
+ * the same invoice again).
+ */
+export const NO_RECHECK_GATEWAY_STATUSES = [
+  'success',
+  'duplicate',
+  'refunded',
+  'charged_back',
+  'needs_review',
+] as const
+
 export async function GET(request: NextRequest) {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
   const orderRef = request.nextUrl.searchParams.get('orderRef')
+  // The provider sends the id of the payment it made back to us. A return that
+  // carries one is a new attempt, so the provider is asked again even when the
+  // last answer was a moment ago.
+  const paymentId = request.nextUrl.searchParams.get('paymentId')
 
   if (!orderRef) {
     return NextResponse.redirect(new URL('/account?error=missing_order', baseUrl).toString())
   }
 
+  const session = await accountAuth()
+  const accountId = session?.user?.accountId
+
   const row = await db.query.gatewayTransactions.findFirst({
     where: eq(gatewayTransactions.orderRef, orderRef),
   })
   if (!row) {
-    return NextResponse.redirect(
-      new URL('/account?error=transaction_not_found', baseUrl).toString(),
-    )
-  }
-
-  // Another account's order gets the same answer as an unknown order reference.
-  const session = await accountAuth()
-  const accountId = session?.user?.accountId
-  const isOwner = !!accountId && accountId === row.accountId
-  if (accountId && !isOwner) {
+    // A visitor that cannot be identified learns nothing: the answer is the
+    // same for an order that does not exist and for one that does.
+    if (!accountId) {
+      return NextResponse.redirect(neutralBillingUrl(baseUrl))
+    }
     return NextResponse.redirect(
       new URL('/account?error=transaction_not_found', baseUrl).toString(),
     )
@@ -65,27 +85,44 @@ export async function GET(request: NextRequest) {
 
   const transaction = row as GatewayTransactionRow
 
-  // The provider is only asked about a payment that is not settled yet, and at
-  // most once every thirty seconds.
-  if (
-    !isTerminalGatewayStatus(transaction.status) &&
-    (await claimProviderCheck(transaction.id))
-  ) {
-    try {
-      const connection = await envConnectionSource.getConnection(transaction.connectionId)
-      if (connection) {
-        const gateway = createGateway(connection, getGatewayFetchImpl())
-        // The provider is asked by the id of the invoice when there is one, and
-        // by our own order reference when the id was never written: the
-        // reference is what the provider knows the invoice by.
-        const reference = transaction.providerRef ?? transaction.orderRef
-        const keyType = transaction.providerRef ? 'InvoiceId' : 'CustomerReference'
-        const status = await gateway.fetchStatus(reference, keyType)
-        await applyGatewayStatus(transaction, status)
+  // Another account's order gets the same answer as an unknown order reference.
+  const isOwner = !!accountId && accountId === transaction.accountId
+  if (accountId && !isOwner) {
+    return NextResponse.redirect(
+      new URL('/account?error=transaction_not_found', baseUrl).toString(),
+    )
+  }
+
+  // The provider is asked about a payment that is not settled yet.
+  //
+  // The owner of the order and a return that carries the id of a new payment
+  // are always asked: the answer of the provider is the only confirmation of
+  // the payment, and it must never be hidden by a throttle. The throttle only
+  // holds a repeat check of a visitor that cannot be identified and that
+  // answers with the same status as the last answer.
+  const alwaysAsk = isOwner || !!paymentId
+  let asked = false
+
+  if (!(NO_RECHECK_GATEWAY_STATUSES as readonly string[]).includes(transaction.status)) {
+    const mayAsk = alwaysAsk || (await claimProviderCheck(transaction))
+    if (mayAsk) {
+      try {
+        const connection = await envConnectionSource.getConnection(transaction.connectionId)
+        if (connection) {
+          asked = true
+          const gateway = createGateway(connection, getGatewayFetchImpl())
+          // The provider is asked by the id of the invoice when there is one, and
+          // by our own order reference when the id was never written: the
+          // reference is what the provider knows the invoice by.
+          const reference = transaction.providerRef ?? transaction.orderRef
+          const keyType = transaction.providerRef ? 'InvoiceId' : 'CustomerReference'
+          const status = await gateway.fetchStatus(reference, keyType)
+          await applyGatewayStatus(transaction, status)
+        }
+      } catch (error) {
+        // The status of the order is still shown; the webhook will finish the work.
+        logError('api/billing/return', error)
       }
-    } catch (error) {
-      // The status of the order is still shown; the webhook will finish the work.
-      logError('api/billing/return', error)
     }
   }
 
@@ -95,16 +132,39 @@ export async function GET(request: NextRequest) {
 
   const status = current?.status ?? transaction.status
 
+  // The status of the row after the check is written: the throttle of the next
+  // visit only holds when the last answer is still the answer.
+  if (asked) {
+    await db
+      .update(gatewayTransactions)
+      .set({
+        lastCheckedAt: new Date(),
+        lastCheckedStatus: status,
+        updatedAt: new Date(),
+      })
+      .where(eq(gatewayTransactions.id, transaction.id))
+  }
+
   // A visitor that cannot be identified learns nothing about the payment: the
   // status is not told and the order reference is not carried along.
   if (!isOwner) {
-    const neutral = new URL('/account/billing', baseUrl)
-    neutral.searchParams.set('payment', 'processing')
-    return NextResponse.redirect(neutral.toString())
+    return NextResponse.redirect(neutralBillingUrl(baseUrl))
   }
 
   const redirectUrl = await billingPageUrl(baseUrl, transaction, status, orderRef)
   return NextResponse.redirect(redirectUrl)
+}
+
+/**
+ * The page a visitor that cannot be identified is sent to.
+ *
+ * It is the same page for every visitor without a session, whether the order
+ * exists or not: the answer tells nothing about the payment.
+ */
+function neutralBillingUrl(baseUrl: string): string {
+  const neutral = new URL('/account/billing', baseUrl)
+  neutral.searchParams.set('payment', 'processing')
+  return neutral.toString()
 }
 
 /**
@@ -113,17 +173,21 @@ export async function GET(request: NextRequest) {
  * The claim is taken with a conditional write, so two visits at the same moment
  * ask the provider once.
  */
-async function claimProviderCheck(rowId: string): Promise<boolean> {
+async function claimProviderCheck(transaction: GatewayTransactionRow): Promise<boolean> {
   const threshold = new Date(Date.now() - PROVIDER_RECHECK_SECONDS * 1000)
   const claimed = await db
     .update(gatewayTransactions)
     .set({ lastCheckedAt: new Date(), updatedAt: new Date() })
     .where(
       and(
-        eq(gatewayTransactions.id, rowId),
+        eq(gatewayTransactions.id, transaction.id),
         or(
           isNull(gatewayTransactions.lastCheckedAt),
           lt(gatewayTransactions.lastCheckedAt, threshold),
+          // The last answer was another status, or there was none: the row
+          // moved, so the provider is asked again.
+          isNull(gatewayTransactions.lastCheckedStatus),
+          ne(gatewayTransactions.lastCheckedStatus, transaction.status),
         ),
       ),
     )

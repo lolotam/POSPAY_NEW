@@ -5,7 +5,9 @@ import { gatewayTransactions } from '@/lib/db/schema'
  * The events the audit trail keeps for one transaction.
  *
  * The oldest event falls off the end: the trail is a memory of what happened
- * recently, not a ledger of every event of the provider.
+ * recently, not a ledger of every event of the provider. The newest events are
+ * the ones that are kept: the confirmation of a payment that came after sixty
+ * pending answers is the event a person has to see.
  */
 export const MAX_RECORDED_EVENTS = 50
 
@@ -18,10 +20,12 @@ export const MAX_RECORDED_EVENTS = 50
  * was signed by the provider has to survive every later answer.
  */
 export function appendedEvents(entry: Record<string, unknown>) {
-  return sql`(SELECT COALESCE(jsonb_agg(kept.value), '[]'::jsonb)
+  return sql`(SELECT COALESCE(jsonb_agg(kept.value ORDER BY kept.ord), '[]'::jsonb)
     FROM (
-      SELECT value
+      SELECT value, ord
       FROM jsonb_array_elements(${gatewayTransactions.events} || ${JSON.stringify([entry])}::jsonb)
+        WITH ORDINALITY AS el(value, ord)
+      ORDER BY ord DESC
       LIMIT ${MAX_RECORDED_EVENTS}
     ) AS kept)`
 }

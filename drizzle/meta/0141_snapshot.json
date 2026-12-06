@@ -9566,6 +9566,18 @@
           "type": "timestamp",
           "primaryKey": false,
           "notNull": false
+        },
+        "last_checked_status": {
+          "name": "last_checked_status",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "succeeded_at": {
+          "name": "succeeded_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

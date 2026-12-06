@@ -7,6 +7,7 @@ import {
   type GatewayConnection,
   type GatewayEventPeek,
   type GatewayFetch,
+  type GatewayRefundInfo,
   type GatewayStatus,
   type GatewayStatusKey,
   type GatewayStatusResult,
@@ -263,68 +264,44 @@ export function parseMyfatoorahEvent(rawBody: string): MyfatoorahEvent | null {
 }
 
 /**
- * The currency of the invoice, from the fields of the invoice itself.
+ * The currency of the invoice, when the provider names one in a field of its own.
  *
  * The currency of a transaction is never the currency of the invoice: a card
  * may settle in another currency, and the invoice keeps its own. So the
  * currency of a transaction is never read, not even as a fallback.
  *
- * When the invoice names no currency of its own, the answer is null: a payment
- * whose currency cannot be read is a payment whose currency does not match,
- * and it is settled by a person instead of granting a plan.
+ * The display value is never read either. The display value ("0.510 KD") is the
+ * amount of the invoice shown in the currency the customer sees, which is
+ * another currency when the account has one: pairing it with the amount of the
+ * invoice lets an amount of one currency pass for an amount of another. The
+ * amount of an invoice is in the base currency of the account, so the base
+ * currency is what the amount is read with.
+ *
+ * When the invoice names no currency of its own, the answer is null: the base
+ * currency of the connection is the currency of the invoice then.
  */
-function invoiceCurrency(data: unknown): string | null {
-  const direct = normalizeMyfatoorahCurrency(
+function explicitInvoiceCurrency(data: unknown): string | null {
+  return normalizeMyfatoorahCurrency(
     firstString(data, [
       ['Currency'],
       ['InvoiceCurrency'],
       ['BaseCurrency'],
       ['Invoice', 'Currency'],
       ['Invoice', 'BaseCurrency'],
-      ['Amount', 'BaseCurrency'],
     ]),
   )
-  if (direct) return direct
-
-  // The display value of the invoice carries the currency of the invoice with
-  // it: "0.510 KD".
-  return currencyFromDisplayValue(textValue(valueAtPath(data, 'InvoiceDisplayValue')))
-}
-
-/**
- * The currency at the end of a display value, such as "0.510 KD".
- *
- * The display value is the only field of a status answer that names a currency
- * next to the amount of the invoice.
- */
-export function currencyFromDisplayValue(display: string | null): string | null {
-  if (!display) return null
-  const parts = display.replace(/,/g, '').trim().split(/\s+/)
-  const last = parts[parts.length - 1] ?? ''
-  // The provider writes the short code of the Kuwaiti dinar ("KD") as well as
-  // the ISO code ("KWD"), so both are accepted.
-  if (!/^[A-Za-z]{2,3}$/.test(last)) return null
-  return normalizeMyfatoorahCurrency(last)
 }
 
 /**
  * The currency of the invoice the provider made, when the answer names it.
  *
  * The answer of the provider does not always carry a currency; when it does,
- * it has to be the currency of the order.
+ * it has to be the currency of the order. The display value is never read
+ * here: it names the currency the customer sees, not the currency of the
+ * invoice.
  */
 function checkoutCurrency(data: unknown): string | null {
-  const direct = normalizeMyfatoorahCurrency(
-    firstString(data, [
-      ['Currency'],
-      ['InvoiceCurrency'],
-      ['BaseCurrency'],
-      ['Invoice', 'Currency'],
-      ['Invoice', 'BaseCurrency'],
-    ]),
-  )
-  if (direct) return direct
-  return currencyFromDisplayValue(textValue(valueAtPath(data, 'InvoiceDisplayValue')))
+  return explicitInvoiceCurrency(data)
 }
 
 /**
@@ -381,14 +358,17 @@ class MyfatoorahGateway implements PaymentGateway {
 
     const mobile = myfatoorahMobile(request.customer.phone)
 
+    // The currency of the invoice is the base currency of the merchant account
+    // and nothing else: the provider takes it from the account. The display
+    // currency is therefore never named here. Naming it would let a display
+    // currency pass for the currency of the invoice, and the money of the
+    // customer would not be the money of the plan. The base currency of the
+    // connection decides instead: a checkout of an account that is not in the
+    // currency of the plan is refused before the invoice is made.
     const body: Record<string, unknown> = {
       InvoiceValue: amount,
       CustomerName: request.customer.name,
       CustomerEmail: request.customer.email,
-      // The currency of the invoice. The provider takes the currency of the
-      // invoice from the account of the merchant, and this is the field its
-      // contract offers to name it: the answer is checked against it.
-      DisplayCurrencyIso: request.currency,
       // The link travels in the response body only.
       NotificationOption: 'LNK',
       // Our order reference travels both ways: it comes back as the customer reference
@@ -456,14 +436,11 @@ class MyfatoorahGateway implements PaymentGateway {
         ]),
       ),
       refundStatus: firstString(parsed.data, [['Refund', 'Status']]),
-      // The refund of the documentation: what was refunded, what the invoice
-      // was worth and what is left of it. A refund that leaves something on
-      // the invoice is a part of the money, not the money.
+      // The refunded amount is the only money field of a refund event that the
+      // signature covers, so it is the only one a decision may be made of. The
+      // value of the invoice and what is left of it are not signed, and they
+      // are never read.
       refundAmount: firstString(parsed.data, [['Amount', 'ValueInBaseCurrency']]),
-      invoiceValue: firstString(parsed.data, [['ReferencedInvoice', 'ValueInBaseCurrency']]),
-      remainingValue: firstString(parsed.data, [
-        ['ReferencedInvoice', 'RemainingValueInBaseCurrency'],
-      ]),
       disputeStatus: firstString(parsed.data, [['Dispute', 'Status']]),
       raw: parsed.raw,
     }
@@ -483,10 +460,13 @@ class MyfatoorahGateway implements PaymentGateway {
       typeof data.InvoiceStatus === 'string' ? data.InvoiceStatus : null
     const status = mapMyfatoorahStatus(invoiceStatus)
 
-    // The currency of the invoice, from the fields of the invoice itself. It is
-    // never the currency of our own row and never the currency of a
-    // transaction: when the invoice names none, the payment does not match.
-    const currency = invoiceCurrency(data)
+    // The currency of the invoice. The amount of the invoice is in the base
+    // currency of the account, so the amount is read with that currency and
+    // never with the currency of the display value. When the provider names a
+    // currency of its own, it is the currency of the invoice and it has to be
+    // the currency of the order.
+    const baseCurrency = this.connection.baseCurrency
+    const currency = explicitInvoiceCurrency(data) ?? baseCurrency
 
     // The amount of the invoice, as the number the provider publishes. The display value
     // is never read as an amount: it carries the currency with it ("0.510 KD").
@@ -515,10 +495,35 @@ class MyfatoorahGateway implements PaymentGateway {
       status,
       amountMinor,
       currency,
+      baseCurrency,
       providerRef: textValue(data.InvoiceId) ?? reference,
       orderRef,
       amount,
     }
+  }
+
+  /**
+   * Reads the refunds of an invoice from the provider.
+   *
+   * The answer is read server to server, so it is trusted as a confirmation of
+   * what the signed fields of the webhook already say, never as a decision of
+   * its own.
+   */
+  async fetchRefundStatus(invoiceReference: string): Promise<GatewayRefundInfo[]> {
+    const payload = await this.post('/GetRefundStatus', {
+      Key: invoiceReference,
+      KeyType: 'InvoiceId',
+    })
+    const data = payloadData(payload)
+    const list = Array.isArray(data.RefundStatusResult) ? data.RefundStatusResult : []
+
+    return list
+      .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object')
+      .map((entry) => ({
+        status: textValue(entry.RefundStatus) ?? '',
+        amount: textValue(entry.RefundAmount) ?? textValue(entry.Amount) ?? '',
+        currency: normalizeMyfatoorahCurrency(textValue(entry.BaseCurrency)),
+      }))
   }
 
   private async post(path: string, body: unknown): Promise<unknown> {

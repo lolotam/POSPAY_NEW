@@ -7,7 +7,7 @@ import {
   subscriptions,
   tenants,
 } from '@/lib/db/schema'
-import { compareMoneyExact } from '@/lib/money'
+import { compareMoneyExact, sumMoney } from '@/lib/money'
 import { findApprovedBankDeposit } from '@/lib/billing/payment-crossing'
 import { getCurrentPlan } from '@/lib/billing/plan'
 import { planExpiresAtFor } from '@/lib/billing/plan-expiry'
@@ -95,6 +95,10 @@ export interface GatewayTransactionRow {
   createdAt: Date
   /** The last moment the provider was asked about this transaction. */
   lastCheckedAt?: Date | null
+  /** The status the row was in when the provider was asked the last time. */
+  lastCheckedStatus?: string | null
+  /** The moment the payment became a success. */
+  succeededAt?: Date | null
   /** The audit trail of the events this transaction received. */
   events?: unknown
 }
@@ -123,6 +127,13 @@ export interface GatewayWebhookOptions {
   provider: GatewayProvider
   /** The owner scope this route accepts. */
   ownerScope: GatewayOwnerScope
+  /**
+   * The connections this route accepts, when the route knows them.
+   *
+   * The route of the platform knows its own connections: a row of another
+   * connection is never looked at, not even to try its signature on it.
+   */
+  connectionIds?: readonly string[]
 }
 
 /** Whether a status is one a webhook must never move a row out of. */
@@ -164,6 +175,7 @@ export async function handleGatewayWebhook(
     peek,
     options.provider,
     options.ownerScope,
+    options.connectionIds,
   )
   if (candidates.length === 0) {
     logError(
@@ -202,7 +214,7 @@ export async function handleGatewayWebhook(
   // 4. Apply the event. A refund and a dispute carry their own status, and the
   //    signature was verified with the connection of the row.
   if (event.eventCode === 'REFUND_STATUS_CHANGED') {
-    return recordRefund(row, event)
+    return recordRefund(row, event, gateway)
   }
   if (event.eventCode === 'DISPUTE_STATUS_CHANGED') {
     return recordChargeback(row, event)
@@ -243,6 +255,7 @@ async function findTransactionCandidates(
   peek: GatewayEventPeek,
   provider: GatewayProvider,
   ownerScope: GatewayOwnerScope,
+  connectionIds?: readonly string[],
 ): Promise<GatewayTransactionRow[]> {
   const conditions = []
   if (peek.orderRef) {
@@ -258,16 +271,21 @@ async function findTransactionCandidates(
   }
   if (conditions.length === 0) return []
 
+  const filters = [
+    or(...conditions),
+    // The route of the platform never touches a tenant row, and the other way round.
+    eq(gatewayTransactions.ownerScope, ownerScope),
+  ]
+  if (connectionIds && connectionIds.length > 0) {
+    // The route only accepts the rows of the connections it serves: a row of
+    // another connection is not even read.
+    filters.push(inArray(gatewayTransactions.connectionId, [...connectionIds]))
+  }
+
   const rows = await db
     .select()
     .from(gatewayTransactions)
-    .where(
-      and(
-        or(...conditions),
-        // The route of the platform never touches a tenant row, and the other way round.
-        eq(gatewayTransactions.ownerScope, ownerScope),
-      ),
-    )
+    .where(and(...filters))
 
   return rows as GatewayTransactionRow[]
 }
@@ -461,6 +479,9 @@ export async function applyPaidPayment(
       .set({
         status: 'success',
         providerRef: locked.providerRef ?? status.providerRef,
+        // The moment the money arrived. The crossing window of the card and the
+        // bank deposit counts from here, not from the creation of the row.
+        succeededAt: locked.succeededAt ?? new Date(),
         lastEvent: lastEventValue(event?.raw ?? null),
         events: appendedEvents(eventEntry(event, 'success')),
         updatedAt: new Date(),
@@ -606,7 +627,11 @@ async function hasCompetingPaidPayment(
         eq(gatewayTransactions.ownerScope, row.ownerScope),
         eq(gatewayTransactions.connectionId, row.connectionId),
         target,
-        sql`abs(extract(epoch from (${gatewayTransactions.createdAt} - ${row.createdAt}))) <= ${DUPLICATE_PAYMENT_WINDOW_HOURS * 3600}`,
+        // Two payments of the same plan are one payment taken twice when they
+        // were taken at the same time, not when they were started at the same
+        // time: a checkout of three days ago that was paid an hour ago is a
+        // payment of an hour ago.
+        sql`abs(extract(epoch from (COALESCE(${gatewayTransactions.succeededAt}, ${gatewayTransactions.createdAt}) - COALESCE(${row.succeededAt}::timestamp, ${row.createdAt}::timestamp)))) <= ${DUPLICATE_PAYMENT_WINDOW_HOURS * 3600}`,
       ),
     )
     .limit(1)
@@ -624,15 +649,18 @@ async function hasCompetingPaidPayment(
  */
 export function findPaymentMismatch(
   row: { amount: string; currency: string },
-  status: { amount: string; currency: string | null },
+  status: { amount: string; currency: string | null; baseCurrency?: string | null },
 ): string | null {
-  if (!status.currency) {
-    return (
-      'Currency mismatch: the provider named no currency for the invoice, expected ' +
-      row.currency
-    )
+  // The amount of an invoice is in the base currency of the account of the
+  // merchant. When that currency is not the currency of our own order, the
+  // amount is not our money, whatever the provider shows on its page.
+  const baseCurrency = status.baseCurrency ?? null
+  if (baseCurrency && baseCurrency !== row.currency) {
+    return 'Base currency mismatch: expected ' + row.currency + ', got ' + baseCurrency
   }
-  if (status.currency !== row.currency) {
+  // A currency the provider names in a field of its own has to be the currency
+  // of the order as well.
+  if (status.currency && status.currency !== row.currency) {
     return 'Currency mismatch: expected ' + row.currency + ', got ' + status.currency
   }
   try {
@@ -802,12 +830,16 @@ async function rememberProviderRef(
 /**
  * The dispute statuses that take the money away.
  *
- * The provider publishes the status of the dispute: a dispute that is open or that
- * was lost takes the money, and a dispute that was won or that was cancelled does
- * not. `RESOLVED` is the provider's name for a dispute that was won; `LOST` is a
- * value of its own.
+ * The provider publishes the status of the dispute, and the statuses it
+ * publishes are `PENDING`, `RESOLVED` and `LOST` (`DOCUMENTREQUEST` is a type of
+ * dispute, not a status). Only a final dispute that was lost takes the money
+ * away: a dispute that is still pending, or that waits for a document, is a
+ * dispute that is still open, and it is only recorded.
+ *
+ * A dispute that was won (`RESOLVED`) or that was cancelled never takes the
+ * money either.
  */
-export const CHARGEBACK_DISPUTE_STATUSES = ['OPENED', 'OPEN', 'PENDING', 'LOST']
+export const CHARGEBACK_DISPUTE_STATUSES = ['LOST']
 
 /**
  * Records a chargeback.
@@ -869,32 +901,65 @@ async function recordChargeback(
 }
 
 /**
- * Whether a refund took the whole money of the invoice.
+ * Whether a refund took the whole money of our own order.
  *
- * The provider publishes what is left of the invoice after the refund: zero means
- * the invoice was refunded completely. The amounts are compared as decimals, never
- * as numbers.
+ * The decision is made of the signed fields only. The signature of a refund
+ * event covers the refunded amount and nothing else, so the refunded amount is
+ * compared with the amount of our own row, exactly: equal means the whole
+ * money of the order came back, less means a part of it came back.
+ *
+ * The remaining balance of the invoice and the value of the invoice are never
+ * read: the signature does not cover them, so anybody who can send an event
+ * may write anything in them. A refund of a whole invoice that names a
+ * remaining balance of zero is therefore not a full refund unless the signed
+ * amount says so.
  */
-export function isFullRefund(event: GatewayVerifiedEvent | null): boolean {
+export function isFullRefund(
+  event: GatewayVerifiedEvent | null,
+  rowAmount: string,
+): boolean {
   if (!event) return false
+  if (event.refundAmount === null) return false
 
-  if (event.remainingValue !== null) {
-    try {
-      return compareMoneyExact(event.remainingValue, '0') === 0
-    } catch {
-      return false
-    }
+  try {
+    return compareMoneyExact(event.refundAmount, rowAmount) === 0
+  } catch {
+    return false
   }
+}
 
-  if (event.refundAmount !== null && event.invoiceValue !== null) {
-    try {
-      return compareMoneyExact(event.refundAmount, event.invoiceValue) >= 0
-    } catch {
-      return false
-    }
+/**
+ * Asks the provider about the refunds of our own invoice.
+ *
+ * The answer is read from the provider server to server, so it is trusted as a
+ * confirmation of what the signed fields already say, never as a decision of
+ * its own. It answers true when the provider confirms, false when it
+ * contradicts, and null when it cannot be asked.
+ */
+async function confirmRefundWithProvider(
+  gateway: PaymentGateway | null,
+  row: GatewayTransactionRow,
+): Promise<boolean | null> {
+  if (!gateway || !row.providerRef) return null
+
+  try {
+    const refunds = await gateway.fetchRefundStatus(row.providerRef)
+    const refunded = refunds.filter(
+      (refund) => refund.status.trim().toUpperCase() === 'REFUNDED',
+    )
+    if (refunded.length === 0) return false
+
+    const amounts = refunded.map((refund) => refund.amount).filter((amount) => amount !== '')
+    if (amounts.length === 0) return null
+
+    // The refunds of the invoice together have to cover our own amount.
+    const total = sumMoney(amounts, row.currency)
+    return compareMoneyExact(total, row.amount) >= 0
+  } catch (error) {
+    // The provider cannot be reached: the signed fields decide.
+    logError('api/billing/webhook', error)
+    return null
   }
-
-  return false
 }
 
 /**
@@ -910,6 +975,7 @@ export function isFullRefund(event: GatewayVerifiedEvent | null): boolean {
 async function recordRefund(
   row: GatewayTransactionRow,
   event: GatewayVerifiedEvent | null,
+  gateway: PaymentGateway | null,
 ): Promise<GatewayWebhookOutcome> {
   const refundStatus = (event?.refundStatus ?? '').trim().toUpperCase()
 
@@ -925,12 +991,45 @@ async function recordRefund(
     return { kind: 'recorded', status: row.status }
   }
 
-  if (!isFullRefund(event)) {
-    await recordEventOnly(db, row.id, event, 'refund-partial')
+  // The signed amount decides. The remaining balance of the invoice is not
+  // signed and is never read.
+  const signedAmount = event?.refundAmount ?? null
+  if (!isFullRefund(event, row.amount)) {
+    // The refund is not the whole amount of our order: a part of the money came
+    // back, or the amount is not one we can read.
+    let outcome = 'refund-unknown-amount'
+    if (signedAmount !== null) {
+      try {
+        outcome =
+          compareMoneyExact(signedAmount, row.amount) > 0
+            ? 'refund-above-amount'
+            : 'refund-partial'
+      } catch {
+        outcome = 'refund-unknown-amount'
+      }
+    }
+    await recordEventOnly(db, row.id, event, outcome)
     logError(
       'api/billing/webhook',
       new Error(
-        'A partial refund arrived for order ' + row.orderRef +
+        'A refund that is not the whole amount of the order arrived for order ' +
+          row.orderRef + ' (refunded ' + String(signedAmount) + ' of ' + row.amount +
+          '): the payment stays ' + row.status,
+      ),
+    )
+    return { kind: 'recorded', status: row.status }
+  }
+
+  // The signed amount is exactly our amount. The provider is asked to confirm
+  // it when it can be asked; an answer that contradicts keeps the payment
+  // where it is.
+  const confirmed = await confirmRefundWithProvider(gateway, row)
+  if (confirmed === false) {
+    await recordEventOnly(db, row.id, event, 'refund-not-confirmed')
+    logError(
+      'api/billing/webhook',
+      new Error(
+        'The provider does not confirm the refund of order ' + row.orderRef +
           ': the payment stays ' + row.status,
       ),
     )

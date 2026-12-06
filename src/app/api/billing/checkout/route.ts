@@ -100,6 +100,28 @@ export async function POST(request: NextRequest) {
     }
     const { connection, gateway } = active
 
+    // The provider writes every invoice in the base currency of the merchant
+    // account. When that currency is not the currency of the plan, the money of
+    // the customer is not the money of the plan, so no invoice is made at all.
+    if (connection.baseCurrency !== PLATFORM_BILLING_CURRENCY) {
+      logError(
+        'api/billing/checkout',
+        new Error(
+          'The account of the payment provider is in ' +
+            connection.baseCurrency +
+            ', not in ' +
+            PLATFORM_BILLING_CURRENCY,
+        ),
+      )
+      return NextResponse.json(
+        {
+          error: 'Card payment is not available yet. Pay by bank deposit.',
+          code: 'CARD_PAYMENT_UNAVAILABLE',
+        },
+        { status: 503 },
+      )
+    }
+
     const account = await db.query.accounts.findFirst({
       where: eq(accounts.id, accountId),
     })
@@ -222,6 +244,11 @@ export async function POST(request: NextRequest) {
     // The invoice has to be in the currency of the plan. When the provider
     // answers with another currency, the money of the customer is not the money
     // of the plan, so the order is failed and settled by a person.
+    //
+    // The answer of the provider does not always carry a currency. When it
+    // carries none, the base currency of the account decides: the checkout is
+    // only offered to an account whose base currency is the currency of the
+    // plan, and the amount of the invoice is in that currency.
     if (checkout.currency && checkout.currency !== PLATFORM_BILLING_CURRENCY) {
       logError(
         'api/billing/checkout',

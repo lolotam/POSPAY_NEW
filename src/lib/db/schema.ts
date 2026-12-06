@@ -5120,6 +5120,15 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   // re-checks the provider at most once every 30 seconds, so a repeated visit
   // cannot spend the query quota of the provider.
   lastCheckedAt: timestamp('last_checked_at'),
+  // The status the row was in when the provider was asked the last time. The
+  // throttle of the return only holds a repeat check when the last check
+  // answered with the same status, and never a status that is settled.
+  lastCheckedStatus: varchar('last_checked_status', { length: 32 }),
+  // The moment the payment became a success. The crossing window of the card
+  // and the bank deposit counts from this moment, not from the creation of the
+  // row: a checkout that was started three days ago and paid an hour ago is a
+  // payment of an hour ago.
+  succeededAt: timestamp('succeeded_at'),
 }, (table) => [
   index('idx_gateway_transactions_account').on(table.accountId),
   index('idx_gateway_transactions_order_ref').on(table.orderRef),

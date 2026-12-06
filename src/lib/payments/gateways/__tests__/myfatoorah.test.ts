@@ -31,7 +31,16 @@ const CONNECTION: GatewayConnection = {
   tenantId: null,
   provider: 'myfatoorah',
   mode: 'test',
+  // The account of the platform is in the Kuwaiti dinar: every invoice it
+  // writes is in this currency.
+  baseCurrency: 'KWD',
   credentials: { apiKey: API_KEY, webhookSecret: WEBHOOK_SECRET },
+}
+
+/** An account of the provider that is in another currency. */
+const CONNECTION_IN_BHD: GatewayConnection = {
+  ...CONNECTION,
+  baseCurrency: 'BHD',
 }
 
 /** The field order MyFatoorah publishes for a payment status change. */
@@ -285,7 +294,10 @@ describe('MyFatoorah connector (unit)', () => {
 
       const body = JSON.parse(recorded[0].init?.body ?? '{}') as Record<string, unknown>
       expect(body.InvoiceValue).toBe(50)
-      expect(body.DisplayCurrencyIso).toBe('KWD')
+      // The currency of the invoice is the base currency of the account: the
+      // display currency is never named, or the invoice could be shown in a
+      // currency it is not in.
+      expect(body.DisplayCurrencyIso).toBeUndefined()
       expect(body.NotificationOption).toBe('LNK')
       expect(body.CustomerName).toBe('Billing Owner')
       expect(body.CustomerReference).toBe('PP-ORDER-1')
@@ -617,6 +629,7 @@ describe('MyFatoorah connector (unit)', () => {
       expect(result.amountMinor).toBe(BigInt(50000))
       expect(result.amount).toBe('50')
       expect(result.currency).toBe('KWD')
+      expect(result.baseCurrency).toBe('KWD')
       expect(result.providerRef).toBe('915102')
       expect(result.orderRef).toBe('PP-ORDER-1')
     })
@@ -773,13 +786,45 @@ describe('MyFatoorah connector (unit)', () => {
 
       const result = await gateway.fetchStatus('300034')
       expect(result.status).toBe('pending')
-      expect(result.currency).toBeNull()
-      expect(result.amountMinor).toBeNull()
+      // The invoice names no currency, so the currency of the invoice is the
+      // base currency of the account: the currency of the attempt is never it.
+      expect(result.currency).toBe('KWD')
+      expect(result.baseCurrency).toBe('KWD')
+      expect(result.amountMinor).toBe(BigInt(50000))
       // The amount of the invoice is still read: it is the value that is compared.
       expect(result.amount).toBe('50')
     })
 
-    it('reads the currency of the invoice from the display value of the invoice', async () => {
+    it('never takes the currency of the display value for the currency of the invoice', async () => {
+      const gateway = createMyfatoorahGateway(
+        CONNECTION_IN_BHD,
+        recordingFetch(
+          [
+            {
+              Data: {
+                InvoiceId: 300034,
+                InvoiceStatus: 'Paid',
+                CustomerReference: 'PP-ORDER-1',
+                // The invoice is 50 of the currency of the account, and it is
+                // shown in another currency: the two are never read together.
+                InvoiceValue: 50,
+                InvoiceDisplayValue: '50.000 KWD',
+                InvoiceTransactions: [],
+              },
+            },
+          ],
+          [],
+        ),
+      )
+
+      const result = await gateway.fetchStatus('300034')
+      expect(result.baseCurrency).toBe('BHD')
+      expect(result.currency).toBe('BHD')
+      expect(result.amountMinor).toBe(BigInt(50000))
+      expect(result.amount).toBe('50')
+    })
+
+    it('names the currency of the invoice when the provider names it', async () => {
       const gateway = createMyfatoorahGateway(
         CONNECTION,
         recordingFetch(
@@ -787,10 +832,10 @@ describe('MyFatoorah connector (unit)', () => {
             {
               Data: {
                 InvoiceId: 300034,
-                InvoiceStatus: 'Pending',
+                InvoiceStatus: 'Paid',
                 CustomerReference: 'PP-ORDER-1',
                 InvoiceValue: 50,
-                InvoiceDisplayValue: '50.000 KD',
+                Currency: 'KWD',
                 InvoiceTransactions: [],
               },
             },
@@ -801,7 +846,7 @@ describe('MyFatoorah connector (unit)', () => {
 
       const result = await gateway.fetchStatus('300034')
       expect(result.currency).toBe('KWD')
-      expect(result.amountMinor).toBe(BigInt(50000))
+      expect(result.baseCurrency).toBe('KWD')
     })
 
     it('asks the provider by our own reference when the invoice id is not known', async () => {

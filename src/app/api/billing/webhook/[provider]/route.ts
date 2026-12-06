@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { envConnectionSource, platformConnectionFromEnv } from '@/lib/payments/gateways/connections'
+import {
+  envConnectionSource,
+  platformConnectionFromEnv,
+  platformConnectionIds,
+} from '@/lib/payments/gateways/connections'
 import { handleGatewayWebhook } from '@/lib/payments/gateways/webhook'
 import { isGatewayProvider } from '@/lib/payments/gateways/types'
 import { logError } from '@/lib/ai/error-logger'
@@ -37,6 +41,9 @@ export async function POST(
     const outcome = await handleGatewayWebhook(envConnectionSource, rawBody, request.headers, {
       provider,
       ownerScope: 'platform',
+      // The route of the platform serves the platform connections only, so the
+      // rows of every other connection are not even read.
+      connectionIds: platformConnectionIds(provider),
     })
 
     switch (outcome.kind) {

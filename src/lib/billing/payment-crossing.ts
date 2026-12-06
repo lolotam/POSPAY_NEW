@@ -61,7 +61,10 @@ export async function findCompetingGatewayPayment(
         eq(gatewayTransactions.status, 'success'),
         eq(gatewayTransactions.ownerScope, 'platform'),
         condition,
-        sql`${gatewayTransactions.createdAt} > now() - make_interval(hours => ${PAYMENT_CROSSING_WINDOW_HOURS}::int)`,
+        // The window counts from the moment the money arrived, not from the
+        // moment the checkout was started: a checkout of three days ago that
+        // was paid an hour ago crossed this deposit an hour ago.
+        sql`COALESCE(${gatewayTransactions.succeededAt}, ${gatewayTransactions.createdAt}) > now() - make_interval(hours => ${PAYMENT_CROSSING_WINDOW_HOURS}::int)`,
       ),
     )
     .limit(1)
@@ -92,7 +95,10 @@ export async function findApprovedBankDeposit(
       and(
         eq(paymentDeposits.status, 'approved'),
         condition,
-        sql`${paymentDeposits.createdAt} > now() - make_interval(hours => ${PAYMENT_CROSSING_WINDOW_HOURS}::int)`,
+        // The window counts from the moment the deposit was approved, not from
+        // the moment it was submitted: a deposit of two days ago that was
+        // approved a minute ago crossed this payment a minute ago.
+        sql`COALESCE(${paymentDeposits.reviewedAt}, ${paymentDeposits.updatedAt}, ${paymentDeposits.createdAt}) > now() - make_interval(hours => ${PAYMENT_CROSSING_WINDOW_HOURS}::int)`,
       ),
     )
     .limit(1)

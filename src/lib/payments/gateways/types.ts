@@ -48,6 +48,15 @@ export interface GatewayConnection {
   tenantId: string | null
   provider: GatewayProvider
   mode: GatewayMode
+  /**
+   * The base currency of the merchant account this connection talks to.
+   *
+   * The provider writes every invoice in the base currency of the account, and
+   * the amount of the invoice ("InvoiceValue") is in that currency. The
+   * connection therefore declares it: an amount is never read together with
+   * the currency of the display, which is another currency altogether.
+   */
+  baseCurrency: string
   credentials: GatewayCredentials
 }
 
@@ -126,12 +135,13 @@ export interface GatewayVerifiedEvent extends GatewayEventPeek {
   currency: string | null
   /** The status of a refund event, as the provider reports it. */
   refundStatus: string | null
-  /** The amount a refund event refunded, in the currency of the account. */
+  /**
+   * The amount a refund event refunded, in the currency of the account.
+   *
+   * It is the only money field of a refund event that the signature covers,
+   * so it is the only one a decision may be made of.
+   */
   refundAmount: string | null
-  /** The value of the invoice the refund belongs to. */
-  invoiceValue: string | null
-  /** What is left of the invoice after the refund. */
-  remainingValue: string | null
   /** The status of a dispute event, as the provider reports it. */
   disputeStatus: string | null
 }
@@ -154,13 +164,38 @@ export interface GatewayStatusResult {
    * The currency of the invoice, or null when the provider did not name one.
    *
    * It is never taken from the currency of a transaction: a card may settle in
-   * another currency, and the invoice keeps its own.
+   * another currency, and the invoice keeps its own. It is never taken from
+   * the display value either: that is the currency the invoice is shown in,
+   * which is another currency when the account has one.
    */
   currency: string | null
+  /**
+   * The base currency of the merchant account the invoice belongs to.
+   *
+   * The amount of the invoice is in this currency, so a payment is only ours
+   * when this currency is the currency of our own order.
+   */
+  baseCurrency: string
   providerRef: string
   orderRef: string
   /** The exact decimal text the provider reported; the authority for the comparison. */
   amount: string
+}
+
+/**
+ * A refund of the provider, as its own answer reports it.
+ *
+ * It is a confirmation read from the provider server to server: the webhook
+ * body is signed, but this answer is not, so it may only confirm what the
+ * signed fields already say.
+ */
+export interface GatewayRefundInfo {
+  /** The status of the refund, as the provider reports it. */
+  status: string
+  /** The amount that was refunded, as the exact decimal text. */
+  amount: string
+  /** The base currency of the account the refund belongs to. */
+  currency: string | null
 }
 
 /** The headers a webhook carries. A Headers object satisfies this. */
@@ -182,6 +217,13 @@ export interface PaymentGateway {
    * the provider knows as the customer reference of the invoice.
    */
   fetchStatus(reference: string, keyType?: GatewayStatusKey): Promise<GatewayStatusResult>
+  /**
+   * Reads the refunds of an invoice from the provider.
+   *
+   * A decision never depends on it alone: the signed fields of the webhook
+   * decide, and this answer may only confirm them.
+   */
+  fetchRefundStatus(invoiceReference: string): Promise<GatewayRefundInfo[]>
 }
 
 /** The HTTP request a connector makes. */
