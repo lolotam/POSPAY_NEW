@@ -1,0 +1,24 @@
+{
+  "id": "chg_9BC7BDB6F8B4A8B",
+  "object": "charge",
+  "amount": 50,
+  "currency": "KWD",
+  "status": "INITIATED",
+  "reference": {
+    "order": "PP-ORDER-1"
+  },
+  "transaction": {
+    "url": "https://tap.company/pay/chg_9BC7BDB6F8B4A8B",
+    "created": 1730000000000
+  },
+  "activities": [
+    {
+      "id": "act_1",
+      "created": 1730000000000,
+      "status": "INITIATED",
+      "amount": 50,
+      "currency": "KWD"
+    }
+  ],
+  "live_mode": false
+}

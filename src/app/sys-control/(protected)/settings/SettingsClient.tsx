@@ -7,6 +7,8 @@ import {
 } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
+import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio'
 import { Textarea } from '@ui-sdk/react/textarea'
 import { Badge } from '@/components/pospay/Badge'
 import { Card, CardBody, CardHeader } from '@/components/pospay/Card'
@@ -49,8 +51,42 @@ interface GatewayEnvVarStatus {
 interface GatewayProviderStatus {
   provider: string
   configured: boolean
-  mode: 'test' | 'live' | null
+  mode: 'sandbox' | 'live' | null
   envVars?: GatewayEnvVarStatus[]
+}
+
+/** The state of one environment of a connector. */
+interface GatewayModeState {
+  mode: 'sandbox' | 'live'
+  /** Whether the secrets of that environment are there. */
+  configured: boolean
+}
+
+/**
+ * The state of a payment connector: whether the customers may see it, the
+ * environment it talks to, and how many companies have a connector of their
+ * own.
+ */
+interface PaymentConnectorState {
+  provider: string
+  visible: boolean
+  connectedTenants: number
+  /** Whether the connector is set up for the environment it is in. */
+  configured?: boolean
+  /** The environment the connector talks to. */
+  mode?: 'sandbox' | 'live' | null
+  /** The state of every environment of the connector. */
+  modes?: GatewayModeState[]
+  /** Whether the platform may take real money with this connector. */
+  liveAllowed?: boolean
+}
+
+/** The name of a payment provider as the admin sees it. */
+function gatewayProviderName(provider: string): string {
+  if (provider === 'myfatoorah') return 'MyFatoorah'
+  if (provider === 'tap') return 'Tap'
+  if (provider === 'upayments') return 'UPayments'
+  return provider
 }
 
 interface VolumeTier {
@@ -178,6 +214,13 @@ export default function SettingsPage() {
   // Payment gateway status (read-only: the keys come from the environment)
   const [gatewayProviders, setGatewayProviders] = useState<GatewayProviderStatus[]>([])
 
+  // The state of the payment connectors: who may see them, which environment
+  // they talk to, and how many companies have a connector of their own.
+  const [connectorStates, setConnectorStates] = useState<Record<string, PaymentConnectorState>>({})
+
+  // The connector the platform pays with. The checkout uses this one only.
+  const [primary, setPrimary] = useState<string | null>(null)
+
   // Volume discounts
   const [volumeTiers, setVolumeTiers] = useState<VolumeTier[]>([
     { min: 2, max: 5, percent: 15 },
@@ -217,6 +260,37 @@ export default function SettingsPage() {
     showOnPricing: false,
   })
 
+  /**
+   * Reads the state of the payment connectors.
+   *
+   * The status of every provider and the state of every connector are one
+   * reading: the card is read again after a change of the environment of a
+   * connector, because the readiness of a connector depends on the
+   * environment it is in.
+   */
+  const fetchConnectorState = useCallback(async () => {
+    // Fetch the payment gateway status
+    const gwRes = await fetch('/api/sys-control/settings?key=payment_gateways_status')
+    if (gwRes.ok) {
+      const data = await gwRes.json()
+      if (data.value?.providers) setGatewayProviders(data.value.providers)
+    }
+
+    // Fetch the state of the connectors: whether the customers may see them
+    const connRes = await fetch('/api/sys-control/payment-connectors')
+    if (connRes.ok) {
+      const data = await connRes.json()
+      if (Array.isArray(data.providers)) {
+        const states: Record<string, PaymentConnectorState> = {}
+        for (const entry of data.providers as PaymentConnectorState[]) {
+          states[entry.provider] = entry
+        }
+        setConnectorStates(states)
+      }
+      setPrimary(typeof data.primary === 'string' ? data.primary : null)
+    }
+  }, [])
+
   const fetchSettings = useCallback(async () => {
     try {
       // Fetch bank details
@@ -240,12 +314,8 @@ export default function SettingsPage() {
         if (data.value) setBillingConfig(data.value)
       }
 
-      // Fetch the payment gateway status
-      const gwRes = await fetch('/api/sys-control/settings?key=payment_gateways_status')
-      if (gwRes.ok) {
-        const data = await gwRes.json()
-        if (data.value?.providers) setGatewayProviders(data.value.providers)
-      }
+      // The state of the payment connectors
+      await fetchConnectorState()
 
       // Fetch volume discounts
       const volRes = await fetch('/api/sys-control/settings?key=volume_discounts')
@@ -272,7 +342,7 @@ export default function SettingsPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [fetchConnectorState])
 
   const fetchCoupons = useCallback(async () => {
     setCouponsLoading(true)
@@ -319,6 +389,146 @@ export default function SettingsPage() {
       setToast({ type: 'error', message: 'Failed to save settings' })
     } finally {
       setSaving(null)
+    }
+  }
+
+  // ==================== CONNECTOR HANDLERS ====================
+
+  /**
+   * Shows a connector to the customers, or hides it.
+   *
+   * The switch moves right away and goes back when the server refuses: the
+   * admin sees the state of the platform, not a hope.
+   */
+  const setConnectorVisible = async (provider: string, visible: boolean) => {
+    const previous = connectorStates[provider]?.visible ?? true
+    setConnectorStates((prev) => ({
+      ...prev,
+      [provider]: {
+        ...(prev[provider] ?? { provider, connectedTenants: 0 }),
+        provider,
+        visible,
+      },
+    }))
+
+    try {
+      const res = await fetch('/api/sys-control/payment-connectors', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, visible }),
+      })
+
+      if (!res.ok) {
+        throw new Error('Failed to save')
+      }
+
+      setToast({
+        type: 'success',
+        message: visible
+          ? `${gatewayProviderName(provider)} is shown to the customers now.`
+          : `${gatewayProviderName(provider)} is hidden from the customers now.`,
+      })
+    } catch (error) {
+      console.error('Failed to update the payment connector:', error)
+      setConnectorStates((prev) => ({
+        ...prev,
+        [provider]: {
+          ...(prev[provider] ?? { provider, connectedTenants: 0 }),
+          provider,
+          visible: previous,
+        },
+      }))
+      setToast({ type: 'error', message: 'Failed to save the payment connector' })
+    }
+  }
+
+  /**
+   * Moves a connector to the live environment, or back to the sandbox.
+   *
+   * The switch moves right away and goes back when the server refuses: the
+   * admin sees the state of the platform, not a hope. The live environment is
+   * refused when the provider is not set up for it.
+   */
+  const setConnectorMode = async (provider: string, mode: 'sandbox' | 'live') => {
+    const previous = connectorStates[provider]?.mode ?? 'sandbox'
+    setConnectorStates((prev) => ({
+      ...prev,
+      [provider]: {
+        ...(prev[provider] ?? { provider, connectedTenants: 0 }),
+        provider,
+        mode,
+      },
+    }))
+
+    try {
+      const res = await fetch('/api/sys-control/payment-connectors/mode', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, mode }),
+      })
+
+      if (!res.ok) {
+        throw new Error('Failed to save')
+      }
+
+      setToast({
+        type: 'success',
+        message:
+          gatewayProviderName(provider) +
+          ' now uses the ' +
+          (mode === 'live' ? 'live' : 'sandbox') +
+          ' environment.',
+      })
+
+      // The readiness of a connector depends on the environment it is in:
+      // the state of the connectors is read again.
+      await fetchConnectorState()
+    } catch (error) {
+      console.error('Failed to update the payment connector environment:', error)
+      setConnectorStates((prev) => ({
+        ...prev,
+        [provider]: {
+          ...(prev[provider] ?? { provider, connectedTenants: 0 }),
+          provider,
+          mode: previous,
+        },
+      }))
+      setToast({ type: 'error', message: 'Failed to save the payment connector environment' })
+    }
+  }
+
+  /**
+   * Makes a connector the one the platform pays with.
+   *
+   * The checkout uses the primary connector only: there is no fallback. The
+   * radio goes back when the server refuses.
+   */
+  const setPrimaryConnector = async (provider: string | null) => {
+    const previous = primary
+    setPrimary(provider)
+
+    try {
+      const res = await fetch('/api/sys-control/payment-connectors/primary', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider }),
+      })
+
+      if (!res.ok) {
+        throw new Error('Failed to save')
+      }
+
+      setToast({
+        type: 'success',
+        message:
+          provider === null
+            ? 'No connector is the primary one now: card payment is off.'
+            : gatewayProviderName(provider) + ' is the primary connector now.',
+      })
+    } catch (error) {
+      console.error('Failed to update the primary payment connector:', error)
+      setPrimary(previous)
+      setToast({ type: 'error', message: 'Failed to save the primary payment connector' })
     }
   }
 
@@ -599,7 +809,19 @@ export default function SettingsPage() {
             <p className="text-pp-sm text-pp-fg-muted">No payment gateway is configured.</p>
           ) : (
             <div className="space-y-[12px]">
-              {gatewayProviders.map((provider) => (
+              {gatewayProviders.map((provider) => {
+                const state = connectorStates[provider.provider]
+                const providerLabel = gatewayProviderName(provider.provider)
+                const visible = state?.visible ?? true
+                const mode = state?.mode ?? 'sandbox'
+                const live = mode === 'live'
+                const liveAllowed = state?.liveAllowed ?? false
+                const sandboxConfigured =
+                  state?.modes?.find((entry) => entry.mode === 'sandbox')?.configured ?? false
+                const liveConfigured =
+                  state?.modes?.find((entry) => entry.mode === 'live')?.configured ?? false
+                const isPrimary = primary === provider.provider
+                return (
                 <div key={provider.provider} className="space-y-[10px]">
                   <div className="flex flex-wrap items-center gap-[12px]">
                     <div
@@ -610,15 +832,94 @@ export default function SettingsPage() {
                       )}
                     />
                     <span className="font-medium text-pp-fg">
-                      {provider.provider === 'myfatoorah' ? 'MyFatoorah' : provider.provider}{' '}
+                      {providerLabel}{' '}
                       {provider.configured ? 'is configured and active' : 'is not configured'}
                     </span>
                     {provider.configured && provider.mode && (
                       <span className="text-pp-sm text-pp-fg-muted">
-                        Mode: {provider.mode === 'test' ? 'Test (sandbox)' : 'Live (production)'}
+                        Mode: {provider.mode === 'sandbox' ? 'Sandbox' : 'Live (production)'}
                       </span>
                     )}
+                    {isPrimary && (
+                      <Badge tone="accent" dot>
+                        Primary connector
+                      </Badge>
+                    )}
                   </div>
+                  {isPrimary && !visible && (
+                    <p
+                      role="status"
+                      className="rounded-pp-md border border-pp-warning bg-pp-warning-soft px-[12px] py-[10px] text-pp-sm text-pp-warning"
+                    >
+                      {providerLabel} is the primary connector but it is hidden from the
+                      customers, so card payment is not available until it is shown again.
+                    </p>
+                  )}
+                  {/* The switch of the connector: a ui-sdk switch, so the touch
+                      target and the keyboard behaviour are the ones of the
+                      design system. */}
+                  <div className="flex flex-wrap items-center justify-between gap-[12px] rounded-pp-md border border-pp-border bg-pp-surface-2 px-[12px] py-[10px]">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-pp-sm font-medium text-pp-fg">
+                        Show to customers
+                      </p>
+                      <p className="text-pp-xs text-pp-fg-muted">
+                        Connected tenants: {state?.connectedTenants ?? 0}. No company has a
+                        connector of its own yet; that comes with the payments of the
+                        companies.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={visible}
+                      onCheckedChange={(next) => {
+                        void setConnectorVisible(provider.provider, next)
+                      }}
+                      aria-label={`Show ${providerLabel} to customers`}
+                      className="min-h-[44px] min-w-[44px] shrink-0"
+                    >
+                      <SwitchThumb />
+                    </Switch>
+                  </div>
+                  {/* The environment of the connector. The badges say which
+                      environment is set up, and the switch moves to the live
+                      environment only when the provider is set up for it: the
+                      server refuses it otherwise. */}
+                  <div className="flex flex-wrap items-center justify-between gap-[12px] rounded-pp-md border border-pp-border bg-pp-surface-2 px-[12px] py-[10px]">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-pp-sm font-medium text-pp-fg">
+                        Live environment
+                      </p>
+                      <p className="text-pp-xs text-pp-fg-muted">
+                        The environment this connector talks to. A payment of the sandbox keeps
+                        being verified after the platform moves to the live environment.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-[8px]">
+                      <Badge tone={sandboxConfigured ? 'success' : 'danger'} dot>
+                        Sandbox: {sandboxConfigured ? 'Configured' : 'Missing'}
+                      </Badge>
+                      <Badge tone={liveConfigured ? 'success' : 'danger'} dot>
+                        Live: {liveConfigured ? 'Configured' : 'Missing'}
+                      </Badge>
+                      <Switch
+                        checked={live}
+                        onCheckedChange={(next) => {
+                          void setConnectorMode(provider.provider, next ? 'live' : 'sandbox')
+                        }}
+                        // The live environment is only refused when the provider
+                        // is not set up for it. A connector that is already in
+                        // the live environment may always be moved back to the
+                        // sandbox, even when the keys of the live environment
+                        // are gone.
+                        disabled={!live && !liveAllowed}
+                        aria-label={`Use the live environment of ${providerLabel}`}
+                        className="min-h-[44px] min-w-[44px] shrink-0"
+                      >
+                        <SwitchThumb />
+                      </Switch>
+                    </div>
+                  </div>
+
                   {provider.envVars && provider.envVars.length > 0 && (
                     <ul className="divide-y divide-pp-border rounded-pp-md border border-pp-border bg-pp-surface-2">
                       {provider.envVars.map((envVar) => (
@@ -643,7 +944,67 @@ export default function SettingsPage() {
                     </ul>
                   )}
                 </div>
-              ))}
+                )
+              })}
+
+              {/* The primary connector: the checkout uses this one only. The
+                  radios of every connector live in one group, so the keyboard
+                  moves between them and the admin sees one primary connector
+                  and not one per card. */}
+              <div className="flex flex-wrap items-start justify-between gap-[12px] rounded-pp-md border border-pp-border bg-pp-surface-2 px-[12px] py-[10px]">
+                <div className="min-w-0 flex-1">
+                  <p className="text-pp-sm font-medium text-pp-fg">
+                    Primary connector
+                  </p>
+                  <p className="text-pp-xs text-pp-fg-muted">
+                    The connector the checkout uses. There is no fallback: without a primary
+                    connector no card payment is offered.
+                  </p>
+                </div>
+                <RadioGroup
+                  value={primary ?? 'none'}
+                  onValueChange={(next) => {
+                    void setPrimaryConnector(next === 'none' ? null : next)
+                  }}
+                  aria-label="Primary connector"
+                >
+                  <label
+                    data-slot="label"
+                    className="flex min-h-[44px] items-center gap-[8px]"
+                  >
+                    <Radio value="none">
+                      <RadioIndicator />
+                    </Radio>
+                    <span className="text-pp-sm text-pp-fg">
+                      No connector (card payment is off)
+                    </span>
+                  </label>
+                  {gatewayProviders.map((provider) => {
+                    const state = connectorStates[provider.provider]
+                    const visible = state?.visible ?? true
+                    // The server refuses a primary connector that is hidden
+                    // or that is not ready for its environment, so the radio
+                    // is disabled then. The server stays the authority.
+                    const canBePrimary =
+                      visible && Boolean(state?.configured ?? provider.configured)
+                    const providerLabel = gatewayProviderName(provider.provider)
+                    return (
+                      <label
+                        key={provider.provider}
+                        data-slot="label"
+                        className="flex min-h-[44px] items-center gap-[8px]"
+                      >
+                        <Radio value={provider.provider} disabled={!canBePrimary}>
+                          <RadioIndicator />
+                        </Radio>
+                        <span className="text-pp-sm text-pp-fg">
+                          Use {providerLabel} for card payments
+                        </span>
+                      </label>
+                    )
+                  })}
+                </RadioGroup>
+              </div>
             </div>
           )}
         </CardBody>

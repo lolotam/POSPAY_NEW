@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { compareMoneyExact } from '@/lib/money'
+import { isGatewayProvider } from '@/lib/payments/gateways/types'
 import { emailSchema, shortTextSchema, uuidSchema, MAX_YEARLY_AMOUNT } from './common'
 
 // ==================== AUTH ====================
@@ -46,6 +46,46 @@ export const sysUpdateSettingSchema = z.object({
   key: shortTextSchema,
   value: z.unknown(),
   description: z.string().max(500).optional(),
+})
+
+
+// ==================== PAYMENT CONNECTORS ====================
+
+// PUT /api/sys-control/payment-connectors
+export const sysPaymentConnectorSchema = z.object({
+  provider: z
+    .string()
+    .trim()
+    .min(1, 'A payment provider is required')
+    .refine((value) => isGatewayProvider(value), 'Unknown payment provider'),
+  visible: z.boolean(),
+})
+// PUT /api/sys-control/payment-connectors/primary
+//
+// The connector the platform pays with. It may be null: a platform without a
+// primary connector takes no card payment at all.
+export const sysPrimaryConnectorSchema = z.object({
+  provider: z.union([
+    z
+      .string()
+      .trim()
+      .min(1, 'A payment provider is required')
+      .refine((value) => isGatewayProvider(value), 'Unknown payment provider'),
+    z.null(),
+  ]),
+})
+
+// PUT /api/sys-control/payment-connectors/mode
+//
+// The environment of a connector. The name of the sandbox used to be `test`:
+// it is still accepted, and it is the sandbox.
+export const sysConnectorModeSchema = z.object({
+  provider: z
+    .string()
+    .trim()
+    .min(1, 'A payment provider is required')
+    .refine((value) => isGatewayProvider(value), 'Unknown payment provider'),
+  mode: z.enum(['sandbox', 'live', 'test']),
 })
 
 // ==================== NOTIFICATIONS ====================

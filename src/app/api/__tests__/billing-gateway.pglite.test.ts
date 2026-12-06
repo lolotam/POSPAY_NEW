@@ -106,7 +106,7 @@ const TENANT_CONNECTION_ID = 'tenant:acme:myfatoorah:test'
  * The mode is part of the id: a test payment and a live payment of the same
  * invoice number are two different payments.
  */
-const PLATFORM_CONNECTION_ID = 'platform:myfatoorah:test'
+const PLATFORM_CONNECTION_ID = 'platform:myfatoorah:sandbox'
 const INVOICE_ID = 300034
 
 /** The field order MyFatoorah publishes for a payment status change. */
@@ -436,7 +436,7 @@ describe('the card checkout of the platform (PGlite)', () => {
   beforeAll(async () => {
     process.env.MYFATOORAH_API_KEY = API_KEY
     process.env.MYFATOORAH_WEBHOOK_SECRET = WEBHOOK_SECRET
-    process.env.MYFATOORAH_MODE = 'test'
+    process.env.MYFATOORAH_MODE = 'sandbox'
     // The account of the provider declares the currency of its invoices. The
     // platform refuses to take a payment of an account that declares none, so
     // the currency is part of the configuration of a working platform.
@@ -550,6 +550,13 @@ describe('the card checkout of the platform (PGlite)', () => {
     await testDb.delete(schema.paymentDeposits)
     await testDb.delete(schema.pendingCompanies)
     await testDb.delete(schema.systemSettings)
+
+    // The platform pays with one connector only: the one the super admin
+    // chose as the primary one. There is no fallback.
+    await testDb.insert(schema.systemSettings).values({
+      key: 'payment_primary_connector',
+      value: { provider: 'myfatoorah' },
+    })
     await testDb
       .update(schema.accounts)
       .set({ walletBalance: '100.000' })
@@ -1136,7 +1143,7 @@ describe('the card checkout of the platform (PGlite)', () => {
         ownerScope: 'tenant',
         tenantId: TENANT_ID,
         provider: 'myfatoorah',
-        mode: 'test',
+        mode: 'sandbox',
         baseCurrency: 'KWD',
         credentials: { apiKey: API_KEY, webhookSecret: TENANT_WEBHOOK_SECRET },
       }
@@ -1145,7 +1152,7 @@ describe('the card checkout of the platform (PGlite)', () => {
         ownerScope: 'platform',
         tenantId: null,
         provider: 'myfatoorah',
-        mode: 'test',
+        mode: 'sandbox',
         baseCurrency: 'KWD',
         credentials: { apiKey: API_KEY, webhookSecret: WEBHOOK_SECRET },
       }
@@ -2965,7 +2972,7 @@ describe('the card checkout of the platform (PGlite)', () => {
         const prevAppUrl = process.env.NEXT_PUBLIC_APP_URL
         const prevMode = process.env.MYFATOORAH_MODE
         try {
-          process.env.MYFATOORAH_MODE = 'test'
+          process.env.MYFATOORAH_MODE = 'sandbox'
           process.env.NEXT_PUBLIC_APP_URL = 'pospay.example.com'
 
           const resInvalid = await checkoutPost(
@@ -3150,9 +3157,9 @@ describe('the card checkout of the platform (PGlite)', () => {
         const prevAppUrl = process.env.NEXT_PUBLIC_APP_URL
         const prevMode = process.env.MYFATOORAH_MODE
         try {
-          process.env.MYFATOORAH_MODE = 'test'
+          process.env.MYFATOORAH_MODE = 'sandbox'
           process.env.NEXT_PUBLIC_APP_URL = 'http://pospay.example.com'
-          expect(getGatewayStatus('myfatoorah').configured).toBe(false)
+          expect((await getGatewayStatus('myfatoorah')).configured).toBe(false)
           const resHttp = await checkoutPost(
             buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }),
           )
@@ -3160,7 +3167,7 @@ describe('the card checkout of the platform (PGlite)', () => {
 
           process.env.MYFATOORAH_MODE = 'live'
           process.env.NEXT_PUBLIC_APP_URL = 'https://pospay.example.com'
-          expect(getGatewayStatus('myfatoorah').configured).toBe(true)
+          expect((await getGatewayStatus('myfatoorah')).configured).toBe(true)
           const resLive = await checkoutPost(
             buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }),
           )
@@ -3275,7 +3282,7 @@ describe('the card checkout of the platform (PGlite)', () => {
         const prevApiKey = process.env.MYFATOORAH_API_KEY
         const invalidUrl = 'http://secret-invalid-url.example.com/token123'
         try {
-          process.env.MYFATOORAH_MODE = 'test'
+          process.env.MYFATOORAH_MODE = 'sandbox'
           process.env.NEXT_PUBLIC_APP_URL = invalidUrl
 
           const res = await checkoutPost(

@@ -27,8 +27,14 @@ export function isGatewayProvider(value: string): value is GatewayProvider {
 /** Who owns the money of a transaction: the platform itself, or a tenant. */
 export type GatewayOwnerScope = 'platform' | 'tenant'
 
-/** The provider environment a connection talks to. */
-export type GatewayMode = 'test' | 'live'
+/**
+ * The provider environment a connection talks to.
+ *
+ * The sandbox is the environment of the trials; the live one takes real money.
+ * The name of the sandbox used to be `test`: it is still read as an alias, so the
+ * rows of the payments that started before the rename keep resolving.
+ */
+export type GatewayMode = 'sandbox' | 'live'
 
 /** The secrets a connector needs. They live on the connection, never in the database. */
 export interface GatewayCredentials {
@@ -63,6 +69,19 @@ export interface GatewayConnection {
 /** The outcome of a payment, as the gateway layer reports it. */
 export type GatewayStatus = 'paid' | 'failed' | 'pending' | 'refunded' | 'charged_back'
 
+/**
+ * What kind of event a webhook carries.
+ *
+ * The kind is the neutral name of the event, and the pipeline branches on it
+ * and never on the name a provider gives its own events. A provider that
+ * names its events in its own words (MyFatoorah) and a provider that names
+ * them by the object of the payload (Tap) both map them to one of these.
+ *
+ * `unknown` is an event that carries no payment of ours: it is acknowledged
+ * and changes nothing.
+ */
+export type GatewayEventKind = 'payment' | 'refund' | 'dispute' | 'unknown'
+
 /** Who is paying. */
 export interface GatewayCustomer {
   name: string
@@ -82,6 +101,14 @@ export interface GatewayCheckoutRequest {
   callbackUrl: string
   /** Where the provider sends the customer back after a failure. */
   errorUrl: string
+  /**
+   * Where the provider sends its webhook.
+   *
+   * A provider that notifies us (Tap) needs it in the body of the payment,
+   * so the caller passes it. A provider that carries the answer in the link
+   * (MyFatoorah) ignores it.
+   */
+  webhookUrl?: string
   language: 'EN' | 'AR'
 }
 
@@ -110,6 +137,8 @@ export interface GatewayCheckout {
 export interface GatewayEventPeek {
   /** The provider's event name, e.g. PAYMENT_STATUS_CHANGED or DISPUTE_STATUS_CHANGED. */
   eventCode: string
+  /** What the event is, in the neutral names of this layer. */
+  kind: GatewayEventKind
   /** Our order reference, when the provider echoed it back. */
   orderRef: string | null
   /** The provider's reference for the payment. */
@@ -128,7 +157,13 @@ export interface GatewayEventPeek {
  * provider again, server to server, and never taken from the body of the webhook.
  */
 export interface GatewayVerifiedEvent extends GatewayEventPeek {
-  handled: true
+  /**
+   * Whether the event carries a payment of ours.
+   *
+   * A verified event of an object this release does not apply (a Tap refund)
+   * is verified and still changes nothing: its kind is `unknown`.
+   */
+  handled: boolean
   /** The amount the event carries, as the exact decimal text the provider sent. */
   amount: string | null
   /** The currency the event carries. */
@@ -159,11 +194,16 @@ export interface GatewayVerifiedEvent extends GatewayEventPeek {
 /**
  * The key a status query asks about.
  *
- * The provider knows an invoice by its own id and by the reference we sent
+ * The provider knows a payment by its own id and by the reference we sent
  * with it. The reference is the one that is always there: the id of the
- * invoice is only written once the provider answered.
+ * payment is only written once the provider answered.
+ *
+ * The names are the ones of this layer, not the ones of a provider: every
+ * connector maps them to the key its own provider understands. A connector
+ * that cannot look a payment up by our reference says so with a
+ * `GatewayError` of the code `UNSUPPORTED_LOOKUP`.
  */
-export type GatewayStatusKey = 'InvoiceId' | 'CustomerReference'
+export type GatewayStatusKey = 'providerRef' | 'orderRef'
 
 /** The status of a payment, read from the provider. */
 export interface GatewayStatusResult {
@@ -209,6 +249,24 @@ export interface GatewayStatusResult {
  * body is signed, but this answer is not, so it may only confirm what the
  * signed fields already say.
  */
+/**
+ * The charge a refund belongs to, as the provider answers it server to server.
+ *
+ * A provider that does not sign the reference of the charge (Tap) sends the
+ * refund in a webhook that names no charge of ours. The charge is then read
+ * from the provider, and only the answer of the provider is trusted for it.
+ */
+export interface GatewayRefundReference {
+  /** The provider reference of the charge the refund belongs to. */
+  providerRef: string
+  /** The status of the refund, as the provider reports it. */
+  status: string | null
+  /** The amount that was refunded, as the exact decimal text. */
+  amount: string | null
+  /** The currency of the refund. */
+  currency: string | null
+}
+
 export interface GatewayRefundInfo {
   /** The status of the refund, as the provider reports it. */
   status: string
@@ -244,6 +302,18 @@ export interface PaymentGateway {
    * decide, and this answer may only confirm them.
    */
   fetchRefundStatus(invoiceReference: string): Promise<GatewayRefundInfo[]>
+  /**
+   * Reads the charge a refund belongs to, server to server.
+   *
+   * A provider that signs the reference of the charge (MyFatoorah) does not
+   * need it: the webhook carries it. A provider that does not (Tap) sends a
+   * webhook that names no charge of ours, so the charge is read from the
+   * provider with the key of the connection.
+   *
+   * It returns null when the provider names no charge: the event is then
+   * refused, like an event of an unknown reference.
+   */
+  resolveRefundReference?(refundId: string): Promise<GatewayRefundReference | null>
 }
 
 /** The HTTP request a connector makes. */
@@ -277,11 +347,18 @@ export const defaultGatewayFetch: GatewayFetch = (url, init) =>
 /** A gateway call that failed: the provider refused, or answered something unusable. */
 export class GatewayError extends Error {
   readonly status: number | undefined
+  /**
+   * The code of the failure, when the caller has to tell one failure from
+   * another: `UNSUPPORTED_LOOKUP` says that the connector cannot look a
+   * payment up by the key that was asked for.
+   */
+  readonly code: string | undefined
 
-  constructor(message: string, status?: number) {
+  constructor(message: string, status?: number, code?: string) {
     super(message)
     this.name = 'GatewayError'
     this.status = status
+    this.code = code
   }
 }
 

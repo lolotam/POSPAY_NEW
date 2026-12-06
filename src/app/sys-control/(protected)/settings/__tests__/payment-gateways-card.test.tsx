@@ -1,25 +1,46 @@
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import SettingsClient from '../SettingsClient'
 
 describe('sys-control Payment Gateways card', () => {
   const originalFetch = global.fetch
+
+  beforeAll(() => {
+    // jsdom knows no animation: the ui-sdk radio asks for the animations of
+    // the element when it is pressed.
+    if (!Element.prototype.getAnimations) {
+      Element.prototype.getAnimations = () => []
+    }
+  })
 
   afterEach(() => {
     global.fetch = originalFetch
     jest.restoreAllMocks()
   })
 
-  it('lists the env vars including MYFATOORAH_BASE_CURRENCY (must be KWD) and NEXT_PUBLIC_APP_URL and never shows values', async () => {
-    const gatewayPayload = {
+  /**
+   * The answer of the routes the card reads.
+   *
+   * The card asks for the status of the providers and for the state of the
+   * connectors: the visibility, the environment, the primary one.
+   */
+  function stubFetch(overrides?: {
+    gateways?: unknown
+    connectors?: unknown
+    onWrite?: (url: string, body: unknown) => void
+  }) {
+    const gatewayPayload = overrides?.gateways ?? {
       providers: [
         {
           provider: 'myfatoorah',
-          configured: false,
-          mode: null,
+          configured: true,
+          mode: 'sandbox',
           envVars: [
-            { name: 'MYFATOORAH_API_KEY', configured: true },
-            { name: 'MYFATOORAH_WEBHOOK_SECRET', configured: false },
-            { name: 'MYFATOORAH_MODE', configured: true },
+            { name: 'MYFATOORAH_SANDBOX_API_KEY', configured: true },
+            { name: 'MYFATOORAH_SANDBOX_WEBHOOK_SECRET', configured: false },
+            { name: 'MYFATOORAH_LIVE_API_KEY', configured: false },
+            { name: 'MYFATOORAH_LIVE_WEBHOOK_SECRET', configured: false },
+            { name: 'MYFATOORAH_MODE', configured: false, statusLabel: 'default: sandbox' },
             { name: 'MYFATOORAH_BASE_CURRENCY', configured: false, note: 'Must be KWD' },
             {
               name: 'NEXT_PUBLIC_APP_URL',
@@ -28,16 +49,55 @@ describe('sys-control Payment Gateways card', () => {
             },
           ],
         },
+        {
+          provider: 'tap',
+          configured: true,
+          mode: 'sandbox',
+          envVars: [{ name: 'TAP_SANDBOX_SECRET_KEY', configured: true }],
+        },
       ],
     }
 
-    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+    const connectorPayload = overrides?.connectors ?? {
+      providers: [
+        {
+          provider: 'myfatoorah',
+          visible: true,
+          configured: true,
+          mode: 'sandbox',
+          modes: [
+            { mode: 'sandbox', configured: true },
+            { mode: 'live', configured: false },
+          ],
+          liveAllowed: false,
+          connectedTenants: 0,
+        },
+      ],
+      primary: 'myfatoorah',
+    }
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.includes('payment_gateways_status')) {
         return {
           ok: true,
           status: 200,
           json: async () => ({ key: 'payment_gateways_status', value: gatewayPayload }),
+        } as Response
+      }
+      if (url.includes('/api/sys-control/payment-connectors')) {
+        if (init?.method === 'PUT') {
+          overrides?.onWrite?.(url, JSON.parse(String(init.body)))
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ key: 'payment_connector_visibility', value: {} }),
+          } as Response
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => connectorPayload,
         } as Response
       }
       if (url.includes('volume_discounts')) {
@@ -48,12 +108,18 @@ describe('sys-control Payment Gateways card', () => {
       }
       return { ok: true, status: 200, json: async () => ({ value: {} }) } as Response
     }) as unknown as typeof fetch
+  }
+
+  it('lists the variables of every environment and never shows their values', async () => {
+    stubFetch()
 
     render(<SettingsClient />)
 
     await waitFor(() => {
-      expect(screen.getByText('MYFATOORAH_API_KEY')).toBeInTheDocument()
-      expect(screen.getByText('MYFATOORAH_WEBHOOK_SECRET')).toBeInTheDocument()
+      expect(screen.getByText('MYFATOORAH_SANDBOX_API_KEY')).toBeInTheDocument()
+      expect(screen.getByText('MYFATOORAH_SANDBOX_WEBHOOK_SECRET')).toBeInTheDocument()
+      expect(screen.getByText('MYFATOORAH_LIVE_API_KEY')).toBeInTheDocument()
+      expect(screen.getByText('MYFATOORAH_LIVE_WEBHOOK_SECRET')).toBeInTheDocument()
       expect(screen.getByText('MYFATOORAH_MODE')).toBeInTheDocument()
       expect(screen.getByText('MYFATOORAH_BASE_CURRENCY')).toBeInTheDocument()
       expect(screen.getByText('NEXT_PUBLIC_APP_URL')).toBeInTheDocument()
@@ -61,109 +127,316 @@ describe('sys-control Payment Gateways card', () => {
 
     expect(screen.getByText(/Must be KWD/i)).toBeInTheDocument()
     expect(screen.getByText(/Required for return\/callback URLs/i)).toBeInTheDocument()
-    expect(screen.getAllByText(/^Configured$/i)).toHaveLength(3)
-    expect(screen.getAllByText(/^Missing$/i)).toHaveLength(2)
+    expect(screen.getByText('default: sandbox')).toBeInTheDocument()
     expect(screen.queryByText(/MYFATOORAH_API_KEY=/)).not.toBeInTheDocument()
     expect(screen.queryByText(/https:\/\//)).not.toBeInTheDocument()
   })
 
-  it('shows MYFATOORAH_MODE as default: test (not Missing) when unset and NEXT_PUBLIC_APP_URL as Missing when unset', async () => {
-    const gatewayPayload = {
-      providers: [
-        {
-          provider: 'myfatoorah',
-          configured: true,
-          mode: 'test',
-          envVars: [
-            { name: 'MYFATOORAH_API_KEY', configured: true },
-            { name: 'MYFATOORAH_WEBHOOK_SECRET', configured: true },
-            { name: 'MYFATOORAH_MODE', configured: false, statusLabel: 'default: test' },
-            { name: 'MYFATOORAH_BASE_CURRENCY', configured: true, note: 'Must be KWD' },
-            {
-              name: 'NEXT_PUBLIC_APP_URL',
-              configured: false,
-              note: 'Required for return/callback URLs',
-            },
-          ],
-        },
-      ],
-    }
-
-    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.includes('payment_gateways_status')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ key: 'payment_gateways_status', value: gatewayPayload }),
-        } as Response
-      }
-      if (url.includes('volume_discounts')) {
-        return { ok: true, status: 200, json: async () => ({ value: { tiers: [] } }) } as Response
-      }
-      if (url.includes('/api/sys-control/coupons')) {
-        return { ok: true, status: 200, json: async () => [] } as Response
-      }
-      return { ok: true, status: 200, json: async () => ({ value: {} }) } as Response
-    }) as unknown as typeof fetch
+  it('says which environment of every connector is set up', async () => {
+    stubFetch()
 
     render(<SettingsClient />)
 
     await waitFor(() => {
-      expect(screen.getByText('MYFATOORAH_MODE')).toBeInTheDocument()
-      expect(screen.getByText('NEXT_PUBLIC_APP_URL')).toBeInTheDocument()
+      expect(screen.getAllByText('Sandbox: Configured').length).toBeGreaterThan(0)
+      expect(screen.getAllByText('Live: Missing').length).toBeGreaterThan(0)
     })
-
-    expect(screen.getByText('default: test')).toBeInTheDocument()
-    // Only NEXT_PUBLIC_APP_URL is Missing, not MYFATOORAH_MODE.
-    expect(screen.getAllByText(/^Missing$/i)).toHaveLength(1)
   })
 
-  it('shows "MyFatoorah is not configured" when configured is false even if keys and KWD are configured but NEXT_PUBLIC_APP_URL is invalid', async () => {
-    const gatewayPayload = {
-      providers: [
-        {
-          provider: 'myfatoorah',
-          configured: false,
-          mode: null,
-          envVars: [
-            { name: 'MYFATOORAH_API_KEY', configured: true },
-            { name: 'MYFATOORAH_WEBHOOK_SECRET', configured: true },
-            { name: 'MYFATOORAH_MODE', configured: true },
-            { name: 'MYFATOORAH_BASE_CURRENCY', configured: true, note: 'Must be KWD' },
-            {
-              name: 'NEXT_PUBLIC_APP_URL',
-              configured: false,
-              note: 'Required for return/callback URLs',
-            },
-          ],
-        },
-      ],
-    }
+  it('shows a switch for every connector and writes the change to the route', async () => {
+    const written: Array<{ url: string; body: unknown }> = []
 
-    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.includes('payment_gateways_status')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ key: 'payment_gateways_status', value: gatewayPayload }),
-        } as Response
-      }
-      if (url.includes('volume_discounts')) {
-        return { ok: true, status: 200, json: async () => ({ value: { tiers: [] } }) } as Response
-      }
-      if (url.includes('/api/sys-control/coupons')) {
-        return { ok: true, status: 200, json: async () => [] } as Response
-      }
-      return { ok: true, status: 200, json: async () => ({ value: {} }) } as Response
-    }) as unknown as typeof fetch
+    stubFetch({
+      connectors: {
+        providers: [
+          {
+            provider: 'myfatoorah',
+            visible: true,
+            configured: true,
+            mode: 'sandbox',
+            modes: [
+              { mode: 'sandbox', configured: true },
+              { mode: 'live', configured: false },
+            ],
+            liveAllowed: false,
+            connectedTenants: 0,
+          },
+          {
+            provider: 'tap',
+            visible: false,
+            configured: true,
+            mode: 'sandbox',
+            modes: [
+              { mode: 'sandbox', configured: true },
+              { mode: 'live', configured: false },
+            ],
+            liveAllowed: false,
+            connectedTenants: 0,
+          },
+        ],
+        primary: 'myfatoorah',
+      },
+      onWrite: (url, body) => written.push({ url, body }),
+    })
+
+    render(<SettingsClient />)
+
+    const myfatoorah = await screen.findByRole('switch', {
+      name: 'Show MyFatoorah to customers',
+    })
+    const tap = await screen.findByRole('switch', { name: 'Show Tap to customers' })
+
+    expect(myfatoorah).toHaveAttribute('aria-checked', 'true')
+    expect(tap).toHaveAttribute('aria-checked', 'false')
+
+    // The number of the companies that have a connector of their own is zero
+    // until the companies pay with their own account.
+    expect(screen.getAllByText(/Connected tenants: 0/i).length).toBeGreaterThan(0)
+
+    await userEvent.click(tap)
+
+    await waitFor(() => {
+      expect(written).toEqual([
+        { url: expect.stringContaining('/api/sys-control/payment-connectors'), body: { provider: 'tap', visible: true } },
+      ])
+    })
+
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Show Tap to customers' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+    })
+  })
+
+  it('writes the environment of a connector to the mode route', async () => {
+    const written: Array<{ url: string; body: unknown }> = []
+
+    stubFetch({
+      connectors: {
+        providers: [
+          {
+            provider: 'myfatoorah',
+            visible: true,
+            configured: true,
+            mode: 'sandbox',
+            modes: [
+              { mode: 'sandbox', configured: true },
+              { mode: 'live', configured: true },
+            ],
+            liveAllowed: true,
+            connectedTenants: 0,
+          },
+        ],
+        primary: 'myfatoorah',
+      },
+      onWrite: (url, body) => written.push({ url, body }),
+    })
+
+    render(<SettingsClient />)
+
+    const live = await screen.findByRole('switch', {
+      name: 'Use the live environment of MyFatoorah',
+    })
+    expect(live).toHaveAttribute('aria-checked', 'false')
+
+    await userEvent.click(live)
+
+    await waitFor(() => {
+      expect(written).toEqual([
+        {
+          url: expect.stringContaining('/api/sys-control/payment-connectors/mode'),
+          body: { provider: 'myfatoorah', mode: 'live' },
+        },
+      ])
+    })
+
+    // The state of the connectors is read again: the readiness of a
+    // connector depends on the environment it is in.
+    await waitFor(() => {
+      const asked = (global.fetch as jest.Mock).mock.calls.filter(
+        (call) =>
+          String(call[0]).includes('/api/sys-control/payment-connectors') &&
+          (call[1]?.method ?? 'GET') === 'GET',
+      )
+      expect(asked.length).toBeGreaterThan(1)
+    })
+  })
+
+  it('refuses to offer the live environment of a connector that is not set up for it', async () => {
+    stubFetch()
+
+    render(<SettingsClient />)
+
+    const live = await screen.findByRole('switch', {
+      name: 'Use the live environment of MyFatoorah',
+    })
+
+    expect(live).toBeDisabled()
+  })
+
+  it('writes the primary connector to the primary route', async () => {
+    const written: Array<{ url: string; body: unknown }> = []
+
+    stubFetch({
+      connectors: {
+        providers: [
+          {
+            provider: 'myfatoorah',
+            visible: true,
+            configured: true,
+            mode: 'sandbox',
+            modes: [
+              { mode: 'sandbox', configured: true },
+              { mode: 'live', configured: false },
+            ],
+            liveAllowed: false,
+            connectedTenants: 0,
+          },
+          {
+            provider: 'tap',
+            visible: true,
+            configured: true,
+            mode: 'sandbox',
+            modes: [
+              { mode: 'sandbox', configured: true },
+              { mode: 'live', configured: false },
+            ],
+            liveAllowed: false,
+            connectedTenants: 0,
+          },
+        ],
+        primary: 'myfatoorah',
+      },
+      onWrite: (url, body) => written.push({ url, body }),
+    })
+
+    render(<SettingsClient />)
+
+    const tapRadio = await screen.findByRole('radio', {
+      name: 'Use Tap for card payments',
+    })
+
+    await userEvent.click(tapRadio)
+
+    await waitFor(() => {
+      expect(written).toEqual([
+        {
+          url: expect.stringContaining('/api/sys-control/payment-connectors/primary'),
+          body: { provider: 'tap' },
+        },
+      ])
+    })
+  })
+
+  it('offers the connectors of the primary group in one group, and none of them', async () => {
+    const written: Array<{ url: string; body: unknown }> = []
+
+    stubFetch({
+      connectors: {
+        providers: [
+          {
+            provider: 'myfatoorah',
+            visible: true,
+            configured: true,
+            mode: 'sandbox',
+            modes: [
+              { mode: 'sandbox', configured: true },
+              { mode: 'live', configured: false },
+            ],
+            liveAllowed: false,
+            connectedTenants: 0,
+          },
+        ],
+        primary: 'myfatoorah',
+      },
+      onWrite: (url, body) => written.push({ url, body }),
+    })
+
+    render(<SettingsClient />)
+
+    // The radios of every connector live in one group, and the group has
+    // an option for no connector at all.
+    const group = await screen.findByRole('radiogroup', { name: 'Primary connector' })
+    expect(group).toBeInTheDocument()
+
+    const none = await screen.findByRole('radio', {
+      name: 'No connector (card payment is off)',
+    })
+    expect(none).not.toBeDisabled()
+
+    await userEvent.click(none)
+
+    await waitFor(() => {
+      expect(written).toEqual([
+        {
+          url: expect.stringContaining('/api/sys-control/payment-connectors/primary'),
+          body: { provider: null },
+        },
+      ])
+    })
+  })
+
+  it('keeps the live switch usable when the connector is already in the live environment', async () => {
+    // The live environment of a connector whose keys are gone may always be
+    // left: the admin has to be able to move the connector back to the
+    // sandbox.
+    stubFetch({
+      connectors: {
+        providers: [
+          {
+            provider: 'myfatoorah',
+            visible: true,
+            configured: false,
+            mode: 'live',
+            modes: [
+              { mode: 'sandbox', configured: true },
+              { mode: 'live', configured: false },
+            ],
+            liveAllowed: false,
+            connectedTenants: 0,
+          },
+        ],
+        primary: 'myfatoorah',
+      },
+    })
+
+    render(<SettingsClient />)
+
+    const live = await screen.findByRole('switch', {
+      name: 'Use the live environment of MyFatoorah',
+    })
+
+    expect(live).toHaveAttribute('aria-checked', 'true')
+    expect(live).not.toBeDisabled()
+  })
+
+  it('warns that card payment is not available when the primary connector is hidden', async () => {
+    stubFetch({
+      connectors: {
+        providers: [
+          {
+            provider: 'myfatoorah',
+            visible: false,
+            configured: true,
+            mode: 'sandbox',
+            modes: [
+              { mode: 'sandbox', configured: true },
+              { mode: 'live', configured: false },
+            ],
+            liveAllowed: false,
+            connectedTenants: 0,
+          },
+        ],
+        primary: 'myfatoorah',
+      },
+    })
 
     render(<SettingsClient />)
 
     await waitFor(() => {
-      expect(screen.getByText(/MyFatoorah is not configured/i)).toBeInTheDocument()
+      expect(screen.getByText(/hidden from the customers/i)).toBeInTheDocument()
     })
-    expect(screen.queryByText(/is configured and active/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/card payment is not available/i)).toBeInTheDocument()
   })
 })

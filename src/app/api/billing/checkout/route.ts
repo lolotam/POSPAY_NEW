@@ -93,10 +93,24 @@ export async function POST(request: NextRequest) {
     // A connector is offered only when it is configured and visible.
     const resolution = await resolvePlatformGatewayWithDiagnostics()
     if (!resolution.ready) {
+      // The reason never leaves the server: the answer is the same for every
+      // reason, so a party cannot learn the state of the platform.
       if (resolution.reason === 'invalid_app_url') {
         logError(
           'api/billing/checkout',
           new Error('Invalid or missing NEXT_PUBLIC_APP_URL for billing checkout'),
+        )
+      }
+      if (resolution.reason === 'no_primary') {
+        logError(
+          'api/billing/checkout',
+          new Error('No primary payment connector was chosen for the platform'),
+        )
+      }
+      if (resolution.reason === 'primary_hidden') {
+        logError(
+          'api/billing/checkout',
+          new Error('The primary payment connector is hidden from the customers'),
         )
       }
       return NextResponse.json(
@@ -203,6 +217,9 @@ export async function POST(request: NextRequest) {
     const baseUrl = parsedAppUrl.origin + parsedAppUrl.pathname.replace(/\/+$/, '')
     const returnUrl =
       baseUrl + '/api/billing/return?orderRef=' + encodeURIComponent(orderRef)
+    // A provider that notifies us (Tap) needs the address of the webhook in
+    // the body of the payment.
+    const webhookUrl = baseUrl + '/api/billing/webhook/' + connection.provider
 
     // The account lock and the pending guard run in one transaction with the
     // insert, so two concurrent checkouts cannot both pass the guard. The row is
@@ -256,6 +273,7 @@ export async function POST(request: NextRequest) {
         },
         callbackUrl: returnUrl,
         errorUrl: returnUrl + '&status=cancelled',
+        webhookUrl,
         language: gatewayLanguage(request, account.language),
       })
     } catch (error) {

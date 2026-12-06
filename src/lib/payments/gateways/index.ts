@@ -1,4 +1,5 @@
 import { createMyfatoorahGateway, parseMyfatoorahEvent } from './myfatoorah'
+import { createTapGateway, parseTapEvent } from './tap'
 import {
   defaultGatewayFetch,
   GatewayError,
@@ -13,8 +14,8 @@ import {
  * The gateway registry.
  *
  * Every provider plugs in here, so the code that starts a payment, reads a status
- * or verifies a webhook never names a provider. Tap and UPayments arrive in the
- * next release; until then they fail loudly instead of silently doing nothing.
+ * or verifies a webhook never names a provider. UPayments arrives in the next
+ * release; until then it fails loudly instead of silently doing nothing.
  */
 
 export type GatewayFactory = (
@@ -30,7 +31,7 @@ function notAvailable(provider: string): GatewayFactory {
 
 export const GATEWAY_FACTORIES: Record<GatewayProvider, GatewayFactory> = {
   myfatoorah: createMyfatoorahGateway,
-  tap: notAvailable('Tap'),
+  tap: createTapGateway,
   upayments: notAvailable('UPayments'),
 }
 
@@ -60,6 +61,8 @@ export function parseGatewayEvent(
   switch (provider) {
     case 'myfatoorah':
       return parseMyfatoorahEvent(rawBody)
+    case 'tap':
+      return parseTapEvent(rawBody)
     default:
       return null
   }
@@ -68,3 +71,4 @@ export function parseGatewayEvent(
 export * from './types'
 export * from './connections'
 export { createMyfatoorahGateway } from './myfatoorah'
+export { createTapGateway } from './tap'
