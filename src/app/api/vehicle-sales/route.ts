@@ -8,7 +8,7 @@ import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextCounterNumber } from '@/lib/db/document-number'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleSalesListSchema, createVehicleSaleSchema } from '@/lib/validation/schemas/vehicles'
 
@@ -203,7 +203,7 @@ export async function POST(request: NextRequest) {
         // Calculate total (Zod already provides numbers)
         const calculatedTotal = askingPrice - tradeInAllowance + taxAmount
 
-        const invoiceNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.vehicleSaleInvoice)
+        const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'VS')
 
         // Create the sale record
         const [newSale] = await tx.insert(sales).values({

@@ -101,6 +101,7 @@ jest.mock('@/lib/db/storage-quota', () => ({
 }))
 
 jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
   logAndBroadcast: jest.fn(),
 }))
 

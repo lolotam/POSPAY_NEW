@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { salesOrders, salesOrderItems, sales, saleItems, items as itemsTable, warehouseStock, stockMovements } from '@/lib/db/schema'
+import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
@@ -168,18 +169,8 @@ export async function POST(
       invoiceTaxBreakdown = toTaxBreakdownJson(taxResult.taxBreakdown)
     }
 
-    // Generate invoice number (INV-NNNNNN format)
-    // Use advisory lock to prevent duplicate invoice numbers under concurrency
-    const prefix = 'INV'
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('sales_invoice_' || ${session.user.tenantId}))`)
-    const [maxResult] = await tx
-      .select({ maxNo: sql<string>`MAX(${sales.invoiceNo})` })
-      .from(sales)
-      .where(and(eq(sales.tenantId, session.user.tenantId), sql`${sales.invoiceNo} LIKE ${prefix + '-%'}`))
-
-    const lastNo = maxResult?.maxNo
-    const nextNumber = lastNo ? parseInt(lastNo.replace(/\D/g, '')) + 1 : 1
-    const invoiceNo = `${prefix}-${String(nextNumber).padStart(6, '0')}`
+    // The invoice number comes from the per-tenant counter, taken right before the insert.
+    const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
     // Create sales invoice (sale record) with salesOrderId
     const [newSale] = await tx.insert(sales).values({

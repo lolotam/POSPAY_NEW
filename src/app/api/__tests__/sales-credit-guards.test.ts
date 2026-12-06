@@ -40,6 +40,7 @@ jest.mock('@/lib/ai/error-logger', () => ({
 }))
 
 jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
   logAndBroadcast: jest.fn(),
 }))
 
@@ -359,7 +360,16 @@ describe('Sales and payment store-credit guards', () => {
             select: jest.fn(() => selectChain),
             transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
               const tx = {
-                execute: jest.fn().mockResolvedValue(undefined),
+                // The invoice number comes from the per-tenant counter: the counter insert
+                // answers with the new last_value.
+                execute: jest.fn().mockResolvedValue({ rows: [{ last_value: '1' }] }),
+                // The route reads the active loyalty program before the counter, to know
+                // whether the customer row has to be locked for update (station 1.10, F6).
+                query: {
+                  loyaltyPrograms: {
+                    findFirst: jest.fn().mockResolvedValue(null),
+                  },
+                },
                 select: jest.fn(() => ({
                   from: jest.fn((table: unknown) => ({
                     where: jest.fn(() => {

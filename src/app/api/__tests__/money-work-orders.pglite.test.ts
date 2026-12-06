@@ -83,6 +83,7 @@ jest.mock('@/lib/db/storage-quota', () => ({
 }))
 
 jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
   logAndBroadcast: jest.fn(),
 }))
 
@@ -287,6 +288,7 @@ async function invoiceState() {
     accounts: await testDb.select().from(schema.chartOfAccounts).orderBy(schema.chartOfAccounts.id),
     stock: await testDb.select().from(schema.warehouseStock).orderBy(schema.warehouseStock.id),
     movements: await testDb.select().from(schema.stockMovements).orderBy(schema.stockMovements.id),
+    counters: await testDb.select().from(schema.documentCounters).orderBy(schema.documentCounters.tenantId, schema.documentCounters.series),
   }
 }
 
@@ -440,6 +442,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
 
     // The tables are cleared in foreign key order, so the next test starts from a
     // workshop with no work order, no invoice and untouched stock.
+    await testDb.delete(schema.documentCounters)
     await testDb.delete(schema.glEntries)
     await testDb.delete(schema.accountingSettings)
     await testDb.delete(schema.chartOfAccounts)
@@ -779,6 +782,18 @@ describe('work order money at the currency decimals (PGlite)', () => {
     expect(withoutPosting.credits).toContainEqual(expect.objectContaining({ type: 'overpayment', amount: '0.236' }))
 
     const secondId = await createInvoiceableOrder()
+    await setAccounting(true, null)
+    const beforeExistingCounter = await invoiceState()
+    expect(beforeExistingCounter.counters).toEqual([
+      { tenantId: KWD.tenantId, series: 'INV', lastValue: BigInt(1) },
+    ])
+    const refusedWithExistingCounter = await invoice(secondId)
+    expect(refusedWithExistingCounter.status).toBe(400)
+    await expect(refusedWithExistingCounter.json()).resolves.toMatchObject({
+      error: expect.stringContaining('Customer Advances'), code: 'GL_ACCOUNTS_MISSING',
+    })
+    expect(await invoiceState()).toEqual(beforeExistingCounter)
+
     await setAccounting(true, advanceId)
     expect((await invoice(secondId)).status).toBe(200)
     const posted = await invoiceState()

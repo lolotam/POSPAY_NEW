@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, check, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, check, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { relations, sql, type SQL } from 'drizzle-orm'
 
 // ==================== ENUMS ====================
@@ -2338,6 +2338,8 @@ export const sales = pgTable('sales', {
   index('idx_sales_tenant_customer').on(table.tenantId, table.customerId, table.createdAt),
   index('idx_sales_tenant_id').on(table.tenantId),
   index('idx_sales_tenant_status_created').on(table.tenantId, table.status, table.createdAt),
+  // One invoice number per tenant (station 1.10): the counter allocates it, the index enforces it.
+  uniqueIndex('sales_tenant_invoice_no_uidx').on(table.tenantId, table.invoiceNo),
 ])
 
 export const saleItems = pgTable('sale_items', {
@@ -6351,4 +6353,51 @@ export const rateLimitAttempts = pgTable('rate_limit_attempts', {
 }, (table) => [
   uniqueIndex('idx_rate_limit_key_category').on(table.key, table.category),
   index('idx_rate_limit_first_attempt').on(table.firstAttemptAt),
+])
+
+// ==================== IDEMPOTENCY KEYS (station 1.10) ====================
+
+/**
+ * One row per (tenant, scope, key): the replay store of the idempotent writes.
+ * A row in `in_progress` marks a reservation that is still running; a row in `done`
+ * carries the stored response, so the replay returns it instead of writing again.
+ */
+export const idempotencyKeys = pgTable('idempotency_keys', {
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  scope: text('scope').notNull(),
+  key: uuid('key').notNull(),
+  membershipId: uuid('membership_id'),
+  userId: uuid('user_id').notNull(),
+  routeResources: jsonb('route_resources').notNull().default('{}'),
+  branchId: uuid('branch_id'),
+  requestHash: text('request_hash').notNull(),
+  status: text('status').notNull(),
+  responseStatus: integer('response_status'),
+  responseBody: jsonb('response_body'),
+  resourceId: uuid('resource_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.scope, table.key], name: 'idempotency_keys_pkey' }),
+  check('idempotency_keys_request_hash_check', sql`${table.requestHash} ~ '^[0-9a-f]{64}$'`),
+  check('idempotency_keys_status_check', sql`${table.status} IN ('in_progress','done')`),
+  check(
+    'idempotency_keys_status_response_check',
+    sql`(${table.status} = 'in_progress' AND ${table.responseStatus} IS NULL AND ${table.responseBody} IS NULL) OR (${table.status} = 'done' AND ${table.responseStatus} IS NOT NULL AND ${table.responseStatus} BETWEEN 200 AND 299 AND ${table.responseBody} IS NOT NULL)`
+  ),
+  index('idempotency_keys_created_at_idx').on(table.createdAt),
+])
+
+// ==================== DOCUMENT COUNTERS (station 1.10) ====================
+
+/**
+ * The per-tenant invoice counter. `last_value` is the last number handed out for the
+ * series, so the next one is `last_value + 1`.
+ */
+export const documentCounters = pgTable('document_counters', {
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  series: text('series').notNull(),
+  lastValue: bigint('last_value', { mode: 'bigint' }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.series], name: 'document_counters_pkey' }),
+  check('document_counters_last_value_non_negative', sql`${table.lastValue} >= 0`),
 ])

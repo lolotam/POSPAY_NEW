@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from '@/lib/db/schema'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { DOCUMENT_SERIES, nextCounterNumber, nextDocumentNumber } from '@/lib/db/document-number'
 
 const { PGlite } = (
   Module as unknown as {
@@ -26,76 +26,76 @@ let testDb: ReturnType<typeof drizzle<typeof schema>>
 const TENANT_A_ID = '11111111-1111-4111-8111-11111111111a'
 const TENANT_B_ID = '22222222-2222-4222-8222-22222222222b'
 
-describe('nextDocumentNumber (PGlite)', () => {
-  beforeAll(async () => {
-    pglite = new PGlite()
+beforeAll(async () => {
+  pglite = new PGlite()
 
-    const fakeClient = {
-      async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
-        const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
-        const params =
-          values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
-        const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
+  const fakeClient = {
+    async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
+      const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+      const params =
+        values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
+      const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
 
-        const res = await pglite.query(
-          text,
-          params,
-          rowMode === 'array' ? { rowMode: 'array' } : undefined
-        )
+      const res = await pglite.query(
+        text,
+        params,
+        rowMode === 'array' ? { rowMode: 'array' } : undefined
+      )
 
-        return {
-          rows: res.rows,
-          rowCount: res.affectedRows ?? res.rows.length,
-          fields: res.fields,
-          command: text.trim().split(/\s+/)[0]?.toUpperCase() ?? '',
-        }
-      },
-      release: () => {},
-    }
-
-    const drizzleDir = path.join(process.cwd(), 'drizzle')
-    const journalPath = path.join(drizzleDir, 'meta', '_journal.json')
-    const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as {
-      entries: Array<{ tag: string }>
-    }
-
-    for (const entry of journal.entries) {
-      const sqlPath = path.join(drizzleDir, `${entry.tag}.sql`)
-      const rawSql = fs.readFileSync(sqlPath, 'utf8')
-      const statements = rawSql
-        .split('--> statement-breakpoint')
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0)
-
-      for (const piece of statements) {
-        await pglite.exec(piece)
+      return {
+        rows: res.rows,
+        rowCount: res.affectedRows ?? res.rows.length,
+        fields: res.fields,
+        command: text.trim().split(/\s+/)[0]?.toUpperCase() ?? '',
       }
+    },
+    release: () => {},
+  }
+
+  const drizzleDir = path.join(process.cwd(), 'drizzle')
+  const journalPath = path.join(drizzleDir, 'meta', '_journal.json')
+  const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as {
+    entries: Array<{ tag: string }>
+  }
+
+  for (const entry of journal.entries) {
+    const sqlPath = path.join(drizzleDir, `${entry.tag}.sql`)
+    const rawSql = fs.readFileSync(sqlPath, 'utf8')
+    const statements = rawSql
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+
+    for (const piece of statements) {
+      await pglite.exec(piece)
     }
+  }
 
-    testDb = drizzle(fakeClient as never, { schema })
+  testDb = drizzle(fakeClient as never, { schema })
 
-    await testDb.insert(schema.tenants).values([
-      {
-        id: TENANT_A_ID,
-        name: 'DocNum Tenant A',
-        slug: 'docnum-tenant-a',
-        email: 'a@example.com',
-      },
-      {
-        id: TENANT_B_ID,
-        name: 'DocNum Tenant B',
-        slug: 'docnum-tenant-b',
-        email: 'b@example.com',
-      },
-    ])
-  }, 240_000)
+  await testDb.insert(schema.tenants).values([
+    {
+      id: TENANT_A_ID,
+      name: 'DocNum Tenant A',
+      slug: 'docnum-tenant-a',
+      email: 'a@example.com',
+    },
+    {
+      id: TENANT_B_ID,
+      name: 'DocNum Tenant B',
+      slug: 'docnum-tenant-b',
+      email: 'b@example.com',
+    },
+  ])
+}, 240_000)
 
-  afterAll(async () => {
-    if (pglite) {
-      await pglite.close()
-    }
-  })
+afterAll(async () => {
+  if (pglite) {
+    await pglite.close()
+  }
+})
 
+describe('nextDocumentNumber (PGlite)', () => {
   beforeEach(async () => {
     await testDb.delete(schema.purchaseRequisitions)
     await testDb.delete(schema.workOrders)
@@ -187,5 +187,89 @@ describe('nextDocumentNumber (PGlite)', () => {
     )
 
     expect(next).toBe('WO-000002')
+  })
+})
+
+describe('nextCounterNumber (PGlite)', () => {
+  beforeEach(async () => {
+    await testDb.delete(schema.documentCounters)
+  })
+
+  it('starts an unseeded INV series at INV-000001', async () => {
+    const first = await testDb.transaction((tx) =>
+      nextCounterNumber(tx as never, TENANT_A_ID, 'INV')
+    )
+
+    expect(first).toBe('INV-000001')
+  })
+
+  it('counts INV, RTN, and VS series separately within the same tenant', async () => {
+    const inv1 = await testDb.transaction((tx) => nextCounterNumber(tx as never, TENANT_A_ID, 'INV'))
+    const rtn1 = await testDb.transaction((tx) => nextCounterNumber(tx as never, TENANT_A_ID, 'RTN'))
+    const vs1 = await testDb.transaction((tx) => nextCounterNumber(tx as never, TENANT_A_ID, 'VS'))
+    const inv2 = await testDb.transaction((tx) => nextCounterNumber(tx as never, TENANT_A_ID, 'INV'))
+
+    expect(inv1).toBe('INV-000001')
+    expect(rtn1).toBe('RTN-000001')
+    expect(vs1).toBe('VS-000001')
+    expect(inv2).toBe('INV-000002')
+  })
+
+  it('isolates counters across different tenants', async () => {
+    await testDb.transaction((tx) => nextCounterNumber(tx as never, TENANT_A_ID, 'INV'))
+    await testDb.transaction((tx) => nextCounterNumber(tx as never, TENANT_A_ID, 'INV'))
+
+    const tenantBFirst = await testDb.transaction((tx) =>
+      nextCounterNumber(tx as never, TENANT_B_ID, 'INV')
+    )
+
+    expect(tenantBFirst).toBe('INV-000001')
+  })
+
+  it('expands past 6-digit padding when seeded counter 999999 advances to INV-1000000', async () => {
+    await testDb.insert(schema.documentCounters).values({
+      tenantId: TENANT_A_ID,
+      series: 'INV',
+      lastValue: BigInt(999999),
+    })
+
+    const next = await testDb.transaction((tx) =>
+      nextCounterNumber(tx as never, TENANT_A_ID, 'INV')
+    )
+
+    expect(next).toBe('INV-1000000')
+  })
+
+  it('does not consume a number when the enclosing transaction rolls back', async () => {
+    await expect(
+      testDb.transaction(async (tx) => {
+        const allocated = await nextCounterNumber(tx as never, TENANT_A_ID, 'INV')
+        expect(allocated).toBe('INV-000001')
+        throw new Error('simulated failure after allocation')
+      })
+    ).rejects.toThrow('simulated failure after allocation')
+
+    const afterRollback = await testDb.transaction((tx) =>
+      nextCounterNumber(tx as never, TENANT_A_ID, 'INV')
+    )
+
+    expect(afterRollback).toBe('INV-000001')
+  })
+
+  it('produces distinct strictly increasing numbers across sequential allocations', async () => {
+    const allocated: string[] = []
+    for (let i = 0; i < 5; i++) {
+      allocated.push(
+        await testDb.transaction((tx) => nextCounterNumber(tx as never, TENANT_A_ID, 'INV'))
+      )
+    }
+
+    expect(allocated).toEqual([
+      'INV-000001',
+      'INV-000002',
+      'INV-000003',
+      'INV-000004',
+      'INV-000005',
+    ])
   })
 })

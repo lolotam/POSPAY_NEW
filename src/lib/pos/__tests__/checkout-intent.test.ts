@@ -1,0 +1,835 @@
+import {
+  attemptMatchesCheckout,
+  beginIntent,
+  CHECKOUT_ATTEMPT_TTL_MS,
+  checkoutStorageKey,
+  classifyResponse,
+  clearIntent,
+  getPendingAttempt,
+  IDEMPOTENCY_KEY_HEADER,
+  IDEMPOTENT_REPLAY_HEADER,
+  markAttemptUnknown,
+  persistAttempt,
+  recordOutcome,
+  resolveSubmitAttempt,
+  submitCheckout,
+  type CheckoutAttempt,
+  type CheckoutClock,
+  type CheckoutScope,
+  type CheckoutStorage,
+} from '../checkout-intent'
+
+function createMemoryStorage(): CheckoutStorage & { dump: () => Record<string, string> } {
+  const map = new Map<string, string>()
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value)
+    },
+    removeItem: (key) => {
+      map.delete(key)
+    },
+    dump: () => Object.fromEntries(map.entries()),
+  }
+}
+
+function createClock(initialMs: number): CheckoutClock & { advance: (ms: number) => void } {
+  let current = initialMs
+  return {
+    now: () => current,
+    advance: (ms) => {
+      current += ms
+    },
+  }
+}
+
+const SCOPE_USER_A: CheckoutScope = {
+  tenantId: 'tenant-1',
+  userId: 'user-a',
+  kind: 'sale',
+}
+
+const SCOPE_USER_B: CheckoutScope = {
+  tenantId: 'tenant-1',
+  userId: 'user-b',
+  kind: 'sale',
+}
+
+describe('POS checkout intent', () => {
+  it('mints a UUID key at beginIntent and reuses the same key while an attempt is pending', () => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+
+    const initialIntent = beginIntent(SCOPE_USER_A, { storage, clock })
+    const initialKey = initialIntent.key
+    expect(initialKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+
+    const saved = persistAttempt(
+      initialIntent,
+      { endpoint: '/api/sales', body: { total: 10 } },
+      { storage, clock },
+    )
+    expect(saved).toBe(true)
+
+    expect(beginIntent(SCOPE_USER_A, { storage, clock }).key).toBe(initialKey)
+  })
+
+  it('stores checkoutId on persisted and recovered attempts and mints a fresh checkoutId per checkout (R1)', () => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+
+    const firstIntent = beginIntent(SCOPE_USER_A, { storage, clock })
+    expect(firstIntent.checkoutId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    )
+
+    const firstResolved = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: { total: 10 },
+        intentKey: firstIntent.key,
+        checkoutId: firstIntent.checkoutId,
+      },
+      { storage, clock },
+    )
+    expect(firstResolved.stored).toBe(true)
+    expect(firstResolved.attempt.checkoutId).toBe(firstIntent.checkoutId)
+
+    const recovered = getPendingAttempt(SCOPE_USER_A, { storage, clock })
+    expect(recovered?.checkoutId).toBe(firstIntent.checkoutId)
+
+    // Starting a new checkout while an earlier attempt is still pending mints a new checkoutId.
+    const nextIntent = beginIntent(SCOPE_USER_A, { storage, clock })
+    expect(nextIntent.key).toBe(firstIntent.key)
+    expect(nextIntent.checkoutId).not.toBe(firstIntent.checkoutId)
+  })
+
+  it('reports storage failure before send so a request without a persisted attempt is not sent', () => {
+    const failingStorage: CheckoutStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+      removeItem: () => {},
+    }
+    const clock = createClock(1_000_000)
+
+    expect(
+      persistAttempt(
+        { ...SCOPE_USER_A, key: 'key-1', checkoutId: 'checkout-1' },
+        { endpoint: '/api/sales', body: { total: 10 } },
+        { storage: failingStorage, clock },
+      ),
+    ).toBe(false)
+
+    const resolved = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: { total: 10 },
+        intentKey: 'key-1',
+      },
+      { storage: failingStorage, clock },
+    )
+    expect(resolved.stored).toBe(false)
+
+    const missingStorageResolved = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: { total: 10 },
+        intentKey: 'key-1',
+      },
+      { storage: null, clock },
+    )
+    expect(missingStorageResolved.stored).toBe(false)
+  })
+
+  test.each([
+    [undefined, 'retry-same'],
+    [null, 'retry-same'],
+    [200, 'done'],
+    [201, 'done'],
+    [422, 'conflict'],
+    [500, 'retry-same'],
+    [502, 'retry-same'],
+    [503, 'retry-same'],
+    [400, 'rejected'],
+    // F4: an expired session (401) or a refused request (403) does not settle the
+    // outcome: the server answers before it looks at the idempotency key.
+    [401, 'retry-same'],
+    [403, 'retry-same'],
+    [409, 'rejected'],
+  ] as const)('classifyResponse(%s) -> %s', (status, expected) => {
+    expect(classifyResponse(status)).toBe(expected)
+  })
+
+  it('persists and resends the exact stored body and key after an unknown outcome or reload', async () => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const originalBody = { cartItems: [{ itemId: 'i1', quantity: 1 }], total: 10 }
+    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
+
+    const firstResolved = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: originalBody,
+        intentKey,
+      },
+      { storage, clock },
+    )
+    expect(firstResolved.stored).toBe(true)
+    expect(firstResolved.attempt.key).toBe(intentKey)
+
+    const fetchFail = jest.fn(async () => {
+      throw new Error('Network down')
+    })
+    const failedOutcome = await submitCheckout({
+      fetchImpl: fetchFail,
+      attempt: firstResolved.attempt,
+    })
+    expect(failedOutcome).toEqual({
+      networkError: true,
+      status: undefined,
+      json: undefined,
+      replay: false,
+    })
+    expect(classifyResponse(failedOutcome.status)).toBe('retry-same')
+
+    // After reload, recover the pending attempt and resend the stored body with the same key.
+    const recovered = getPendingAttempt(SCOPE_USER_A, { storage, clock })
+    expect(recovered).not.toBeNull()
+    expect(recovered?.key).toBe(intentKey)
+    expect(recovered?.body).toEqual(originalBody)
+
+    const fetchReplay = jest.fn(async () => ({
+      status: 200,
+      headers: {
+        get: (name: string) => (name === IDEMPOTENT_REPLAY_HEADER ? 'true' : null),
+      },
+      json: async () => ({ id: 'sale-1', invoiceNo: 'INV-000001' }),
+    }))
+    const replayResult = await submitCheckout({
+      fetchImpl: fetchReplay,
+      attempt: recovered!,
+    })
+
+    expect(fetchReplay).toHaveBeenCalledWith('/api/sales', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [IDEMPOTENCY_KEY_HEADER]: intentKey,
+      },
+      body: JSON.stringify(originalBody),
+    })
+    expect(replayResult).toEqual({
+      networkError: false,
+      status: 200,
+      json: { id: 'sale-1', invoiceNo: 'INV-000001' },
+      replay: true,
+    })
+    expect(classifyResponse(replayResult.status)).toBe('done')
+
+    // Also re-submitting with equivalent body (different key order) reuses the pending key.
+    const sameBodyDiffKeyOrder = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: { total: 10, cartItems: [{ quantity: 1, itemId: 'i1' }] },
+      },
+      { storage, clock },
+    )
+    expect(sameBodyDiffKeyOrder.reusedKey).toBe(true)
+    expect(sameBodyDiffKeyOrder.attempt.key).toBe(intentKey)
+  })
+
+  it('keeps the stored request and key after an unknown outcome even when the cart body changes', async () => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const originalBody = { cartItems: [{ itemId: 'i1', quantity: 1 }], total: 10 }
+    const changedBody = { cartItems: [{ itemId: 'i1', quantity: 2 }], total: 20 }
+    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
+
+    const first = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: originalBody,
+        intentKey,
+      },
+      { storage, clock },
+    )
+    expect(first.attempt.state).toBe('sending')
+
+    recordOutcome(SCOPE_USER_A, classifyResponse(503), { storage, clock })
+
+    const afterUnknown = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: changedBody,
+        intentKey,
+      },
+      { storage, clock },
+    )
+    expect(afterUnknown.stored).toBe(true)
+    expect(afterUnknown.reusedKey).toBe(true)
+    expect(afterUnknown.cartChanged).toBe(true)
+    expect(afterUnknown.conflict).toBe(false)
+    expect(afterUnknown.attempt.key).toBe(intentKey)
+    expect(afterUnknown.attempt.body).toEqual(originalBody)
+    expect(afterUnknown.attempt.state).toBe('unknown')
+
+    const fetchResend = jest.fn(async () => ({
+      status: 200,
+      headers: { get: () => 'true' },
+      json: async () => ({ id: 'sale-1' }),
+    }))
+    await submitCheckout({ fetchImpl: fetchResend, attempt: afterUnknown.attempt })
+    expect(fetchResend).toHaveBeenCalledWith('/api/sales', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [IDEMPOTENCY_KEY_HEADER]: intentKey,
+      },
+      body: JSON.stringify(originalBody),
+    })
+
+    // Also when a page reloads while still in 'sending', a changed cart does not mint a new key.
+    clearIntent(SCOPE_USER_A, { storage, clock })
+    const secondKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
+    persistAttempt(
+      { ...SCOPE_USER_A, key: secondKey, checkoutId: 'checkout-2' },
+      { endpoint: '/api/sales', body: originalBody },
+      { storage, clock },
+    )
+    const afterReload = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: changedBody,
+        intentKey: secondKey,
+      },
+      { storage, clock },
+    )
+    expect(afterReload.reusedKey).toBe(true)
+    expect(afterReload.cartChanged).toBe(true)
+    expect(afterReload.attempt.key).toBe(secondKey)
+    expect(afterReload.attempt.body).toEqual(originalBody)
+    expect(afterReload.attempt.state).toBe('unknown')
+  })
+
+  it('keeps the pending key on 422 conflict until the cashier explicitly confirms or discards', () => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const originalBody = { total: 10 }
+    const changedBody = { total: 25 }
+    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
+
+    resolveSubmitAttempt(
+      { ...SCOPE_USER_A, endpoint: '/api/sales', body: originalBody, intentKey },
+      { storage, clock },
+    )
+    expect(classifyResponse(422)).toBe('conflict')
+    recordOutcome(SCOPE_USER_A, 'conflict', { storage, clock })
+
+    const blocked = resolveSubmitAttempt(
+      { ...SCOPE_USER_A, endpoint: '/api/sales', body: changedBody, intentKey },
+      { storage, clock },
+    )
+    expect(blocked.conflict).toBe(true)
+    expect(blocked.reusedKey).toBe(true)
+    expect(blocked.attempt.key).toBe(intentKey)
+    expect(blocked.attempt.state).toBe('conflict')
+    expect(beginIntent(SCOPE_USER_A, { storage, clock }).key).toBe(intentKey)
+
+    // Only after explicit confirm/discard (clearIntent) is a new key minted.
+    clearIntent(SCOPE_USER_A, { storage, clock })
+    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
+
+    const fresh = resolveSubmitAttempt(
+      { ...SCOPE_USER_A, endpoint: '/api/sales', body: changedBody, intentKey },
+      { storage, clock },
+    )
+    expect(fresh.reusedKey).toBe(false)
+    expect(fresh.conflict).toBe(false)
+    expect(fresh.attempt.key).not.toBe(intentKey)
+  })
+
+  it('mints a new key when the request body changes after a rejected 4xx response', () => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const firstKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
+
+    const first = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: { total: 10, quantity: 5 },
+        intentKey: firstKey,
+      },
+      { storage, clock },
+    )
+    expect(first.attempt.key).toBe(firstKey)
+    expect(classifyResponse(400)).toBe('rejected')
+
+    // A rejected request certainly did not commit: the attempt is dropped, so the next
+    // checkout may mint a new key.
+    recordOutcome(SCOPE_USER_A, classifyResponse(400), { storage, clock })
+    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
+
+    const next = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: { total: 4, quantity: 2 },
+        intentKey: firstKey,
+      },
+      { storage, clock },
+    )
+    expect(next.stored).toBe(true)
+    expect(next.reusedKey).toBe(false)
+    expect(next.attempt.key).not.toBe(firstKey)
+    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })?.key).toBe(next.attempt.key)
+  })
+
+  it('ignores attempts stored by another user or tenant', () => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const keyA = beginIntent(SCOPE_USER_A, { storage, clock }).key
+
+    persistAttempt(
+      { ...SCOPE_USER_A, key: keyA, checkoutId: 'checkout-1' },
+      { endpoint: '/api/sales', body: { total: 10 } },
+      { storage, clock },
+    )
+
+    expect(getPendingAttempt(SCOPE_USER_B, { storage, clock })).toBeNull()
+    expect(beginIntent(SCOPE_USER_B, { storage, clock }).key).not.toBe(keyA)
+
+    // Even if another user's record sits under user B's storage key, it is rejected and removed.
+    const keyForB = checkoutStorageKey(SCOPE_USER_B)
+    storage.setItem(
+      keyForB,
+      JSON.stringify({
+        key: keyA,
+        tenantId: SCOPE_USER_A.tenantId,
+        userId: SCOPE_USER_A.userId,
+        kind: 'sale',
+        endpoint: '/api/sales',
+        body: { total: 10 },
+        startedAt: clock.now(),
+      }),
+    )
+    expect(getPendingAttempt(SCOPE_USER_B, { storage, clock })).toBeNull()
+    expect(storage.getItem(keyForB)).toBeNull()
+  })
+
+  it('expires pending attempts after 24 hours', () => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const key = beginIntent(SCOPE_USER_A, { storage, clock }).key
+
+    persistAttempt(
+      { ...SCOPE_USER_A, key, checkoutId: 'checkout-1' },
+      { endpoint: '/api/sales', body: { total: 10 } },
+      { storage, clock },
+    )
+
+    clock.advance(CHECKOUT_ATTEMPT_TTL_MS)
+    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })?.key).toBe(key)
+
+    clock.advance(1)
+    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
+    expect(storage.getItem(checkoutStorageKey(SCOPE_USER_A))).toBeNull()
+    expect(beginIntent(SCOPE_USER_A, { storage, clock }).key).not.toBe(key)
+  })
+
+  test.each([
+    {
+      label: 'older than 24 h',
+      resendScope: SCOPE_USER_A,
+      advanceMs: CHECKOUT_ATTEMPT_TTL_MS + 1,
+      poisonOwnKey: false,
+    },
+    {
+      label: 'another user in the same tenant',
+      resendScope: SCOPE_USER_B,
+      advanceMs: 0,
+      poisonOwnKey: true,
+    },
+    {
+      label: 'another tenant with the same user id',
+      resendScope: { tenantId: 'tenant-2', userId: SCOPE_USER_A.userId, kind: 'sale' as const },
+      advanceMs: 0,
+      poisonOwnKey: true,
+    },
+  ])('does not resend an attempt that is $label', async ({ resendScope, advanceMs, poisonOwnKey }) => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const key = beginIntent(SCOPE_USER_A, { storage, clock }).key
+
+    persistAttempt(
+      { ...SCOPE_USER_A, key, checkoutId: 'checkout-1' },
+      { endpoint: '/api/sales', body: { total: 10 } },
+      { storage, clock },
+    )
+    recordOutcome(SCOPE_USER_A, 'retry-same', { storage, clock })
+
+    if (poisonOwnKey) {
+      storage.setItem(
+        checkoutStorageKey(resendScope),
+        storage.getItem(checkoutStorageKey(SCOPE_USER_A))!,
+      )
+      expect(markAttemptUnknown(resendScope, { storage, clock })).toBeNull()
+    }
+    if (advanceMs > 0) {
+      clock.advance(advanceMs)
+    }
+
+    const fetchImpl = jest.fn()
+    const stored = getPendingAttempt(resendScope, { storage, clock })
+    if (stored) {
+      await submitCheckout({ fetchImpl, attempt: stored })
+    }
+
+    expect(stored).toBeNull()
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(storage.getItem(checkoutStorageKey(resendScope))).toBeNull()
+  })
+
+  it('clears the stored attempt on done or cancel so the next checkout gets a fresh key', () => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const key = beginIntent(SCOPE_USER_A, { storage, clock }).key
+
+    persistAttempt(
+      { ...SCOPE_USER_A, key, checkoutId: 'checkout-1' },
+      { endpoint: '/api/sales', body: { total: 10 } },
+      { storage, clock },
+    )
+    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).not.toBeNull()
+
+    clearIntent(SCOPE_USER_A, { storage, clock })
+    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
+    expect(beginIntent(SCOPE_USER_A, { storage, clock }).key).not.toBe(key)
+  })
+
+  test.each([
+    {
+      label: 'unreadable JSON body',
+      status: 200,
+      readJson: async () => {
+        throw new SyntaxError('Unexpected end of JSON input')
+      },
+    },
+    {
+      label: 'missing sale id',
+      status: 200,
+      readJson: async () => ({ invoiceNo: 'INV-000001' }),
+    },
+    {
+      label: 'empty sale id on 201',
+      status: 201,
+      readJson: async () => ({ id: '' }),
+    },
+  ])('keeps the attempt unknown with the same key on 2xx with $label (F3)', async ({ status, readJson }) => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const body = { cartItems: [{ itemId: 'i1', quantity: 1 }], total: 10 }
+    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
+
+    const resolved = resolveSubmitAttempt(
+      { ...SCOPE_USER_A, endpoint: '/api/sales', body, intentKey },
+      { storage, clock },
+    )
+    const result = await submitCheckout({
+      fetchImpl: jest.fn(async () => ({
+        status,
+        headers: { get: () => null },
+        json: readJson,
+      })),
+      attempt: resolved.attempt,
+    })
+
+    const outcome = result.networkError
+      ? 'retry-same'
+      : classifyResponse(result.status, { body: result.json })
+    expect(outcome).toBe('retry-same')
+
+    recordOutcome(SCOPE_USER_A, outcome, { storage, clock })
+    const pending = getPendingAttempt(SCOPE_USER_A, { storage, clock })
+    expect(pending).not.toBeNull()
+    expect(pending?.state).toBe('unknown')
+    expect(pending?.key).toBe(intentKey)
+    expect(pending?.body).toEqual(body)
+    expect(beginIntent(SCOPE_USER_A, { storage, clock }).key).toBe(intentKey)
+
+    const replay = await submitCheckout({
+      fetchImpl: jest.fn(async () => ({
+        status: 200,
+        headers: { get: () => 'true' },
+        json: async () => ({ id: 'sale-1', invoiceNo: 'INV-000001' }),
+      })),
+      attempt: pending!,
+    })
+    const replayOutcome = replay.networkError
+      ? 'retry-same'
+      : classifyResponse(replay.status, { body: replay.json })
+    expect(replayOutcome).toBe('done')
+
+    recordOutcome(SCOPE_USER_A, replayOutcome, { storage, clock })
+    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
+  })
+
+  test.each([401, 403] as const)(
+    'keeps the attempt unknown with the same key on %s so sign-in can resume it (F4)',
+    async (status) => {
+      const storage = createMemoryStorage()
+      const clock = createClock(1_000_000)
+      const body = { cartItems: [{ itemId: 'i1', quantity: 2 }], total: 20 }
+      const intentKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
+
+      const resolved = resolveSubmitAttempt(
+        { ...SCOPE_USER_A, endpoint: '/api/sales', body, intentKey },
+        { storage, clock },
+      )
+      const result = await submitCheckout({
+        fetchImpl: jest.fn(async () => ({
+          status,
+          headers: { get: () => null },
+          json: async () => ({ error: 'Unauthorized' }),
+        })),
+        attempt: resolved.attempt,
+      })
+
+      const outcome = result.networkError
+        ? 'retry-same'
+        : classifyResponse(result.status, { body: result.json })
+      expect(outcome).toBe('retry-same')
+
+      recordOutcome(SCOPE_USER_A, outcome, { storage, clock })
+      const pending = getPendingAttempt(SCOPE_USER_A, { storage, clock })
+      expect(pending).not.toBeNull()
+      expect(pending?.state).toBe('unknown')
+      expect(pending?.key).toBe(intentKey)
+      expect(pending?.body).toEqual(body)
+
+      const nextResolved = resolveSubmitAttempt(
+        { ...SCOPE_USER_A, endpoint: '/api/sales', body, intentKey },
+        { storage, clock },
+      )
+      expect(nextResolved.reusedKey).toBe(true)
+      expect(nextResolved.attempt.key).toBe(intentKey)
+    },
+  )
+
+  describe('attemptMatchesCheckout (F1, F9)', () => {
+    // F9: the stored attempt is compared with the request the cart would send now, not
+    // with a derived list of items and quantities. The body of the request carries the
+    // price, the serial numbers and the modifiers of the lines, so they count.
+    const saleBody = {
+      customerId: 'cust-1',
+      vehicleId: 'veh-1',
+      heldSaleId: 'hold-1',
+      restaurantOrderId: 'order-1',
+      paymentMethod: 'cash',
+      cartItems: [
+        {
+          itemId: 'item-a',
+          quantity: 2,
+          unitPrice: '5.000',
+          batchId: 'batch-1',
+          serialNumberIds: ['serial-1'],
+          modifiers: [{ id: 'modifier-1', price: '0.500' }],
+        },
+        { itemId: 'item-b', quantity: 1, unitPrice: '2.000' },
+      ],
+    }
+
+    const baseAttempt: CheckoutAttempt = {
+      key: 'key-1',
+      tenantId: 'tenant-1',
+      userId: 'user-a',
+      kind: 'sale',
+      endpoint: '/api/sales',
+      startedAt: 1_000_000,
+      state: 'unknown',
+      body: saleBody,
+    }
+
+    test.each<{
+      label: string
+      attempt?: CheckoutAttempt
+      current: { kind: 'sale' | 'return'; body: unknown; checkoutId?: string }
+      expected: boolean
+    }>([
+      { label: 'the same request', current: { kind: 'sale', body: saleBody }, expected: true },
+      {
+        label: 'the same request with the keys of the body in another order',
+        current: {
+          kind: 'sale',
+          body: {
+            restaurantOrderId: 'order-1',
+            heldSaleId: 'hold-1',
+            paymentMethod: 'cash',
+            vehicleId: 'veh-1',
+            customerId: 'cust-1',
+            cartItems: saleBody.cartItems,
+          },
+        },
+        expected: true,
+      },
+      {
+        label: 'the same request with nested line keys in another order and undefined omitted',
+        current: {
+          kind: 'sale',
+          body: {
+            ...saleBody,
+            notes: undefined,
+            cartItems: [
+              {
+                modifiers: [{ price: '0.500', id: 'modifier-1' }],
+                serialNumberIds: ['serial-1'],
+                batchId: 'batch-1',
+                unitPrice: '5.000',
+                quantity: 2,
+                itemId: 'item-a',
+              },
+              { unitPrice: '2.000', quantity: 1, itemId: 'item-b' },
+            ],
+          },
+        },
+        expected: true,
+      },
+      { label: 'different kind', current: { kind: 'return', body: saleBody }, expected: false },
+      { label: 'different customerId', current: { kind: 'sale', body: { ...saleBody, customerId: 'cust-2' } }, expected: false },
+      { label: 'different vehicleId', current: { kind: 'sale', body: { ...saleBody, vehicleId: 'veh-2' } }, expected: false },
+      { label: 'different heldSaleId', current: { kind: 'sale', body: { ...saleBody, heldSaleId: 'hold-2' } }, expected: false },
+      { label: 'different restaurantOrderId', current: { kind: 'sale', body: { ...saleBody, restaurantOrderId: 'order-2' } }, expected: false },
+      { label: 'different paymentMethod', current: { kind: 'sale', body: { ...saleBody, paymentMethod: 'card' } }, expected: false },
+      {
+        label: 'different returnAgainst on a return',
+        attempt: { ...baseAttempt, kind: 'return', body: { ...saleBody, returnAgainst: 'orig-1' } },
+        current: { kind: 'return', body: { ...saleBody, returnAgainst: 'orig-2' } },
+        expected: false,
+      },
+      {
+        label: 'different cart quantity',
+        current: {
+          kind: 'sale',
+          body: {
+            ...saleBody,
+            cartItems: [
+              { ...saleBody.cartItems[0], quantity: 3 },
+              saleBody.cartItems[1],
+            ],
+          },
+        },
+        expected: false,
+      },
+      {
+        label: 'a different price on a line',
+        current: {
+          kind: 'sale',
+          body: {
+            ...saleBody,
+            cartItems: [
+              { ...saleBody.cartItems[0], unitPrice: '3.000' },
+              saleBody.cartItems[1],
+            ],
+          },
+        },
+        expected: false,
+      },
+      {
+        label: 'a different serial number on a line',
+        current: {
+          kind: 'sale',
+          body: {
+            ...saleBody,
+            cartItems: [
+              { ...saleBody.cartItems[0], serialNumberIds: ['serial-2'] },
+              saleBody.cartItems[1],
+            ],
+          },
+        },
+        expected: false,
+      },
+      {
+        label: 'a different modifier on a line',
+        current: {
+          kind: 'sale',
+          body: {
+            ...saleBody,
+            cartItems: [
+              { ...saleBody.cartItems[0], modifiers: [{ id: 'modifier-2', price: '0.500' }] },
+              saleBody.cartItems[1],
+            ],
+          },
+        },
+        expected: false,
+      },
+      {
+        label: 'a different batch on a line',
+        current: {
+          kind: 'sale',
+          body: {
+            ...saleBody,
+            cartItems: [
+              { ...saleBody.cartItems[0], batchId: 'batch-2' },
+              saleBody.cartItems[1],
+            ],
+          },
+        },
+        expected: false,
+      },
+      {
+        // The server hashes the body in the order of the lines, so another order is
+        // another request.
+        label: 'the lines of the cart in another order',
+        current: {
+          kind: 'sale',
+          body: {
+            ...saleBody,
+            cartItems: [
+              saleBody.cartItems[1],
+              saleBody.cartItems[0],
+            ],
+          },
+        },
+        expected: false,
+      },
+      {
+        label: 'same checkoutId matches even when payment fields differ (R1)',
+        attempt: {
+          ...baseAttempt,
+          checkoutId: 'checkout-1',
+          body: { ...saleBody, paymentMethod: 'cash', amountPaid: 12, creditAmount: 0 },
+        },
+        current: {
+          kind: 'sale',
+          checkoutId: 'checkout-1',
+          body: { ...saleBody, paymentMethod: 'card', amountPaid: 0, creditAmount: 12 },
+        },
+        expected: true,
+      },
+      {
+        label: 'different checkoutId does not match even when body is identical (R1)',
+        attempt: { ...baseAttempt, checkoutId: 'checkout-1' },
+        current: { kind: 'sale', checkoutId: 'checkout-2', body: saleBody },
+        expected: false,
+      },
+      {
+        label: 'recovered attempt with checkoutId falls back to body when current has no checkoutId (R1)',
+        attempt: { ...baseAttempt, checkoutId: 'checkout-1' },
+        current: { kind: 'sale', body: { ...saleBody, paymentMethod: 'card' } },
+        expected: false,
+      },
+    ])('$label -> $expected', ({ attempt, current, expected }) => {
+      expect(attemptMatchesCheckout(attempt ?? baseAttempt, current)).toBe(expected)
+    })
+  })
+})

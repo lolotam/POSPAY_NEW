@@ -72,7 +72,33 @@ export const createSaleSchema = z.object({
   restaurantOrderId: optionalUuid,
   tipAmount: z.coerce.number().min(0).optional(),
   giftCardId: optionalUuid,
+  // K4: the POS sends the id of the hold it recalls. The hold is consumed by this
+  // sale, inside the same transaction, so the field is part of the request hash.
+  heldSaleId: optionalUuid,
+  // R2: the revision of the hold this sale consumes: the moment the hold expires. Every
+  // re-hold renews it, so a sale of a hold that another cashier changed in the meantime is
+  // refused instead of deleting the newer hold (station 1.10, R2).
+  heldSaleRevision: z.iso.datetime().optional(),
 }).superRefine((data, ctx) => {
+  // A hold is consumed by a sale, never by a return.
+  if (data.heldSaleId && (data.isReturn || data.returnAgainst)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['heldSaleId'],
+      message: 'A return cannot consume a held sale',
+    })
+  }
+
+  // A sale that consumes a hold must say which revision of the hold it pays: without it a
+  // stale copy of the hold would delete the newer one (station 1.10, R2).
+  if (data.heldSaleId && !data.heldSaleRevision) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['heldSaleRevision'],
+      message: 'A sale that consumes a held sale must carry the revision of the hold',
+    })
+  }
+
   // Returns carry negative totals; keep >= 0 enforced for regular sales.
   if (!data.isReturn) {
     if (data.subtotal < 0) {

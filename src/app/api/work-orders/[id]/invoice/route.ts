@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { workOrders, workOrderParts, sales, saleItems, stockMovements, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, payments, customers, customerCreditTransactions, appointments, itemSerialNumbers } from '@/lib/db/schema'
+import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -300,17 +301,6 @@ export async function POST(
           throw new Error('INVALID_STATUS')
         }
 
-        // Generate invoice number atomically inside transaction with advisory lock
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('sales_invoice_' || ${session.user.tenantId}))`)
-        const [maxResult] = await tx
-          .select({ maxNo: sql<string>`MAX(${sales.invoiceNo})` })
-          .from(sales)
-          .where(and(eq(sales.tenantId, session.user.tenantId), sql`${sales.invoiceNo} LIKE 'INV-%'`))
-
-        const lastInvoiceNo = maxResult?.maxNo
-        const nextNumber = lastInvoiceNo ? parseInt(lastInvoiceNo.replace(/\D/g, '')) + 1 : 1
-        const invoiceNo = `INV-${String(nextNumber).padStart(6, '0')}`
-
         // Calculate payment amounts
         // The amounts are money: the total of the work order and the amounts paid.
         const { customerId } = workOrder
@@ -328,13 +318,21 @@ export async function POST(
           if (errorResponse) return errorResponse
         }
 
-        // Lock customer credit before stock, in the same order as a sale void.
+        // Lock order (station 1.10, F4): work order -> customer -> nextCounterNumber -> the
+        // insert of the sale. The customer row is locked before the counter, so an invoice that
+        // waits for the counter cannot block a return that holds the customer row. The lock
+        // is only as strong as the request needs: a request that changes the balance of the
+        // customer locks the row for update, every other request locks it for key share.
         const usesCredit = compareMoney(creditUsed, '0', currency) > 0
-        const [lockedCustomer] = customerId && (usesCredit || keepOverpayment)
+        const customerRowChanges = usesCredit || keepOverpayment
+        const [lockedCustomer] = customerId
           ? await tx.select({ balance: customers.balance })
             .from(customers)
-            .where(eq(customers.id, customerId))
-            .for('update')
+            .where(and(
+              eq(customers.id, customerId),
+              eq(customers.tenantId, session.user.tenantId),
+            ))
+            .for(customerRowChanges ? 'update' : 'key share')
           : []
         let creditBalance = moneyText(lockedCustomer?.balance || '0', currency)
         if (usesCredit && customerId) {
@@ -343,6 +341,11 @@ export async function POST(
             throw new Error('INSUFFICIENT_CREDIT')
           }
         }
+
+        // The invoice number comes from the per-tenant counter. It is taken right before the
+        // insert, after every check that returns an error, so a refused invoice never burns a
+        // number (station 1.10, K8).
+        const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
         const saleResult = await tx.insert(sales).values({
           tenantId: session.user.tenantId,
@@ -486,7 +489,7 @@ export async function POST(
           creditBalance = subMoney(creditBalance, creditUsed, currency)
           await tx.update(customers)
             .set({ balance: toDbAmount(creditBalance, currency, { integerDigits: 11 }), updatedAt: new Date() })
-            .where(eq(customers.id, customerId))
+            .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
 
           await tx.insert(customerCreditTransactions).values({
             tenantId: session.user.tenantId,
@@ -517,7 +520,7 @@ export async function POST(
           const newBalance = addMoney(creditBalance, overpayment, currency)
           await tx.update(customers)
             .set({ balance: toDbAmount(newBalance, currency, { integerDigits: 11 }), updatedAt: new Date() })
-            .where(eq(customers.id, customerId))
+            .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
 
           await tx.insert(customerCreditTransactions).values({
             tenantId: session.user.tenantId,

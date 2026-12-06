@@ -7,7 +7,7 @@ export type ActivityAction = 'create' | 'update' | 'delete' | 'status_change' |
   'submit' | 'approve' | 'reject' | 'cancel' | 'convert' |
   'login' | 'logout' | 'print' | 'export' | 'import'
 
-interface LogActivityParams {
+export interface LogActivityParams {
   tenantId: string
   userId?: string
   action: ActivityAction
@@ -40,6 +40,30 @@ export async function logActivity(params: LogActivityParams): Promise<void> {
     // Don't throw - activity logging should not break the main flow
     console.error('Failed to log activity:', error)
   }
+}
+
+/**
+ * Log an activity row through an open transaction.
+ *
+ * Unlike `logActivity`, the row is awaited and a failure is not swallowed: the activity row
+ * belongs to the write it describes, so a write without it must not be committed.
+ */
+export async function logActivityTx(
+  tx: Pick<TenantDb, 'insert'>,
+  params: LogActivityParams
+): Promise<void> {
+  await tx.insert(activityLogs).values({
+    tenantId: params.tenantId,
+    userId: params.userId || null,
+    action: params.action,
+    entityType: params.entityType,
+    entityId: params.entityId || null,
+    entityName: params.entityName || null,
+    description: params.description || null,
+    metadata: params.metadata || null,
+    ipAddress: params.ipAddress || null,
+    userAgent: params.userAgent || null,
+  })
 }
 
 // Helper to generate activity descriptions

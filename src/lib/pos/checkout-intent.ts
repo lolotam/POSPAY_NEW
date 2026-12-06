@@ -1,0 +1,687 @@
+/**
+ * Checkout intent for the POS (station 1.10, revision K1).
+ *
+ * The POS sends a sale or a return to `POST /api/sales` with an `Idempotency-Key` header. The
+ * server records the key with the request body and replays the stored response when the same key
+ * arrives again, so a lost response must never be retried with a different key or a rebuilt body.
+ *
+ * This module owns that contract on the client:
+ * - the key is minted when the cart starts, not when Pay is pressed;
+ * - the key AND the exact request body are persisted before the first send, so an unknown outcome
+ *   can be retried with the very same request;
+ * - a pending attempt is scoped by tenant, user and kind and expires after 24 h;
+ * - the state of the attempt says what may happen next: a new key is minted only when there is no
+ *   stored attempt, after an explicit discard, or after a request that certainly did not commit;
+ * - the response is classified so the caller knows whether to keep the intent, drop it, or ask the
+ *   cashier to discard it.
+ *
+ * The module is pure logic: no React, no globals except `window.sessionStorage` (injectable) and
+ * the clock (injectable), so it can be unit tested.
+ */
+
+export type CheckoutIntentKind = 'sale' | 'return'
+
+/**
+ * The state of a stored attempt:
+ * - `sending`: the request was persisted and sent, no outcome was recorded yet;
+ * - `unknown`: the outcome is unknown, the very same request must be sent again;
+ * - `conflict`: the key was used with another request, only the cashier may clear the attempt.
+ */
+export type CheckoutAttemptState = 'sending' | 'unknown' | 'conflict'
+
+/** The scope of an intent: one tenant, one user, one kind of checkout. */
+export interface CheckoutScope {
+  tenantId: string
+  userId: string
+  kind: CheckoutIntentKind
+}
+
+/** A key minted for a checkout, before any request exists. */
+export interface CheckoutIntent extends CheckoutScope {
+  key: string
+  /**
+   * The stable id of the checkout this intent belongs to.
+   *
+   * The id is minted when the cart starts and lives as long as the cart is edited. It is
+   * renewed only when the cart is reset. The recovery of an earlier attempt uses it to
+   * know whether the stored attempt is the checkout that is on screen: the payment fields
+   * of the dialog may change between the first send and the resend, so the body of the
+   * request alone cannot answer that question (station 1.10, R1).
+   */
+  checkoutId: string
+}
+
+/** A persisted request: the key plus the exact endpoint and body that were sent with it. */
+export interface CheckoutAttempt extends Omit<CheckoutIntent, 'checkoutId'> {
+  /**
+   * The id of the checkout the attempt belongs to.
+   *
+   * It is absent in an attempt that was stored by an older client: such an attempt is
+   * matched with the body of the request instead (see {@link attemptMatchesCheckout}).
+   */
+  checkoutId?: string
+  endpoint: string
+  body: unknown
+  startedAt: number
+  /** The state of the attempt; see {@link CheckoutAttemptState}. */
+  state: CheckoutAttemptState
+}
+
+/**
+ * How the caller must react to a response:
+ * - `done`: the write is committed (original or replay), the intent can be cleared;
+ * - `retry-same`: the outcome is unknown, the very same request must be sent again;
+ * - `conflict`: the key was used with a different request, only the cashier can discard it;
+ * - `rejected`: the request was refused, the cashier fixes the cart and sends again.
+ */
+export type CheckoutOutcome = 'done' | 'retry-same' | 'conflict' | 'rejected'
+
+/** The subset of `Storage` this module uses. */
+export interface CheckoutStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+}
+
+/** The clock, injectable so the expiry can be tested. */
+export interface CheckoutClock {
+  now(): number
+}
+
+export interface CheckoutOptions {
+  /** Storage to use. Pass `null` to run without storage. Defaults to `window.sessionStorage`. */
+  storage?: CheckoutStorage | null
+  /** Clock to use. Defaults to `Date.now`. */
+  clock?: CheckoutClock
+}
+
+export const CHECKOUT_STORAGE_PREFIX = 'pospay:checkout-intent'
+export const CHECKOUT_SETTLED_PREFIX = 'pospay:checkout-settled'
+export const CHECKOUT_ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000
+export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key'
+export const IDEMPOTENT_REPLAY_HEADER = 'Idempotent-Replay'
+
+/** How many settled keys of a scope are remembered. */
+const SETTLED_KEYS_LIMIT = 10
+
+/** The storage key of an intent. */
+export function checkoutStorageKey(scope: CheckoutScope): string {
+  return `${CHECKOUT_STORAGE_PREFIX}:${scope.tenantId}:${scope.userId}:${scope.kind}`
+}
+
+/** The storage key of the settled keys of a scope. */
+export function checkoutSettledStorageKey(scope: CheckoutScope): string {
+  return `${CHECKOUT_SETTLED_PREFIX}:${scope.tenantId}:${scope.userId}:${scope.kind}`
+}
+
+/**
+ * A fresh idempotency key. `crypto.randomUUID` when the runtime has it, a v4 UUID built from
+ * `crypto.getRandomValues` otherwise.
+ */
+export function createIdempotencyKey(): string {
+  const cryptoRef: Crypto | undefined = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined
+
+  if (cryptoRef && typeof cryptoRef.randomUUID === 'function') {
+    return cryptoRef.randomUUID()
+  }
+
+  const bytes = new Uint8Array(16)
+  if (cryptoRef && typeof cryptoRef.getRandomValues === 'function') {
+    cryptoRef.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256)
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join('-')
+}
+
+/**
+ * The intent of a checkout that is starting.
+ *
+ * The key of a pending attempt of the same scope is kept, so a retry of the same checkout
+ * reuses it; otherwise a new key is minted. The id of the checkout is always new: a checkout
+ * that starts now is a checkout of its own, even when an earlier attempt of the same cashier
+ * is still pending (station 1.10, R1).
+ */
+export function beginIntent(scope: CheckoutScope, options?: CheckoutOptions): CheckoutIntent {
+  const pending = getPendingAttempt(scope, options)
+  return {
+    key: pending ? pending.key : createIdempotencyKey(),
+    checkoutId: createIdempotencyKey(),
+    tenantId: scope.tenantId,
+    userId: scope.userId,
+    kind: scope.kind,
+  }
+}
+
+/**
+ * Persists the intent with the exact endpoint and body of the request, before the first send.
+ * The attempt starts in the state `sending`: the request is on its way, no outcome is known.
+ * Returns `false` when the storage is missing or refuses the write: the caller must not send the
+ * request in that case.
+ */
+export function persistAttempt(
+  intent: CheckoutIntent,
+  { endpoint, body }: { endpoint: string; body: unknown },
+  options?: CheckoutOptions
+): boolean {
+  const storage = resolveStorage(options)
+  if (!storage) return false
+
+  const record: CheckoutAttempt = {
+    key: intent.key,
+    checkoutId: intent.checkoutId,
+    tenantId: intent.tenantId,
+    userId: intent.userId,
+    kind: intent.kind,
+    endpoint,
+    body,
+    startedAt: resolveClock(options).now(),
+    state: 'sending',
+  }
+
+  return writeAttempt(storage, record)
+}
+
+/**
+ * The stored attempt of a scope, or `null` when there is none. An expired attempt (older than 24 h)
+ * and an attempt of another tenant or user are removed and ignored.
+ */
+export function getPendingAttempt(scope: CheckoutScope, options?: CheckoutOptions): CheckoutAttempt | null {
+  const storage = resolveStorage(options)
+  if (!storage) return null
+
+  const record = readAttempt(storage, checkoutStorageKey(scope))
+  if (!record) return null
+
+  const expired = resolveClock(options).now() - record.startedAt > CHECKOUT_ATTEMPT_TTL_MS
+  const otherScope =
+    record.tenantId !== scope.tenantId ||
+    record.userId !== scope.userId ||
+    record.kind !== scope.kind
+
+  if (expired || otherScope) {
+    removeAttempt(storage, checkoutStorageKey(scope))
+    return null
+  }
+
+  return record
+}
+
+/**
+ * The stored attempt of a scope, marked as `unknown`.
+ *
+ * The outcome of a request that is still marked `sending` is not known (the page was reloaded
+ * while the request was in flight), so the attempt is treated as unknown from now on.
+ */
+export function markAttemptUnknown(scope: CheckoutScope, options?: CheckoutOptions): CheckoutAttempt | null {
+  const storage = resolveStorage(options)
+  if (!storage) return null
+
+  const record = readAttempt(storage, checkoutStorageKey(scope))
+  if (!record) return null
+
+  if (
+    record.tenantId !== scope.tenantId ||
+    record.userId !== scope.userId ||
+    record.kind !== scope.kind
+  ) {
+    removeAttempt(storage, checkoutStorageKey(scope))
+    return null
+  }
+
+  const updated: CheckoutAttempt = { ...record, state: 'unknown' }
+  writeAttempt(storage, updated)
+  return updated
+}
+
+/**
+ * Records the outcome of a request on the stored attempt:
+ * - `done` and `rejected` clear the attempt (the write is settled: it committed or it never
+ *   happened, so the next checkout may mint a new key);
+ * - `retry-same` marks the attempt as `unknown` (the same request must be sent again);
+ * - `conflict` marks the attempt as `conflict` (only the cashier may clear it).
+ */
+export function recordOutcome(
+  scope: CheckoutScope,
+  outcome: CheckoutOutcome,
+  options?: CheckoutOptions
+): void {
+  if (outcome === 'done' || outcome === 'rejected') {
+    clearIntent(scope, options)
+    return
+  }
+
+  setAttemptState(scope, outcome === 'conflict' ? 'conflict' : 'unknown', options)
+}
+
+/** Writes a new state on the stored attempt of a scope. */
+export function setAttemptState(
+  scope: CheckoutScope,
+  state: CheckoutAttemptState,
+  options?: CheckoutOptions
+): void {
+  const storage = resolveStorage(options)
+  if (!storage) return
+
+  const record = readAttempt(storage, checkoutStorageKey(scope))
+  if (!record) return
+
+  if (
+    record.tenantId !== scope.tenantId ||
+    record.userId !== scope.userId ||
+    record.kind !== scope.kind
+  ) {
+    removeAttempt(storage, checkoutStorageKey(scope))
+    return
+  }
+
+  writeAttempt(storage, { ...record, state })
+}
+
+/**
+ * Removes the stored attempt of a scope. Called after a success, an explicit cancel or a cleared cart.
+ *
+ * The key of the dropped attempt is remembered as settled: it must not be used again with
+ * another body, the server would answer 422 (station 1.10, F1).
+ */
+export function clearIntent(scope: CheckoutScope, options?: CheckoutOptions): void {
+  const storage = resolveStorage(options)
+  if (!storage) return
+  markSettledKey(storage, scope)
+  removeAttempt(storage, checkoutStorageKey(scope))
+}
+
+/**
+ * How the caller must react to a response status.
+ * - 2xx with a readable body that carries the id of the sale: `done`;
+ * - 2xx whose body could not be read, or that carries no sale id: `retry-same` (the write
+ *   may have committed, so the attempt stays pending);
+ * - no response at all (network error), 5xx, 503, 401 and 403: `retry-same`;
+ * - 422: `conflict` (the key was used with a different request);
+ * - any other 4xx: `rejected` (the server certainly did not execute the request).
+ *
+ * `options.body` is the parsed body of the response. When it is given, a 2xx is only a
+ * finished write when the answer of the sale can be read (station 1.10, F3).
+ */
+export function classifyResponse(
+  status: number | undefined | null,
+  options?: { body?: unknown },
+): CheckoutOutcome {
+  if (status === undefined || status === null) return 'retry-same'
+  if (status >= 200 && status < 300) {
+    // A successful status is not enough: the answer of the sale must be readable and
+    // must carry the id of the sale, otherwise the write may have committed without
+    // the cashier knowing it (station 1.10, F3).
+    if (options && !hasSaleId(options.body)) return 'retry-same'
+    return 'done'
+  }
+  if (status === 422) return 'conflict'
+  // The session expired (401) or the request was refused (403): the server answers
+  // before it looks at the idempotency key, so the outcome of the write is unknown.
+  // The attempt stays pending and is resumed with the same key after the cashier
+  // signs in again (station 1.10, F4).
+  if (status === 401 || status === 403) return 'retry-same'
+  if (status === 503 || status >= 500) return 'retry-same'
+  if (status >= 400) return 'rejected'
+  return 'rejected'
+}
+
+/** True when the body of a response is the answer of a sale: it carries the id of the sale. */
+function hasSaleId(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false
+  const id = (body as Record<string, unknown>).id
+  return typeof id === 'string' && id.length > 0
+}
+
+/**
+ * The checkout that is on screen: the request the cart would send now.
+ *
+ * The body is the very body the page sends to the server, built by the same function
+ * that builds the request of the payment. It is compared with the body of a stored
+ * attempt to know whether a recovered attempt is the checkout the cashier is looking
+ * at, or another one (station 1.10, F1, F9).
+ */
+export interface CurrentCheckout {
+  kind: CheckoutIntentKind
+  /** The request body the cart would send now. */
+  body: unknown
+  /**
+   * The id of the checkout that is on screen.
+   *
+   * It is absent when the page was reloaded with an empty cart: no checkout is on screen
+   * then, so the attempt is matched with its body instead.
+   */
+  checkoutId?: string
+}
+
+/**
+ * True when the stored attempt is the checkout that is on screen.
+ *
+ * The identity of a checkout is its id: the id is minted when the cart starts and lives as
+ * long as the cart is edited, so a payment dialog that was closed and opened again still
+ * belongs to the same checkout (station 1.10, R1). Two checkouts with different ids never
+ * empty the cart of each other, even when the body of the request happens to be equal.
+ *
+ * An attempt that was stored without an id (an older client) is matched with the body of
+ * the request: the body carries everything that makes the sale, the lines with their price,
+ * their serial numbers and their modifiers, the batch, the customer, the vehicle, the hold
+ * and the restaurant order (station 1.10, F1, F9).
+ */
+export function attemptMatchesCheckout(
+  attempt: CheckoutAttempt,
+  current: CurrentCheckout,
+): boolean {
+  if (attempt.kind !== current.kind) return false
+
+  if (attempt.checkoutId && current.checkoutId) {
+    return attempt.checkoutId === current.checkoutId
+  }
+
+  return sameRequestBody(attempt.body, current.body)
+}
+
+/** The attempt a caller is about to send. */
+export interface ResolvedSubmitAttempt {
+  /** The attempt that must be sent: the stored one, or a fresh one. */
+  attempt: CheckoutAttempt
+  /** True when the stored attempt is reused (the same key and the same body). */
+  reusedKey: boolean
+  /** False when the attempt could not be persisted: the caller must not send it. */
+  stored: boolean
+  /**
+   * True when the stored attempt is not the request the caller wanted to send. The caller must not
+   * build a new body or a new key: the cashier has to resend the stored request or discard it.
+   */
+  cartChanged: boolean
+  /** True when the stored attempt is in conflict: only the cashier may clear it. */
+  conflict: boolean
+}
+
+/**
+ * Builds the attempt of a request that is about to be sent.
+ *
+ * A stored attempt of the same scope is never replaced by a new one: its key is kept and its body
+ * goes out again, so a lost answer can never become a second sale. The caller is told when the
+ * stored request differs from the request it wanted to send (`cartChanged`) and when the stored
+ * attempt is in conflict (`conflict`); in both cases no new key is minted.
+ *
+ * Without a stored attempt the key of the running intent is used, or a new one is minted.
+ *
+ * The attempt is persisted before it is returned, so the caller can send it right away. `stored` is
+ * `false` when the write failed: the caller must not send the request then.
+ */
+export function resolveSubmitAttempt(
+  input: {
+    tenantId: string
+    userId: string
+    kind: CheckoutIntentKind
+    endpoint: string
+    body: unknown
+    intentKey?: string | null
+    /** The id of the checkout that is on screen; it is stored with the attempt. */
+    checkoutId?: string | null
+  },
+  options?: CheckoutOptions
+): ResolvedSubmitAttempt {
+  const scope: CheckoutScope = { tenantId: input.tenantId, userId: input.userId, kind: input.kind }
+  const pending = getPendingAttempt(scope, options)
+
+  if (pending) {
+    const sameRequest = pending.endpoint === input.endpoint && sameRequestBody(pending.body, input.body)
+
+    // An attempt whose outcome was never recorded (the page was reloaded while the request was in
+    // flight) is unknown from now on: it is never replaced by a new key.
+    if (pending.state === 'sending') {
+      markAttemptUnknown(scope, options)
+      pending.state = 'unknown'
+    }
+
+    return {
+      attempt: pending,
+      reusedKey: true,
+      stored: true,
+      cartChanged: !sameRequest,
+      conflict: pending.state === 'conflict',
+    }
+  }
+
+  const storage = resolveStorage(options)
+  // The key of the running intent is only used when it was not settled before: a settled key
+  // would be answered with 422 as soon as the body changes.
+  const settled = storage ? readSettledKeys(storage, scope) : []
+  const intentKey = input.intentKey && !settled.includes(input.intentKey) ? input.intentKey : null
+  const key = intentKey || createIdempotencyKey()
+
+  const attempt: CheckoutAttempt = {
+    key,
+    checkoutId: input.checkoutId ?? undefined,
+    tenantId: scope.tenantId,
+    userId: scope.userId,
+    kind: scope.kind,
+    endpoint: input.endpoint,
+    body: input.body,
+    startedAt: resolveClock(options).now(),
+    state: 'sending',
+  }
+
+  const stored = storage ? writeAttempt(storage, attempt) : false
+
+  return { attempt, reusedKey: false, stored, cartChanged: false, conflict: false }
+}
+
+/** The response shape `submitCheckout` needs; a real `Response` satisfies it. */
+export interface CheckoutFetchResponse {
+  status: number
+  headers?: { get(name: string): string | null } | null
+  json(): Promise<unknown>
+}
+
+export type CheckoutFetch = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body: string }
+) => Promise<CheckoutFetchResponse>
+
+export type SubmitCheckoutResult =
+  | { networkError: true; status: undefined; json: undefined; replay: false }
+  | { networkError: false; status: number; json: unknown; replay: boolean }
+
+/**
+ * Sends a stored attempt: the body that was persisted, with the key that was persisted.
+ * A network failure is reported as `networkError`, everything else as a status. A body
+ * that cannot be read is reported as `json: null`: the caller must then treat the 2xx
+ * as an unknown outcome and keep the attempt (station 1.10, F3).
+ */
+export async function submitCheckout({
+  fetchImpl,
+  attempt,
+}: {
+  fetchImpl: CheckoutFetch
+  attempt: CheckoutAttempt
+}): Promise<SubmitCheckoutResult> {
+  try {
+    const response = await fetchImpl(attempt.endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [IDEMPOTENCY_KEY_HEADER]: attempt.key,
+      },
+      body: JSON.stringify(attempt.body ?? {}),
+    })
+
+    let json: unknown = null
+    try {
+      json = await response.json()
+    } catch {
+      json = null
+    }
+
+    return {
+      networkError: false,
+      status: response.status,
+      json,
+      replay: isReplayResponse(response),
+    }
+  } catch {
+    return { networkError: true, status: undefined, json: undefined, replay: false }
+  }
+}
+
+/** True when the server answered with the stored response of an earlier request. */
+export function isReplayResponse(response: { headers?: { get(name: string): string | null } | null }): boolean {
+  try {
+    return response.headers?.get(IDEMPOTENT_REPLAY_HEADER) === 'true'
+  } catch {
+    return false
+  }
+}
+
+/** True when two request bodies are the same request (object keys ignored, `undefined` dropped). */
+export function sameRequestBody(a: unknown, b: unknown): boolean {
+  return stableStringify(a) === stableStringify(b)
+}
+
+function stableStringify(value: unknown): string {
+  if (value === undefined) return 'undefined'
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => stableStringify(entry)).join(',')}]`
+  }
+
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, entryValue]) => entryValue !== undefined)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+
+  return `{${entries
+    .map(([key, entryValue]) => `${JSON.stringify(key)}:${stableStringify(entryValue)}`)
+    .join(',')}}`
+}
+
+function resolveStorage(options?: CheckoutOptions): CheckoutStorage | null {
+  if (options && options.storage !== undefined) return options.storage
+  return defaultStorage()
+}
+
+function resolveClock(options?: CheckoutOptions): CheckoutClock {
+  if (options && options.clock) return options.clock
+  return { now: () => Date.now() }
+}
+
+function defaultStorage(): CheckoutStorage | null {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return null
+    const storage = window.sessionStorage
+    return {
+      getItem: (key: string) => storage.getItem(key),
+      setItem: (key: string, value: string) => storage.setItem(key, value),
+      removeItem: (key: string) => storage.removeItem(key),
+    }
+  } catch {
+    return null
+  }
+}
+
+function readAttempt(storage: CheckoutStorage, key: string): CheckoutAttempt | null {
+  let raw: string | null
+  try {
+    raw = storage.getItem(key)
+  } catch {
+    return null
+  }
+  if (!raw) return null
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<CheckoutAttempt>
+    if (!parsed || typeof parsed !== 'object') return null
+    if (typeof parsed.key !== 'string' || !parsed.key) return null
+    if (typeof parsed.endpoint !== 'string') return null
+    if (typeof parsed.startedAt !== 'number') return null
+    if (typeof parsed.tenantId !== 'string' || typeof parsed.userId !== 'string') return null
+    if (parsed.kind !== 'sale' && parsed.kind !== 'return') return null
+
+    return {
+      key: parsed.key,
+      checkoutId: typeof parsed.checkoutId === 'string' && parsed.checkoutId ? parsed.checkoutId : undefined,
+      tenantId: parsed.tenantId,
+      userId: parsed.userId,
+      kind: parsed.kind,
+      endpoint: parsed.endpoint,
+      body: parsed.body,
+      startedAt: parsed.startedAt,
+      state: readState(parsed.state),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The state of a stored record. A record without a state comes from an older version of the client
+ * and is treated as `sending`; an unreadable state is treated as `unknown`, the safe answer:
+ * such an attempt is never replaced by a new key.
+ */
+function readState(value: unknown): CheckoutAttemptState {
+  if (value === 'sending' || value === 'unknown' || value === 'conflict') return value
+  if (value === undefined || value === null) return 'sending'
+  return 'unknown'
+}
+
+/** The keys of the attempts of a scope that are settled and must not be used again. */
+function readSettledKeys(storage: CheckoutStorage, scope: CheckoutScope): string[] {
+  try {
+    const raw = storage.getItem(checkoutSettledStorageKey(scope))
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((entry): entry is string => typeof entry === 'string')
+  } catch {
+    return []
+  }
+}
+
+/** Remembers a key of a scope as settled. */
+function writeSettledKeys(storage: CheckoutStorage, scope: CheckoutScope, keys: string[]): void {
+  try {
+    storage.setItem(checkoutSettledStorageKey(scope), JSON.stringify(keys.slice(-SETTLED_KEYS_LIMIT)))
+  } catch {
+    // A storage that refuses the write keeps the key usable; the server refuses it then.
+  }
+}
+
+/** Remembers the key of the stored attempt of a scope as settled. */
+function markSettledKey(storage: CheckoutStorage, scope: CheckoutScope): void {
+  const record = readAttempt(storage, checkoutStorageKey(scope))
+  if (!record) return
+  const settled = readSettledKeys(storage, scope)
+  if (settled.includes(record.key)) return
+  writeSettledKeys(storage, scope, [...settled, record.key])
+}
+
+function writeAttempt(storage: CheckoutStorage, attempt: CheckoutAttempt): boolean {
+  try {
+    storage.setItem(checkoutStorageKey(attempt), JSON.stringify(attempt))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function removeAttempt(storage: CheckoutStorage, key: string): void {
+  try {
+    storage.removeItem(key)
+  } catch {
+    // A storage that refuses to delete keeps the record; the expiry check removes it later.
+  }
+}

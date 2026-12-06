@@ -26,4 +26,8 @@ export const createHeldSaleSchema = z.object({
   vehicleDescription: z.string().max(500).nullish(),
   warehouseId: optionalUuid,
   expirationHours: z.coerce.number().min(0.01).max(168, 'Maximum 168 hours (7 days)').optional(),
+  // R2: the revision of the hold that is updated: the moment it expires. Every re-hold
+  // renews it, so a re-hold of a hold that another cashier changed in the meantime is
+  // refused (station 1.10, R2). A new hold has no revision.
+  heldSaleRevision: z.iso.datetime().optional(),
 })
