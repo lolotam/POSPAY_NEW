@@ -15,6 +15,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/references'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { heldSaleInsert } from '@/lib/branches/inserts'
 
 // GET all held sales for the tenant
 // Query params:
@@ -183,7 +184,7 @@ export async function POST(request: NextRequest) {
         const nextNumber = lastHoldNo ? parseInt(lastHoldNo.replace(/\D/g, '')) + 1 : 1
         const holdNumber = `HOLD-${String(nextNumber).padStart(4, '0')}`
 
-        const [newHeldSale] = await tx.insert(heldSales).values({
+        const [newHeldSale] = await tx.insert(heldSales).values(heldSaleInsert({
           tenantId: session.user.tenantId,
           holdNumber,
           customerId: customerId || null,
@@ -202,7 +203,7 @@ export async function POST(request: NextRequest) {
           notes: notes || null,
           heldBy: userId,
           expiresAt: expiresAt,
-        }).returning()
+        })).returning()
 
         return newHeldSale
       })

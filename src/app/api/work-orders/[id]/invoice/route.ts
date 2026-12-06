@@ -23,6 +23,7 @@ import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
+import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
 // POST convert work order to invoice
 export async function POST(
@@ -417,7 +418,7 @@ export async function POST(
         // number (station 1.10, K8).
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
-        const saleResult = await tx.insert(sales).values({
+        const saleResult = await tx.insert(sales).values(salesInsert({
           tenantId: session.user.tenantId,
           invoiceNo,
           workOrderId,
@@ -434,7 +435,7 @@ export async function POST(
           paymentMethod: (paymentMethod || 'cash') as typeof sales.$inferInsert['paymentMethod'],
           status: saleStatus,
           createdBy: userId,
-        }).returning()
+        })).returning()
         const newSale = (saleResult as typeof sales.$inferSelect[])[0]
 
         // Create sale items from services (labor)
@@ -535,7 +536,7 @@ export async function POST(
             }
 
             // Create stock movement
-            await tx.insert(stockMovements).values({
+            await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
               warehouseId: workOrder.warehouseId,
               // Station 1.8: the movement carries the branch of its own
@@ -548,13 +549,13 @@ export async function POST(
               referenceId: workOrderId,
               notes: `Work Order ${workOrder.orderNo}`,
               createdBy: userId,
-            })
+            }))
           }
         }
 
         // Record payment if amount > 0
         if (Number(cashCardAmount) > 0) {
-          await tx.insert(payments).values({
+          await tx.insert(payments).values(paymentInsert({
             tenantId: session.user.tenantId,
             saleId: newSale.id,
             // Station 1.8: the payment copies the branch of the sale it pays.
@@ -563,7 +564,7 @@ export async function POST(
             method: (paymentMethod || 'cash') as typeof payments.$inferInsert['method'],
             reference: reference || null,
             receivedBy: userId,
-          })
+          }))
         }
 
         // Handle customer credit payment
@@ -585,7 +586,7 @@ export async function POST(
             createdBy: userId,
           })
 
-          await tx.insert(payments).values({
+          await tx.insert(payments).values(paymentInsert({
             tenantId: session.user.tenantId,
             saleId: newSale.id,
             // Station 1.8: the payment copies the branch of the sale it pays.
@@ -594,7 +595,7 @@ export async function POST(
             method: 'credit',
             reference: `Credit payment`,
             receivedBy: userId,
-          })
+          }))
         }
 
         // Handle overpayment to credit

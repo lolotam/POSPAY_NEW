@@ -23,6 +23,7 @@ import {
   lockHierarchy,
   resolveBranch,
 } from '@/lib/branches'
+import { posOpeningEntryInsert } from '@/lib/branches/inserts'
 
 // GET list of opening entries (shifts)
 export async function GET(request: NextRequest) {
@@ -267,7 +268,7 @@ export async function POST(request: NextRequest) {
       const entryNumber = `${datePrefix}-${String(Number(todayCount) + 1).padStart(3, '0')}`
 
       // Create opening entry
-      const [openingEntry] = await db.insert(posOpeningEntries).values({
+      const [openingEntry] = await db.insert(posOpeningEntries).values(posOpeningEntryInsert({
         tenantId: session.user.tenantId,
         entryNumber,
         posProfileId,
@@ -278,7 +279,7 @@ export async function POST(request: NextRequest) {
         openingTime: new Date(),
         status: 'open',
         notes: notes || null,
-      }).returning()
+      })).returning()
 
       // Create opening balances
       if (openingBalances.length > 0) {

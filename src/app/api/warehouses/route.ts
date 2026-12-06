@@ -11,6 +11,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { warehousesListSchema, createWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { getDefaultBranch, hierarchyConflictResponse, lockHierarchy } from '@/lib/branches'
+import { warehouseInsert } from '@/lib/branches/inserts'
 
 // GET all warehouses for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -167,7 +168,7 @@ export async function POST(request: NextRequest) {
           .where(and(eq(warehouses.isDefault, true), eq(warehouses.tenantId, session!.user.tenantId)))
       }
 
-      const [newWarehouse] = await db.insert(warehouses).values({
+      const [newWarehouse] = await db.insert(warehouses).values(warehouseInsert({
         tenantId: session!.user.tenantId,
         name,
         code: code.toUpperCase(),
@@ -177,7 +178,7 @@ export async function POST(request: NextRequest) {
         email,
         isDefault: isDefault || false,
         isActive: true,
-      }).returning()
+      })).returning()
 
       // Broadcast the change to connected clients
       logAndBroadcast(session!.user.tenantId, 'warehouse', 'created', newWarehouse.id)

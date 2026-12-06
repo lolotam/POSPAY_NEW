@@ -10,6 +10,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { stockTransfersListSchema, createStockTransferSchema } from '@/lib/validation/schemas/stock'
+import { resolveBranch } from '@/lib/branches/operations'
+import { stockTransferInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all stock transfers (with pagination)
 export async function GET(request: NextRequest) {
@@ -134,6 +137,33 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Destination warehouse not found or inactive' }, { status: 404 })
       }
 
+      // Station 1.8: a transfer has two ends and no single branch. Both ends
+      // are resolved and locked FOR SHARE, so neither stock location can move
+      // between this decision and the insert below. The two ends may sit on
+      // the same branch: a transfer between two stock locations of one site
+      // is valid.
+      let transferEnds
+      try {
+        transferEnds = await resolveBranch(
+          db,
+          session.user.tenantId,
+          {
+            kind: 'transfer',
+            fromWarehouseId,
+            toWarehouseId,
+          },
+          { allowLegacyCompany: true }
+        )
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return conflict
+        throw error
+      }
+
+      if (transferEnds.kind !== 'transfer') {
+        return NextResponse.json({ error: 'Invalid transfer source' }, { status: 400 })
+      }
+
       // Validate items and stock availability (RLS scopes all queries)
       for (const item of transferItems) {
         // Check item exists
@@ -187,15 +217,18 @@ export async function POST(request: NextRequest) {
       const transferNo = `ST${year}${String(nextNum).padStart(5, '0')}`
 
       // Create the transfer
-      const [newTransfer] = await db.insert(stockTransfers).values({
+      const [newTransfer] = await db.insert(stockTransfers).values(stockTransferInsert({
         tenantId: session.user.tenantId,
         transferNo,
         fromWarehouseId,
         toWarehouseId,
+        // Station 1.8: both ends of the transfer carry their own branch.
+        fromBranchId: transferEnds.fromBranchId,
+        toBranchId: transferEnds.toBranchId,
         status: 'draft',
         notes,
         requestedBy: userId,
-      }).returning()
+      })).returning()
 
       // Create transfer items
       for (const item of transferItems) {

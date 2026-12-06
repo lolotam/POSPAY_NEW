@@ -14,6 +14,9 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams, validateParams } from '@/lib/validation/helpers'
 import { warehouseStockListSchema, adjustWarehouseStockSchema } from '@/lib/validation/schemas/stock'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchOfWarehouse } from '@/lib/branches/writers'
+import { stockMovementInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET warehouse stock (with pagination)
 export async function GET(
@@ -46,7 +49,10 @@ export async function GET(
       const { page, pageSize, search, all, lowStockOnly } = qsParsed.data
 
       // Build base query
-      const conditions = [eq(warehouseStock.warehouseId, warehouseId)]
+      const conditions = [
+        eq(warehouseStock.tenantId, session.user.tenantId),
+        eq(warehouseStock.warehouseId, warehouseId),
+      ]
 
       if (lowStockOnly) {
         conditions.push(sql`${warehouseStock.currentStock} <= ${warehouseStock.minStock}`)
@@ -150,6 +156,23 @@ export async function POST(
         return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 })
       }
 
+      // Station 1.8: the movement of this adjustment comes from the stock
+      // location of the route. The resolver locks that stock location FOR
+      // SHARE, so it cannot move between this decision and the movement
+      // below.
+      let movementBranchId: string | null = null
+      try {
+        movementBranchId = await branchOfWarehouse(
+          tx,
+          session!.user.tenantId,
+          warehouseId
+        )
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return conflict
+        throw error
+      }
+
       // Verify item exists (RLS scopes to tenant)
       const item = await tx.query.items.findFirst({
         where: eq(items.id, itemId),
@@ -164,6 +187,7 @@ export async function POST(
         .select()
         .from(warehouseStock)
         .where(and(
+          eq(warehouseStock.tenantId, session!.user.tenantId),
           eq(warehouseStock.warehouseId, warehouseId),
           eq(warehouseStock.itemId, itemId)
         ))
@@ -255,17 +279,20 @@ export async function POST(
         .returning()
 
       // Record stock movement
-      const [movement] = await tx.insert(stockMovements).values({
+      const [movement] = await tx.insert(stockMovements).values(stockMovementInsert({
         tenantId: session!.user.tenantId,
         warehouseId,
         itemId,
         type: movementType,
         quantity: movementQty.toString(),
+        // Station 1.8: the movement carries the branch of its own stock
+        // location.
+        branchId: movementBranchId,
         referenceType: 'manual_adjustment',
         notes: notes || `Stock ${type}: ${quantity}`,
         createdBy: session!.user.id,
         costCenterId: costCenterId || null,
-      }).returning()
+      })).returning()
 
       // Post stock adjustment to GL (only if item has a cost price)
       const costPrice = parseFloat(item.costPrice || '0')

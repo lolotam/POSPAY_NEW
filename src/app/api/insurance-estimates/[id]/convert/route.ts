@@ -16,6 +16,10 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { convertEstimateSchema } from '@/lib/validation/schemas/insurance'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
+import { workOrderInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST convert approved estimate to work order (supports partial conversion)
 export async function POST(
@@ -371,12 +375,39 @@ export async function POST(
 
         const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.workOrder)
 
-        const [newWorkOrder] = await tx.insert(workOrders).values({
+        // Station 1.8: the branch of this work order is the branch of the
+        // stock location of the estimate it comes from, and the default
+        // branch of the company when the estimate has no stock location.
+        // The resolver locks the stock location FOR SHARE, so it cannot move
+        // between this decision and the insert below.
+        let workOrderBranchId: string | null = null
+        try {
+          if (estimate.warehouseId) {
+            workOrderBranchId = await branchOfWarehouse(
+              tx as unknown as TenantDb,
+              session.user.tenantId,
+              estimate.warehouseId
+            )
+          } else {
+            workOrderBranchId = await branchOfDefault(
+              tx as unknown as TenantDb,
+              session.user.tenantId
+            )
+          }
+        } catch (error) {
+          const conflict = hierarchyErrorResponse(error)
+          if (conflict) throw conflict
+          throw error
+        }
+
+        const [newWorkOrder] = await tx.insert(workOrders).values(workOrderInsert({
           tenantId: session.user.tenantId,
           orderNo,
           customerId: estimate.customerId,
           vehicleId: estimate.vehicleId,
           warehouseId: estimate.warehouseId, // Carry forward from estimate
+          // Station 1.8: the branch of the stock location of the estimate.
+          branchId: workOrderBranchId,
           status: 'draft',
           priority: 'normal',
           customerComplaint,
@@ -388,7 +419,7 @@ export async function POST(
           // back whatever wrote it.
           taxBreakdown: toTaxBreakdownJson(taxBreakdown),
           total: toDbAmount(total, currency, { integerDigits: 11 }),
-        }).returning()
+        })).returning()
 
         // Insert services and mark as converted
         if (approvedServices.length > 0) {

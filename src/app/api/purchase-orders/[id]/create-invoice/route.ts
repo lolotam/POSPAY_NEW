@@ -16,6 +16,9 @@ import { postPurchaseToGL } from '@/lib/accounting/auto-post'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createPurchaseInvoiceSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchOfWarehouse, assertStampsAgree, stampFor } from '@/lib/branches/writers'
+import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST create invoice from purchase order
 export async function POST(
@@ -40,15 +43,41 @@ export async function POST(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
-    // Get purchase order with lock to prevent double invoicing (RLS filters by tenant)
+    // Get purchase order with lock to prevent double invoicing (explicit
+    // tenant predicate, WSR-012)
     const [order] = await tx
       .select()
       .from(purchaseOrders)
-      .where(eq(purchaseOrders.id, id))
+      .where(and(
+        eq(purchaseOrders.id, id),
+        eq(purchaseOrders.tenantId, session.user.tenantId)
+      ))
       .for('update')
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
+    }
+
+    // Station 1.8: this invoice belongs to the order it comes from. The
+    // invoice and its movements use the stock location of the order, and that
+    // stock location has to sit on the branch the order was stamped with.
+    let invoiceBranchId: string | null = order.branchId
+    try {
+      const warehouseBranchId = await branchOfWarehouse(
+        tx,
+        session.user.tenantId,
+        order.warehouseId
+      )
+      assertStampsAgree(
+        order.branchId,
+        warehouseBranchId,
+        'The stock location of this order is on another branch than the order itself.'
+      )
+      invoiceBranchId = stampFor(order.branchId, warehouseBranchId)
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (conflict) return { error: conflict }
+      throw error
     }
 
     // Allow invoice creation from confirmed, partially_received, or fully_received statuses
@@ -185,12 +214,15 @@ export async function POST(
     const purchaseNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseInvoice, `PI-${dateStr}-`)
 
     // Create purchase invoice
-    const [newPurchase] = await tx.insert(purchases).values({
+    const [newPurchase] = await tx.insert(purchases).values(purchaseInsert({
       tenantId: session.user.tenantId,
       purchaseNo,
       purchaseOrderId: id,
       supplierId: order.supplierId,
       warehouseId: order.warehouseId,
+      // Station 1.8: the invoice inherits the branch of the order it comes
+      // from.
+      branchId: invoiceBranchId,
       supplierInvoiceNo: supplierInvoiceNo || null,
       supplierBillDate: supplierBillDate || null,
       paymentTerm: paymentTerm || 'credit',
@@ -203,7 +235,7 @@ export async function POST(
       costCenterId: costCenterId || null,
       notes: notes || null,
       createdBy: session.user.id,
-    }).returning()
+    })).returning()
 
     // Add invoice items
     const purchaseItemsData = invoiceItems.map(item => ({
@@ -244,6 +276,7 @@ export async function POST(
             .select()
             .from(warehouseStock)
             .where(and(
+              eq(warehouseStock.tenantId, session.user.tenantId),
               eq(warehouseStock.warehouseId, order.warehouseId),
               eq(warehouseStock.itemId, item.itemId)
             ))
@@ -265,17 +298,20 @@ export async function POST(
             })
           }
 
-          await tx.insert(stockMovements).values({
+          await tx.insert(stockMovements).values(stockMovementInsert({
             tenantId: session.user.tenantId,
             warehouseId: order.warehouseId,
             itemId: item.itemId,
             type: 'in',
             quantity: qty.toString(),
+            // Station 1.8: the movement carries the branch of its own stock
+            // location.
+            branchId: invoiceBranchId,
             notes: `Purchase Invoice ${purchaseNo} (from PO ${order.orderNo})`,
             referenceType: 'purchase',
             referenceId: newPurchase.id,
             createdBy: session.user.id,
-          })
+          }))
         }
       }
     }

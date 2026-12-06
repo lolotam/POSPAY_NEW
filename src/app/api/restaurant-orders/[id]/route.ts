@@ -19,6 +19,7 @@ import { updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
+import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
 // Status workflow: open -> closed -> completed OR cancelled
 const validStatusTransitions: Record<string, string[]> = {
@@ -432,7 +433,7 @@ export async function PUT(
               const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
               // Create sale record with tax template data
-              const saleResult = await tx.insert(sales).values({
+              const saleResult = await tx.insert(sales).values(salesInsert({
                 tenantId: session.user.tenantId,
                 invoiceNo,
                 customerId: currentOrder.customerId,
@@ -450,7 +451,7 @@ export async function PUT(
                 // Station 1.8: the invoice of the order carries the branch
                 // of the order.
                 branchId: orderBranchId,
-              }).returning()
+              })).returning()
               const sale = (saleResult as typeof sales.$inferSelect[])[0]
 
               // Create sale items with per-item template tax
@@ -480,7 +481,7 @@ export async function PUT(
               }
 
               // Create payment record
-              await tx.insert(payments).values({
+              await tx.insert(payments).values(paymentInsert({
                 tenantId: session.user.tenantId,
                 saleId: sale.id,
                 // Station 1.8: the payment copies the branch of the sale it
@@ -489,7 +490,7 @@ export async function PUT(
                 amount: toDbAmount(totalStr, currency, { integerDigits: 11 }),
                 method: 'cash',
                 receivedBy: userId,
-              })
+              }))
 
               // Update order with sale reference and final totals
               updateData.saleId = sale.id
@@ -581,7 +582,7 @@ export async function PUT(
                     ))
 
                   // Create stock movement record
-                  await tx.insert(stockMovements).values({
+                  await tx.insert(stockMovements).values(stockMovementInsert({
                     tenantId: session.user.tenantId,
                     warehouseId: stockRecord.warehouseId,
                     // Station 1.8: the movement carries the branch of its own
@@ -594,7 +595,7 @@ export async function PUT(
                     referenceId: id,
                     notes: `Auto-deducted for order ${currentOrder.orderNo} (recipe: ${recipe.name})`,
                     createdBy: userId,
-                  })
+                  }))
 
                   logAndBroadcast(session.user.tenantId, 'item', 'updated', ingredient.ingredientItemId)
                 }

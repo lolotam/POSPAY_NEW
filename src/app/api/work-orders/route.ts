@@ -16,6 +16,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { workOrdersListSchema, createWorkOrderSchema } from '@/lib/validation/schemas/work-orders'
+import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
+import { workOrderInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Helper function to get available stock (current - reserved from draft work orders)
 // Requires RLS-aware db connection to be passed in
@@ -342,15 +345,41 @@ export async function POST(request: NextRequest) {
 
       const { subtotal, taxAmount, total } = calculateTotals(services, parts, currency)
 
+      // Station 1.8: the branch of this work order is the branch of its own
+      // stock location, and the default branch of the company when it has
+      // none. The resolver locks the stock location FOR SHARE, so it cannot
+      // move between this decision and the insert below.
+      let workOrderBranchId: string | null = null
+      try {
+        if (warehouseId) {
+          workOrderBranchId = await branchOfWarehouse(
+            db,
+            session.user.tenantId,
+            warehouseId
+          )
+        } else {
+          workOrderBranchId = await branchOfDefault(
+            db,
+            session.user.tenantId
+          )
+        }
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return conflict
+        throw error
+      }
+
       // withTenant already runs in one transaction: the order number lock and all inserts share it, no nested transaction
       const orderNo = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.workOrder)
 
-      const [result] = await db.insert(workOrders).values({
+      const [result] = await db.insert(workOrders).values(workOrderInsert({
         tenantId: session.user.tenantId,
         orderNo,
         customerId: customerId || null,
         vehicleId: vehicleId || null,
         warehouseId: warehouseId || null,
+        // Station 1.8: the branch of the stock location of this work order.
+        branchId: workOrderBranchId,
         customerName: customerSnapshot,
         vehiclePlate: vehiclePlateSnapshot,
         vehicleDescription: vehicleDescSnapshot,
@@ -364,7 +393,7 @@ export async function POST(request: NextRequest) {
         subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
         taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
         total: toDbAmount(total, currency, { integerDigits: 11 }),
-      }).returning()
+      })).returning()
 
       // Insert services if provided
       if (services.length > 0) {

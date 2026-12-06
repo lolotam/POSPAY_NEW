@@ -23,6 +23,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
+import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
 // POST complete a layaway (convert to sale)
 export async function POST(
@@ -299,7 +300,7 @@ export async function POST(
     const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
     // Create sale from layaway
-    const saleResult = await tx.insert(sales).values({
+    const saleResult = await tx.insert(sales).values(salesInsert({
       tenantId: session.user.tenantId,
       invoiceNo,
       customerId: layaway.customerId,
@@ -315,7 +316,7 @@ export async function POST(
       status: 'completed',
       notes: `Converted from layaway ${layaway.layawayNo}`,
       createdBy: session.user.id,
-    }).returning()
+    })).returning()
     const newSale = (saleResult as typeof sales.$inferSelect[])[0]
 
     // Create sale items and update stock
@@ -395,7 +396,7 @@ export async function POST(
           }
 
           // Create stock movement record
-          await tx.insert(stockMovements).values({
+          await tx.insert(stockMovements).values(stockMovementInsert({
             tenantId: session.user.tenantId,
             warehouseId,
             // Station 1.8: the movement carries the branch of its own stock
@@ -408,14 +409,14 @@ export async function POST(
             referenceType: 'sale',
             referenceId: newSale.id,
             createdBy: session.user.id,
-          })
+          }))
         }
       }
     }
 
     // Create a payment record linking all layaway payments to the sale
     // This creates a summary payment for audit purposes
-    await tx.insert(payments).values({
+    await tx.insert(payments).values(paymentInsert({
       tenantId: session.user.tenantId,
       saleId: newSale.id,
       // Station 1.8: the payment copies the branch of the sale it pays.
@@ -424,7 +425,7 @@ export async function POST(
       method: 'cash', // Summary payment method
       reference: `Layaway payments from ${layaway.layawayNo}`,
       receivedBy: session.user.id,
-    })
+    }))
 
     // Post sale to GL (revenue, tax, COGS)
     const saleTaxBreakdownForGL = saleTaxBreakdown as TaxBreakdownItem[] | undefined

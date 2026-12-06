@@ -30,6 +30,7 @@ import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIde
 import { branchIdOf, findOpenShiftOfCashier, isLegacyCompany, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
+import { paymentInsert, refundInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
 const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
 
@@ -1898,7 +1899,7 @@ export async function POST(request: NextRequest) {
             const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
 
             // Create sale
-            const saleResult = await tx.insert(sales).values({
+            const saleResult = await tx.insert(sales).values(salesInsert({
               tenantId: session.user.tenantId,
               createdBy: userId,
               customerId: customerId || null,
@@ -1930,7 +1931,7 @@ export async function POST(request: NextRequest) {
               costCenterId: costCenterId || null,
               workOrderId: workOrderId || null,
               restaurantOrderId: restaurantOrderId || null,
-            }).returning()
+            })).returning()
             const newSale = (saleResult as typeof sales.$inferSelect[])[0]
 
             // K4 / F5: the hold this sale consumes is deleted here, after the invoice
@@ -2015,26 +2016,26 @@ export async function POST(request: NextRequest) {
 
           // Create payment record for cash/card payment
           if (cashCardAmount > 0) {
-            await tx.insert(payments).values({
+            await tx.insert(payments).values(paymentInsert({
               tenantId: session.user.tenantId,
               saleId: newSale.id,
               branchId: newSale.branchId,
               amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
               method: paymentMethod || 'cash',
               receivedBy: userId,
-            })
+            }))
           }
 
           // Create payment record for credit used
           if (creditUsed > 0) {
-            await tx.insert(payments).values({
+            await tx.insert(payments).values(paymentInsert({
               tenantId: session.user.tenantId,
               saleId: newSale.id,
               branchId: newSale.branchId,
               amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
               method: 'credit',
               receivedBy: userId,
-            })
+            }))
           }
 
           // Gift card redemption: atomically deduct from card within same transaction
@@ -2325,7 +2326,7 @@ export async function POST(request: NextRequest) {
 
               // Create stock movement
               // For returns: quantity is negative, stock movement shows items coming back in
-              await tx.insert(stockMovements).values({
+              await tx.insert(stockMovements).values(stockMovementInsert({
                 tenantId: session.user.tenantId,
                 warehouseId: warehouseId,
                 // Station 1.8: the movement carries the branch of the stock
@@ -2336,7 +2337,7 @@ export async function POST(request: NextRequest) {
                 quantity: String(Math.abs(cartItem.quantity)), // Always positive in stock movement
                 referenceType: isReturn ? 'return' : 'sale',
                 referenceId: newSale.id,
-              })
+              }))
             }
           }
 
@@ -2406,7 +2407,7 @@ export async function POST(request: NextRequest) {
               }
             } else if (effectiveRefundMethod === 'cash' || effectiveRefundMethod === 'card') {
               // Issue 7: Create payment record for cash/card refunds (negative amount for audit trail)
-              await tx.insert(payments).values({
+              await tx.insert(payments).values(paymentInsert({
                 tenantId: session.user.tenantId,
                 saleId: newSale.id,
                 branchId: newSale.branchId,
@@ -2414,11 +2415,11 @@ export async function POST(request: NextRequest) {
                 amount: toDbAmount(subMoney('0', txRefundAmountText, currency), currency, { integerDigits: 11 }),
                 method: effectiveRefundMethod,
                 receivedBy: userId,
-              })
+              }))
             }
 
               // 8K: Insert refund audit record
-              await tx.insert(refunds).values({
+              await tx.insert(refunds).values(refundInsert({
                 tenantId: session.user.tenantId,
                 saleId: newSale.id,
                 branchId: newSale.branchId,
@@ -2427,7 +2428,7 @@ export async function POST(request: NextRequest) {
                 method: effectiveRefundMethod,
                 processedBy: userId,
                 reason: `Return ${newSale.invoiceNo}${returnAgainst ? ' against original sale' : ''}`,
-              })
+              }))
           }
 
             // === LOYALTY PROGRAM INTEGRATION ===

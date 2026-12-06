@@ -14,6 +14,7 @@ import { vehicleSalesListSchema, createVehicleSaleSchema } from '@/lib/validatio
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
+import { salesInsert } from '@/lib/branches/inserts'
 
 // GET all vehicle sale details for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -246,7 +247,7 @@ export async function POST(request: NextRequest) {
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'VS')
 
         // Create the sale record
-        const [newSale] = await tx.insert(sales).values({
+        const [newSale] = await tx.insert(sales).values(salesInsert({
           tenantId: session.user.tenantId,
           invoiceNo,
           customerId: customerId || null,
@@ -267,7 +268,7 @@ export async function POST(request: NextRequest) {
           status: 'completed',
           notes: notes || null,
           createdBy: session.user.id,
-        }).returning()
+        })).returning()
 
         // Create vehicle sale details
         const [newVehicleSale] = await tx.insert(vehicleSaleDetails).values({

@@ -31,6 +31,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { absMoney, addMoney, compareMoneyExact, isZeroMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, toMinor } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { posClosingEntryInsert } from '@/lib/branches/inserts'
 
 // POST close a shift with enhanced payment method validation and optimistic locking
 export async function POST(
@@ -319,7 +320,7 @@ export async function POST(
       const entryNumber = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.posClosingEntry, datePrefix)
 
       // Create closing entry
-      const [closingEntry] = await db.insert(posClosingEntries).values({
+      const [closingEntry] = await db.insert(posClosingEntries).values(posClosingEntryInsert({
         tenantId: session.user.tenantId,
         entryNumber,
         openingEntryId: id,
@@ -337,7 +338,7 @@ export async function POST(
         submittedAt: new Date(),
         submittedBy: session.user.id,
         notes: notes || null,
-      }).returning()
+      })).returning()
 
       // Update reconciliation values with closing entry ID
       const finalReconciliationValues = reconciliationValues.map(item => ({

@@ -37,6 +37,7 @@ import {
 } from './seed-data'
 import type { ServiceGroupSeed } from './seed-data'
 import { getDefaultBranch, resolveBranchForNewProfile } from '@/lib/branches'
+import { posProfileInsert, warehouseInsert } from '@/lib/branches/inserts'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
@@ -195,7 +196,7 @@ export async function createSeedData(
   }
 
   // 4. Create POS profile linked to default warehouse
-  const [posProfile] = await tx.insert(posProfiles).values({
+  const [posProfile] = await tx.insert(posProfiles).values(posProfileInsert({
     tenantId,
     name: data.posProfileName || 'Default POS',
     code: 'DEFAULT',
@@ -204,7 +205,7 @@ export async function createSeedData(
     branchId: defaultWarehouse.branchId ?? defaultBranchId,
     receiptPrintFormat: data.receiptFormat || '80mm',
     status: 'active',
-  }).returning()
+  })).returning()
 
   // 5. Create payment methods for POS profile
   const methods = data.paymentMethods || ['cash']
@@ -418,7 +419,7 @@ async function seedWarehouses(
       const isDefault = !defaultFound && wh.isDefault
       if (isDefault) defaultFound = true
 
-      const [created] = await tx.insert(warehouses).values({
+      const [created] = await tx.insert(warehouses).values(warehouseInsert({
         tenantId,
         name,
         code,
@@ -428,7 +429,7 @@ async function seedWarehouses(
         email: wh.email || null,
         isDefault,
         isActive: true,
-      }).returning()
+      })).returning()
       if (!firstCreatedId) firstCreatedId = created.id
       if (isDefault) defaultWarehouse = created
     }
@@ -444,14 +445,14 @@ async function seedWarehouses(
   }
 
   // Backward compat: single warehouse
-  const [warehouse] = await tx.insert(warehouses).values({
+  const [warehouse] = await tx.insert(warehouses).values(warehouseInsert({
     tenantId,
     name: data.warehouseName || 'Main Warehouse',
     code: 'MAIN',
     branchId,
     isDefault: true,
     isActive: true,
-  }).returning()
+  })).returning()
 
   return warehouse
 }
@@ -809,16 +810,16 @@ export async function createMinimalDefaults(
   }
   const defaultBranchId = defaultBranch.id
 
-  const [warehouse] = await tx.insert(warehouses).values({
+  const [warehouse] = await tx.insert(warehouses).values(warehouseInsert({
     tenantId,
     name: 'Main Warehouse',
     code: 'MAIN',
     branchId: defaultBranchId,
     isDefault: true,
     isActive: true,
-  }).returning()
+  })).returning()
 
-  const [posProfile] = await tx.insert(posProfiles).values({
+  const [posProfile] = await tx.insert(posProfiles).values(posProfileInsert({
     tenantId,
     name: 'Default POS',
     code: 'DEFAULT',
@@ -826,7 +827,7 @@ export async function createMinimalDefaults(
     warehouseId: warehouse.id,
     branchId: defaultBranchId,
     status: 'active',
-  }).returning()
+  })).returning()
 
   await tx.insert(posProfilePaymentMethods).values({
     tenantId,

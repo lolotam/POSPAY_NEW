@@ -18,6 +18,7 @@ import { HierarchyConflictError } from '@/lib/branches/errors'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isLegacyCompany } from '@/lib/branches/operations'
 import type { TenantDb } from '@/lib/db/tenant-context'
+import { stockMovementInsert } from '@/lib/branches/inserts'
 
 // GET single sale
 export async function GET(
@@ -221,7 +222,7 @@ export async function PUT(
             }
 
             // Create stock movement record
-            await tx.insert(stockMovements).values({
+            await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
               warehouseId: sale.warehouseId,
               // Station 1.8: the movement carries the branch of the invoice it
@@ -234,7 +235,7 @@ export async function PUT(
               referenceId: id,
               notes: `Stock restored from voided sale ${sale.invoiceNo}`,
               createdBy: userId,
-            })
+            }))
           }
 
           // Restore serial numbers to 'available' status

@@ -26,6 +26,9 @@ import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createPurchaseReturnSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchOfWarehouse, assertStampsAgree, stampFor } from '@/lib/branches/writers'
+import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(
   request: NextRequest,
@@ -59,11 +62,40 @@ export async function POST(
       const [originalPurchase] = await tx
         .select()
         .from(purchases)
-        .where(eq(purchases.id, id))
+        .where(and(
+          eq(purchases.id, id),
+          eq(purchases.tenantId, session.user.tenantId)
+        ))
         .for('update')
 
       if (!originalPurchase) {
         return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
+      }
+
+      // Station 1.8: this return belongs to the invoice it returns against.
+      // The invoice keeps the branch it was stamped with, and the goods go
+      // back into the stock location of that invoice.
+      let returnBranchId: string | null = originalPurchase.branchId
+      let returnMovementBranchId: string | null = null
+      try {
+        if (originalPurchase.warehouseId) {
+          const warehouseBranchId = await branchOfWarehouse(
+            tx,
+            session.user.tenantId,
+            originalPurchase.warehouseId
+          )
+          assertStampsAgree(
+            originalPurchase.branchId,
+            warehouseBranchId,
+            'The stock location of this invoice is on another branch than the invoice itself.'
+          )
+          returnMovementBranchId = stampFor(originalPurchase.branchId, warehouseBranchId)
+          returnBranchId = returnMovementBranchId
+        }
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return { error: conflict }
+        throw error
       }
 
       if (originalPurchase.status === 'draft' || originalPurchase.status === 'cancelled') {
@@ -293,11 +325,14 @@ export async function POST(
       const returnPurchaseNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseReturn, `PR-${dateStr}-`)
 
       // Create the return purchase record with template tax breakdown
-      const [returnPurchase] = await tx.insert(purchases).values({
+      const [returnPurchase] = await tx.insert(purchases).values(purchaseInsert({
         tenantId: session.user.tenantId,
         purchaseNo: returnPurchaseNo,
         supplierId: originalPurchase.supplierId,
         warehouseId: originalPurchase.warehouseId,
+        // Station 1.8: the return carries the branch of the invoice it
+        // returns against.
+        branchId: returnBranchId,
         supplierInvoiceNo: originalPurchase.supplierInvoiceNo ? `RET-${originalPurchase.supplierInvoiceNo}` : null,
         paymentTerm: originalPurchase.paymentTerm,
         subtotal: toDbAmount(subMoney('0', returnSubtotal, currency), currency, { integerDigits: 11 }),
@@ -316,7 +351,7 @@ export async function POST(
         notes: reason || `Return against ${originalPurchase.purchaseNo}`,
         costCenterId: originalPurchase.costCenterId,
         createdBy: session.user.id,
-      }).returning()
+      })).returning()
 
       // Create the return purchase items. The amounts are the stored line's share (see
       // above), so repeated partial returns sum exactly to the stored line.
@@ -344,7 +379,8 @@ export async function POST(
               .select()
               .from(warehouseStock)
               .where(and(
-                eq(warehouseStock.warehouseId, originalPurchase.warehouseId!),
+                eq(warehouseStock.tenantId, session.user.tenantId),
+              eq(warehouseStock.warehouseId, originalPurchase.warehouseId!),
                 eq(warehouseStock.itemId, item.itemId)
               ))
               .for('update')
@@ -359,17 +395,20 @@ export async function POST(
             }
 
             // Create stock movement record
-            await tx.insert(stockMovements).values({
+            await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
               warehouseId: originalPurchase.warehouseId!,
               itemId: item.itemId,
               type: 'out',
               quantity: returnQty.toString(),
+              // Station 1.8: the movement carries the branch of its own stock
+              // location.
+              branchId: returnMovementBranchId,
               notes: `Purchase return ${returnPurchaseNo} against ${originalPurchase.purchaseNo}`,
               referenceType: 'purchase',
               referenceId: returnPurchase.id,
               createdBy: session.user.id,
-            })
+            }))
           }
         }
       }
@@ -442,6 +481,11 @@ export async function POST(
 
     return NextResponse.json(result.data, { status: 201 })
   } catch (error) {
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     logError('api/purchases/[id]/return', error)
     return NextResponse.json({ error: 'Failed to create purchase return' }, { status: 500 })
   }

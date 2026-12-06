@@ -18,6 +18,9 @@ import { addMoney, mulMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
+import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
+import { purchaseInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all purchases for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -223,14 +226,51 @@ export async function POST(request: NextRequest) {
         return { error: NextResponse.json({ error: 'Supplier not found' }, { status: 404 }) }
       }
 
-      // Validate warehouse exists (RLS filters by tenant)
+      // Validate warehouse exists (explicit tenant predicate, WSR-012)
       const [warehouse] = await tx
         .select({ id: warehouses.id })
         .from(warehouses)
-        .where(eq(warehouses.id, warehouseId))
+        .where(and(
+          eq(warehouses.id, warehouseId),
+          eq(warehouses.tenantId, session.user.tenantId)
+        ))
 
       if (!warehouse) {
         return { error: NextResponse.json({ error: 'Warehouse not found' }, { status: 404 }) }
+      }
+
+      // Station 1.8: the branch of this invoice is the branch of the stock
+      // location that receives the goods. The resolver locks that stock
+      // location FOR SHARE, so it cannot move between this decision and the
+      // insert below.
+      const purchaseBranchId = await branchOfWarehouse(
+        tx,
+        session.user.tenantId,
+        warehouseId
+      )
+
+      // Station 1.8 (K5): an invoice that names a purchase order has to sit
+      // on the same branch as that order. Two different branches are a
+      // conflict, not a silent re-stamp of the invoice.
+      if (purchaseOrderId) {
+        const [linkedOrder] = await tx
+          .select({ id: purchaseOrders.id, branchId: purchaseOrders.branchId })
+          .from(purchaseOrders)
+          .where(and(
+            eq(purchaseOrders.id, purchaseOrderId),
+            eq(purchaseOrders.tenantId, session.user.tenantId)
+          ))
+          .for('share')
+
+        if (!linkedOrder) {
+          return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
+        }
+
+        assertStampsAgree(
+          purchaseBranchId,
+          linkedOrder.branchId,
+          'The purchase order of this invoice belongs to another branch than the stock location that receives the goods.'
+        )
       }
 
       // Generate purchase number with lock
@@ -238,12 +278,14 @@ export async function POST(request: NextRequest) {
       const purchaseNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseInvoice, `PI-${dateStr}-`)
 
       // Create purchase invoice
-      const [newPurchase] = await tx.insert(purchases).values({
+      const [newPurchase] = await tx.insert(purchases).values(purchaseInsert({
         tenantId: session.user.tenantId,
         purchaseNo,
         purchaseOrderId: purchaseOrderId || null,
         supplierId,
         warehouseId,
+        // Station 1.8: the branch of the receiving stock location.
+        branchId: purchaseBranchId,
         supplierInvoiceNo: supplierInvoiceNo || null,
         supplierBillDate: supplierBillDate || null,
         paymentTerm: effectivePaymentTerm,
@@ -255,7 +297,7 @@ export async function POST(request: NextRequest) {
         notes: notes || null,
         costCenterId: costCenterId || null,
         createdBy: session.user.id,
-      }).returning()
+      })).returning()
 
       // Note: Supplier balance is NOT updated on draft creation.
       // It will be updated when the purchase is submitted (draft â†’ pending).
@@ -334,6 +376,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(result.data)
   } catch (error) {
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     logError('api/purchases', error)
     return NextResponse.json(
       { error: 'Failed to create purchase invoice' },

@@ -19,6 +19,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
+import { salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
 // POST create sales invoice from sales order
 export async function POST(
@@ -208,7 +209,7 @@ export async function POST(
     const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
     // Create sales invoice (sale record) with salesOrderId
-    const [newSale] = await tx.insert(sales).values({
+    const [newSale] = await tx.insert(sales).values(salesInsert({
       tenantId: session.user.tenantId,
       invoiceNo,
       salesOrderId: id,
@@ -230,7 +231,7 @@ export async function POST(
       costCenterId: costCenterId || null,
       notes: notes || `Created from SO ${order.orderNo}`,
       createdBy: session.user.id,
-    }).returning()
+    })).returning()
 
     // Create sale items
     const saleItemsData = invoiceItems.map(item => ({
@@ -297,7 +298,7 @@ export async function POST(
           ))
 
         // Create stock movement
-        await tx.insert(stockMovements).values({
+        await tx.insert(stockMovements).values(stockMovementInsert({
           tenantId: session.user.tenantId,
           warehouseId: order.warehouseId,
           // Station 1.8: the movement carries the branch of its own stock
@@ -310,7 +311,7 @@ export async function POST(
           referenceType: 'sale',
           referenceId: newSale.id,
           createdBy: session.user.id,
-        })
+        }))
       }
     }
 

@@ -16,6 +16,7 @@ import { toAmountText } from '@/lib/utils/money-values'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
+import { restaurantOrderInsert } from '@/lib/branches/inserts'
 
 // GET all restaurant orders for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -232,7 +233,7 @@ export async function POST(request: NextRequest) {
         const orderNo = `RO-${String(nextNumber).padStart(6, '0')}`
 
         // Create the restaurant order
-        const orderResult = await tx.insert(restaurantOrders).values({
+        const orderResult = await tx.insert(restaurantOrders).values(restaurantOrderInsert({
           tenantId: session.user.tenantId,
           orderNo,
           tableId: tableId || null,
@@ -255,7 +256,7 @@ export async function POST(request: NextRequest) {
             deliveryStatus: 'pending' as const,
           }),
           createdBy: userId,
-        }).returning()
+        })).returning()
         const newOrder = (orderResult as typeof restaurantOrders.$inferSelect[])[0]
 
         // Create associated kitchen order

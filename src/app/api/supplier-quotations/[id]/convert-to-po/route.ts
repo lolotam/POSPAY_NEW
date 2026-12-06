@@ -14,6 +14,9 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { mulMoney, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { branchOfWarehouse } from '@/lib/branches/writers'
+import { purchaseOrderInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST - Convert awarded quotation to PO
 export async function POST(
@@ -77,14 +80,33 @@ export async function POST(
       ? toTaxBreakdownJson(taxResult.taxBreakdown)
       : (quotation.taxBreakdown ? toTaxBreakdownJson(quotation.taxBreakdown as Parameters<typeof toTaxBreakdownJson>[0]) : null)
 
+    // Station 1.8: the branch of the converted order is the branch of the
+    // stock location that receives the goods. The resolver locks that stock
+    // location FOR SHARE, so it cannot move between this decision and the
+    // insert below.
+    let orderBranchId: string | null = null
+    try {
+      orderBranchId = await branchOfWarehouse(
+        tx,
+        session.user.tenantId,
+        body.warehouseId
+      )
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (conflict) return { error: conflict }
+      throw error
+    }
+
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
     const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseOrder, `PO-${dateStr}-`)
 
-    const [newOrder] = await tx.insert(purchaseOrders).values({
+    const [newOrder] = await tx.insert(purchaseOrders).values(purchaseOrderInsert({
       tenantId: session.user.tenantId,
       orderNo,
       supplierId: quotation.supplierId,
       warehouseId: body.warehouseId,
+      // Station 1.8: the branch of the receiving stock location.
+      branchId: orderBranchId,
       expectedDeliveryDate: body.expectedDeliveryDate || null,
       notes: body.notes || `Created from quotation ${quotation.quotationNo}`,
       status: 'draft',
@@ -93,7 +115,7 @@ export async function POST(
       taxBreakdown: poTaxBreakdown,
       total: poTotal,
       createdBy: session.user.id,
-    }).returning()
+    })).returning()
 
     await tx.insert(purchaseOrderItems).values(
       qItems.map((item, idx) => {

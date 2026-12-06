@@ -16,6 +16,9 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { branchOfWarehouse, assertStampsAgree, stampFor } from '@/lib/branches/writers'
+import { stockMovementInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single purchase with items
 export async function GET(
@@ -178,6 +181,32 @@ export async function PUT(
         return { error: NextResponse.json({ error: 'Purchase is already cancelled' }, { status: 400 }) }
       }
 
+      // Station 1.8: the reversal movements of this cancellation come from
+      // the stock location the goods went in. That stock location has to sit
+      // on the branch of the invoice itself: a stock location that was moved
+      // to another branch makes this cancellation fail before anything is
+      // written (spec section 5).
+      let cancellationBranchId: string | null = currentPurchase.branchId
+      try {
+        if (currentPurchase.warehouseId) {
+          const warehouseBranchId = await branchOfWarehouse(
+            tx,
+            session.user.tenantId,
+            currentPurchase.warehouseId
+          )
+          assertStampsAgree(
+            currentPurchase.branchId,
+            warehouseBranchId,
+            'The stock location of this invoice is on another branch than the invoice itself.'
+          )
+          cancellationBranchId = stampFor(currentPurchase.branchId, warehouseBranchId)
+        }
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return { error: conflict }
+        throw error
+      }
+
       const updateData: Record<string, unknown> = {
         status: 'cancelled',
         cancellationReason: cancellationReason || null,
@@ -243,6 +272,7 @@ export async function PUT(
               .select()
               .from(warehouseStock)
               .where(and(
+                eq(warehouseStock.tenantId, session.user.tenantId),
                 eq(warehouseStock.warehouseId, currentPurchase.warehouseId),
                 eq(warehouseStock.itemId, item.itemId)
               ))
@@ -257,17 +287,20 @@ export async function PUT(
                 .where(eq(warehouseStock.id, existingStock.id))
             }
 
-            await tx.insert(stockMovements).values({
+            await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
               warehouseId: currentPurchase.warehouseId,
               itemId: item.itemId,
               type: 'out',
               quantity: qty.toString(),
+              // Station 1.8: the reversal carries the branch of its own stock
+              // location.
+              branchId: cancellationBranchId,
               notes: `Purchase ${currentPurchase.purchaseNo} cancelled - reversal`,
               referenceType: 'purchase',
               referenceId: currentPurchase.id,
               createdBy: session.user.id,
-            })
+            }))
 
             // Cost reversal: reverse weighted average cost
             const currentStockBeforeReversal = existingStock ? parseFloat(existingStock.currentStock) : 0
@@ -484,6 +517,30 @@ export async function PUT(
         return { error: NextResponse.json({ error: 'Only draft purchases can be submitted' }, { status: 400 }) }
       }
 
+      // Station 1.8: the movements of this submission come from the stock
+      // location that receives the goods, and that stock location has to sit
+      // on the branch of the invoice itself.
+      let submissionBranchId: string | null = currentPurchase.branchId
+      try {
+        if (currentPurchase.warehouseId) {
+          const warehouseBranchId = await branchOfWarehouse(
+            tx,
+            session.user.tenantId,
+            currentPurchase.warehouseId
+          )
+          assertStampsAgree(
+            currentPurchase.branchId,
+            warehouseBranchId,
+            'The stock location of this invoice is on another branch than the invoice itself.'
+          )
+          submissionBranchId = stampFor(currentPurchase.branchId, warehouseBranchId)
+        }
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return { error: conflict }
+        throw error
+      }
+
       // Recalculate totals from items (dual mode: template or manual flat tax)
       const purchaseItemsList = await tx
         .select()
@@ -564,6 +621,7 @@ export async function PUT(
               .select()
               .from(warehouseStock)
               .where(and(
+                eq(warehouseStock.tenantId, session.user.tenantId),
                 eq(warehouseStock.warehouseId, effectiveWarehouseId),
                 eq(warehouseStock.itemId, item.itemId)
               ))
@@ -586,17 +644,20 @@ export async function PUT(
             }
 
             // Create stock movement record
-            await tx.insert(stockMovements).values({
+            await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
               warehouseId: effectiveWarehouseId,
               itemId: item.itemId,
               type: 'in',
               quantity: qty.toString(),
+              // Station 1.8: the movement carries the branch of its own stock
+              // location.
+              branchId: submissionBranchId,
               notes: `Purchase Invoice ${currentPurchase.purchaseNo} submitted`,
               referenceType: 'purchase',
               referenceId: currentPurchase.id,
               createdBy: session.user.id,
-            })
+            }))
 
             // Serial number tracking: create serial numbers for serialized items
             const [itemRecord] = await tx.select({ trackSerialNumbers: itemsTable.trackSerialNumbers })
@@ -783,14 +844,20 @@ export async function PUT(
   }
 
   // Non-cancellation, non-submit update (editing draft)
-  const result = await withAuthTenant(async (session, db) => {
+  const result = await withAuthTenantTransaction(async (session, tx) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
-    const [currentPurchase] = await db
+    // Lock the invoice, so a submit or a cancellation cannot race with this
+    // edit.
+    const [currentPurchase] = await tx
       .select()
       .from(purchases)
-      .where(eq(purchases.id, id))
+      .where(and(
+        eq(purchases.id, id),
+        eq(purchases.tenantId, session.user.tenantId)
+      ))
+      .for('update')
 
     if (!currentPurchase) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
@@ -811,6 +878,28 @@ export async function PUT(
       return { error: NextResponse.json({ error: 'Only draft purchases can be edited' }, { status: 400 }) }
     }
 
+    // Station 1.8: a stock location may only be replaced by one on the
+    // branch of the invoice itself. A draft cannot be moved to another
+    // branch either: the invoice keeps the site it was stamped with.
+    if (warehouseId !== undefined && warehouseId !== currentPurchase.warehouseId) {
+      try {
+        const warehouseBranchId = await branchOfWarehouse(
+          tx,
+          session.user.tenantId,
+          warehouseId
+        )
+        assertStampsAgree(
+          currentPurchase.branchId,
+          warehouseBranchId,
+          'The stock location of this invoice belongs to another branch than the invoice itself.'
+        )
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return { error: conflict }
+        throw error
+      }
+    }
+
     const updateData: Record<string, unknown> = { updatedAt: new Date() }
     if (supplierId !== undefined) updateData.supplierId = supplierId
     if (warehouseId !== undefined) updateData.warehouseId = warehouseId
@@ -821,9 +910,12 @@ export async function PUT(
     if (tags !== undefined) updateData.tags = tags.length > 0 ? JSON.stringify(tags) : null
     if (costCenterId !== undefined) updateData.costCenterId = costCenterId || null
 
-    const [updated] = await db.update(purchases)
+    const [updated] = await tx.update(purchases)
       .set(updateData)
-      .where(eq(purchases.id, id))
+      .where(and(
+        eq(purchases.id, id),
+        eq(purchases.tenantId, session.user.tenantId)
+      ))
       .returning()
 
     // Build change description
@@ -941,6 +1033,30 @@ export async function DELETE(
       })
     }
 
+    // Station 1.8: the reversal movements of this deletion come from the
+    // stock location the goods went in, and that stock location has to sit
+    // on the branch of the invoice itself.
+    let deletionBranchId: string | null = currentPurchase.branchId
+    try {
+      if (currentPurchase.warehouseId) {
+        const warehouseBranchId = await branchOfWarehouse(
+          tx,
+          session.user.tenantId,
+          currentPurchase.warehouseId
+        )
+        assertStampsAgree(
+          currentPurchase.branchId,
+          warehouseBranchId,
+          'The stock location of this invoice is on another branch than the invoice itself.'
+        )
+        deletionBranchId = stampFor(currentPurchase.branchId, warehouseBranchId)
+      }
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (conflict) return { error: conflict }
+      throw error
+    }
+
     // Reverse stock if items were added to inventory
     const existingMovements = await tx
       .select({ id: stockMovements.id })
@@ -980,17 +1096,20 @@ export async function DELETE(
               .where(eq(warehouseStock.id, existingStock.id))
           }
 
-          await tx.insert(stockMovements).values({
+          await tx.insert(stockMovements).values(stockMovementInsert({
             tenantId: session.user.tenantId,
             warehouseId: currentPurchase.warehouseId,
             itemId: item.itemId,
             type: 'out',
             quantity: qty.toString(),
+            // Station 1.8: the reversal carries the branch of its own stock
+            // location.
+            branchId: deletionBranchId,
             notes: `Purchase ${currentPurchase.purchaseNo} deleted - reversal`,
             referenceType: 'purchase',
             referenceId: currentPurchase.id,
             createdBy: session.user.id,
-          })
+          }))
         }
       }
     }

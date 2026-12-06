@@ -21,6 +21,7 @@ import { HierarchyConflictError } from '@/lib/branches/errors'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isLegacyCompany } from '@/lib/branches/operations'
 import type { TenantDb } from '@/lib/db/tenant-context'
+import { paymentInsert } from '@/lib/branches/inserts'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -374,7 +375,7 @@ export async function POST(
             // Create cash/card payment record
             let cashCardPaymentId: string | null = null
             if (cashCardAmount > 0) {
-              const [insertedPayment] = await tx.insert(payments).values({
+              const [insertedPayment] = await tx.insert(payments).values(paymentInsert({
                 tenantId: session.user.tenantId,
                 saleId,
                 branchId: sale.branchId,
@@ -382,13 +383,13 @@ export async function POST(
                 method: method || 'cash',
                 reference: reference || null,
                 receivedBy: userId,
-              }).returning({ id: payments.id })
+              })).returning({ id: payments.id })
               cashCardPaymentId = insertedPayment.id
             }
 
             // Create credit payment record
             if (creditUsed > 0) {
-              await tx.insert(payments).values({
+              await tx.insert(payments).values(paymentInsert({
                 tenantId: session.user.tenantId,
                 saleId,
                 branchId: sale.branchId,
@@ -396,7 +397,7 @@ export async function POST(
                 method: 'credit',
                 reference: null,
                 receivedBy: userId,
-              })
+              }))
             }
 
             let overpaymentCredited = 0

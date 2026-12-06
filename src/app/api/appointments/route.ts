@@ -11,6 +11,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { createAppointmentSchema } from '@/lib/validation/schemas/work-orders'
+import { branchOfDefault } from '@/lib/branches/writers'
+import { appointmentInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // A-C6: Helper to validate date/time is not in the past
 // 8L: Uses configurable tenant timezone instead of hardcoded offset
@@ -264,8 +267,23 @@ export async function POST(request: NextRequest) {
       return { error: NextResponse.json({ error: 'Invalid service type' }, { status: 400 }) }
     }
 
+    // Station 1.8: an appointment has no stock location of its own, so it
+    // takes the default branch of the company. The recurring children copy
+    // the stamp of the parent in this same transaction.
+    let appointmentBranchId: string | null = null
+    try {
+      appointmentBranchId = await branchOfDefault(
+        tx,
+        session.user.tenantId
+      )
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (conflict) return { error: conflict }
+      throw error
+    }
+
     // Create the first (parent) appointment
-    const [parent] = await tx.insert(appointments).values({
+    const [parent] = await tx.insert(appointments).values(appointmentInsert({
       tenantId: session.user.tenantId,
       customerId: customerId || null,
       vehicleId: vehicleId || null,
@@ -278,7 +296,9 @@ export async function POST(request: NextRequest) {
       recurrencePattern: pattern,
       recurrenceEndDate: pattern !== 'none' ? recurrenceEndDate : null,
       parentAppointmentId: null,
-    }).returning()
+      // Station 1.8: the branch of this appointment.
+      branchId: appointmentBranchId,
+    })).returning()
 
     const created = [parent]
 
@@ -293,7 +313,7 @@ export async function POST(request: NextRequest) {
         currentDate = getNextDate(currentDate, pattern)
         if (currentDate > endDate) break
 
-        const [recurring] = await tx.insert(appointments).values({
+        const [recurring] = await tx.insert(appointments).values(appointmentInsert({
           tenantId: session.user.tenantId,
           customerId: customerId || null,
           vehicleId: vehicleId || null,
@@ -306,7 +326,10 @@ export async function POST(request: NextRequest) {
           recurrencePattern: pattern,
           recurrenceEndDate: recurrenceEndDate,
           parentAppointmentId: parent.id,
-        }).returning()
+          // Station 1.8: the recurring child inherits the stamp of the
+          // parent, in this same transaction.
+          branchId: parent.branchId ?? appointmentBranchId,
+        })).returning()
 
         created.push(recurring)
         count++
