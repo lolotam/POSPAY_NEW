@@ -995,6 +995,13 @@
       "when": 1796565708821,
       "tag": "0141_gateway_transactions",
       "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1796567679119,
+      "tag": "0142_activities_branches",
+      "breakpoints": true
     }
   ]
 }

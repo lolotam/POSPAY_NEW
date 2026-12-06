@@ -1,0 +1,616 @@
+/**
+ * Station 1.7 (docs/pospay/specs/station-1.7-activities-branches.md, K1): verify
+ * the activity/branch hierarchy links of every tenant.
+ *
+ * Usage:
+ *   npx tsx scripts/verify-branch-links.ts             # read-only report (default)
+ *   npx tsx scripts/verify-branch-links.ts --repair    # apply the same rules per tenant
+ *
+ * This is the R14 check: it runs after every hierarchy writer has shipped and it
+ * must report zero findings before station 1.8 takes the hierarchy over.
+ *
+ * The script runs on the privileged connection (the shared pool every other
+ * script in this folder uses), so it can look at all tenants at once. It never
+ * writes without --repair, and every statement it writes filters on an explicit
+ * tenant id and runs inside the transaction of the tenant it repairs (K6).
+ *
+ * Exit code 1 when anything is wrong: a finding that is still open after the
+ * repair pass, or a conflict the repair pass cannot decide on its own.
+ *
+ * The helpers (runVerification, collectIssues, repairTenant, ...) take the
+ * database handle as an argument, so a test can run them on an in-process
+ * PGlite database instead of a real server.
+ */
+import 'dotenv/config'
+import { sql } from 'drizzle-orm'
+import { db, closeAllPools } from '../src/lib/db'
+
+/** The drizzle handle the script runs on. */
+export type DbHandle = typeof db
+
+const REPAIR = process.argv.slice(2).includes('--repair')
+
+type IssueKind =
+  | 'missing_default_activity'
+  | 'missing_default_branch'
+  | 'invalid_default_activity'
+  | 'invalid_default_branch'
+  | 'warehouse_null_branch'
+  | 'warehouse_foreign_branch'
+  | 'profile_null_branch'
+  | 'profile_foreign_branch'
+  | 'profile_foreign_warehouse'
+  | 'profile_branch_mismatch'
+
+const ISSUE_LABELS: Record<IssueKind, string> = {
+  missing_default_activity: 'tenant has no default activity',
+  missing_default_branch: 'tenant has no default branch',
+  invalid_default_activity: 'the default activity is not usable',
+  invalid_default_branch: 'the default branch is not usable',
+  warehouse_null_branch: 'warehouse without a branch',
+  warehouse_foreign_branch: 'warehouse points at a branch of another tenant',
+  profile_null_branch: 'POS profile without a branch',
+  profile_foreign_branch: 'POS profile points at a branch of another tenant',
+  profile_foreign_warehouse: 'POS profile points at a warehouse of another tenant',
+  profile_branch_mismatch: 'POS profile and its warehouse disagree on the branch',
+}
+
+interface TenantRow {
+  id: string
+  name: string
+  business_type: string
+}
+
+interface ActivityRow {
+  id: string
+  name: string
+  business_type: string
+  is_default: boolean
+  is_active: boolean
+}
+
+interface BranchRow {
+  id: string
+  name: string
+  code: string
+  activity_id: string
+  is_default: boolean
+  is_active: boolean
+}
+
+interface WarehouseRow {
+  id: string
+  name: string
+  branch_id: string | null
+}
+
+interface ProfileRow {
+  id: string
+  name: string
+  branch_id: string | null
+  warehouse_id: string | null
+}
+
+interface Issue {
+  kind: IssueKind
+  tenantId: string
+  tenantName: string
+  detail: string
+}
+
+interface TenantState {
+  tenant: TenantRow
+  activities: ActivityRow[]
+  branches: BranchRow[]
+  warehouses: WarehouseRow[]
+  profiles: ProfileRow[]
+}
+
+interface RepairResult {
+  activitiesCreated: number
+  branchesCreated: number
+  activitiesUpdated: number
+  branchesUpdated: number
+  warehousesUpdated: number
+  profilesUpdated: number
+  conflicts: string[]
+}
+
+function asRows<T>(result: { rows: unknown }): T[] {
+  return result.rows as T[]
+}
+
+export async function loadTenantState(handle: DbHandle, tenant: TenantRow): Promise<TenantState> {
+  // Every lookup below carries the tenant id explicitly (K6).
+  const [activities, branches, warehouses, profiles] = await Promise.all([
+    handle.execute(sql`
+      SELECT "id", "name", "business_type"::text AS "business_type", "is_default", "is_active"
+      FROM "activities"
+      WHERE "tenant_id" = ${tenant.id}
+      ORDER BY "id"
+    `),
+    handle.execute(sql`
+      SELECT "id", "name", "code", "activity_id", "is_default", "is_active"
+      FROM "branches"
+      WHERE "tenant_id" = ${tenant.id}
+      ORDER BY "id"
+    `),
+    handle.execute(sql`
+      SELECT "id", "name", "branch_id"
+      FROM "warehouses"
+      WHERE "tenant_id" = ${tenant.id}
+      ORDER BY "id"
+    `),
+    handle.execute(sql`
+      SELECT "id", "name", "branch_id", "warehouse_id"
+      FROM "pos_profiles"
+      WHERE "tenant_id" = ${tenant.id}
+      ORDER BY "id"
+    `),
+  ])
+
+  return {
+    tenant,
+    activities: asRows<ActivityRow>(activities),
+    branches: asRows<BranchRow>(branches),
+    warehouses: asRows<WarehouseRow>(warehouses),
+    profiles: asRows<ProfileRow>(profiles),
+  }
+}
+
+/** The warehouse a profile points at, with the tenant it really belongs to. */
+export async function loadWarehouse(
+  handle: DbHandle,
+  warehouseId: string
+): Promise<{ id: string; tenant_id: string; branch_id: string | null } | null> {
+  const res = await handle.execute(sql`
+    SELECT "id", "tenant_id", "branch_id"
+    FROM "warehouses"
+    WHERE "id" = ${warehouseId}
+  `)
+  const rows = asRows<{ id: string; tenant_id: string; branch_id: string | null }>(res)
+  return rows[0] ?? null
+}
+
+export function collectIssues(state: TenantState): Issue[] {
+  const issues: Issue[] = []
+  const { tenant } = state
+
+  const add = (kind: IssueKind, detail: string) => {
+    issues.push({ kind, tenantId: tenant.id, tenantName: tenant.name, detail })
+  }
+
+  const defaultActivity = state.activities.find((a) => a.is_default) ?? null
+  const defaultBranch = state.branches.find((b) => b.is_default) ?? null
+
+  if (!defaultActivity) {
+    add('missing_default_activity', `no activity with is_default = true (expected name "${tenant.business_type}")`)
+  } else {
+    if (!defaultActivity.is_active) {
+      add('invalid_default_activity', `activity ${defaultActivity.id} is inactive`)
+    }
+    if (!defaultActivity.name.trim()) {
+      add('invalid_default_activity', `activity ${defaultActivity.id} has an empty name`)
+    }
+  }
+
+  if (!defaultBranch) {
+    add('missing_default_branch', 'no branch with is_default = true (expected code "MAIN")')
+  } else {
+    if (!defaultBranch.is_active) {
+      add('invalid_default_branch', `branch ${defaultBranch.id} is inactive`)
+    }
+    if (!defaultBranch.name.trim() || !defaultBranch.code.trim()) {
+      add('invalid_default_branch', `branch ${defaultBranch.id} has an empty name or code`)
+    }
+    const activity = state.activities.find((a) => a.id === defaultBranch.activity_id)
+    if (!activity) {
+      add('invalid_default_branch', `branch ${defaultBranch.id} points at the unknown activity ${defaultBranch.activity_id}`)
+    } else if (!activity.is_active) {
+      add('invalid_default_branch', `branch ${defaultBranch.id} hangs under the inactive activity ${activity.id}`)
+    }
+  }
+
+  const branchIds = new Set(state.branches.map((b) => b.id))
+
+  for (const warehouse of state.warehouses) {
+    if (!warehouse.branch_id) {
+      add('warehouse_null_branch', `warehouse ${warehouse.id} ("${warehouse.name}") has no branch`)
+    } else if (!branchIds.has(warehouse.branch_id)) {
+      add('warehouse_foreign_branch', `warehouse ${warehouse.id} ("${warehouse.name}") points at the branch ${warehouse.branch_id} of another tenant`)
+    }
+  }
+
+  for (const profile of state.profiles) {
+    if (!profile.branch_id) {
+      add('profile_null_branch', `profile ${profile.id} ("${profile.name}") has no branch`)
+    } else if (!branchIds.has(profile.branch_id)) {
+      add('profile_foreign_branch', `profile ${profile.id} ("${profile.name}") points at the branch ${profile.branch_id} of another tenant`)
+    }
+  }
+
+  return issues
+}
+
+/** The cross-tenant and disagreement checks need the warehouse of each profile. */
+export async function collectProfileLinkIssues(handle: DbHandle, state: TenantState): Promise<Issue[]> {
+  const issues: Issue[] = []
+  const { tenant } = state
+
+  for (const profile of state.profiles) {
+    if (!profile.warehouse_id) continue
+
+    const warehouse = await loadWarehouse(handle, profile.warehouse_id)
+    if (!warehouse) {
+      issues.push({
+        kind: 'profile_foreign_warehouse',
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        detail: `profile ${profile.id} ("${profile.name}") points at the missing warehouse ${profile.warehouse_id}`,
+      })
+      continue
+    }
+
+    if (warehouse.tenant_id !== tenant.id) {
+      issues.push({
+        kind: 'profile_foreign_warehouse',
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        detail: `profile ${profile.id} ("${profile.name}") points at the warehouse ${warehouse.id} of tenant ${warehouse.tenant_id}`,
+      })
+      continue
+    }
+
+    if (
+      profile.branch_id &&
+      (warehouse.branch_id === null || warehouse.branch_id !== profile.branch_id)
+    ) {
+      issues.push({
+        kind: 'profile_branch_mismatch',
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        detail: `profile ${profile.id} ("${profile.name}") is on branch ${profile.branch_id} but its warehouse ${warehouse.id} is on branch ${warehouse.branch_id ?? 'NULL'}`,
+      })
+    }
+  }
+
+  return issues
+}
+
+/**
+ * Apply the same rules as the migration backfill (K1/K4) for one tenant, in one
+ * transaction. Every statement filters on the tenant id.
+ */
+export async function repairTenant(handle: DbHandle, state: TenantState): Promise<RepairResult> {
+  const result: RepairResult = {
+    activitiesCreated: 0,
+    branchesCreated: 0,
+    activitiesUpdated: 0,
+    branchesUpdated: 0,
+    warehousesUpdated: 0,
+    profilesUpdated: 0,
+    conflicts: [],
+  }
+
+  const tenantId = state.tenant.id
+
+  await handle.transaction(async (tx) => {
+    // 1. the default activity
+    let defaultActivity = state.activities.find((a) => a.is_default) ?? null
+
+    if (!defaultActivity) {
+      const seedName = state.tenant.business_type
+      const taken = await tx.execute(sql`
+        SELECT "id" FROM "activities"
+        WHERE "tenant_id" = ${tenantId} AND "name" = ${seedName}
+      `)
+      if (asRows<{ id: string }>(taken).length > 0) {
+        result.conflicts.push(
+          `the seed activity name "${seedName}" is already used by a non-default activity`
+        )
+        return
+      }
+
+      const inserted = await tx.execute(sql`
+        INSERT INTO "activities" ("tenant_id", "name", "business_type", "is_default", "is_active")
+        VALUES (${tenantId}, ${seedName}, ${state.tenant.business_type}::business_type, true, true)
+        RETURNING "id"
+      `)
+      defaultActivity = {
+        id: asRows<{ id: string }>(inserted)[0].id,
+        name: seedName,
+        business_type: state.tenant.business_type,
+        is_default: true,
+        is_active: true,
+      }
+      result.activitiesCreated++
+    } else {
+      const newName = defaultActivity.name.trim() ? defaultActivity.name : state.tenant.business_type
+      const renamed = newName !== defaultActivity.name
+      if (renamed) {
+        const taken = await tx.execute(sql`
+          SELECT "id" FROM "activities"
+          WHERE "tenant_id" = ${tenantId} AND "name" = ${newName} AND "id" <> ${defaultActivity.id}
+        `)
+        if (asRows<{ id: string }>(taken).length > 0) {
+          result.conflicts.push(
+            `the default activity ${defaultActivity.id} has an empty name and "${newName}" is taken`
+          )
+          return
+        }
+      }
+      if (renamed || !defaultActivity.is_active) {
+        await tx.execute(sql`
+          UPDATE "activities"
+          SET "name" = ${newName}, "is_active" = true, "updated_at" = now()
+          WHERE "tenant_id" = ${tenantId} AND "id" = ${defaultActivity.id}
+        `)
+        result.activitiesUpdated++
+      }
+    }
+
+    // 2. the default branch, under the tenant's default activity
+    let defaultBranch = state.branches.find((b) => b.is_default) ?? null
+
+    if (!defaultBranch) {
+      const seedCode = 'MAIN'
+      const taken = await tx.execute(sql`
+        SELECT "id" FROM "branches"
+        WHERE "tenant_id" = ${tenantId} AND "code" = ${seedCode}
+      `)
+      if (asRows<{ id: string }>(taken).length > 0) {
+        result.conflicts.push(`the seed branch code "${seedCode}" is already used by a non-default branch`)
+        return
+      }
+
+      const inserted = await tx.execute(sql`
+        INSERT INTO "branches" ("tenant_id", "activity_id", "name", "code", "is_default", "is_active")
+        VALUES (${tenantId}, ${defaultActivity.id}, ${state.tenant.name}, ${seedCode}, true, true)
+        RETURNING "id"
+      `)
+      defaultBranch = {
+        id: asRows<{ id: string }>(inserted)[0].id,
+        name: state.tenant.name,
+        code: seedCode,
+        activity_id: defaultActivity.id,
+        is_default: true,
+        is_active: true,
+      }
+      result.branchesCreated++
+    } else {
+      const newName = defaultBranch.name.trim() ? defaultBranch.name : state.tenant.name
+      const newCode = defaultBranch.code.trim() ? defaultBranch.code : 'MAIN'
+      const renamed = newName !== defaultBranch.name || newCode !== defaultBranch.code
+      if (renamed) {
+        const taken = await tx.execute(sql`
+          SELECT "id" FROM "branches"
+          WHERE "tenant_id" = ${tenantId} AND "code" = ${newCode} AND "id" <> ${defaultBranch.id}
+        `)
+        if (asRows<{ id: string }>(taken).length > 0) {
+          result.conflicts.push(
+            `the default branch ${defaultBranch.id} has an empty name or code and "${newCode}" is taken`
+          )
+          return
+        }
+      }
+      const reparented = defaultBranch.activity_id !== defaultActivity.id
+      if (renamed || reparented || !defaultBranch.is_active) {
+        await tx.execute(sql`
+          UPDATE "branches"
+          SET "name" = ${newName},
+              "code" = ${newCode},
+              "activity_id" = ${defaultActivity.id},
+              "is_active" = true,
+              "updated_at" = now()
+          WHERE "tenant_id" = ${tenantId} AND "id" = ${defaultBranch.id}
+        `)
+        result.branchesUpdated++
+      }
+    }
+
+    // 3. the warehouses follow the tenant's default branch (K4: warehouses first)
+    const warehouses = await tx.execute(sql`
+      UPDATE "warehouses"
+      SET "branch_id" = ${defaultBranch.id}, "updated_at" = now()
+      WHERE "tenant_id" = ${tenantId}
+        AND ("branch_id" IS NULL OR "branch_id" NOT IN (SELECT "id" FROM "branches" WHERE "tenant_id" = ${tenantId}))
+    `)
+    result.warehousesUpdated += warehouses.rowCount ?? 0
+
+    // 4. the profiles follow their own warehouse, then the tenant's default
+    const profiles = await tx.execute(sql`
+      UPDATE "pos_profiles" p
+      SET "branch_id" = w."branch_id", "updated_at" = now()
+      FROM "warehouses" w
+      WHERE p."tenant_id" = ${tenantId}
+        AND w."id" = p."warehouse_id"
+        AND w."tenant_id" = ${tenantId}
+        AND w."branch_id" IS NOT NULL
+        AND (p."branch_id" IS NULL OR p."branch_id" <> w."branch_id")
+    `)
+    result.profilesUpdated += profiles.rowCount ?? 0
+
+    const profilesWithoutWarehouse = await tx.execute(sql`
+      UPDATE "pos_profiles"
+      SET "branch_id" = ${defaultBranch.id}, "updated_at" = now()
+      WHERE "tenant_id" = ${tenantId}
+        AND "branch_id" IS NULL
+        AND (
+          "warehouse_id" IS NULL
+          OR NOT EXISTS (
+            SELECT 1 FROM "warehouses" w
+            WHERE w."id" = "pos_profiles"."warehouse_id" AND w."tenant_id" = ${tenantId}
+          )
+        )
+    `)
+    result.profilesUpdated += profilesWithoutWarehouse.rowCount ?? 0
+
+    // A profile whose warehouse belongs to another tenant is a conflict: only a
+    // human can decide which branch it belongs to.
+    const foreign = await tx.execute(sql`
+      SELECT p."id", w."tenant_id" AS "warehouse_tenant_id"
+      FROM "pos_profiles" p
+      JOIN "warehouses" w ON w."id" = p."warehouse_id"
+      WHERE p."tenant_id" = ${tenantId} AND w."tenant_id" <> ${tenantId}
+      ORDER BY p."id"
+    `)
+    for (const row of asRows<{ id: string; warehouse_tenant_id: string }>(foreign)) {
+      result.conflicts.push(
+        `profile ${row.id} points at a warehouse of tenant ${row.warehouse_tenant_id}`
+      )
+    }
+  })
+
+  return result
+}
+
+export interface VerificationResult {
+  tenantsChecked: number
+  findings: Map<IssueKind, Issue[]>
+  conflicts: string[]
+  repairedTenants: number
+  repairedActivities: number
+  repairedBranches: number
+  repairedWarehouses: number
+  repairedProfiles: number
+  /** True when nothing is open: no finding and no conflict left. */
+  clean: boolean
+}
+
+/**
+ * Walk every tenant, report what is wrong and (with repair) fix what can be
+ * fixed. The findings are what is still open when the pass ends.
+ */
+export async function runVerification(handle: DbHandle, repair: boolean): Promise<VerificationResult> {
+  const tenantsResult = await handle.execute(sql`
+    SELECT "id", "name", "business_type"::text AS "business_type"
+    FROM "tenants"
+    ORDER BY "id"
+  `)
+  const tenants = asRows<TenantRow>(tenantsResult)
+
+  const findings = new Map<IssueKind, Issue[]>()
+  const conflicts: string[] = []
+  let repairedTenants = 0
+  let repairedActivities = 0
+  let repairedBranches = 0
+  let repairedWarehouses = 0
+  let repairedProfiles = 0
+
+  for (const tenant of tenants) {
+    const state = await loadTenantState(handle, tenant)
+    let issues = [...collectIssues(state), ...(await collectProfileLinkIssues(handle, state))]
+
+    if (issues.length === 0) continue
+
+    if (repair) {
+      const repairResult = await repairTenant(handle, state)
+      conflicts.push(...repairResult.conflicts.map((c) => `tenant ${tenant.id} (${tenant.name}): ${c}`))
+      repairedActivities += repairResult.activitiesCreated + repairResult.activitiesUpdated
+      repairedBranches += repairResult.branchesCreated + repairResult.branchesUpdated
+      repairedWarehouses += repairResult.warehousesUpdated
+      repairedProfiles += repairResult.profilesUpdated
+      if (
+        repairResult.activitiesCreated + repairResult.branchesCreated + repairResult.activitiesUpdated +
+          repairResult.branchesUpdated + repairResult.warehousesUpdated + repairResult.profilesUpdated >
+        0
+      ) {
+        repairedTenants++
+      }
+
+      // The findings below are what is still open after the repair, so a clean
+      // repair pass ends with exit code 0.
+      const repairedState = await loadTenantState(handle, tenant)
+      issues = [
+        ...collectIssues(repairedState),
+        ...(await collectProfileLinkIssues(handle, repairedState)),
+      ]
+      if (issues.length === 0) continue
+    }
+
+    for (const issue of issues) {
+      const list = findings.get(issue.kind) ?? []
+      list.push(issue)
+      findings.set(issue.kind, list)
+    }
+  }
+
+  let total = 0
+  for (const list of findings.values()) total += list.length
+
+  return {
+    tenantsChecked: tenants.length,
+    findings,
+    conflicts,
+    repairedTenants,
+    repairedActivities,
+    repairedBranches,
+    repairedWarehouses,
+    repairedProfiles,
+    clean: total === 0 && conflicts.length === 0,
+  }
+}
+
+function printReport(result: VerificationResult, repair: boolean): void {
+  console.log(
+    `Verifying the branch links of ${result.tenantsChecked} tenant(s)${repair ? ' (repair mode)' : ' (read-only)'}...\n`
+  )
+
+  if (repair) {
+    console.log('Repair pass:')
+    console.log(`  tenants repaired      : ${result.repairedTenants}`)
+    console.log(`  activities written    : ${result.repairedActivities}`)
+    console.log(`  branches written      : ${result.repairedBranches}`)
+    console.log(`  warehouses linked     : ${result.repairedWarehouses}`)
+    console.log(`  profiles linked       : ${result.repairedProfiles}`)
+    console.log('')
+  }
+
+  console.log('Findings:')
+  let total = 0
+  for (const kind of Object.keys(ISSUE_LABELS) as IssueKind[]) {
+    const list = result.findings.get(kind) ?? []
+    total += list.length
+    console.log(`  ${ISSUE_LABELS[kind].padEnd(52)} : ${list.length}`)
+    for (const issue of list.slice(0, 10)) {
+      console.log(`      tenant ${issue.tenantId} (${issue.tenantName}): ${issue.detail}`)
+    }
+    if (list.length > 10) {
+      console.log(`      ... and ${list.length - 10} more`)
+    }
+  }
+  console.log(`  ${'total'.padEnd(52)} : ${total}`)
+
+  if (result.conflicts.length > 0) {
+    console.log('\nConflicts the repair pass cannot decide:')
+    for (const conflict of result.conflicts) {
+      console.log(`  ${conflict}`)
+    }
+  }
+
+  console.log('')
+  console.log(
+    result.clean
+      ? 'Branch links are clean.'
+      : 'Branch links are not clean: the rows above must be resolved before station 1.8.'
+  )
+}
+
+async function main(): Promise<void> {
+  const result = await runVerification(db, REPAIR)
+  printReport(result, REPAIR)
+  await closeAllPools()
+  process.exit(result.clean ? 0 : 1)
+}
+
+// Only run when the script is the entry point, so the helpers above can be
+// exercised on their own.
+const invokedDirectly = (process.argv[1] ?? '').replace(/\\/g, '/').endsWith('verify-branch-links.ts')
+
+if (invokedDirectly) {
+  main().catch(async (error) => {
+    console.error('Branch link verification failed:', error)
+    await closeAllPools().catch(() => undefined)
+    process.exit(1)
+  })
+}

@@ -837,6 +837,58 @@ export const users = pgTable('users', {
   index('idx_users_tenant_id').on(table.tenantId),
 ])
 
+// ==================== ACTIVITIES & BRANCHES ====================
+
+// Business activity (station 1.7): the kind of business a company runs.
+// Exactly one active default activity per tenant; it is the authority for
+// tenants.business_type. UNIQUE (tenant_id, id) is the target of the composite
+// foreign keys from branches and from the branch links on warehouses/profiles.
+export const activities = pgTable('activities', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  nameAr: text('name_ar'),
+  businessType: businessTypeEnum('business_type').notNull(),
+  isDefault: boolean('is_default').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_activities_tenant_id').on(table.tenantId),
+  unique('activities_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('activities_tenant_id_name_key').on(table.tenantId, table.name),
+  uniqueIndex('activities_one_default').on(table.tenantId).where(sql`${table.isDefault}`),
+])
+
+// Branch: a site of the company, owned by one activity.
+// Exactly one active default branch per tenant. The code is unique per tenant.
+export const branches = pgTable('branches', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  activityId: uuid('activity_id').notNull(),
+  name: text('name').notNull(),
+  nameAr: text('name_ar'),
+  code: varchar('code', { length: 20 }).notNull(),
+  address: text('address'),
+  phone: text('phone'),
+  timezone: text('timezone'),
+  isDefault: boolean('is_default').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_branches_tenant_id').on(table.tenantId),
+  index('idx_branches_activity_id').on(table.activityId),
+  unique('branches_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('branches_tenant_id_code_key').on(table.tenantId, table.code),
+  uniqueIndex('branches_one_default').on(table.tenantId).where(sql`${table.isDefault}`),
+  foreignKey({
+    name: 'branches_tenant_id_activity_id_activities_tenant_id_id_fk',
+    columns: [table.tenantId, table.activityId],
+    foreignColumns: [activities.tenantId, activities.id],
+  }),
+])
+
 // ==================== WAREHOUSES ====================
 
 // Warehouse locations
@@ -850,10 +902,18 @@ export const warehouses = pgTable('warehouses', {
   email: varchar('email', { length: 255 }),
   isDefault: boolean('is_default').notNull().default(false), // Default warehouse for new inventory
   isActive: boolean('is_active').notNull().default(true),
+  // The branch this stock location belongs to (station 1.7); NULL until the backfill runs.
+  branchId: uuid('branch_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   index('idx_warehouses_tenant_id').on(table.tenantId),
+  index('idx_warehouses_branch_id').on(table.branchId),
+  foreignKey({
+    name: 'warehouses_tenant_id_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
 ])
 
 // User-to-warehouse assignment (many-to-many)
@@ -948,6 +1008,8 @@ export const posProfiles = pgTable('pos_profiles', {
 
   // Core Settings
   warehouseId: uuid('warehouse_id').references(() => warehouses.id),
+  // The branch this register belongs to (station 1.7); NULL until the backfill runs.
+  branchId: uuid('branch_id'),
   defaultCustomerId: uuid('default_customer_id').references(() => customers.id),
 
   // Tax moved to tenant-level settings (tenants.tax_rate, tenants.tax_inclusive)
@@ -983,6 +1045,12 @@ export const posProfiles = pgTable('pos_profiles', {
 }, (table) => [
   index('idx_pos_profiles_status').on(table.tenantId, table.status),
   index('idx_pos_profiles_tenant').on(table.tenantId),
+  index('idx_pos_profiles_branch_id').on(table.branchId),
+  foreignKey({
+    name: 'pos_profiles_tenant_id_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
 ])
 
 // POS Profile Payment Methods (enabled payment methods per profile)
@@ -4105,6 +4173,8 @@ export const tenantsRelations = relations(tenants, ({ one, many }) => ({
   inspectionTemplates: many(inspectionTemplates),
   vehicleInspections: many(vehicleInspections),
   warehouses: many(warehouses),
+  activities: many(activities),
+  branches: many(branches),
   stockTransfers: many(stockTransfers),
   usage: one(tenantUsage),
   lockoutEvents: many(lockoutEvents),
@@ -4148,11 +4218,34 @@ export const customerCreditTransactionsRelations = relations(customerCreditTrans
   createdByUser: one(users, { fields: [customerCreditTransactions.createdBy], references: [users.id] }),
 }))
 
+// ==================== ACTIVITY & BRANCH RELATIONS ====================
+
+// Activity relations
+export const activitiesRelations = relations(activities, ({ one, many }) => ({
+  tenant: one(tenants, { fields: [activities.tenantId], references: [tenants.id] }),
+  branches: many(branches),
+}))
+
+// Branch relations
+export const branchesRelations = relations(branches, ({ one, many }) => ({
+  tenant: one(tenants, { fields: [branches.tenantId], references: [tenants.id] }),
+  activity: one(activities, {
+    fields: [branches.tenantId, branches.activityId],
+    references: [activities.tenantId, activities.id],
+  }),
+  warehouses: many(warehouses),
+  posProfiles: many(posProfiles),
+}))
+
 // ==================== WAREHOUSE RELATIONS ====================
 
 // Warehouse relations
 export const warehousesRelations = relations(warehouses, ({ one, many }) => ({
   tenant: one(tenants, { fields: [warehouses.tenantId], references: [tenants.id] }),
+  branch: one(branches, {
+    fields: [warehouses.tenantId, warehouses.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
   userWarehouses: many(userWarehouses),
   warehouseStock: many(warehouseStock),
   transfersFrom: many(stockTransfers, { relationName: 'fromWarehouse' }),
@@ -4203,6 +4296,10 @@ export const stockTransferItemsRelations = relations(stockTransferItems, ({ one 
 export const posProfilesRelations = relations(posProfiles, ({ one, many }) => ({
   tenant: one(tenants, { fields: [posProfiles.tenantId], references: [tenants.id] }),
   warehouse: one(warehouses, { fields: [posProfiles.warehouseId], references: [warehouses.id] }),
+  branch: one(branches, {
+    fields: [posProfiles.tenantId, posProfiles.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
   defaultCustomer: one(customers, { fields: [posProfiles.defaultCustomerId], references: [customers.id] }),
   costCenter: one(costCenters, { fields: [posProfiles.costCenterId], references: [costCenters.id] }),
   paymentMethods: many(posProfilePaymentMethods),
