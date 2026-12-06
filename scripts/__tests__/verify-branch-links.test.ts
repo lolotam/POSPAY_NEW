@@ -1,0 +1,400 @@
+/** @jest-environment node */
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import type { Pool } from 'pg'
+import * as schema from '../../src/lib/db/schema'
+import { createMigratedPglite, pgliteAsPool } from '../../src/lib/db/test-support/replay-migrations'
+import type { DbHandle } from '../verify-branch-links'
+
+let cliHandle: DbHandle | undefined
+const closeAllPoolsMock = jest.fn(async () => {})
+
+// Mock the database connection boundary (../src/lib/db) so importing the CLI
+// script does not pull in src/lib/db/with-auth-tenant -> next-auth ESM, and so
+// CLI entrypoint tests execute against the active PGlite instance.
+jest.mock('../../src/lib/db', () => ({
+  db: new Proxy(
+    {},
+    {
+      get(_, prop) {
+        if (!cliHandle) {
+          throw new Error('cliHandle is not initialized')
+        }
+        return (cliHandle as unknown as Record<PropertyKey, unknown>)[prop]
+      },
+    }
+  ),
+  closeAllPools: closeAllPoolsMock,
+}))
+
+import {
+  collectIssues,
+  collectProfileLinkIssues,
+  loadTenantState,
+  repairTenant,
+  runVerification,
+} from '../verify-branch-links'
+
+function pgliteAsDrizzle(pglite: PGliteType): DbHandle {
+  const basePool = pgliteAsPool(pglite)
+  const poolWithQuery = {
+    ...basePool,
+    async query(
+      queryOrText: string | { text: string; values?: unknown[]; rowMode?: 'array' },
+      values?: unknown[]
+    ) {
+      const client = await basePool.connect()
+      return client.query(queryOrText, values)
+    },
+  }
+  return drizzle(poolWithQuery as unknown as Pool, { schema })
+}
+
+async function runCliEntrypoint(
+  handle: DbHandle,
+  args: string[] = []
+): Promise<number> {
+  const prevArgv = process.argv
+  const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {})
+  const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+
+  let exitResolve!: (code: number) => void
+  const exitPromise = new Promise<number>((resolve) => {
+    exitResolve = resolve
+  })
+  const exitSpy = jest
+    .spyOn(process, 'exit')
+    .mockImplementation(((code?: string | number | null) => {
+      exitResolve(typeof code === 'number' ? code : 0)
+      return undefined as never
+    }) as never)
+
+  try {
+    cliHandle = handle
+    process.argv = ['node', 'scripts/verify-branch-links.ts', ...args]
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('../verify-branch-links')
+    })
+    return await exitPromise
+  } finally {
+    cliHandle = undefined
+    process.argv = prevArgv
+    exitSpy.mockRestore()
+    logSpy.mockRestore()
+    errSpy.mockRestore()
+  }
+}
+
+const TENANT_CLEAN = '11111111-1111-4111-8111-111111111111'
+const TENANT_MISSING = '22222222-2222-4222-8222-222222222222'
+const TENANT_NULLS = '33333333-3333-4333-8333-333333333333'
+const TENANT_DISAGREE = '44444444-4444-4444-8444-444444444444'
+const TENANT_FOREIGN = '55555555-5555-4555-8555-555555555555'
+
+describe('scripts/verify-branch-links exported helpers and CLI (PGlite)', () => {
+  let pglite: PGliteType
+  let handle: DbHandle
+
+  beforeEach(async () => {
+    pglite = await createMigratedPglite()
+    handle = pgliteAsDrizzle(pglite)
+  }, 240_000)
+
+  afterEach(async () => {
+    if (pglite) await pglite.close()
+  })
+
+  it('reports clean = true and zero findings on a properly linked database', async () => {
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, business_type)
+       VALUES ($1, 'Clean Co', 'clean-co', 'clean@example.com', 'retail')`,
+      [TENANT_CLEAN]
+    )
+    const act = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'retail', 'retail', true, true) RETURNING id`,
+      [TENANT_CLEAN]
+    )
+    const br = await pglite.query<{ id: string }>(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'Clean Co', 'MAIN', true, true) RETURNING id`,
+      [TENANT_CLEAN, act.rows[0].id]
+    )
+    const wh = await pglite.query<{ id: string }>(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'Main WH', 'WH1', $2) RETURNING id`,
+      [TENANT_CLEAN, br.rows[0].id]
+    )
+    await pglite.query(
+      `INSERT INTO pos_profiles (tenant_id, name, code, warehouse_id, branch_id)
+       VALUES ($1, 'Linked POS', 'POS1', $2, $3),
+              ($1, 'Unlinked WH POS', 'POS2', NULL, $3)`,
+      [TENANT_CLEAN, wh.rows[0].id, br.rows[0].id]
+    )
+
+    const result = await runVerification(handle, false)
+    expect(result.clean).toBe(true)
+    expect(result.tenantsChecked).toBe(1)
+    expect(result.findings.size).toBe(0)
+    expect(result.conflicts).toEqual([])
+
+    const exitCode = await runCliEntrypoint(handle)
+    expect(exitCode).toBe(0)
+  })
+
+  it('reports missing pair, null links, foreign warehouse, and branch disagreement with exit status 1, repairs repairable issues, and makes 0 changes on second repair', async () => {
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, business_type)
+       VALUES ($1, 'Missing Pair Co', 'missing-pair', 'm@example.com', 'retail'),
+              ($2, 'Null Links Co', 'null-links', 'n@example.com', 'restaurant'),
+              ($3, 'Disagree Co', 'disagree', 'd@example.com', 'supermarket'),
+              ($4, 'Foreign WH Co', 'foreign-wh', 'f@example.com', 'auto_service')`,
+      [TENANT_MISSING, TENANT_NULLS, TENANT_DISAGREE, TENANT_FOREIGN]
+    )
+
+    // 1. TENANT_MISSING: no default activity/branch, null warehouse & profile
+    await pglite.query(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'Orphan WH', 'WHM', NULL)`,
+      [TENANT_MISSING]
+    )
+    await pglite.query(
+      `INSERT INTO pos_profiles (tenant_id, name, code, warehouse_id, branch_id)
+       VALUES ($1, 'Orphan POS', 'POSM', NULL, NULL)`,
+      [TENANT_MISSING]
+    )
+
+    // 2. TENANT_NULLS: valid pair, null warehouse and null profiles
+    const actNulls = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'restaurant', 'restaurant', true, true) RETURNING id`,
+      [TENANT_NULLS]
+    )
+    await pglite.query(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'Null Links Co', 'MAIN', true, true)`,
+      [TENANT_NULLS, actNulls.rows[0].id]
+    )
+    const whNulls = await pglite.query<{ id: string }>(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'Null WH', 'WHN', NULL) RETURNING id`,
+      [TENANT_NULLS]
+    )
+    await pglite.query(
+      `INSERT INTO pos_profiles (tenant_id, name, code, warehouse_id, branch_id)
+       VALUES ($1, 'Null POS With WH', 'POSN1', $2, NULL),
+              ($1, 'Null POS No WH', 'POSN2', NULL, NULL)`,
+      [TENANT_NULLS, whNulls.rows[0].id]
+    )
+
+    // 3. TENANT_DISAGREE: profile branch != warehouse branch
+    const actDis = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'supermarket', 'supermarket', true, true) RETURNING id`,
+      [TENANT_DISAGREE]
+    )
+    const brDisMain = await pglite.query<{ id: string }>(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'Main', 'MAIN', true, true) RETURNING id`,
+      [TENANT_DISAGREE, actDis.rows[0].id]
+    )
+    const brDisSecond = await pglite.query<{ id: string }>(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'Second', 'SEC', false, true) RETURNING id`,
+      [TENANT_DISAGREE, actDis.rows[0].id]
+    )
+    const whDis = await pglite.query<{ id: string }>(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'Second WH', 'WHD', $2) RETURNING id`,
+      [TENANT_DISAGREE, brDisSecond.rows[0].id]
+    )
+    const profDis = await pglite.query<{ id: string }>(
+      `INSERT INTO pos_profiles (tenant_id, name, code, warehouse_id, branch_id)
+       VALUES ($1, 'Disagree POS', 'POSD', $2, $3) RETURNING id`,
+      [TENANT_DISAGREE, whDis.rows[0].id, brDisMain.rows[0].id]
+    )
+
+    // 4. TENANT_FOREIGN: profile points at TENANT_DISAGREE's warehouse
+    const actFor = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'auto_service', 'auto_service', true, true) RETURNING id`,
+      [TENANT_FOREIGN]
+    )
+    const brFor = await pglite.query<{ id: string }>(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'Foreign Co Main', 'MAIN', true, true) RETURNING id`,
+      [TENANT_FOREIGN, actFor.rows[0].id]
+    )
+    const profFor = await pglite.query<{ id: string }>(
+      `INSERT INTO pos_profiles (tenant_id, name, code, warehouse_id, branch_id)
+       VALUES ($1, 'Foreign WH POS', 'POSF', $2, $3) RETURNING id`,
+      [TENANT_FOREIGN, whDis.rows[0].id, brFor.rows[0].id]
+    )
+
+    // Read-only verification reports every broken category and exits with 1
+    const dryRun = await runVerification(handle, false)
+    expect(dryRun.clean).toBe(false)
+    expect(dryRun.tenantsChecked).toBe(4)
+    expect(dryRun.findings.get('missing_default_activity')).toHaveLength(1)
+    expect(dryRun.findings.get('missing_default_branch')).toHaveLength(1)
+    expect(dryRun.findings.get('warehouse_null_branch')).toHaveLength(2)
+    expect(dryRun.findings.get('profile_null_branch')).toHaveLength(3)
+    expect(dryRun.findings.get('profile_branch_mismatch')).toHaveLength(1)
+    expect(dryRun.findings.get('profile_foreign_warehouse')).toHaveLength(1)
+
+    const exitCodeBeforeRepair = await runCliEntrypoint(handle)
+    expect(exitCodeBeforeRepair).toBe(1)
+
+    // First --repair fixes all repairable issues while leaving the cross-tenant warehouse conflict open
+    const firstRepair = await runVerification(handle, true)
+    expect(firstRepair.repairedTenants).toBe(3)
+    expect(firstRepair.repairedActivities).toBe(1)
+    expect(firstRepair.repairedBranches).toBe(1)
+    expect(firstRepair.repairedWarehouses).toBe(2)
+    expect(firstRepair.repairedProfiles).toBe(4)
+    expect(firstRepair.findings.has('missing_default_activity')).toBe(false)
+    expect(firstRepair.findings.has('missing_default_branch')).toBe(false)
+    expect(firstRepair.findings.has('warehouse_null_branch')).toBe(false)
+    expect(firstRepair.findings.has('profile_null_branch')).toBe(false)
+    expect(firstRepair.findings.has('profile_branch_mismatch')).toBe(false)
+    expect(firstRepair.findings.get('profile_foreign_warehouse')).toHaveLength(1)
+    expect(firstRepair.conflicts).toHaveLength(1)
+    expect(firstRepair.clean).toBe(false)
+
+    // Verify disagreeing profile was aligned to its warehouse's branch (brDisSecond)
+    const repairedDisProf = await pglite.query<{ branch_id: string | null }>(
+      `SELECT branch_id FROM pos_profiles WHERE id = $1`,
+      [profDis.rows[0].id]
+    )
+    expect(repairedDisProf.rows[0].branch_id).toBe(brDisSecond.rows[0].id)
+
+    // Second --repair makes 0 changes
+    const secondRepair = await runVerification(handle, true)
+    expect(secondRepair.repairedTenants).toBe(0)
+    expect(secondRepair.repairedActivities).toBe(0)
+    expect(secondRepair.repairedBranches).toBe(0)
+    expect(secondRepair.repairedWarehouses).toBe(0)
+    expect(secondRepair.repairedProfiles).toBe(0)
+    expect(secondRepair.clean).toBe(false)
+
+    // Resolve the manual foreign-warehouse conflict -> verification is clean and exits 0
+    await pglite.query(`UPDATE pos_profiles SET warehouse_id = NULL WHERE id = $1`, [profFor.rows[0].id])
+    const finalCheck = await runVerification(handle, true)
+    expect(finalCheck.clean).toBe(true)
+    expect(finalCheck.repairedTenants).toBe(0)
+    expect(await runCliEntrypoint(handle)).toBe(0)
+  })
+
+  // BUG: repairTenant's `profilesWithoutWarehouse` UPDATE matches profiles whose
+  // `warehouse_id` points to a warehouse of *another* tenant (via `OR NOT EXISTS
+  // (... w.tenant_id = tenantId)`), assigning `defaultBranch.id` to a conflicting
+  // profile even though the comment at lines 448-449 states "only a human can
+  // decide which branch it belongs to" and spec K4 restricts default fallback
+  // to profiles with no warehouse (`warehouse_id IS NULL`).
+  it('leaves branch_id NULL on a profile pointing to another tenant warehouse during --repair', async () => {
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, business_type)
+       VALUES ($1, 'Owner A', 'bug-a', 'a@example.com', 'retail'),
+              ($2, 'Owner B', 'bug-b', 'b@example.com', 'retail')`,
+      [TENANT_CLEAN, TENANT_FOREIGN]
+    )
+    const actA = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'retail', 'retail', true, true) RETURNING id`,
+      [TENANT_CLEAN]
+    )
+    const brA = await pglite.query<{ id: string }>(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'A Main', 'MAIN', true, true) RETURNING id`,
+      [TENANT_CLEAN, actA.rows[0].id]
+    )
+    const whA = await pglite.query<{ id: string }>(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'A Warehouse', 'WHA', $2) RETURNING id`,
+      [TENANT_CLEAN, brA.rows[0].id]
+    )
+
+    const actB = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'retail', 'retail', true, true) RETURNING id`,
+      [TENANT_FOREIGN]
+    )
+    await pglite.query(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'B Main', 'MAIN', true, true)`,
+      [TENANT_FOREIGN, actB.rows[0].id]
+    )
+    const profB = await pglite.query<{ id: string }>(
+      `INSERT INTO pos_profiles (tenant_id, name, code, warehouse_id, branch_id)
+       VALUES ($1, 'Cross-Tenant WH Profile', 'POSX', $2, NULL) RETURNING id`,
+      [TENANT_FOREIGN, whA.rows[0].id]
+    )
+
+    const stateB = await loadTenantState(handle, {
+      id: TENANT_FOREIGN,
+      name: 'Owner B',
+      business_type: 'retail',
+    })
+    expect((await collectProfileLinkIssues(handle, stateB)).map((i) => i.kind)).toContain(
+      'profile_foreign_warehouse'
+    )
+
+    const repair = await repairTenant(handle, stateB)
+    expect(repair.conflicts).toHaveLength(1)
+
+    const profAfter = await pglite.query<{ branch_id: string | null }>(
+      `SELECT branch_id FROM pos_profiles WHERE id = $1`,
+      [profB.rows[0].id]
+    )
+    expect(profAfter.rows[0].branch_id).toBeNull()
+  })
+
+  // BUG: repairTenant (line 396) treats `defaultBranch.activity_id !== defaultActivity.id`
+  // as invalid (`reparented`) and overwrites `defaultBranch.activity_id` to
+  // `defaultActivity.id`, violating spec §5.1 ("Default branch and default activity
+  // can change independently") and contradicting `collectIssues` (lines 206-211).
+  it('preserves an intentional active non-default activity on the default branch when repairing other issues', async () => {
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, business_type)
+       VALUES ($1, 'Multi Activity Co', 'bug-reparent', 'r@example.com', 'retail')`,
+      [TENANT_CLEAN]
+    )
+    const act1 = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'retail', 'retail', true, true) RETURNING id`,
+      [TENANT_CLEAN]
+    )
+    const act2 = await pglite.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, name, business_type, is_default, is_active)
+       VALUES ($1, 'Cafe', 'restaurant', false, true) RETURNING id`,
+      [TENANT_CLEAN]
+    )
+    const brDefault = await pglite.query<{ id: string }>(
+      `INSERT INTO branches (tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ($1, $2, 'Flagship Cafe', 'MAIN', true, true) RETURNING id`,
+      [TENANT_CLEAN, act2.rows[0].id]
+    )
+    await pglite.query(
+      `INSERT INTO warehouses (tenant_id, name, code, branch_id)
+       VALUES ($1, 'Unlinked WH', 'WHU', NULL)`,
+      [TENANT_CLEAN]
+    )
+
+    const stateBefore = await loadTenantState(handle, {
+      id: TENANT_CLEAN,
+      name: 'Multi Activity Co',
+      business_type: 'retail',
+    })
+    expect(collectIssues(stateBefore).map((i) => i.kind)).toEqual(['warehouse_null_branch'])
+
+    await runVerification(handle, true)
+
+    const branchAfter = await pglite.query<{ activity_id: string }>(
+      `SELECT activity_id FROM branches WHERE id = $1`,
+      [brDefault.rows[0].id]
+    )
+    expect(branchAfter.rows[0].activity_id).toBe(act2.rows[0].id)
+    expect(act1.rows[0].id).not.toBe(act2.rows[0].id)
+  })
+})

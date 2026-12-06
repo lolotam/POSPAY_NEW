@@ -393,13 +393,35 @@ export async function repairTenant(handle: DbHandle, state: TenantState): Promis
           return
         }
       }
-      const reparented = defaultBranch.activity_id !== defaultActivity.id
-      if (renamed || reparented || !defaultBranch.is_active) {
+      // The default branch and the default activity are independent (spec 5.1), so a
+      // branch that hangs under another active activity of the same tenant is a
+      // deliberate setup and must not be reparented. Only an unusable activity
+      // (unknown, of another tenant, or inactive) makes the default branch
+      // invalid, and that case is a conflict a human has to resolve (K1).
+      const branchActivityId = defaultBranch.activity_id
+      const branchActivity = state.activities.find((a) => a.id === branchActivityId)
+      if (!branchActivity) {
+        result.conflicts.push(
+          `the default branch ${defaultBranch.id} hangs under the unknown activity ${defaultBranch.activity_id}`
+        )
+        return
+      }
+      // The default activity was activated in step 1, so it is usable now even
+      // when the snapshot still shows it as inactive.
+      const activityUsable =
+        branchActivity.is_active || branchActivity.id === defaultActivity.id
+      if (!activityUsable) {
+        result.conflicts.push(
+          `the default branch ${defaultBranch.id} hangs under the inactive activity ${branchActivity.id}`
+        )
+        return
+      }
+
+      if (renamed || !defaultBranch.is_active) {
         await tx.execute(sql`
           UPDATE "branches"
           SET "name" = ${newName},
               "code" = ${newCode},
-              "activity_id" = ${defaultActivity.id},
               "is_active" = true,
               "updated_at" = now()
           WHERE "tenant_id" = ${tenantId} AND "id" = ${defaultBranch.id}
@@ -430,33 +452,39 @@ export async function repairTenant(handle: DbHandle, state: TenantState): Promis
     `)
     result.profilesUpdated += profiles.rowCount ?? 0
 
+    // Only a profile without a warehouse falls back to the default branch
+    // (K4). A profile that points at a warehouse of another tenant, or at a
+    // warehouse that does not exist, keeps its NULL branch until a human
+    // decides where it belongs.
     const profilesWithoutWarehouse = await tx.execute(sql`
       UPDATE "pos_profiles"
       SET "branch_id" = ${defaultBranch.id}, "updated_at" = now()
       WHERE "tenant_id" = ${tenantId}
         AND "branch_id" IS NULL
-        AND (
-          "warehouse_id" IS NULL
-          OR NOT EXISTS (
-            SELECT 1 FROM "warehouses" w
-            WHERE w."id" = "pos_profiles"."warehouse_id" AND w."tenant_id" = ${tenantId}
-          )
-        )
+        AND "warehouse_id" IS NULL
     `)
     result.profilesUpdated += profilesWithoutWarehouse.rowCount ?? 0
 
-    // A profile whose warehouse belongs to another tenant is a conflict: only a
-    // human can decide which branch it belongs to.
+    // A profile whose warehouse is missing or belongs to another tenant is a
+    // conflict: only a human can decide which branch it belongs to (K4).
     const foreign = await tx.execute(sql`
-      SELECT p."id", w."tenant_id" AS "warehouse_tenant_id"
+      SELECT p."id", p."warehouse_id", w."tenant_id" AS "warehouse_tenant_id"
       FROM "pos_profiles" p
-      JOIN "warehouses" w ON w."id" = p."warehouse_id"
-      WHERE p."tenant_id" = ${tenantId} AND w."tenant_id" <> ${tenantId}
+      LEFT JOIN "warehouses" w ON w."id" = p."warehouse_id"
+      WHERE p."tenant_id" = ${tenantId}
+        AND p."warehouse_id" IS NOT NULL
+        AND (w."id" IS NULL OR w."tenant_id" <> ${tenantId})
       ORDER BY p."id"
     `)
-    for (const row of asRows<{ id: string; warehouse_tenant_id: string }>(foreign)) {
+    for (const row of asRows<{
+      id: string
+      warehouse_id: string
+      warehouse_tenant_id: string | null
+    }>(foreign)) {
       result.conflicts.push(
-        `profile ${row.id} points at a warehouse of tenant ${row.warehouse_tenant_id}`
+        row.warehouse_tenant_id
+          ? `profile ${row.id} points at a warehouse of tenant ${row.warehouse_tenant_id}`
+          : `profile ${row.id} points at the missing warehouse ${row.warehouse_id}`
       )
     }
   })
