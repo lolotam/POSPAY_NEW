@@ -1,0 +1,430 @@
+/** @jest-environment node */
+
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { and, eq } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+
+let pglite: PGliteType
+
+jest.mock('@/lib/db/pool', () => {
+  const makePool = () => {
+    const pool = pgliteAsPool(pglite)
+    return {
+      ...pool,
+      query: async (q: string | { text: string; values?: unknown[]; rowMode?: 'array' }, v?: unknown[]) =>
+        (await pool.connect()).query(q, v),
+    }
+  }
+  return {
+    getSharedPool: makePool,
+    getTenantPool: makePool,
+    closeSharedPool: jest.fn(),
+  }
+})
+
+jest.mock('@/lib/auth', () => {
+  const actual = jest.requireActual('@/lib/auth/resolve-user')
+  return {
+    authWithCompany: jest.fn(),
+    resolveUserId: actual.resolveUserId,
+    resolveUserIdRequired: actual.resolveUserIdRequired,
+  }
+})
+
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+}))
+
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkSaleAnomalies: jest.fn(),
+  checkRefundAnomalies: jest.fn(),
+  checkDuplicateTransaction: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/calculation-auditor', () => ({
+  auditSaleCalculation: jest.fn(),
+}))
+
+jest.mock('@/lib/audit/realtime-hooks', () => ({
+  auditSaleIntegrity: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+
+import { authWithCompany } from '@/lib/auth'
+import { closeAllPools, db } from '@/lib/db'
+import * as schema from '@/lib/db/schema'
+import { POST as createSale } from '@/app/api/sales/route'
+import { PUT as updateRestaurantOrder } from '@/app/api/restaurant-orders/[id]/route'
+
+const mockAuthWithCompany = authWithCompany as jest.Mock
+
+interface TenantFixture {
+  tenantId: string
+  slug: string
+  name: string
+  email: string
+  userId: string
+  warehouseId: string
+  customerId: string
+  itemId: string
+}
+
+const TENANT_A: TenantFixture = {
+  tenantId: '11111111-1111-4111-8111-111111111111',
+  slug: 'bistro-a',
+  name: 'Bistro A',
+  email: 'owner-a@example.com',
+  userId: '22222222-2222-4222-8222-222222222221',
+  warehouseId: '33333333-3333-4333-8333-333333333331',
+  customerId: '44444444-4444-4444-8444-444444444441',
+  itemId: '55555555-5555-4555-8555-555555555551',
+}
+
+const TENANT_B: TenantFixture = {
+  tenantId: '11111111-1111-4111-8111-111111111112',
+  slug: 'bistro-b',
+  name: 'Bistro B',
+  email: 'owner-b@example.com',
+  userId: '22222222-2222-4222-8222-222222222222',
+  warehouseId: '33333333-3333-4333-8333-333333333332',
+  customerId: '44444444-4444-4444-8444-444444444442',
+  itemId: '55555555-5555-4555-8555-555555555552',
+}
+
+const KEY_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
+const KEY_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2'
+const KEY_3 = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3'
+
+function buildSession(tenant: TenantFixture) {
+  return {
+    user: {
+      id: tenant.userId,
+      accountId: null,
+      email: tenant.email,
+      name: 'Owner',
+      role: 'owner',
+      tenantId: tenant.tenantId,
+      tenantSlug: tenant.slug,
+      tenantName: tenant.name,
+      businessType: 'restaurant',
+      aiEnabled: false,
+      isSuperAdmin: false,
+      isOwner: true,
+      mode: 'company' as const,
+    },
+  }
+}
+
+async function seedTenant(tenant: TenantFixture) {
+  await db.insert(schema.tenants).values({
+    id: tenant.tenantId,
+    name: tenant.name,
+    slug: tenant.slug,
+    email: tenant.email,
+    currency: 'KWD',
+    businessType: 'restaurant',
+  })
+
+  await db.insert(schema.users).values({
+    id: tenant.userId,
+    tenantId: tenant.tenantId,
+    email: tenant.email,
+    passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+    fullName: 'Owner',
+    role: 'owner',
+  })
+
+  await db.insert(schema.warehouses).values({
+    id: tenant.warehouseId,
+    tenantId: tenant.tenantId,
+    name: 'Kitchen',
+    code: `KIT-${tenant.slug}`,
+    isDefault: true,
+  })
+
+  await db.insert(schema.customers).values({
+    id: tenant.customerId,
+    tenantId: tenant.tenantId,
+    name: 'Diner',
+    balance: '0.000',
+  })
+
+  await db.insert(schema.items).values({
+    id: tenant.itemId,
+    tenantId: tenant.tenantId,
+    name: 'Burger',
+    sku: `BRG-${tenant.slug}`,
+    costPrice: '2.000',
+    sellingPrice: '5.000',
+    trackStock: true,
+  })
+
+  await db.insert(schema.warehouseStock).values({
+    tenantId: tenant.tenantId,
+    warehouseId: tenant.warehouseId,
+    itemId: tenant.itemId,
+    currentStock: '100.000',
+  })
+}
+
+async function seedLedger(tenant: TenantFixture) {
+  const [fy] = await db
+    .insert(schema.fiscalYears)
+    .values({
+      tenantId: tenant.tenantId,
+      name: '2020-2035',
+      startDate: '2020-01-01',
+      endDate: '2035-12-31',
+      isClosed: false,
+    })
+    .returning()
+
+  const [receivable, income, cash, payable, advance, stock, cogs] = await db
+    .insert(schema.chartOfAccounts)
+    .values([
+      { tenantId: tenant.tenantId, currency: 'KWD', name: 'Accounts Receivable', accountNumber: '1100', rootType: 'asset', accountType: 'receivable' },
+      { tenantId: tenant.tenantId, currency: 'KWD', name: 'Sales Revenue', accountNumber: '4100', rootType: 'income', accountType: 'income_account' },
+      { tenantId: tenant.tenantId, currency: 'KWD', name: 'Cash', accountNumber: '1200', rootType: 'asset', accountType: 'cash' },
+      { tenantId: tenant.tenantId, currency: 'KWD', name: 'Accounts Payable', accountNumber: '2100', rootType: 'liability', accountType: 'payable' },
+      { tenantId: tenant.tenantId, currency: 'KWD', name: 'Customer Advances', accountNumber: '2300', rootType: 'liability', accountType: 'current_liability' },
+      { tenantId: tenant.tenantId, currency: 'KWD', name: 'Inventory', accountNumber: '1400', rootType: 'asset', accountType: 'stock' },
+      { tenantId: tenant.tenantId, currency: 'KWD', name: 'Cost of Goods Sold', accountNumber: '5100', rootType: 'expense', accountType: 'cost_of_goods_sold' },
+    ])
+    .returning()
+
+  await db.insert(schema.accountingSettings).values({
+    tenantId: tenant.tenantId,
+    defaultReceivableAccountId: receivable.id,
+    defaultIncomeAccountId: income.id,
+    defaultCashAccountId: cash.id,
+    defaultPayableAccountId: payable.id,
+    defaultAdvanceReceivedAccountId: advance.id,
+    defaultStockAccountId: stock.id,
+    defaultCOGSAccountId: cogs.id,
+    currentFiscalYearId: fy.id,
+    autoPostSales: true,
+  })
+}
+
+async function seedOrder(
+  tenant: TenantFixture,
+  orderNo = 'ORD-0001',
+) {
+  const [order] = await db
+    .insert(schema.restaurantOrders)
+    .values({
+      tenantId: tenant.tenantId,
+      orderNo,
+      customerId: tenant.customerId,
+      orderType: 'takeaway',
+      status: 'closed',
+      subtotal: '10.000',
+      taxAmount: '0.000',
+      tipAmount: '0.000',
+      total: '10.000',
+      createdBy: tenant.userId,
+    })
+    .returning()
+
+  await db.insert(schema.restaurantOrderItems).values({
+    tenantId: tenant.tenantId,
+    orderId: order.id,
+    itemId: tenant.itemId,
+    itemName: 'Burger',
+    quantity: 2,
+    unitPrice: '5.000',
+  })
+
+  return order
+}
+
+function saleRequest(body: Record<string, unknown>, idempotencyKey?: string): NextRequest {
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (idempotencyKey !== undefined) {
+    headers['Idempotency-Key'] = idempotencyKey
+  }
+  return new NextRequest('http://localhost/api/sales', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  })
+}
+
+function validSaleBody(tenant: TenantFixture, overrides: Record<string, unknown> = {}) {
+  return {
+    customerId: tenant.customerId,
+    warehouseId: tenant.warehouseId,
+    cartItems: [{ itemId: tenant.itemId, name: 'Burger', quantity: 2, unitPrice: 5 }],
+    subtotal: 10,
+    discount: 0,
+    tax: 0,
+    total: 10,
+    amountPaid: 10,
+    creditAmount: 0,
+    paymentMethod: 'cash',
+    ...overrides,
+  }
+}
+
+function putOrderRequest(orderId: string, body: Record<string, unknown>): NextRequest {
+  return new NextRequest(`http://localhost/api/restaurant-orders/${orderId}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+describe('restaurant order and sale link (F3, PGlite)', () => {
+  beforeAll(async () => {
+    pglite = await createMigratedPglite()
+    await seedTenant(TENANT_A)
+    await seedTenant(TENANT_B)
+  }, 240_000)
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A))
+
+    await db.delete(schema.idempotencyKeys)
+    await db.delete(schema.documentCounters)
+    await db.delete(schema.glEntries)
+    await db.delete(schema.accountingSettings)
+    await db.delete(schema.chartOfAccounts)
+    await db.delete(schema.fiscalYears)
+    await db.update(schema.restaurantOrders).set({ saleId: null })
+    await db.delete(schema.payments)
+    await db.delete(schema.saleItems)
+    await db.delete(schema.stockMovements)
+    await db.delete(schema.activityLogs)
+    await db.delete(schema.sales)
+    await db.delete(schema.restaurantOrderItems)
+    await db.delete(schema.restaurantOrders)
+    await db.update(schema.warehouseStock).set({ currentStock: '100.000' })
+
+    await seedLedger(TENANT_A)
+    await seedLedger(TENANT_B)
+  })
+
+  afterAll(async () => {
+    await closeAllPools()
+    if (pglite) await pglite.close()
+  })
+
+  it('links restaurant_orders.sale_id in the sale transaction and rejects a second key with 409', async () => {
+    const order = await seedOrder(TENANT_A)
+
+    const first = await createSale(
+      saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_1),
+    )
+    expect(first.status).toBe(200)
+    const saleJson = (await first.json()) as { id: string; invoiceNo: string }
+
+    const [linkedOrder] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+    expect(linkedOrder.saleId).toBe(saleJson.id)
+
+    const [createdSale] = await db
+      .select()
+      .from(schema.sales)
+      .where(eq(schema.sales.id, saleJson.id))
+    expect(createdSale.restaurantOrderId).toBe(order.id)
+
+    const second = await createSale(
+      saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_2),
+    )
+    expect(second.status).toBe(409)
+    expect(await second.json()).toEqual({ error: 'Restaurant order already invoiced' })
+
+    expect(await db.select().from(schema.sales)).toHaveLength(1)
+    const [counter] = await db
+      .select()
+      .from(schema.documentCounters)
+      .where(and(eq(schema.documentCounters.tenantId, TENANT_A.tenantId), eq(schema.documentCounters.series, 'INV')))
+    expect(counter.lastValue).toBe(BigInt(1))
+    expect(
+      await db.select().from(schema.idempotencyKeys).where(eq(schema.idempotencyKeys.key, KEY_2)),
+    ).toHaveLength(0)
+  })
+
+  it('reuses the existing POS sale on PUT completion without skipSaleCreation', async () => {
+    const order = await seedOrder(TENANT_A)
+
+    const saleRes = await createSale(
+      saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_1),
+    )
+    expect(saleRes.status).toBe(200)
+    const saleJson = (await saleRes.json()) as { id: string }
+
+    const putRes = await updateRestaurantOrder(
+      putOrderRequest(order.id, { status: 'completed' }),
+      { params: Promise.resolve({ id: order.id }) },
+    )
+    expect(putRes.status).toBe(200)
+    const updatedOrder = (await putRes.json()) as { status: string; saleId: string | null }
+    expect(updatedOrder.status).toBe('completed')
+    expect(updatedOrder.saleId).toBe(saleJson.id)
+
+    expect(await db.select().from(schema.sales)).toHaveLength(1)
+    expect(await db.select().from(schema.payments)).toHaveLength(1)
+    const [counter] = await db
+      .select()
+      .from(schema.documentCounters)
+      .where(and(eq(schema.documentCounters.tenantId, TENANT_A.tenantId), eq(schema.documentCounters.series, 'INV')))
+    expect(counter.lastValue).toBe(BigInt(1))
+  })
+
+  it.each(['another_order', 'another_tenant'] as const)(
+    'refuses PUT completion with skipSaleCreation and a saleId of %s',
+    async (kind) => {
+      const targetOrder = await seedOrder(TENANT_A, 'ORD-TARGET')
+
+      let foreignSaleId: string
+      if (kind === 'another_order') {
+        const otherOrder = await seedOrder(TENANT_A, 'ORD-OTHER')
+        const otherSaleRes = await createSale(
+          saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: otherOrder.id }), KEY_2),
+        )
+        expect(otherSaleRes.status).toBe(200)
+        foreignSaleId = ((await otherSaleRes.json()) as { id: string }).id
+      } else {
+        mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_B))
+        const otherTenantOrder = await seedOrder(TENANT_B, 'ORD-B-1')
+        const otherTenantSaleRes = await createSale(
+          saleRequest(validSaleBody(TENANT_B, { restaurantOrderId: otherTenantOrder.id }), KEY_3),
+        )
+        expect(otherTenantSaleRes.status).toBe(200)
+        foreignSaleId = ((await otherTenantSaleRes.json()) as { id: string }).id
+        mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A))
+      }
+
+      const res = await updateRestaurantOrder(
+        putOrderRequest(targetOrder.id, {
+          status: 'completed',
+          skipSaleCreation: true,
+          saleId: foreignSaleId,
+        }),
+        { params: Promise.resolve({ id: targetOrder.id }) },
+      )
+      expect(res.status).toBe(400)
+      expect(await res.json()).toEqual({ error: 'The sale does not belong to this order' })
+
+      const [unchangedOrder] = await db
+        .select()
+        .from(schema.restaurantOrders)
+        .where(eq(schema.restaurantOrders.id, targetOrder.id))
+      expect(unchangedOrder.status).toBe('closed')
+      expect(unchangedOrder.saleId).toBeNull()
+    },
+  )
+})

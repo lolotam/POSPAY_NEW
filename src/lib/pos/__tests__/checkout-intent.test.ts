@@ -7,6 +7,7 @@ import {
   getPendingAttempt,
   IDEMPOTENCY_KEY_HEADER,
   IDEMPOTENT_REPLAY_HEADER,
+  markAttemptUnknown,
   persistAttempt,
   recordOutcome,
   resolveSubmitAttempt,
@@ -207,20 +208,117 @@ describe('POS checkout intent', () => {
     expect(sameBodyDiffKeyOrder.attempt.key).toBe(intentKey)
   })
 
-  it('keeps the pending key on 422 conflict without clearing or minting a new key automatically', () => {
+  it('keeps the stored request and key after an unknown outcome even when the cart body changes', async () => {
     const storage = createMemoryStorage()
     const clock = createClock(1_000_000)
+    const originalBody = { cartItems: [{ itemId: 'i1', quantity: 1 }], total: 10 }
+    const changedBody = { cartItems: [{ itemId: 'i1', quantity: 2 }], total: 20 }
     const intentKey = beginIntent(SCOPE_USER_A, { storage, clock })
 
-    persistAttempt(
-      { ...SCOPE_USER_A, key: intentKey },
-      { endpoint: '/api/sales', body: { total: 10 } },
+    const first = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: originalBody,
+        intentKey,
+      },
       { storage, clock },
     )
+    expect(first.attempt.state).toBe('sending')
 
+    recordOutcome(SCOPE_USER_A, classifyResponse(503), { storage, clock })
+
+    const afterUnknown = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: changedBody,
+        intentKey,
+      },
+      { storage, clock },
+    )
+    expect(afterUnknown.stored).toBe(true)
+    expect(afterUnknown.reusedKey).toBe(true)
+    expect(afterUnknown.cartChanged).toBe(true)
+    expect(afterUnknown.conflict).toBe(false)
+    expect(afterUnknown.attempt.key).toBe(intentKey)
+    expect(afterUnknown.attempt.body).toEqual(originalBody)
+    expect(afterUnknown.attempt.state).toBe('unknown')
+
+    const fetchResend = jest.fn(async () => ({
+      status: 200,
+      headers: { get: () => 'true' },
+      json: async () => ({ id: 'sale-1' }),
+    }))
+    await submitCheckout({ fetchImpl: fetchResend, attempt: afterUnknown.attempt })
+    expect(fetchResend).toHaveBeenCalledWith('/api/sales', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [IDEMPOTENCY_KEY_HEADER]: intentKey,
+      },
+      body: JSON.stringify(originalBody),
+    })
+
+    // Also when a page reloads while still in 'sending', a changed cart does not mint a new key.
+    clearIntent(SCOPE_USER_A, { storage, clock })
+    const secondKey = beginIntent(SCOPE_USER_A, { storage, clock })
+    persistAttempt(
+      { ...SCOPE_USER_A, key: secondKey },
+      { endpoint: '/api/sales', body: originalBody },
+      { storage, clock },
+    )
+    const afterReload = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: changedBody,
+        intentKey: secondKey,
+      },
+      { storage, clock },
+    )
+    expect(afterReload.reusedKey).toBe(true)
+    expect(afterReload.cartChanged).toBe(true)
+    expect(afterReload.attempt.key).toBe(secondKey)
+    expect(afterReload.attempt.body).toEqual(originalBody)
+    expect(afterReload.attempt.state).toBe('unknown')
+  })
+
+  it('keeps the pending key on 422 conflict until the cashier explicitly confirms or discards', () => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const originalBody = { total: 10 }
+    const changedBody = { total: 25 }
+    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock })
+
+    resolveSubmitAttempt(
+      { ...SCOPE_USER_A, endpoint: '/api/sales', body: originalBody, intentKey },
+      { storage, clock },
+    )
     expect(classifyResponse(422)).toBe('conflict')
-    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })?.key).toBe(intentKey)
+    recordOutcome(SCOPE_USER_A, 'conflict', { storage, clock })
+
+    const blocked = resolveSubmitAttempt(
+      { ...SCOPE_USER_A, endpoint: '/api/sales', body: changedBody, intentKey },
+      { storage, clock },
+    )
+    expect(blocked.conflict).toBe(true)
+    expect(blocked.reusedKey).toBe(true)
+    expect(blocked.attempt.key).toBe(intentKey)
+    expect(blocked.attempt.state).toBe('conflict')
     expect(beginIntent(SCOPE_USER_A, { storage, clock })).toBe(intentKey)
+
+    // Only after explicit confirm/discard (clearIntent) is a new key minted.
+    clearIntent(SCOPE_USER_A, { storage, clock })
+    expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
+
+    const fresh = resolveSubmitAttempt(
+      { ...SCOPE_USER_A, endpoint: '/api/sales', body: changedBody, intentKey },
+      { storage, clock },
+    )
+    expect(fresh.reusedKey).toBe(false)
+    expect(fresh.conflict).toBe(false)
+    expect(fresh.attempt.key).not.toBe(intentKey)
   })
 
   it('mints a new key when the request body changes after a rejected 4xx response', () => {
@@ -310,6 +408,59 @@ describe('POS checkout intent', () => {
     expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
     expect(storage.getItem(checkoutStorageKey(SCOPE_USER_A))).toBeNull()
     expect(beginIntent(SCOPE_USER_A, { storage, clock })).not.toBe(key)
+  })
+
+  test.each([
+    {
+      label: 'older than 24 h',
+      resendScope: SCOPE_USER_A,
+      advanceMs: CHECKOUT_ATTEMPT_TTL_MS + 1,
+      poisonOwnKey: false,
+    },
+    {
+      label: 'another user in the same tenant',
+      resendScope: SCOPE_USER_B,
+      advanceMs: 0,
+      poisonOwnKey: true,
+    },
+    {
+      label: 'another tenant with the same user id',
+      resendScope: { tenantId: 'tenant-2', userId: SCOPE_USER_A.userId, kind: 'sale' as const },
+      advanceMs: 0,
+      poisonOwnKey: true,
+    },
+  ])('does not resend an attempt that is $label', async ({ resendScope, advanceMs, poisonOwnKey }) => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const key = beginIntent(SCOPE_USER_A, { storage, clock })
+
+    persistAttempt(
+      { ...SCOPE_USER_A, key },
+      { endpoint: '/api/sales', body: { total: 10 } },
+      { storage, clock },
+    )
+    recordOutcome(SCOPE_USER_A, 'retry-same', { storage, clock })
+
+    if (poisonOwnKey) {
+      storage.setItem(
+        checkoutStorageKey(resendScope),
+        storage.getItem(checkoutStorageKey(SCOPE_USER_A))!,
+      )
+      expect(markAttemptUnknown(resendScope, { storage, clock })).toBeNull()
+    }
+    if (advanceMs > 0) {
+      clock.advance(advanceMs)
+    }
+
+    const fetchImpl = jest.fn()
+    const stored = getPendingAttempt(resendScope, { storage, clock })
+    if (stored) {
+      await submitCheckout({ fetchImpl, attempt: stored })
+    }
+
+    expect(stored).toBeNull()
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(storage.getItem(checkoutStorageKey(resendScope))).toBeNull()
   })
 
   it('clears the stored attempt on done or cancel so the next checkout gets a fresh key', () => {

@@ -449,4 +449,50 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
     expect(await db.select().from(schema.sales)).toHaveLength(0)
     expect(await db.select().from(schema.heldSales).where(eq(schema.heldSales.id, hold.id))).toHaveLength(1)
   })
+
+  it('consumes two holds on one item sequentially when stock covers both (F5)', async () => {
+    await db
+      .update(schema.warehouseStock)
+      .set({ currentStock: '5.000' })
+      .where(and(eq(schema.warehouseStock.itemId, ITEM_ID), eq(schema.warehouseStock.warehouseId, WAREHOUSE_ID)))
+
+    const hold1 = await seedHeldSale({ quantity: 3, holdNumber: 'HOLD-001' })
+    const hold2 = await seedHeldSale({ quantity: 2, holdNumber: 'HOLD-002' })
+
+    const res1 = await createSale(
+      saleRequest(
+        validSaleBody({
+          heldSaleId: hold1.id,
+          cartItems: [{ itemId: ITEM_ID, name: 'Filter', quantity: 3, unitPrice: 5 }],
+          subtotal: 15,
+          total: 15,
+          amountPaid: 15,
+        }),
+        KEY_1,
+      ),
+    )
+    expect(res1.status).toBe(200)
+
+    const res2 = await createSale(
+      saleRequest(
+        validSaleBody({
+          heldSaleId: hold2.id,
+          cartItems: [{ itemId: ITEM_ID, name: 'Filter', quantity: 2, unitPrice: 5 }],
+          subtotal: 10,
+          total: 10,
+          amountPaid: 10,
+        }),
+        KEY_2,
+      ),
+    )
+    expect(res2.status).toBe(200)
+
+    expect(await db.select().from(schema.sales)).toHaveLength(2)
+    expect(await db.select().from(schema.heldSales)).toHaveLength(0)
+    const [stockRow] = await db
+      .select()
+      .from(schema.warehouseStock)
+      .where(and(eq(schema.warehouseStock.itemId, ITEM_ID), eq(schema.warehouseStock.warehouseId, WAREHOUSE_ID)))
+    expect(stockRow.currentStock).toBe('0.000')
+  })
 })
