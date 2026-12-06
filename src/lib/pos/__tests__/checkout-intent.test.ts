@@ -603,9 +603,17 @@ describe('POS checkout intent', () => {
       vehicleId: 'veh-1',
       heldSaleId: 'hold-1',
       restaurantOrderId: 'order-1',
+      paymentMethod: 'cash',
       cartItems: [
-        { itemId: 'item-a', quantity: 2 },
-        { itemId: 'item-b', quantity: 1 },
+        {
+          itemId: 'item-a',
+          quantity: 2,
+          unitPrice: '5.000',
+          batchId: 'batch-1',
+          serialNumberIds: ['serial-1'],
+          modifiers: [{ id: 'modifier-1', price: '0.500' }],
+        },
+        { itemId: 'item-b', quantity: 1, unitPrice: '2.000' },
       ],
     }
 
@@ -620,15 +628,21 @@ describe('POS checkout intent', () => {
       body: saleBody,
     }
 
-    test.each([
-      { label: 'the same request', current: { kind: 'sale' as const, body: saleBody }, expected: true },
+    test.each<{
+      label: string
+      attempt?: CheckoutAttempt
+      current: { kind: 'sale' | 'return'; body: unknown }
+      expected: boolean
+    }>([
+      { label: 'the same request', current: { kind: 'sale', body: saleBody }, expected: true },
       {
         label: 'the same request with the keys of the body in another order',
         current: {
-          kind: 'sale' as const,
+          kind: 'sale',
           body: {
             restaurantOrderId: 'order-1',
             heldSaleId: 'hold-1',
+            paymentMethod: 'cash',
             vehicleId: 'veh-1',
             customerId: 'cust-1',
             cartItems: saleBody.cartItems,
@@ -636,20 +650,49 @@ describe('POS checkout intent', () => {
         },
         expected: true,
       },
-      { label: 'different kind', current: { kind: 'return' as const, body: saleBody }, expected: false },
-      { label: 'different customerId', current: { kind: 'sale' as const, body: { ...saleBody, customerId: 'cust-2' } }, expected: false },
-      { label: 'different vehicleId', current: { kind: 'sale' as const, body: { ...saleBody, vehicleId: 'veh-2' } }, expected: false },
-      { label: 'different heldSaleId', current: { kind: 'sale' as const, body: { ...saleBody, heldSaleId: 'hold-2' } }, expected: false },
-      { label: 'different restaurantOrderId', current: { kind: 'sale' as const, body: { ...saleBody, restaurantOrderId: 'order-2' } }, expected: false },
+      {
+        label: 'the same request with nested line keys in another order and undefined omitted',
+        current: {
+          kind: 'sale',
+          body: {
+            ...saleBody,
+            notes: undefined,
+            cartItems: [
+              {
+                modifiers: [{ price: '0.500', id: 'modifier-1' }],
+                serialNumberIds: ['serial-1'],
+                batchId: 'batch-1',
+                unitPrice: '5.000',
+                quantity: 2,
+                itemId: 'item-a',
+              },
+              { unitPrice: '2.000', quantity: 1, itemId: 'item-b' },
+            ],
+          },
+        },
+        expected: true,
+      },
+      { label: 'different kind', current: { kind: 'return', body: saleBody }, expected: false },
+      { label: 'different customerId', current: { kind: 'sale', body: { ...saleBody, customerId: 'cust-2' } }, expected: false },
+      { label: 'different vehicleId', current: { kind: 'sale', body: { ...saleBody, vehicleId: 'veh-2' } }, expected: false },
+      { label: 'different heldSaleId', current: { kind: 'sale', body: { ...saleBody, heldSaleId: 'hold-2' } }, expected: false },
+      { label: 'different restaurantOrderId', current: { kind: 'sale', body: { ...saleBody, restaurantOrderId: 'order-2' } }, expected: false },
+      { label: 'different paymentMethod', current: { kind: 'sale', body: { ...saleBody, paymentMethod: 'card' } }, expected: false },
+      {
+        label: 'different returnAgainst on a return',
+        attempt: { ...baseAttempt, kind: 'return', body: { ...saleBody, returnAgainst: 'orig-1' } },
+        current: { kind: 'return', body: { ...saleBody, returnAgainst: 'orig-2' } },
+        expected: false,
+      },
       {
         label: 'different cart quantity',
         current: {
-          kind: 'sale' as const,
+          kind: 'sale',
           body: {
             ...saleBody,
             cartItems: [
-              { itemId: 'item-a', quantity: 3 },
-              { itemId: 'item-b', quantity: 1 },
+              { ...saleBody.cartItems[0], quantity: 3 },
+              saleBody.cartItems[1],
             ],
           },
         },
@@ -658,12 +701,12 @@ describe('POS checkout intent', () => {
       {
         label: 'a different price on a line',
         current: {
-          kind: 'sale' as const,
+          kind: 'sale',
           body: {
             ...saleBody,
             cartItems: [
-              { itemId: 'item-a', quantity: 2, unitPrice: '3.000' },
-              { itemId: 'item-b', quantity: 1 },
+              { ...saleBody.cartItems[0], unitPrice: '3.000' },
+              saleBody.cartItems[1],
             ],
           },
         },
@@ -672,12 +715,12 @@ describe('POS checkout intent', () => {
       {
         label: 'a different serial number on a line',
         current: {
-          kind: 'sale' as const,
+          kind: 'sale',
           body: {
             ...saleBody,
             cartItems: [
-              { itemId: 'item-a', quantity: 2, serialNumberIds: ['serial-1'] },
-              { itemId: 'item-b', quantity: 1 },
+              { ...saleBody.cartItems[0], serialNumberIds: ['serial-2'] },
+              saleBody.cartItems[1],
             ],
           },
         },
@@ -686,12 +729,26 @@ describe('POS checkout intent', () => {
       {
         label: 'a different modifier on a line',
         current: {
-          kind: 'sale' as const,
+          kind: 'sale',
           body: {
             ...saleBody,
             cartItems: [
-              { itemId: 'item-a', quantity: 2, modifiers: [{ id: 'modifier-1' }] },
-              { itemId: 'item-b', quantity: 1 },
+              { ...saleBody.cartItems[0], modifiers: [{ id: 'modifier-2', price: '0.500' }] },
+              saleBody.cartItems[1],
+            ],
+          },
+        },
+        expected: false,
+      },
+      {
+        label: 'a different batch on a line',
+        current: {
+          kind: 'sale',
+          body: {
+            ...saleBody,
+            cartItems: [
+              { ...saleBody.cartItems[0], batchId: 'batch-2' },
+              saleBody.cartItems[1],
             ],
           },
         },
@@ -702,19 +759,19 @@ describe('POS checkout intent', () => {
         // another request.
         label: 'the lines of the cart in another order',
         current: {
-          kind: 'sale' as const,
+          kind: 'sale',
           body: {
             ...saleBody,
             cartItems: [
-              { itemId: 'item-b', quantity: 1 },
-              { itemId: 'item-a', quantity: 2 },
+              saleBody.cartItems[1],
+              saleBody.cartItems[0],
             ],
           },
         },
         expected: false,
       },
-    ])('$label -> $expected', ({ current, expected }) => {
-      expect(attemptMatchesCheckout(baseAttempt, current)).toBe(expected)
+    ])('$label -> $expected', ({ attempt, current, expected }) => {
+      expect(attemptMatchesCheckout(attempt ?? baseAttempt, current)).toBe(expected)
     })
   })
 })

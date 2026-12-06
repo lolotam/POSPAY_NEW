@@ -242,6 +242,7 @@ async function seedLedger(tenant: TenantFixture) {
 async function seedOrder(
   tenant: TenantFixture,
   orderNo = 'ORD-0001',
+  status = 'closed',
 ) {
   const [order] = await db
     .insert(schema.restaurantOrders)
@@ -250,7 +251,7 @@ async function seedOrder(
       orderNo,
       customerId: tenant.customerId,
       orderType: 'takeaway',
-      status: 'closed',
+      status,
       subtotal: '10.000',
       taxAmount: '0.000',
       tipAmount: '0.000',
@@ -611,5 +612,37 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     expect(movementsAfterSecond.filter((m) => m.referenceType === 'sale')).toHaveLength(1)
     expect(movementsAfterSecond.filter((m) => m.referenceType === 'restaurant_order')).toHaveLength(1)
     expect(await db.select().from(schema.sales)).toHaveLength(1)
+  })
+
+  it('refuses a sale for a cancelled restaurant order with 409, leaving sales, payments, and counter unchanged (F4)', async () => {
+    const order = await seedOrder(TENANT_A, 'ORD-CANCELLED', 'cancelled')
+    await db.insert(schema.documentCounters).values({
+      tenantId: TENANT_A.tenantId,
+      series: 'INV',
+      lastValue: BigInt(5),
+    })
+
+    const res = await createSale(
+      saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_1),
+    )
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'Restaurant order cannot be invoiced' })
+
+    expect(await db.select().from(schema.sales)).toHaveLength(0)
+    expect(await db.select().from(schema.payments)).toHaveLength(0)
+    expect(await db.select().from(schema.idempotencyKeys)).toHaveLength(0)
+
+    const [counter] = await db
+      .select()
+      .from(schema.documentCounters)
+      .where(and(eq(schema.documentCounters.tenantId, TENANT_A.tenantId), eq(schema.documentCounters.series, 'INV')))
+    expect(counter.lastValue).toBe(BigInt(5))
+
+    const [unchangedOrder] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+    expect(unchangedOrder.status).toBe('cancelled')
+    expect(unchangedOrder.saleId).toBeNull()
   })
 })
