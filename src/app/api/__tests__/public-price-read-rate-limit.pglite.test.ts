@@ -82,29 +82,34 @@ import { GET as getPublicPlan } from '@/app/api/plan/route'
 import { GET as getPublicPricing } from '@/app/api/pricing/route'
 
 const READ_LIMIT = 120
+const CATEGORY = 'public_price_read'
 
-// Each route uses its own IP so the two tests never share one bucket.
-function planRequest() {
-  return new NextRequest('http://localhost/api/plan', {
-    method: 'GET',
-    headers: { 'x-forwarded-for': '198.51.100.10' },
-  })
-}
+// Each route uses its own IP so the two cases never share one bucket.
+const ROUTES = [
+  {
+    label: 'GET /api/plan',
+    handler: getPublicPlan,
+    ip: '198.51.100.10',
+    url: 'http://localhost/api/plan',
+  },
+  {
+    label: 'GET /api/pricing',
+    handler: getPublicPricing,
+    ip: '198.51.100.20',
+    url: 'http://localhost/api/pricing',
+  },
+]
 
-function pricingRequest() {
-  return new NextRequest('http://localhost/api/pricing', {
+function requestFor(route: (typeof ROUTES)[number]) {
+  return new NextRequest(route.url, {
     method: 'GET',
-    headers: { 'x-forwarded-for': '198.51.100.20' },
+    headers: { 'x-forwarded-for': route.ip },
   })
 }
 
 // A request without any IP header, so the client IP cannot be resolved.
-function planRequestWithoutIp() {
-  return new NextRequest('http://localhost/api/plan', { method: 'GET' })
-}
-
-function pricingRequestWithoutIp() {
-  return new NextRequest('http://localhost/api/pricing', { method: 'GET' })
+function requestWithoutIp(route: (typeof ROUTES)[number]) {
+  return new NextRequest(route.url, { method: 'GET' })
 }
 
 async function countUnknownRows(): Promise<number> {
@@ -112,6 +117,14 @@ async function countUnknownRows(): Promise<number> {
     "SELECT key FROM rate_limit_attempts WHERE key = 'unknown' AND category = 'public_price_read'"
   )
   return result.rows.length
+}
+
+async function limiterRow(ip: string): Promise<{ attempts: number; locked_until: string | null }> {
+  const result = await pglite.query<{ attempts: number; locked_until: string | null }>(
+    'SELECT attempts, locked_until FROM rate_limit_attempts WHERE key = $1 AND category = $2',
+    [ip, CATEGORY]
+  )
+  return result.rows[0]
 }
 
 describe('public price read endpoints are rate limited per IP (PGlite)', () => {
@@ -153,43 +166,53 @@ describe('public price read endpoints are rate limited per IP (PGlite)', () => {
     await pglite.query('DELETE FROM rate_limit_attempts')
   })
 
-  it('GET /api/plan answers 429 after the read limit', async () => {
-    for (let i = 0; i < READ_LIMIT; i++) {
-      const res = await getPublicPlan(planRequest())
+  it.each(ROUTES)('$label answers 200 for the first $READ_LIMIT reads and 429 for the next one', async (route) => {
+    for (let i = 1; i <= READ_LIMIT; i++) {
+      const res = await route.handler(requestFor(route))
       expect(res.status).toBe(200)
     }
 
-    const blocked = await getPublicPlan(planRequest())
+    const blocked = await route.handler(requestFor(route))
     expect(blocked.status).toBe(429)
     expect(await blocked.json()).toEqual({ error: 'Too many requests. Please try again later.' })
   })
 
-  it('GET /api/pricing answers 429 after the read limit', async () => {
-    for (let i = 0; i < READ_LIMIT; i++) {
-      const res = await getPublicPricing(pricingRequest())
-      expect(res.status).toBe(200)
-    }
-
-    const blocked = await getPublicPricing(pricingRequest())
-    expect(blocked.status).toBe(429)
-    expect(await blocked.json()).toEqual({ error: 'Too many requests. Please try again later.' })
-  })
-
-  it('GET /api/plan keeps serving when the client IP is unknown', async () => {
+  it.each(ROUTES)('$label keeps serving when the client IP is unknown', async (route) => {
     for (let i = 0; i < READ_LIMIT + 5; i++) {
-      const res = await getPublicPlan(planRequestWithoutIp())
+      const res = await route.handler(requestWithoutIp(route))
       expect(res.status).toBe(200)
     }
 
     expect(await countUnknownRows()).toBe(0)
   })
 
-  it('GET /api/pricing keeps serving when the client IP is unknown', async () => {
-    for (let i = 0; i < READ_LIMIT + 5; i++) {
-      const res = await getPublicPricing(pricingRequestWithoutIp())
-      expect(res.status).toBe(200)
+  it.each(ROUTES)('$label leaves locked_until empty after a 429', async (route) => {
+    for (let i = 0; i < READ_LIMIT; i++) {
+      await route.handler(requestFor(route))
     }
 
-    expect(await countUnknownRows()).toBe(0)
+    const blocked = await route.handler(requestFor(route))
+    expect(blocked.status).toBe(429)
+
+    const row = await limiterRow(route.ip)
+    expect(row.locked_until).toBeNull()
+  })
+
+  it.each(ROUTES)('$label serves again once the window has passed', async (route) => {
+    for (let i = 0; i < READ_LIMIT; i++) {
+      await route.handler(requestFor(route))
+    }
+
+    const blocked = await route.handler(requestFor(route))
+    expect(blocked.status).toBe(429)
+
+    // Move the first attempt of the window into the past, so the window is over.
+    await pglite.query(
+      "UPDATE rate_limit_attempts SET first_attempt_at = now() - interval '2 minutes' WHERE key = $1 AND category = $2",
+      [route.ip, CATEGORY]
+    )
+
+    const allowed = await route.handler(requestFor(route))
+    expect(allowed.status).toBe(200)
   })
 })

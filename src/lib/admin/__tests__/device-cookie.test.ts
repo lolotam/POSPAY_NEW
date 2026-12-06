@@ -1,9 +1,6 @@
 /** @jest-environment node */
 
 import {
-  ADMIN_DEVICE_COOKIE_NAME,
-  ADMIN_DEVICE_COOKIE_PATH,
-  ADMIN_DEVICE_COOKIE_TTL_MS,
   signAdminDeviceCookie,
   verifyAdminDeviceCookie,
   isTrustedDeviceForEmail,
@@ -87,11 +84,5 @@ describe('admin device cookie (unit)', () => {
 
     expect(signAdminDeviceCookie({ superAdminId: ADMIN_ID, email: EMAIL })).toBeNull()
     expect(verifyAdminDeviceCookie('v1:x:y:1:z:abc')).toBeNull()
-  })
-
-  it('uses the documented cookie name, path and lifetime', () => {
-    expect(ADMIN_DEVICE_COOKIE_NAME).toBe('pospay_admin_device')
-    expect(ADMIN_DEVICE_COOKIE_PATH).toBe('/api/sys-control/auth')
-    expect(ADMIN_DEVICE_COOKIE_TTL_MS).toBe(30 * 24 * 60 * 60 * 1000)
   })
 })

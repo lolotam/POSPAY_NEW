@@ -73,13 +73,15 @@ jest.mock('@/lib/admin/session', () => ({
 }))
 
 import { validateAdminSession } from '@/lib/admin/session'
-import { GET as getCoupons } from '@/app/api/sys-control/coupons/route'
-import { GET as getSysPlan } from '@/app/api/sys-control/plan/route'
+import { GET as getCoupons, POST as postCoupon } from '@/app/api/sys-control/coupons/route'
+import { GET as getSysPlan, PUT as putSysPlan } from '@/app/api/sys-control/plan/route'
 
 const mockValidateAdminSession = validateAdminSession as jest.Mock
 
 const SUPER_ADMIN_ID = '44444444-4444-4444-8444-444444444444'
 const READ_LIMIT = 60
+// The write quota is 10 per minute, so more than 10 reads must not use it up.
+const READS_BEFORE_WRITE = 15
 
 function session() {
   return {
@@ -97,6 +99,21 @@ async function rateLimitRows(endpoint: string): Promise<Array<{ bucket_key: stri
     [endpoint]
   )
   return res.rows
+}
+
+async function currentPlanVersion(): Promise<number> {
+  const res = await pglite.query<{ version: number }>(
+    "SELECT version FROM subscription_plans WHERE code = 'standard'"
+  )
+  return Number(res.rows[0].version)
+}
+
+function jsonRequest(url: string, method: string, body: unknown): NextRequest {
+  return new NextRequest(url, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
 }
 
 describe('admin GET endpoints are rate limited per admin (PGlite)', () => {
@@ -136,47 +153,94 @@ describe('admin GET endpoints are rate limited per admin (PGlite)', () => {
     jest.clearAllMocks()
     mockValidateAdminSession.mockResolvedValue(session())
     await pglite.query('DELETE FROM admin_rate_limits')
+    await pglite.query('DELETE FROM plan_price_history')
+    await pglite.query(
+      "UPDATE subscription_plans SET price_yearly = '50.000', file_storage_cap_bytes = 5368709120, version = 1, updated_by = NULL WHERE code = 'standard'"
+    )
   })
 
-  it('GET /api/sys-control/coupons answers 429 after the read limit', async () => {
+  it.each([
+    {
+      label: 'GET /api/sys-control/coupons',
+      read: getCoupons,
+      readEndpoint: '/api/sys-control/coupons:read',
+    },
+    {
+      label: 'GET /api/sys-control/plan',
+      read: getSysPlan,
+      readEndpoint: '/api/sys-control/plan:read',
+    },
+  ])('$label answers 429 after the read limit', async ({ read, readEndpoint }) => {
     for (let i = 0; i < READ_LIMIT; i++) {
+      const res = await read()
+      expect(res.status).toBe(200)
+    }
+
+    const blocked = await read()
+    expect(blocked.status).toBe(429)
+    expect(await rateLimitRows(readEndpoint)).toHaveLength(1)
+  })
+
+  it.each([
+    {
+      label: 'GET /api/sys-control/coupons',
+      read: getCoupons,
+      readEndpoint: '/api/sys-control/coupons:read',
+      writeEndpoint: '/api/sys-control/coupons',
+    },
+    {
+      label: 'GET /api/sys-control/plan',
+      read: getSysPlan,
+      readEndpoint: '/api/sys-control/plan:read',
+      writeEndpoint: '/api/sys-control/plan',
+    },
+  ])(
+    '$label answers 401 without a session and writes no rate limit row',
+    async ({ read, readEndpoint, writeEndpoint }) => {
+      mockValidateAdminSession.mockResolvedValue(null)
+
+      for (let i = 0; i < 5; i++) {
+        const res = await read()
+        expect(res.status).toBe(401)
+      }
+
+      expect(await rateLimitRows(readEndpoint)).toHaveLength(0)
+      expect(await rateLimitRows(writeEndpoint)).toHaveLength(0)
+    }
+  )
+
+  it('reads on coupons do not use up the write quota of the coupons route', async () => {
+    for (let i = 0; i < READS_BEFORE_WRITE; i++) {
       const res = await getCoupons()
       expect(res.status).toBe(200)
     }
 
-    const blocked = await getCoupons()
-    expect(blocked.status).toBe(429)
+    const created = await postCoupon(
+      jsonRequest('http://localhost/api/sys-control/coupons', 'POST', {
+        code: `READ-QUOTA-${Date.now()}`,
+        discountType: 'percentage',
+        discountValue: 10,
+      })
+    )
+
+    expect(created.status).not.toBe(429)
+    expect(created.status).toBe(201)
   })
 
-  it('GET /api/sys-control/plan answers 429 after the read limit', async () => {
-    for (let i = 0; i < READ_LIMIT; i++) {
+  it('reads on the plan do not use up the write quota of the plan route', async () => {
+    for (let i = 0; i < READS_BEFORE_WRITE; i++) {
       const res = await getSysPlan()
       expect(res.status).toBe(200)
     }
 
-    const blocked = await getSysPlan()
-    expect(blocked.status).toBe(429)
-  })
+    const updated = await putSysPlan(
+      jsonRequest('http://localhost/api/sys-control/plan', 'PUT', {
+        priceYearly: '55.000',
+        expectedVersion: await currentPlanVersion(),
+      })
+    )
 
-  it('GET /api/sys-control/coupons answers 401 without a session and writes no rate limit row', async () => {
-    mockValidateAdminSession.mockResolvedValue(null)
-
-    for (let i = 0; i < 5; i++) {
-      const res = await getCoupons()
-      expect(res.status).toBe(401)
-    }
-
-    expect(await rateLimitRows('/api/sys-control/coupons')).toHaveLength(0)
-  })
-
-  it('GET /api/sys-control/plan answers 401 without a session and writes no rate limit row', async () => {
-    mockValidateAdminSession.mockResolvedValue(null)
-
-    for (let i = 0; i < 5; i++) {
-      const res = await getSysPlan()
-      expect(res.status).toBe(401)
-    }
-
-    expect(await rateLimitRows('/api/sys-control/plan')).toHaveLength(0)
+    expect(updated.status).not.toBe(429)
+    expect(updated.status).toBe(200)
   })
 })

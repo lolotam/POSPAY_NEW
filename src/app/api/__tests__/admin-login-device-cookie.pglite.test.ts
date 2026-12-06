@@ -89,6 +89,7 @@ const LOGIN_ENDPOINT = '/api/sys-control/auth/login'
 const TEST_PASSWORD = 'correct-horse-battery-staple'
 const TEST_PASSWORD_HASH = bcrypt.hashSync(TEST_PASSWORD, 4)
 const EMAIL_LIMIT = 20
+const LOGIN_LIMIT = 5
 
 function login(email: string, ip: string, password = 'wrong-password-attempt', deviceCookie?: string) {
   mockClientIp = ip
@@ -109,6 +110,13 @@ async function exhaustEmailLimit(email: string) {
     const res = await login(email, `198.51.100.${i}`)
     expect(res.status).toBe(401)
   }
+}
+
+/** Reads the device cookie the login route put in the Set-Cookie header. */
+function readDeviceCookie(response: Response): string | null {
+  const setCookie = response.headers.get('set-cookie') ?? ''
+  const match = setCookie.match(new RegExp(`${ADMIN_DEVICE_COOKIE_NAME}=([^;]+)`))
+  return match ? match[1] : null
 }
 
 describe('admin login with a trusted device cookie (PGlite)', () => {
@@ -182,34 +190,32 @@ describe('admin login with a trusted device cookie (PGlite)', () => {
     expect(res.status).toBe(429)
   })
 
-  it('a device cookie for another email does not bypass the per-email limit', async () => {
+  it.each([
+    {
+      label: 'a cookie for another email',
+      cookie: () => signAdminDeviceCookie({ superAdminId: OTHER_ADMIN_ID, email: OTHER_EMAIL }),
+    },
+    {
+      label: 'a tampered cookie',
+      cookie: () => {
+        const value = signAdminDeviceCookie({ superAdminId: SUPER_ADMIN_ID, email: ADMIN_EMAIL })
+        if (!value) return null
+        return value.slice(0, -1) + (value.endsWith('a') ? 'b' : 'a')
+      },
+    },
+    {
+      label: 'an expired cookie',
+      cookie: () =>
+        signAdminDeviceCookie({
+          superAdminId: SUPER_ADMIN_ID,
+          email: ADMIN_EMAIL,
+          expiresAt: Date.now() - 1000,
+        }),
+    },
+  ])('$label does not bypass the per-email limit', async ({ cookie }) => {
     await exhaustEmailLimit(ADMIN_EMAIL)
 
-    const cookie = signAdminDeviceCookie({ superAdminId: OTHER_ADMIN_ID, email: OTHER_EMAIL })
-    const res = await login(ADMIN_EMAIL, '203.0.113.79', TEST_PASSWORD, cookie ?? undefined)
-
-    expect(res.status).toBe(429)
-  })
-
-  it('a tampered device cookie does not bypass the per-email limit', async () => {
-    await exhaustEmailLimit(ADMIN_EMAIL)
-
-    const cookie = signAdminDeviceCookie({ superAdminId: SUPER_ADMIN_ID, email: ADMIN_EMAIL })
-    const tampered = cookie!.slice(0, -1) + (cookie!.endsWith('a') ? 'b' : 'a')
-    const res = await login(ADMIN_EMAIL, '203.0.113.80', TEST_PASSWORD, tampered)
-
-    expect(res.status).toBe(429)
-  })
-
-  it('an expired device cookie does not bypass the per-email limit', async () => {
-    await exhaustEmailLimit(ADMIN_EMAIL)
-
-    const cookie = signAdminDeviceCookie({
-      superAdminId: SUPER_ADMIN_ID,
-      email: ADMIN_EMAIL,
-      expiresAt: Date.now() - 1000,
-    })
-    const res = await login(ADMIN_EMAIL, '203.0.113.81', TEST_PASSWORD, cookie ?? undefined)
+    const res = await login(ADMIN_EMAIL, '203.0.113.79', TEST_PASSWORD, cookie() ?? undefined)
 
     expect(res.status).toBe(429)
   })
@@ -223,5 +229,36 @@ describe('admin login with a trusted device cookie (PGlite)', () => {
     expect(setCookie).toContain('HttpOnly')
     expect(setCookie.toLowerCase()).toContain('samesite=strict')
     expect(setCookie).toContain('Path=/api/sys-control/auth')
+  })
+
+  it('the cookie from a real login keeps working after the per-email limit is used up, but the per email+IP limit still applies', async () => {
+    const first = await login(ADMIN_EMAIL, '203.0.113.90', TEST_PASSWORD)
+    expect(first.status).toBe(200)
+
+    const cookie = readDeviceCookie(first)
+    expect(cookie).not.toBeNull()
+
+    // Use up the per-email bucket (20 per hour) from 20 other IPs.
+    for (let i = 1; i <= EMAIL_LIMIT; i++) {
+      const res = await login(ADMIN_EMAIL, `198.51.100.${i}`)
+      expect([401, 429]).toContain(res.status)
+    }
+
+    // Without the cookie the per-email limit now blocks the login.
+    const withoutCookie = await login(ADMIN_EMAIL, '203.0.113.91', TEST_PASSWORD)
+    expect(withoutCookie.status).toBe(429)
+
+    // The cookie the login route issued skips the per-email limit.
+    const withCookie = await login(ADMIN_EMAIL, '203.0.113.92', TEST_PASSWORD, cookie ?? undefined)
+    expect(withCookie.status).toBe(200)
+
+    // The per email+IP limit still applies to the trusted device.
+    for (let i = 0; i < LOGIN_LIMIT; i++) {
+      const res = await login(ADMIN_EMAIL, '203.0.113.93', 'wrong-password-attempt', cookie ?? undefined)
+      expect(res.status).toBe(401)
+    }
+
+    const blocked = await login(ADMIN_EMAIL, '203.0.113.93', 'wrong-password-attempt', cookie ?? undefined)
+    expect(blocked.status).toBe(429)
   })
 })

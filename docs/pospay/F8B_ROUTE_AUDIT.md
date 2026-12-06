@@ -683,14 +683,31 @@ findings are SC1-SC8.
   (not merged), so no limiter was added there. Regression tests:
   `admin-login-device-cookie.pglite.test.ts`, `device-cookie.test.ts`,
   `sys-control-read-rate-limit.pglite.test.ts`, `public-price-read-rate-limit.pglite.test.ts`.
+  *Fixed 2026-12-06 (follow-up):* the read paths no longer share a quota with the write paths.
+  `sys-control/coupons` GET counts on the endpoint key `/api/sys-control/coupons:read` and
+  `sys-control/plan` GET counts on `/api/sys-control/plan:read`, so the reads (60 per minute)
+  do not use up the write quota (10 per minute). The public price limiter is now one atomic
+  statement (`src/lib/auth/public-read-limit.ts`): the counter is read and written in the same
+  `INSERT ... ON CONFLICT (key, category) DO UPDATE ... RETURNING attempts`, so parallel requests
+  cannot lose a count, and the row is never locked (`locked_until` stays NULL), which removes the
+  lock-out the shared limiter set on a NAT address. A database error fails open: the request is
+  served and the error is logged with `logError`. `src/lib/auth/rate-limit.ts` is unchanged.
+  Regression tests: `sys-control-read-rate-limit.pglite.test.ts`,
+  `public-price-read-rate-limit.pglite.test.ts`.
   Residuals: anyone who knows an admin's email can still block new logins for that admin with 429
   for up to one hour (20 requests) from any device without the trusted-device cookie, but cannot
-  end an open session; a wrong password on an active
+  end an open session; a trusted-device cookie that is copied to another browser keeps skipping the
+  per-email limit until it expires (30 days), and it keeps that skip after the admin logs out, since
+  the cookie is not cleared on logout; all trusted-device cookies can be revoked at once by rotating
+  `NEXTAUTH_SECRET`, which invalidates every signed cookie; a wrong password on an active
   admin runs one more `UPDATE` than an unknown email, a small timing difference; the failure counter
   is a read-then-write and can miss increments under concurrent requests; a `locked_until` set
   before this change is honoured until it expires (at most 30 minutes); successful logins also count
   toward both limits; one IP can try many emails; requests with no client IP share one `unknown`
-  bucket per email; the counters
+  bucket per email; public price reads with no resolvable client IP are not counted at all, so they
+  are never blocked; every counted public price read writes one row in `rate_limit_attempts`, so
+  the table grows with the number of distinct client IPs (follow-up: use an in-memory or Redis
+  limiter); the counters
   that existed before migration 0129 are dropped.
 - Minor, reported: `payhere-transactions` returns `md5sig` and card fields; invalid query
   parameters give 500; the pricing currency default is `LKR`, which conflicts with the Gulf-only

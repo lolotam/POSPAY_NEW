@@ -21,7 +21,7 @@ export async function GET() {
 
     const rateLimited = await withRateLimit(
       adminRateLimitKey(session.superAdminId),
-      '/api/sys-control/plan',
+      '/api/sys-control/plan:read',
       READ_LIMIT
     )
     if (rateLimited) return rateLimited
