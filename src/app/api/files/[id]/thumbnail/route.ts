@@ -7,6 +7,24 @@ import { getFromR2, keyFromUrl, cdnUrl } from '@/lib/files'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 
+const SAFE_INLINE_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+])
+
+/**
+ * Only safe raster images are served inline; anything else (including SVG) is sent as an
+ * attachment, and the content type is never guessed by the browser (nosniff). Mirrors
+ * SAFE_INLINE_TYPES in the view route.
+ */
+function dispositionFor(contentType: string, fileName: string): string {
+  const mime = contentType.split(';')[0].trim().toLowerCase()
+  if (SAFE_INLINE_IMAGE_TYPES.has(mime)) return 'inline'
+  return `attachment; filename="${encodeURIComponent(fileName)}"`
+}
+
 // GET lightweight thumbnail endpoint — no audit logging, aggressive caching
 // Serves pre-generated thumbnail when available, falls back to original file
 export async function GET(
@@ -57,9 +75,14 @@ export async function GET(
 
       // Determine which URL to serve: thumbnail (small) or original (fallback)
       const serveUrl = file.thumbnailUrl || file.fileUrl
+      const serveMime = (file.thumbnailUrl ? 'image/jpeg' : file.fileType || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase()
+      const canRedirect = SAFE_INLINE_IMAGE_TYPES.has(serveMime)
 
-      // For public files with CDN URL, redirect (browser caches the redirect target)
-      if (!file.isPrivate && serveUrl.startsWith('http')) {
+      // For public safe images with CDN URL, redirect (browser caches the redirect target)
+      if (!file.isPrivate && canRedirect && serveUrl.startsWith('http')) {
         const headers: Record<string, string> = {
           'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
         }
@@ -67,8 +90,8 @@ export async function GET(
         return NextResponse.redirect(serveUrl, { headers })
       }
 
-      // For public files with legacy local path
-      if (!file.isPrivate && serveUrl.startsWith('/uploads/')) {
+      // For public safe images with legacy local path
+      if (!file.isPrivate && canRedirect && serveUrl.startsWith('/uploads/')) {
         const key = keyFromUrl(serveUrl)
         if (key) {
           return NextResponse.redirect(cdnUrl(key))
@@ -89,11 +112,13 @@ export async function GET(
           if (origKey) {
             const origFile = await getFromR2(origKey)
             if (origFile) {
+              const contentType = file.fileType || origFile.contentType
               const headers: Record<string, string> = {
-                'Content-Type': file.fileType || origFile.contentType,
-                'Content-Disposition': 'inline',
+                'Content-Type': contentType,
+                'Content-Disposition': dispositionFor(contentType, file.fileName),
                 'Content-Length': String(origFile.buffer.length),
                 'Cache-Control': 'private, max-age=86400, stale-while-revalidate=604800',
+                'X-Content-Type-Options': 'nosniff',
               }
               if (etag) headers['ETag'] = etag
               return new NextResponse(new Uint8Array(origFile.buffer), { headers })
@@ -103,11 +128,13 @@ export async function GET(
         return NextResponse.json({ error: 'File not found on storage' }, { status: 404 })
       }
 
+      const contentType = file.thumbnailUrl ? 'image/jpeg' : (file.fileType || r2File.contentType)
       const headers: Record<string, string> = {
-        'Content-Type': file.thumbnailUrl ? 'image/jpeg' : (file.fileType || r2File.contentType),
-        'Content-Disposition': 'inline',
+        'Content-Type': contentType,
+        'Content-Disposition': dispositionFor(contentType, file.fileName),
         'Content-Length': String(r2File.buffer.length),
         'Cache-Control': 'private, max-age=86400, stale-while-revalidate=604800',
+        'X-Content-Type-Options': 'nosniff',
       }
       if (etag) headers['ETag'] = etag
 

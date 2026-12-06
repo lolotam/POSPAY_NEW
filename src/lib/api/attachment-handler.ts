@@ -8,6 +8,7 @@ import { broadcastChange } from '@/lib/websocket/broadcast'
 import type { EntityType } from '@/lib/websocket/events'
 import { validateFile, storeFile, computeFileHash, deleteStoredFile } from '@/lib/files'
 import { invalidateStorageCache, requireQuota } from '@/lib/db/storage-quota'
+import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 
 interface AttachmentHandlerOptions {
   entityType: string // The attachedToType value in files table
@@ -84,6 +85,10 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
       const file = formData.get('file') as File | null
       if (!file) return NextResponse.json({ error: 'No file provided' }, { status: 400 })
 
+      // Only the size is checked here: the type of the file is decided by its content.
+      const validation = validateFile(file, { maxSize: 10 * 1024 * 1024 })
+      if (!validation.valid) return NextResponse.json({ error: validation.error }, { status: 400 })
+
       // The quota is checked against the uploaded file's own size, so a file bigger than
       // the remaining space is refused before anything is stored.
       const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
@@ -93,15 +98,19 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'text/csv']
-      const validation = validateFile(file, { allowedTypes, maxSize: 10 * 1024 * 1024 })
-      if (!validation.valid) return NextResponse.json({ error: validation.error }, { status: 400 })
+
+      // The real type comes from the bytes, never from the MIME type the client sent.
+      const bytes = await file.arrayBuffer()
+      const buffer = Buffer.from(bytes)
+      const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
+      if (!typeCheck.valid) {
+        return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+      }
 
       return await withTenant(session.user.tenantId, async (db) => {
         const exists = await options.validateEntity(db, id)
         if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-        const bytes = await file.arrayBuffer()
-        const buffer = Buffer.from(bytes)
         const contentHash = computeFileHash(buffer)
 
         // Check for duplicate
@@ -126,7 +135,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         if (existingFile) {
           fileUrl = existingFile.fileUrl
         } else {
-          const stored = await storeFile(buffer, file.name, {
+          // The stored name carries the detected extension: the client file name is a label.
+          const stored = await storeFile(buffer, `upload.${typeCheck.extension}`, {
             tenantSlug: session.user.tenantSlug,
           })
           fileUrl = stored.fileUrl
@@ -137,7 +147,7 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
           fileName: file.name,
           fileUrl,
           fileSize: file.size,
-          fileType: file.type,
+          fileType: typeCheck.mime,
           contentHash,
           isPrivate: false,
           isFolder: false,

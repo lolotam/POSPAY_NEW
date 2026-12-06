@@ -10,6 +10,7 @@ import { requireQuota, invalidateStorageCache } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 
 // GET diagram for a vehicle type
 export async function GET(
@@ -76,12 +77,39 @@ export async function POST(
     const permError = requirePermission(session, 'manageVehicleTypes')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session.user.tenantId, 'file')
-    if (quotaError) return quotaError
-
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
+
+    const formData = await request.formData()
+    const file = formData.get('file') as File | null
+
+    if (!file) {
+      return NextResponse.json({ error: 'No file uploaded' }, { status: 400 })
+    }
+
+    const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
+    const validation = validateFile(file, { maxSize: 5 * 1024 * 1024 })
+    if (!validation.valid) {
+      return NextResponse.json({ error: validation.error }, { status: 400 })
+    }
+
+    const imageWidth = formData.get('width') ? parseInt(formData.get('width') as string, 10) : null
+    const imageHeight = formData.get('height') ? parseInt(formData.get('height') as string, 10) : null
+
+    // The quota is checked against the uploaded file's own size, so a file bigger than the
+    // remaining space is refused before anything is stored.
+    const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
+    if (quotaError) return quotaError
+
+    // The real type comes from the bytes, never from the MIME type the client sent.
+    const bytes = await file.arrayBuffer()
+    const buffer = Buffer.from(bytes)
+    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
+    if (!typeCheck.valid) {
+      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+    }
+    const contentHash = computeFileHash(buffer)
 
     return await withTenant(session.user.tenantId, async (db) => {
       const vehicleType = await db.query.vehicleTypes.findFirst({
@@ -108,23 +136,6 @@ export async function POST(
         )
       }
 
-      const formData = await request.formData()
-      const file = formData.get('file') as File | null
-
-      if (!file) {
-        return NextResponse.json({ error: 'No file uploaded' }, { status: 400 })
-      }
-
-      const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
-      const validation = validateFile(file, { allowedTypes, maxSize: 5 * 1024 * 1024 })
-      if (!validation.valid) {
-        return NextResponse.json({ error: validation.error }, { status: 400 })
-      }
-
-      const bytes = await file.arrayBuffer()
-      const buffer = Buffer.from(bytes)
-      const contentHash = computeFileHash(buffer)
-
       // Check dedup
       const existingFile = await db.query.files.findFirst({
         where: eq(files.contentHash, contentHash),
@@ -135,14 +146,12 @@ export async function POST(
       if (existingFile) {
         fileUrl = existingFile.fileUrl
       } else {
-        const stored = await storeFile(buffer, file.name, {
+        // The stored name carries the detected extension: the client file name is a label.
+        const stored = await storeFile(buffer, `upload.${typeCheck.extension}`, {
           tenantSlug: session.user.tenantSlug,
         })
         fileUrl = stored.fileUrl
       }
-
-      const imageWidth = formData.get('width') ? parseInt(formData.get('width') as string, 10) : null
-      const imageHeight = formData.get('height') ? parseInt(formData.get('height') as string, 10) : null
 
       // Delete old diagram file records
       const oldFiles = await db.query.files.findMany({
@@ -171,7 +180,7 @@ export async function POST(
         fileName: file.name,
         fileUrl,
         fileSize: file.size,
-        fileType: file.type,
+        fileType: typeCheck.mime,
         contentHash,
         isPrivate: false,
         isFolder: false,
