@@ -89,10 +89,14 @@ export interface HeldSale {
   holdNumber: string
   customerId: string | null
   vehicleId: string | null
+  /** The warehouse of the hold: the stock of another warehouse was never reserved by it. */
+  warehouseId: string | null
   cartItems: CartItem[]
   subtotal: string
   notes: string | null
   createdAt: string
+  /** The moment the hold expires: the revision of the hold (station 1.10, R2). */
+  expiresAt: string
   customer: Customer | null
   vehicle: Vehicle | null
 }

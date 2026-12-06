@@ -8,7 +8,7 @@ import { eq, and, ne } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, mulMoney, parseMoneyInput, roundMoney, toDbAmount } from '@/lib/money'
+import { addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { roundDecimalValue } from '@/lib/utils/round'
@@ -138,11 +138,14 @@ export async function PUT(
       }
 
       const result = await db.transaction(async (tx) => {
-        // Lock and get current order
+        // Lock and get current order (WSR-012: the tenant is filtered explicitly)
         const [currentOrder] = await tx
           .select()
           .from(restaurantOrders)
-          .where(eq(restaurantOrders.id, id))
+          .where(and(
+            eq(restaurantOrders.id, id),
+            eq(restaurantOrders.tenantId, session.user.tenantId),
+          ))
           .for('update')
 
         if (!currentOrder) {
@@ -158,13 +161,99 @@ export async function PUT(
           }
         }
 
+        // ── The sale that invoices the order (station 1.10, R3) ──────────────────
+        // The POS pays the sale and completes the order afterwards. The totals of the
+        // order are the totals of that sale: they are never recomputed here, so the
+        // invoice of the order and the invoice the cashier paid carry the same numbers.
+        /** The amounts of a sale: the totals of the order it invoices. */
+        type SaleTotals = {
+          id: string
+          subtotal: string
+          taxAmount: string
+          total: string
+          discountAmount: string
+        }
+
+        const saleTotalsOf = async (saleId: string): Promise<SaleTotals | null> => {
+          const [row] = await tx
+            .select({
+              id: sales.id,
+              subtotal: sales.subtotal,
+              taxAmount: sales.taxAmount,
+              total: sales.total,
+              discountAmount: sales.discountAmount,
+            })
+            .from(sales)
+            .where(and(
+              eq(sales.id, saleId),
+              eq(sales.tenantId, session.user.tenantId),
+            ))
+            .limit(1)
+          return row ?? null
+        }
+
+        // The tip of a sale: the part of its total that is neither the subtotal nor the
+        // tax (the discount of the sale is not a tip).
+        const tipOfSale = (
+          sale: { subtotal: string; taxAmount: string; total: string; discountAmount: string },
+        ): string => {
+          const tip = subMoney(
+            addMoney(sale.total, sale.discountAmount, currency),
+            addMoney(sale.subtotal, sale.taxAmount, currency),
+            currency,
+          )
+          return compareMoney(tip, '0', currency) < 0 ? '0' : tip
+        }
+
+        // The sale the order is already invoiced by.
+        const orderSale = currentOrder.saleId ? await saleTotalsOf(currentOrder.saleId) : null
+
+        // The sale the completion names: the POS paid it before it completed the order.
+        let providedSale: SaleTotals | null = null
+        if (status === 'completed' && skipSaleCreation && providedSaleId) {
+          const [providedSaleRow] = await tx
+            .select({ id: sales.id, restaurantOrderId: sales.restaurantOrderId })
+            .from(sales)
+            .where(and(
+              eq(sales.id, providedSaleId),
+              eq(sales.tenantId, session.user.tenantId),
+            ))
+            .limit(1)
+
+          const belongsToThisOrder =
+            !!providedSaleRow &&
+            (providedSaleRow.restaurantOrderId === id || currentOrder.saleId === providedSaleId)
+
+          if (!belongsToThisOrder) {
+            throw new Error('SALE_DOES_NOT_BELONG_TO_ORDER')
+          }
+
+          // The order points at that sale: the completion belongs to it.
+          if (currentOrder.saleId === providedSaleId) {
+            providedSale = await saleTotalsOf(providedSaleId)
+          }
+        }
+
+        // A repeated completion of the same sale returns the order unchanged: nothing is
+        // recomputed and the ingredients are not deducted a second time (station 1.10, R3).
+        if (providedSale && currentOrder.status === 'completed') {
+          return currentOrder
+        }
+
         // Build update data
         const updateData: Record<string, unknown> = {
           updatedAt: new Date(),
         }
 
-        // Handle tip amount update
-        if (tipAmountText !== undefined) {
+        // R3: the totals of an order that a sale invoices are the totals of that sale.
+        const totalsSource = providedSale ?? orderSale
+        if (totalsSource) {
+          updateData.subtotal = toDbAmount(totalsSource.subtotal, currency, { integerDigits: 11 })
+          updateData.taxAmount = toDbAmount(totalsSource.taxAmount, currency, { integerDigits: 11 })
+          updateData.total = toDbAmount(totalsSource.total, currency, { integerDigits: 11 })
+          updateData.tipAmount = toDbAmount(tipOfSale(totalsSource), currency, { integerDigits: 11 })
+        } else if (tipAmountText !== undefined) {
+          // Handle tip amount update
           updateData.tipAmount = toDbAmount(tipAmountText, currency, { integerDigits: 11 })
           // Recalculate total
           const newTotal = addMoney(
@@ -199,28 +288,9 @@ export async function PUT(
           // the completion is allowed from the open status and runs the normal
           // completion exactly once: the totals, the release of the table and the
           // deduction of the ingredients.
-          let linkedSaleCompletion = false
-          if (status === 'completed' && skipSaleCreation && providedSaleId) {
-            const [providedSale] = await tx
-              .select({ id: sales.id, restaurantOrderId: sales.restaurantOrderId })
-              .from(sales)
-              .where(and(
-                eq(sales.id, providedSaleId),
-                eq(sales.tenantId, session.user.tenantId),
-              ))
-              .limit(1)
-
-            const belongsToThisOrder =
-              !!providedSale &&
-              (providedSale.restaurantOrderId === id || currentOrder.saleId === providedSaleId)
-
-            if (!belongsToThisOrder) {
-              throw new Error('SALE_DOES_NOT_BELONG_TO_ORDER')
-            }
-
-            // The order points at that sale: the completion belongs to it.
-            linkedSaleCompletion = currentOrder.saleId === providedSaleId
-          }
+          // The sale of this request was checked above: it belongs to this tenant and
+          // to this order, and the order points at it.
+          const linkedSaleCompletion = !!providedSale
 
           const allowedTransitions = validStatusTransitions[currentOrder.status] || []
           const completesLinkedSale = linkedSaleCompletion && currentOrder.status === 'open'
@@ -238,29 +308,38 @@ export async function PUT(
             updateData.cancellationReason = cancellationReason
             updateData.cancelledAt = new Date()
 
-            // Set table back to available if it's a dine_in order
+            // Set table back to available if it's a dine_in order (WSR-012)
             if (currentOrder.tableId && currentOrder.orderType === 'dine_in') {
               await tx.update(restaurantTables)
                 .set({ status: 'available' })
-                .where(eq(restaurantTables.id, currentOrder.tableId))
+                .where(and(
+                  eq(restaurantTables.id, currentOrder.tableId),
+                  eq(restaurantTables.tenantId, session.user.tenantId),
+                ))
 
               logAndBroadcast(session.user.tenantId, 'table', 'updated', currentOrder.tableId)
             }
 
-            // Update kitchen order status to cancelled
+            // Update kitchen order status to cancelled (WSR-012)
             await tx.update(kitchenOrders)
               .set({
                 status: 'cancelled',
                 updatedAt: new Date(),
               })
-              .where(eq(kitchenOrders.restaurantOrderId, id))
+              .where(and(
+                eq(kitchenOrders.restaurantOrderId, id),
+                eq(kitchenOrders.tenantId, session.user.tenantId),
+              ))
           }
 
           // When status = completed: create sale record and set table to available
           if (status === 'completed') {
-            // Get all order items
+            // Get all order items (WSR-012: the tenant is filtered explicitly)
             const orderItems = await tx.query.restaurantOrderItems.findMany({
-              where: eq(restaurantOrderItems.orderId, id),
+              where: and(
+                eq(restaurantOrderItems.orderId, id),
+                eq(restaurantOrderItems.tenantId, session.user.tenantId),
+              ),
             })
 
             // F8: the order of the POS carries no lines: the sale that the POS paid is
@@ -303,24 +382,18 @@ export async function PUT(
 
             if (linkedSaleId) {
               updateData.saleId = linkedSaleId
-              if (orderItems.length === 0) {
-                // F8: the order carries no lines, so the totals of the sale are the
-                // totals of the order (the POS paid the cart).
-                const [linkedSale] = await tx
-                  .select({ subtotal: sales.subtotal, taxAmount: sales.taxAmount, total: sales.total })
-                  .from(sales)
-                  .where(and(
-                    eq(sales.id, linkedSaleId),
-                    eq(sales.tenantId, session.user.tenantId),
-                  ))
-                  .limit(1)
 
-                if (linkedSale) {
-                  updateData.subtotal = linkedSale.subtotal
-                  updateData.taxAmount = linkedSale.taxAmount
-                  updateData.total = linkedSale.total
-                }
-              } else {
+              // R3: the totals of an order that a sale invoices are the totals of that
+              // sale. The order is not recomputed: the invoice of the order and the
+              // invoice the cashier paid carry the same numbers (F8: the order of the POS
+              // carries no lines, the sale the POS paid is the invoice of the order).
+              const linkedSaleTotals = await saleTotalsOf(linkedSaleId)
+              if (linkedSaleTotals) {
+                updateData.subtotal = toDbAmount(linkedSaleTotals.subtotal, currency, { integerDigits: 11 })
+                updateData.taxAmount = toDbAmount(linkedSaleTotals.taxAmount, currency, { integerDigits: 11 })
+                updateData.total = toDbAmount(linkedSaleTotals.total, currency, { integerDigits: 11 })
+                updateData.tipAmount = toDbAmount(tipOfSale(linkedSaleTotals), currency, { integerDigits: 11 })
+              } else if (orderItems.length > 0) {
                 updateData.subtotal = toDbAmount(subtotalStr, currency, { integerDigits: 11 })
                 updateData.taxAmount = toDbAmount(taxAmountStr, currency, { integerDigits: 11 })
                 updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
@@ -410,11 +483,14 @@ export async function PUT(
               logAndBroadcast(session.user.tenantId, 'sale', 'created', sale.id)
             }
 
-            // Set table back to available
+            // Set table back to available (WSR-012)
             if (currentOrder.tableId && currentOrder.orderType === 'dine_in') {
               await tx.update(restaurantTables)
                 .set({ status: 'available' })
-                .where(eq(restaurantTables.id, currentOrder.tableId))
+                .where(and(
+                  eq(restaurantTables.id, currentOrder.tableId),
+                  eq(restaurantTables.tenantId, session.user.tenantId),
+                ))
 
               logAndBroadcast(session.user.tenantId, 'table', 'updated', currentOrder.tableId)
             }
@@ -427,7 +503,9 @@ export async function PUT(
                 const recipe = await tx.query.recipes.findFirst({
                   where: and(
                     eq(recipes.itemId, orderItem.itemId),
-                    eq(recipes.isActive, true)
+                    eq(recipes.isActive, true),
+                    // WSR-012: the tenant is filtered explicitly.
+                    eq(recipes.tenantId, session.user.tenantId),
                   ),
                   with: { ingredients: true },
                 })
@@ -441,14 +519,21 @@ export async function PUT(
                   const [stockRecord] = await tx
                     .select()
                     .from(warehouseStock)
-                    .where(eq(warehouseStock.itemId, ingredient.ingredientItemId))
+                    .where(and(
+                      eq(warehouseStock.itemId, ingredient.ingredientItemId),
+                      // WSR-012: the tenant is filtered explicitly.
+                      eq(warehouseStock.tenantId, session.user.tenantId),
+                    ))
                     .for('update')
 
                   if (stockRecord) {
                     const newStock = Math.max(0, parseFloat(String(stockRecord.currentStock)) - deductQty)
                     await tx.update(warehouseStock)
                       .set({ currentStock: String(newStock), updatedAt: new Date() })
-                      .where(eq(warehouseStock.id, stockRecord.id))
+                      .where(and(
+                        eq(warehouseStock.id, stockRecord.id),
+                        eq(warehouseStock.tenantId, session.user.tenantId),
+                      ))
 
                     // Create stock movement record
                     await tx.insert(stockMovements).values({
@@ -474,10 +559,13 @@ export async function PUT(
           }
         }
 
-        // Update the order
+        // Update the order (WSR-012: the tenant is filtered explicitly)
         const [updated] = await tx.update(restaurantOrders)
           .set(updateData)
-          .where(eq(restaurantOrders.id, id))
+          .where(and(
+            eq(restaurantOrders.id, id),
+            eq(restaurantOrders.tenantId, session.user.tenantId),
+          ))
           .returning()
 
         return updated

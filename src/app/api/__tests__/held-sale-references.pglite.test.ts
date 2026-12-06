@@ -257,7 +257,13 @@ describe('held-sales tenant references and expiry renewal (F6, F7, PGlite)', () 
       const res = await updateHeldSale(
         putHoldRequest(
           existing.id,
-          holdBody(TENANT_A, { ...override, subtotal: 99, notes: 'Tampered note' }),
+          holdBody(TENANT_A, {
+            ...override,
+            subtotal: 99,
+            notes: 'Tampered note',
+            // R2: the revision of the hold that is updated.
+            heldSaleRevision: existing.expiresAt.toISOString(),
+          }),
         ),
         { params: Promise.resolve({ id: existing.id }) },
       )
@@ -288,6 +294,7 @@ describe('held-sales tenant references and expiry renewal (F6, F7, PGlite)', () 
       warehouseId: string | null
       customerName: string | null
       vehiclePlate: string | null
+      expiresAt: string
     }
     expect(created.customerId).toBe(TENANT_A.customerId)
     expect(created.vehicleId).toBe(TENANT_A.vehicleId)
@@ -304,6 +311,8 @@ describe('held-sales tenant references and expiry renewal (F6, F7, PGlite)', () 
           ],
           subtotal: 15,
           notes: 'Updated own-tenant hold',
+          // R2: the revision of the hold that is updated.
+          heldSaleRevision: created.expiresAt,
         }),
       ),
       { params: Promise.resolve({ id: created.id }) },
@@ -355,6 +364,8 @@ describe('held-sales tenant references and expiry renewal (F6, F7, PGlite)', () 
           holdBody(TENANT_A, {
             vehicleId: null,
             ...(expirationHours !== undefined ? { expirationHours } : {}),
+            // R2: the revision of the hold that is updated.
+            heldSaleRevision: expiredHold.expiresAt.toISOString(),
           }),
         ),
         { params: Promise.resolve({ id: expiredHold.id }) },

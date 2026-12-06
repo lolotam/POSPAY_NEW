@@ -77,6 +77,7 @@ import {
   type CurrentCheckout,
 } from '@/lib/pos/checkout-intent'
 import { formatItemLabel } from '@/lib/utils/item-display'
+import { recalledHoldAddBack } from '@/lib/pos/hold-stock'
 
 /** The answer of a sale: the fields the POS needs after the write. */
 type SaleResponse = {
@@ -129,7 +130,7 @@ export default function POSPage() {
   // Idempotency (station 1.10): the tenant, the cashier and the pending checkout attempt
   const tenantId = company.tenantId
   const userId = session?.user?.id ?? null
-  const [checkoutIntent, setCheckoutIntent] = useState<{ kind: CheckoutIntentKind; key: string } | null>(null)
+  const [checkoutIntent, setCheckoutIntent] = useState<{ kind: CheckoutIntentKind; key: string; checkoutId: string } | null>(null)
   const [pendingAttempt, setPendingAttempt] = useState<CheckoutAttempt | null>(null)
   // The recovery window is only a window: closing it hides the dialog, it never drops the
   // stored attempt (station 1.10, F2).
@@ -152,6 +153,13 @@ export default function POSPage() {
   // The quantities of the recalled hold. The hold still reserves them until the sale
   // consumes it, so they are free again for the cart that recalled it (station 1.10, F8).
   const [recalledHoldQuantities, setRecalledHoldQuantities] = useState<Record<string, number>>({})
+  // The revision of the recalled hold: the moment it expires. Every re-hold renews it, so
+  // it tells whether the hold the cashier pays is still the hold the server has
+  // (station 1.10, R2).
+  const [recalledHoldRevision, setRecalledHoldRevision] = useState<string | null>(null)
+  // The warehouse of the recalled hold: the stock of another warehouse was never reserved
+  // by it, so its quantity is not free again here (station 1.10, R4).
+  const [recalledHoldWarehouseId, setRecalledHoldWarehouseId] = useState<string | null>(null)
   const [showHeldSalesModal, setShowHeldSalesModal] = useState(false)
   const [holdingInProgress, setHoldingInProgress] = useState(false)
 
@@ -538,15 +546,17 @@ export default function POSPage() {
 
   // ─── Checkout Intent (station 1.10) ─────────────────────────────
 
-  // The key is minted when the cart starts, not when Pay is pressed.
+  // The key and the id of the checkout are minted when the cart starts, not when Pay is
+  // pressed. The id lives as long as the cart is edited and is renewed only when the cart is
+  // reset (station 1.10, R1).
   useEffect(() => {
     if (!userId || cart.length === 0) return
     const kind: CheckoutIntentKind = isReturnMode ? 'return' : 'sale'
-    setCheckoutIntent((previous) =>
-      previous && previous.kind === kind
-        ? previous
-        : { kind, key: beginIntent({ tenantId, userId, kind }) }
-    )
+    setCheckoutIntent((previous) => {
+      if (previous && previous.kind === kind) return previous
+      const intent = beginIntent({ tenantId, userId, kind })
+      return { kind, key: intent.key, checkoutId: intent.checkoutId }
+    })
   }, [cart.length, isReturnMode, tenantId, userId])
 
   // A checkout of this cashier that was never confirmed is offered for a resend.
@@ -570,15 +580,21 @@ export default function POSPage() {
    * The checkout that is on screen: the request the cart would send now.
    *
    * A recovered attempt is compared with it: only an attempt of this checkout may empty
-   * the cart (station 1.10, F1). The comparison uses the very body of the request, so
-   * the serial numbers, the batch, the price and the modifiers of the lines count too
-   * (station 1.10, F9).
+   * the cart (station 1.10, F1). The identity of the checkout is its id: the id lives as
+   * long as the cart is edited, so a payment dialog that was closed and opened again is
+   * still the same checkout (station 1.10, R1). The body of the request is the fallback
+   * for an attempt that was stored without an id: it carries the serial numbers, the
+   * batch, the price and the modifiers of the lines (station 1.10, F9).
    */
   function currentCheckout(): CurrentCheckout {
     const kind: CheckoutIntentKind = isReturnMode ? 'return' : 'sale'
     return {
       kind,
       body: kind === 'return' ? buildReturnRequestBody() : buildSaleRequestBody().body,
+      // The id of the checkout that is on screen: a recovered attempt clears the cart only
+      // when it is the same checkout, even when the payment fields changed since the first
+      // send (station 1.10, R1).
+      checkoutId: checkoutIntent?.kind === kind ? checkoutIntent.checkoutId : undefined,
     }
   }
 
@@ -770,18 +786,64 @@ export default function POSPage() {
   function clearRecalledHold() {
     setRecalledHeldSaleId(null)
     setRecalledHoldQuantities({})
+    setRecalledHoldRevision(null)
+    setRecalledHoldWarehouseId(null)
+  }
+
+  /**
+   * True when a hold still reserves its quantity: it is not expired.
+   *
+   * An expired hold is not reserved any more, so its quantity was never subtracted from
+   * the stock of the item list (station 1.10, R4).
+   */
+  function isHoldActive(expiresAt: string | null | undefined): boolean {
+    if (!expiresAt) return false
+    const expiresAtMs = new Date(expiresAt).getTime()
+    return Number.isFinite(expiresAtMs) && expiresAtMs > Date.now()
+  }
+
+  /**
+   * The quantity of a recalled hold that is free again for an item.
+   *
+   * Only the quantity the item list really took away is free again: a hold of another
+   * warehouse was never subtracted there, and the net of the list is clamped at zero
+   * (station 1.10, R4).
+   */
+  function holdAddBackFor(
+    item: Item,
+    holdQuantity: number,
+    holdWarehouseId: string | null | undefined,
+    holdExpiresAt: string | null | undefined,
+  ): number {
+    return recalledHoldAddBack(
+      {
+        availableStock: parseFloat(item.availableStock),
+        currentStock: parseFloat(item.currentStock),
+        reservedStock: parseFloat(item.reservedStock),
+      },
+      {
+        holdQuantity,
+        holdInSameWarehouse: !!holdWarehouseId && holdWarehouseId === posWarehouse?.id,
+        holdActive: isHoldActive(holdExpiresAt),
+      },
+    )
   }
 
   /**
    * The stock of an item that is free for the cart.
    *
    * The recalled hold still reserves its quantity until the sale consumes it, so that
-   * quantity is free again for the cart that recalled it (station 1.10, F8).
+   * quantity is free again for the cart that recalled it (station 1.10, F8, R4).
    */
   function availableStockFor(item: Item): number {
     const stock = parseFloat(item.availableStock)
     if (!item.trackStock || !recalledHeldSaleId) return stock
-    return stock + (recalledHoldQuantities[item.id] ?? 0)
+    return stock + holdAddBackFor(
+      item,
+      recalledHoldQuantities[item.id] ?? 0,
+      recalledHoldWarehouseId,
+      recalledHoldRevision,
+    )
   }
 
   function addToCart(item: Item) {
@@ -1176,16 +1238,28 @@ export default function POSPage() {
           warehouseId: posWarehouse?.id,
           cartItems: cart,
           subtotal,
+          // R2: the revision of the hold that is updated. Another cashier that re-held
+          // the cart in the meantime renewed it: the server refuses this update then.
+          ...(reHoldId ? { heldSaleRevision: recalledHoldRevision ?? undefined } : {}),
         }),
       })
       if (res.ok) {
-        const held = await res.json()
+        const held = (await res.json()) as { holdNumber?: string; expiresAt?: string }
+        // R2: the re-hold renews the expiry of the hold, so the copy of the cashier gets
+        // the new revision.
+        if (reHoldId && held.expiresAt) setRecalledHoldRevision(held.expiresAt)
         toast.success(reHoldId ? `Hold ${held.holdNumber} updated` : `Sale held as ${held.holdNumber}`)
         clearCart()
         fetchHeldSales()
       } else {
-        const error = await res.json()
-        toast.error(error.error || 'Failed to hold sale')
+        const error = (await res.json().catch(() => ({}))) as { error?: string }
+        // R2: the hold was changed by another cashier: the cart stays, the cashier has to
+        // recall the hold again before it is held or paid.
+        toast.error(
+          res.status === 409
+            ? 'The held sale was changed by another cashier. Recall the hold again.'
+            : error.error || 'Failed to hold sale'
+        )
       }
     } catch (error) {
       console.error('Error holding sale:', error)
@@ -1208,13 +1282,25 @@ export default function POSPage() {
     const invalidItems: string[] = []
     const outOfStockItems: string[] = []
 
+    // The quantities the hold reserves. The item list subtracted them from the stock, so
+    // the part it really subtracted is free again for the cart that recalls the hold
+    // (station 1.10, F8, R4).
+    const holdQuantities: Record<string, number> = {}
+    for (const heldItem of heldSale.cartItems) {
+      if (!heldItem.itemId) continue
+      holdQuantities[heldItem.itemId] = (holdQuantities[heldItem.itemId] ?? 0) + Math.abs(heldItem.quantity)
+    }
+
     for (const cartItem of heldSale.cartItems) {
       const item = items.find(i => i.id === cartItem.itemId)
       if (!item) {
         invalidItems.push(cartItem.name)
       } else {
-        // Add back this held sale's reserved qty since it will be released on recall
-        const availableStock = parseFloat(item.availableStock) + (item.trackStock ? cartItem.quantity : 0)
+        // Only the quantity the item list really took away is free again: a hold of
+        // another warehouse was never subtracted there (station 1.10, R4).
+        const availableStock = parseFloat(item.availableStock) + (item.trackStock
+          ? holdAddBackFor(item, holdQuantities[item.id] ?? 0, heldSale.warehouseId, heldSale.expiresAt)
+          : 0)
         if (item.trackStock && availableStock <= 0) {
           outOfStockItems.push(cartItem.name)
         } else {
@@ -1265,12 +1351,15 @@ export default function POSPage() {
 
     // The quantities of the hold are free again while the hold is in the cart: the hold
     // still reserves them until the sale consumes it (station 1.10, F8).
-    const holdQuantities: Record<string, number> = {}
-    for (const heldItem of heldSale.cartItems) {
-      if (!heldItem.itemId) continue
-      holdQuantities[heldItem.itemId] = (holdQuantities[heldItem.itemId] ?? 0) + Math.abs(heldItem.quantity)
-    }
     setRecalledHoldQuantities(holdQuantities)
+
+    // R2: the revision of the hold the cashier recalled: the moment it expires. The sale
+    // and the re-hold send it, so the server can refuse a stale copy of the hold.
+    setRecalledHoldRevision(heldSale.expiresAt ?? null)
+
+    // R4: the warehouse of the hold: the stock of another warehouse was never reserved
+    // by it, so its quantity is not free again in this warehouse.
+    setRecalledHoldWarehouseId(heldSale.warehouseId ?? null)
 
     // The hold is not deleted here (station 1.10, K4): the sale body carries the hold id and the
     // sale transaction locks the hold, uses it and deletes it.
@@ -1560,6 +1649,9 @@ export default function POSPage() {
       giftCardId: paymentMethod === 'gift_card' && giftCardInfo ? giftCardInfo.id : undefined,
       // A recalled hold is consumed by this sale, it is not deleted before it (K4).
       heldSaleId: recalledHeldSaleId || undefined,
+      // R2: the revision of the hold this sale pays. Another cashier that re-held the cart
+      // in the meantime renewed it: the server refuses this sale then.
+      heldSaleRevision: recalledHeldSaleId ? recalledHoldRevision ?? undefined : undefined,
     }
 
     return { body, creditVal, amountVal, payableTotal }
@@ -1692,6 +1784,8 @@ export default function POSPage() {
           endpoint: '/api/sales',
           body,
           intentKey: checkoutIntent?.kind === 'return' ? checkoutIntent.key : null,
+          // The id of the checkout is stored with the attempt (station 1.10, R1).
+          checkoutId: checkoutIntent?.kind === 'return' ? checkoutIntent.checkoutId : null,
         })
         if (!resolved.stored) {
           toast.error('The attempt could not be saved in this browser, the return was not sent.')
@@ -1784,6 +1878,8 @@ export default function POSPage() {
         endpoint: '/api/sales',
         body,
         intentKey: checkoutIntent?.kind === 'sale' ? checkoutIntent.key : null,
+        // The id of the checkout is stored with the attempt (station 1.10, R1).
+        checkoutId: checkoutIntent?.kind === 'sale' ? checkoutIntent.checkoutId : null,
       })
       if (!resolved.stored) {
         toast.error('The attempt could not be saved in this browser, the sale was not sent.')
@@ -1831,7 +1927,13 @@ export default function POSPage() {
         toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
       } else {
         const error = result.json as { error?: string } | null
-        toast.error(error?.error || 'Failed to complete sale')
+        // R2: the hold was changed by another cashier. The cart stays, the cashier has to
+        // recall the hold again before it is paid.
+        toast.error(
+          result.status === 409 && error?.error === 'Held sale was changed by another cashier'
+            ? 'The held sale was changed by another cashier. Recall the hold again before paying.'
+            : error?.error || 'Failed to complete sale'
+        )
       }
     } catch (error) {
       console.error('Error completing sale:', error)

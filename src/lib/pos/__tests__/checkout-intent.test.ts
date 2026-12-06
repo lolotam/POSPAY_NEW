@@ -60,17 +60,18 @@ describe('POS checkout intent', () => {
     const storage = createMemoryStorage()
     const clock = createClock(1_000_000)
 
-    const initialKey = beginIntent(SCOPE_USER_A, { storage, clock })
+    const initialIntent = beginIntent(SCOPE_USER_A, { storage, clock })
+    const initialKey = initialIntent.key
     expect(initialKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
 
     const saved = persistAttempt(
-      { ...SCOPE_USER_A, key: initialKey },
+      initialIntent,
       { endpoint: '/api/sales', body: { total: 10 } },
       { storage, clock },
     )
     expect(saved).toBe(true)
 
-    expect(beginIntent(SCOPE_USER_A, { storage, clock })).toBe(initialKey)
+    expect(beginIntent(SCOPE_USER_A, { storage, clock }).key).toBe(initialKey)
   })
 
   it('reports storage failure before send so a request without a persisted attempt is not sent', () => {
@@ -85,7 +86,7 @@ describe('POS checkout intent', () => {
 
     expect(
       persistAttempt(
-        { ...SCOPE_USER_A, key: 'key-1' },
+        { ...SCOPE_USER_A, key: 'key-1', checkoutId: 'checkout-1' },
         { endpoint: '/api/sales', body: { total: 10 } },
         { storage: failingStorage, clock },
       ),
@@ -137,7 +138,7 @@ describe('POS checkout intent', () => {
     const storage = createMemoryStorage()
     const clock = createClock(1_000_000)
     const originalBody = { cartItems: [{ itemId: 'i1', quantity: 1 }], total: 10 }
-    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock })
+    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
 
     const firstResolved = resolveSubmitAttempt(
       {
@@ -218,7 +219,7 @@ describe('POS checkout intent', () => {
     const clock = createClock(1_000_000)
     const originalBody = { cartItems: [{ itemId: 'i1', quantity: 1 }], total: 10 }
     const changedBody = { cartItems: [{ itemId: 'i1', quantity: 2 }], total: 20 }
-    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock })
+    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
 
     const first = resolveSubmitAttempt(
       {
@@ -267,9 +268,9 @@ describe('POS checkout intent', () => {
 
     // Also when a page reloads while still in 'sending', a changed cart does not mint a new key.
     clearIntent(SCOPE_USER_A, { storage, clock })
-    const secondKey = beginIntent(SCOPE_USER_A, { storage, clock })
+    const secondKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
     persistAttempt(
-      { ...SCOPE_USER_A, key: secondKey },
+      { ...SCOPE_USER_A, key: secondKey, checkoutId: 'checkout-2' },
       { endpoint: '/api/sales', body: originalBody },
       { storage, clock },
     )
@@ -294,7 +295,7 @@ describe('POS checkout intent', () => {
     const clock = createClock(1_000_000)
     const originalBody = { total: 10 }
     const changedBody = { total: 25 }
-    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock })
+    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
 
     resolveSubmitAttempt(
       { ...SCOPE_USER_A, endpoint: '/api/sales', body: originalBody, intentKey },
@@ -311,7 +312,7 @@ describe('POS checkout intent', () => {
     expect(blocked.reusedKey).toBe(true)
     expect(blocked.attempt.key).toBe(intentKey)
     expect(blocked.attempt.state).toBe('conflict')
-    expect(beginIntent(SCOPE_USER_A, { storage, clock })).toBe(intentKey)
+    expect(beginIntent(SCOPE_USER_A, { storage, clock }).key).toBe(intentKey)
 
     // Only after explicit confirm/discard (clearIntent) is a new key minted.
     clearIntent(SCOPE_USER_A, { storage, clock })
@@ -329,7 +330,7 @@ describe('POS checkout intent', () => {
   it('mints a new key when the request body changes after a rejected 4xx response', () => {
     const storage = createMemoryStorage()
     const clock = createClock(1_000_000)
-    const firstKey = beginIntent(SCOPE_USER_A, { storage, clock })
+    const firstKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
 
     const first = resolveSubmitAttempt(
       {
@@ -366,16 +367,16 @@ describe('POS checkout intent', () => {
   it('ignores attempts stored by another user or tenant', () => {
     const storage = createMemoryStorage()
     const clock = createClock(1_000_000)
-    const keyA = beginIntent(SCOPE_USER_A, { storage, clock })
+    const keyA = beginIntent(SCOPE_USER_A, { storage, clock }).key
 
     persistAttempt(
-      { ...SCOPE_USER_A, key: keyA },
+      { ...SCOPE_USER_A, key: keyA, checkoutId: 'checkout-1' },
       { endpoint: '/api/sales', body: { total: 10 } },
       { storage, clock },
     )
 
     expect(getPendingAttempt(SCOPE_USER_B, { storage, clock })).toBeNull()
-    expect(beginIntent(SCOPE_USER_B, { storage, clock })).not.toBe(keyA)
+    expect(beginIntent(SCOPE_USER_B, { storage, clock }).key).not.toBe(keyA)
 
     // Even if another user's record sits under user B's storage key, it is rejected and removed.
     const keyForB = checkoutStorageKey(SCOPE_USER_B)
@@ -398,10 +399,10 @@ describe('POS checkout intent', () => {
   it('expires pending attempts after 24 hours', () => {
     const storage = createMemoryStorage()
     const clock = createClock(1_000_000)
-    const key = beginIntent(SCOPE_USER_A, { storage, clock })
+    const key = beginIntent(SCOPE_USER_A, { storage, clock }).key
 
     persistAttempt(
-      { ...SCOPE_USER_A, key },
+      { ...SCOPE_USER_A, key, checkoutId: 'checkout-1' },
       { endpoint: '/api/sales', body: { total: 10 } },
       { storage, clock },
     )
@@ -412,7 +413,7 @@ describe('POS checkout intent', () => {
     clock.advance(1)
     expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
     expect(storage.getItem(checkoutStorageKey(SCOPE_USER_A))).toBeNull()
-    expect(beginIntent(SCOPE_USER_A, { storage, clock })).not.toBe(key)
+    expect(beginIntent(SCOPE_USER_A, { storage, clock }).key).not.toBe(key)
   })
 
   test.each([
@@ -437,10 +438,10 @@ describe('POS checkout intent', () => {
   ])('does not resend an attempt that is $label', async ({ resendScope, advanceMs, poisonOwnKey }) => {
     const storage = createMemoryStorage()
     const clock = createClock(1_000_000)
-    const key = beginIntent(SCOPE_USER_A, { storage, clock })
+    const key = beginIntent(SCOPE_USER_A, { storage, clock }).key
 
     persistAttempt(
-      { ...SCOPE_USER_A, key },
+      { ...SCOPE_USER_A, key, checkoutId: 'checkout-1' },
       { endpoint: '/api/sales', body: { total: 10 } },
       { storage, clock },
     )
@@ -471,10 +472,10 @@ describe('POS checkout intent', () => {
   it('clears the stored attempt on done or cancel so the next checkout gets a fresh key', () => {
     const storage = createMemoryStorage()
     const clock = createClock(1_000_000)
-    const key = beginIntent(SCOPE_USER_A, { storage, clock })
+    const key = beginIntent(SCOPE_USER_A, { storage, clock }).key
 
     persistAttempt(
-      { ...SCOPE_USER_A, key },
+      { ...SCOPE_USER_A, key, checkoutId: 'checkout-1' },
       { endpoint: '/api/sales', body: { total: 10 } },
       { storage, clock },
     )
@@ -482,7 +483,7 @@ describe('POS checkout intent', () => {
 
     clearIntent(SCOPE_USER_A, { storage, clock })
     expect(getPendingAttempt(SCOPE_USER_A, { storage, clock })).toBeNull()
-    expect(beginIntent(SCOPE_USER_A, { storage, clock })).not.toBe(key)
+    expect(beginIntent(SCOPE_USER_A, { storage, clock }).key).not.toBe(key)
   })
 
   test.each([
@@ -507,7 +508,7 @@ describe('POS checkout intent', () => {
     const storage = createMemoryStorage()
     const clock = createClock(1_000_000)
     const body = { cartItems: [{ itemId: 'i1', quantity: 1 }], total: 10 }
-    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock })
+    const intentKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
 
     const resolved = resolveSubmitAttempt(
       { ...SCOPE_USER_A, endpoint: '/api/sales', body, intentKey },
@@ -533,7 +534,7 @@ describe('POS checkout intent', () => {
     expect(pending?.state).toBe('unknown')
     expect(pending?.key).toBe(intentKey)
     expect(pending?.body).toEqual(body)
-    expect(beginIntent(SCOPE_USER_A, { storage, clock })).toBe(intentKey)
+    expect(beginIntent(SCOPE_USER_A, { storage, clock }).key).toBe(intentKey)
 
     const replay = await submitCheckout({
       fetchImpl: jest.fn(async () => ({
@@ -558,7 +559,7 @@ describe('POS checkout intent', () => {
       const storage = createMemoryStorage()
       const clock = createClock(1_000_000)
       const body = { cartItems: [{ itemId: 'i1', quantity: 2 }], total: 20 }
-      const intentKey = beginIntent(SCOPE_USER_A, { storage, clock })
+      const intentKey = beginIntent(SCOPE_USER_A, { storage, clock }).key
 
       const resolved = resolveSubmitAttempt(
         { ...SCOPE_USER_A, endpoint: '/api/sales', body, intentKey },

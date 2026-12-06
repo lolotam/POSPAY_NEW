@@ -8,6 +8,7 @@ import { eq, and, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { generateActivityDescription, logActivityTx } from '@/lib/utils/activity-log'
 import { requirePermission } from '@/lib/auth/roles'
+import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, proratedRefund, toAmountText } from '@/lib/utils/money-values'
@@ -286,7 +287,7 @@ export async function POST(request: NextRequest) {
     const parsed = await validateBody(request, createSaleSchema)
     if (!parsed.success) return parsed.response
 
-    const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount, giftCardId, heldSaleId } = parsed.data
+    const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount, giftCardId, heldSaleId, heldSaleRevision } = parsed.data
 
     // Check permission: createSales for regular sales, processReturns for returns
     if (isReturn) {
@@ -379,6 +380,7 @@ export async function POST(request: NextRequest) {
             const [heldSale] = await db
               .select({
                 id: heldSales.id,
+                expiresAt: heldSales.expiresAt,
                 isExpired: sql<boolean>`${heldSales.expiresAt} <= NOW()`,
               })
               .from(heldSales)
@@ -391,6 +393,16 @@ export async function POST(request: NextRequest) {
             if (!heldSale || heldSale.isExpired) {
               return NextResponse.json(
                 { error: 'Held sale is no longer available' },
+                { status: 409 },
+              )
+            }
+
+            // R2: the revision of the hold (the moment it expires) is compared under the
+            // row lock. Another cashier that re-held the cart in the meantime renewed it:
+            // this sale pays a stale copy of the hold and must not delete the newer one.
+            if (!sameHoldRevision(heldSale.expiresAt, heldSaleRevision)) {
+              return NextResponse.json(
+                { error: 'Held sale was changed by another cashier' },
                 { status: 409 },
               )
             }

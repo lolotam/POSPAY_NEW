@@ -39,10 +39,27 @@ export interface CheckoutScope {
 /** A key minted for a checkout, before any request exists. */
 export interface CheckoutIntent extends CheckoutScope {
   key: string
+  /**
+   * The stable id of the checkout this intent belongs to.
+   *
+   * The id is minted when the cart starts and lives as long as the cart is edited. It is
+   * renewed only when the cart is reset. The recovery of an earlier attempt uses it to
+   * know whether the stored attempt is the checkout that is on screen: the payment fields
+   * of the dialog may change between the first send and the resend, so the body of the
+   * request alone cannot answer that question (station 1.10, R1).
+   */
+  checkoutId: string
 }
 
 /** A persisted request: the key plus the exact endpoint and body that were sent with it. */
-export interface CheckoutAttempt extends CheckoutIntent {
+export interface CheckoutAttempt extends Omit<CheckoutIntent, 'checkoutId'> {
+  /**
+   * The id of the checkout the attempt belongs to.
+   *
+   * It is absent in an attempt that was stored by an older client: such an attempt is
+   * matched with the body of the request instead (see {@link attemptMatchesCheckout}).
+   */
+  checkoutId?: string
   endpoint: string
   body: unknown
   startedAt: number
@@ -130,13 +147,22 @@ export function createIdempotencyKey(): string {
 }
 
 /**
- * The key of a checkout that is starting. A pending attempt of the same scope keeps its key, so a
- * retry of the same checkout reuses it; otherwise a new key is minted.
+ * The intent of a checkout that is starting.
+ *
+ * The key of a pending attempt of the same scope is kept, so a retry of the same checkout
+ * reuses it; otherwise a new key is minted. The id of the checkout is always new: a checkout
+ * that starts now is a checkout of its own, even when an earlier attempt of the same cashier
+ * is still pending (station 1.10, R1).
  */
-export function beginIntent(scope: CheckoutScope, options?: CheckoutOptions): string {
+export function beginIntent(scope: CheckoutScope, options?: CheckoutOptions): CheckoutIntent {
   const pending = getPendingAttempt(scope, options)
-  if (pending) return pending.key
-  return createIdempotencyKey()
+  return {
+    key: pending ? pending.key : createIdempotencyKey(),
+    checkoutId: createIdempotencyKey(),
+    tenantId: scope.tenantId,
+    userId: scope.userId,
+    kind: scope.kind,
+  }
 }
 
 /**
@@ -155,6 +181,7 @@ export function persistAttempt(
 
   const record: CheckoutAttempt = {
     key: intent.key,
+    checkoutId: intent.checkoutId,
     tenantId: intent.tenantId,
     userId: intent.userId,
     kind: intent.kind,
@@ -330,22 +357,37 @@ export interface CurrentCheckout {
   kind: CheckoutIntentKind
   /** The request body the cart would send now. */
   body: unknown
+  /**
+   * The id of the checkout that is on screen.
+   *
+   * It is absent when the page was reloaded with an empty cart: no checkout is on screen
+   * then, so the attempt is matched with its body instead.
+   */
+  checkoutId?: string
 }
 
 /**
  * True when the stored attempt is the checkout that is on screen.
  *
- * The comparison is the identity of the request: the kind of the attempt and the
- * canonical form of its body. The body carries everything that makes the sale: the
- * lines with their price, their serial numbers and their modifiers, the batch, the
- * customer, the vehicle, the hold and the restaurant order. A stored attempt of another
- * checkout must not empty the cart of the current one.
+ * The identity of a checkout is its id: the id is minted when the cart starts and lives as
+ * long as the cart is edited, so a payment dialog that was closed and opened again still
+ * belongs to the same checkout (station 1.10, R1). Two checkouts with different ids never
+ * empty the cart of each other, even when the body of the request happens to be equal.
+ *
+ * An attempt that was stored without an id (an older client) is matched with the body of
+ * the request: the body carries everything that makes the sale, the lines with their price,
+ * their serial numbers and their modifiers, the batch, the customer, the vehicle, the hold
+ * and the restaurant order (station 1.10, F1, F9).
  */
 export function attemptMatchesCheckout(
   attempt: CheckoutAttempt,
   current: CurrentCheckout,
 ): boolean {
   if (attempt.kind !== current.kind) return false
+
+  if (attempt.checkoutId && current.checkoutId) {
+    return attempt.checkoutId === current.checkoutId
+  }
 
   return sameRequestBody(attempt.body, current.body)
 }
@@ -388,6 +430,8 @@ export function resolveSubmitAttempt(
     endpoint: string
     body: unknown
     intentKey?: string | null
+    /** The id of the checkout that is on screen; it is stored with the attempt. */
+    checkoutId?: string | null
   },
   options?: CheckoutOptions
 ): ResolvedSubmitAttempt {
@@ -422,6 +466,7 @@ export function resolveSubmitAttempt(
 
   const attempt: CheckoutAttempt = {
     key,
+    checkoutId: input.checkoutId ?? undefined,
     tenantId: scope.tenantId,
     userId: scope.userId,
     kind: scope.kind,
@@ -568,6 +613,7 @@ function readAttempt(storage: CheckoutStorage, key: string): CheckoutAttempt | n
 
     return {
       key: parsed.key,
+      checkoutId: typeof parsed.checkoutId === 'string' && parsed.checkoutId ? parsed.checkoutId : undefined,
       tenantId: parsed.tenantId,
       userId: parsed.userId,
       kind: parsed.kind,

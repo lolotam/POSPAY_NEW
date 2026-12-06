@@ -13,6 +13,7 @@ import { toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/references'
+import { sameHoldRevision } from '@/lib/held-sales/revision'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single held sale (for recall)
@@ -73,7 +74,16 @@ export async function PUT(
 
     const parsed = await validateBody(request, createHeldSaleSchema)
     if (!parsed.success) return parsed.response
-    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours } = parsed.data
+    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours, heldSaleRevision } = parsed.data
+
+    // R2: a re-hold says which revision of the hold it updates. Without it the caller
+    // cannot prove that it holds the current hold, so the hold is left alone.
+    if (!heldSaleRevision) {
+      return NextResponse.json(
+        { error: 'The revision of the held sale is required' },
+        { status: 400 },
+      )
+    }
 
     return await withTenant(session.user.tenantId, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
@@ -87,8 +97,8 @@ export async function PUT(
       // write): a failure keeps the original hold, so the stock of the old hold is
       // never released twice (station 1.10, F9).
       type HeldSaleUpdate =
-        | { error: null; row: typeof heldSales.$inferSelect | null }
-        | { error: string; row: null }
+        | { error: null; status: number; row: typeof heldSales.$inferSelect | null }
+        | { error: string; status: number; row: null }
 
       const updated = await db.transaction(async (tx): Promise<HeldSaleUpdate> => {
         const [currentHold] = await tx
@@ -100,7 +110,14 @@ export async function PUT(
           ))
           .for('update')
 
-        if (!currentHold) return { error: null, row: null }
+        if (!currentHold) return { error: null, status: 404, row: null }
+
+        // R2: the revision of the hold (the moment it expires) is compared under the row
+        // lock. Another cashier that re-held the cart in the meantime renewed it: the
+        // stale copy must not overwrite the newer hold.
+        if (!sameHoldRevision(currentHold.expiresAt, heldSaleRevision)) {
+          return { error: 'Held sale was changed by another cashier', status: 409, row: null }
+        }
 
         // F6: the references of the hold must belong to the tenant. The foreign keys
         // of the table only check that the row exists, so every reference is checked
@@ -112,7 +129,7 @@ export async function PUT(
           { customerId, vehicleId, warehouseId },
         )
         if (!references.ok) {
-          return { error: references.error, row: null }
+          return { error: references.error, status: 400, row: null }
         }
 
         // The hold number is kept: the hold of the cashier stays the same hold.
@@ -138,12 +155,13 @@ export async function PUT(
           ))
           .returning()
 
-        return { error: null, row: row ?? null }
+        return { error: null, status: 200, row: row ?? null }
       })
 
-      // A reference outside the tenant is refused before the hold is written.
+      // A reference outside the tenant is refused before the hold is written, and a hold
+      // that another cashier changed is refused with 409 (station 1.10, R2).
       if (updated.error) {
-        return NextResponse.json({ error: updated.error }, { status: 400 })
+        return NextResponse.json({ error: updated.error }, { status: updated.status })
       }
 
       if (!updated.row) {

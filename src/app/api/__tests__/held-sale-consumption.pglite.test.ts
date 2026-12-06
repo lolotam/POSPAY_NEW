@@ -300,7 +300,7 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
   it('creates the sale and deletes the held sale in the same transaction', async () => {
     const hold = await seedHeldSale({ quantity: 2 })
 
-    const res = await createSale(saleRequest(validSaleBody({ heldSaleId: hold.id }), KEY_1))
+    const res = await createSale(saleRequest(validSaleBody({ heldSaleId: hold.id, heldSaleRevision: hold.expiresAt.toISOString() }), KEY_1))
     expect(res.status).toBe(200)
     const saleJson = (await res.json()) as { id: string; invoiceNo: string }
     expect(saleJson.invoiceNo).toBe('INV-000001')
@@ -320,7 +320,7 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
     const res = await createSale(
       saleRequest(
         validSaleBody({
-          heldSaleId: hold.id,
+          heldSaleId: hold.id, heldSaleRevision: hold.expiresAt.toISOString(),
           cartItems: [{ itemId: ITEM_ID, name: 'Filter', quantity: 5, unitPrice: 5 }],
           subtotal: 25,
           total: 25,
@@ -350,7 +350,7 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
     const failed = await createSale(
       saleRequest(
         validSaleBody({
-          heldSaleId: hold.id,
+          heldSaleId: hold.id, heldSaleRevision: hold.expiresAt.toISOString(),
           cartItems: [
             { itemId: ITEM_ID, name: 'Filter', quantity: 2, unitPrice: 5 },
             { itemId: SECOND_ITEM_ID, name: 'Gasket', quantity: 1, unitPrice: 3 },
@@ -374,7 +374,7 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
 
   it('replays the stored response with the same key after the held sale was consumed, leaving one sale', async () => {
     const hold = await seedHeldSale({ quantity: 2 })
-    const body = validSaleBody({ heldSaleId: hold.id })
+    const body = validSaleBody({ heldSaleId: hold.id, heldSaleRevision: hold.expiresAt.toISOString() })
 
     const first = await createSale(saleRequest(body, KEY_1))
     expect(first.status).toBe(200)
@@ -392,7 +392,7 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
 
   it('returns 409 Held sale is no longer available when a second key targets an already-consumed hold', async () => {
     const hold = await seedHeldSale({ quantity: 2 })
-    const body = validSaleBody({ heldSaleId: hold.id })
+    const body = validSaleBody({ heldSaleId: hold.id, heldSaleRevision: hold.expiresAt.toISOString() })
 
     const first = await createSale(saleRequest(body, KEY_1))
     expect(first.status).toBe(200)
@@ -415,7 +415,7 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
       expiresAt: new Date(Date.now() - 60 * 1000),
     })
 
-    const res = await createSale(saleRequest(validSaleBody({ heldSaleId: expiredHold.id }), KEY_1))
+    const res = await createSale(saleRequest(validSaleBody({ heldSaleId: expiredHold.id, heldSaleRevision: expiredHold.expiresAt.toISOString() }), KEY_1))
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ error: 'Held sale is no longer available' })
 
@@ -430,7 +430,7 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
     const res = await createSale(
       saleRequest(
         validSaleBody({
-          heldSaleId: hold.id,
+          heldSaleId: hold.id, heldSaleRevision: hold.expiresAt.toISOString(),
           returnAgainst: ORIG_SALE_ID,
         }),
         KEY_1,
@@ -463,7 +463,7 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
     const res1 = await createSale(
       saleRequest(
         validSaleBody({
-          heldSaleId: hold1.id,
+          heldSaleId: hold1.id, heldSaleRevision: hold1.expiresAt.toISOString(),
           cartItems: [{ itemId: ITEM_ID, name: 'Filter', quantity: 3, unitPrice: 5 }],
           subtotal: 15,
           total: 15,
@@ -477,7 +477,7 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
     const res2 = await createSale(
       saleRequest(
         validSaleBody({
-          heldSaleId: hold2.id,
+          heldSaleId: hold2.id, heldSaleRevision: hold2.expiresAt.toISOString(),
           cartItems: [{ itemId: ITEM_ID, name: 'Filter', quantity: 2, unitPrice: 5 }],
           subtotal: 10,
           total: 10,
@@ -523,6 +523,8 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
           cartItems: [{ itemId: ITEM_ID, name: 'Filter', quantity: 5, unitPrice: 5, total: 25 }],
           subtotal: 25,
           customerName: 'Walk-in Customer',
+          // R2: the revision of the hold that is updated.
+          heldSaleRevision: hold.expiresAt.toISOString(),
         }),
       }),
       { params: Promise.resolve({ id: hold.id }) },
@@ -532,6 +534,7 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
       id: string
       holdNumber: string
       subtotal: string
+      expiresAt: string
       cartItems: Array<{ itemId: string; quantity: number }>
     }
     expect(updatedHold.id).toBe(hold.id)
@@ -546,7 +549,9 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
     const saleRes = await createSale(
       saleRequest(
         validSaleBody({
-          heldSaleId: hold.id,
+          // R2: the re-hold renewed the expiry of the hold, so the sale pays the new
+          // revision of the hold.
+          heldSaleId: hold.id, heldSaleRevision: updatedHold.expiresAt,
           cartItems: [{ itemId: ITEM_ID, name: 'Filter', quantity: 5, unitPrice: 5 }],
           subtotal: 25,
           total: 25,
