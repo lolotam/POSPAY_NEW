@@ -294,6 +294,15 @@ async function jsonBodyOf(response: NextResponse): Promise<unknown> {
   }
 }
 
+export interface IdempotentWriteOptions {
+  /**
+   * The id of the written resource, when the response body does not carry it at the
+   * top level: the payment route stores the id of the sale it paid, the redeem route
+   * the id of the gift-card transaction it created.
+   */
+  resourceIdFromBody?: (body: unknown) => string | null
+}
+
 /**
  * Run a write under an idempotency key.
  *
@@ -305,7 +314,8 @@ async function jsonBodyOf(response: NextResponse): Promise<unknown> {
 export async function runIdempotentWrite(
   tx: IdempotencyDb,
   reservation: IdempotencyReservation | null,
-  handler: () => Promise<NextResponse>
+  handler: () => Promise<NextResponse>,
+  options?: IdempotentWriteOptions
 ): Promise<NextResponse> {
   if (reservation) {
     const outcome = await reserveOrReplay(tx, reservation)
@@ -323,7 +333,13 @@ export async function runIdempotentWrite(
     await finishIdempotency(
       tx,
       { tenantId: reservation.tenantId, scope: reservation.scope, key: reservation.key },
-      { status: response.status, body, resourceId: resourceIdOf(body) },
+      {
+        status: response.status,
+        body,
+        resourceId: options?.resourceIdFromBody
+          ? options.resourceIdFromBody(body)
+          : resourceIdOf(body),
+      },
     )
   }
 

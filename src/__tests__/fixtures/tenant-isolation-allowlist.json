@@ -94,7 +94,6 @@
     "src/app/api/register/send-otp/route.ts": "auth-flow",
     "src/app/api/register/verify-otp/route.ts": "auth-or-internal",
     "src/app/api/role-permissions/effective/route.ts": "tenant-session-no-db",
-    "src/app/api/sales/[id]/payments/route.ts": "wrapped-plus-raw-db",
     "src/app/api/sys-control/audit-logs/route.ts": "sys-control",
     "src/app/api/sys-control/auth/login/route.ts": "sys-control",
     "src/app/api/sys-control/auth/logout/route.ts": "sys-control",

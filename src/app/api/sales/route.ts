@@ -280,7 +280,7 @@ export async function POST(request: NextRequest) {
     const parsed = await validateBody(request, createSaleSchema)
     if (!parsed.success) return parsed.response
 
-    const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount, giftCardId } = parsed.data
+    const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount, giftCardId, heldSaleId } = parsed.data
 
     // Check permission: createSales for regular sales, processReturns for returns
     if (isReturn) {
@@ -366,6 +366,30 @@ export async function POST(request: NextRequest) {
           : null
 
         return runIdempotentWrite(db, reservation, async () => {
+          // K4: the hold this sale consumes is locked (tenant + id) before the stock
+          // checks, so a hold that is gone or expired refuses the sale with 409 and the
+          // whole write (the key row included) rolls back.
+          if (heldSaleId) {
+            const [heldSale] = await db
+              .select({
+                id: heldSales.id,
+                isExpired: sql<boolean>`${heldSales.expiresAt} <= NOW()`,
+              })
+              .from(heldSales)
+              .where(and(
+                eq(heldSales.id, heldSaleId),
+                eq(heldSales.tenantId, session.user.tenantId),
+              ))
+              .for('update')
+
+            if (!heldSale || heldSale.isExpired) {
+              return NextResponse.json(
+                { error: 'Held sale is no longer available' },
+                { status: 409 },
+              )
+            }
+          }
+
           // K6: the quota and the accounting configuration are mutable rows, so they are
           // read after the reservation: a committed sale replays even when the quota ran
           // out or the configuration changed meanwhile.
@@ -720,11 +744,16 @@ export async function POST(request: NextRequest) {
             .groupBy(workOrderParts.itemId)
 
           // 2. Reserved from non-expired held sales (JSONB cart items) - warehouse-scoped
+          const heldSalesConditions = [
+            eq(heldSales.tenantId, session.user.tenantId),
+            eq(heldSales.warehouseId, warehouseId!),
+            sql`${heldSales.expiresAt} > NOW()`,
+          ]
+          // K4: the hold this sale consumes is not a reservation against itself.
+          if (heldSaleId) heldSalesConditions.push(ne(heldSales.id, heldSaleId))
+
           const heldSalesData = await db.query.heldSales.findMany({
-            where: and(
-              eq(heldSales.warehouseId, warehouseId!),
-              sql`${heldSales.expiresAt} > NOW()`
-            ),
+            where: and(...heldSalesConditions),
           })
 
           // 3. Reserved from estimates with holdStock enabled - warehouse-scoped
@@ -860,6 +889,32 @@ export async function POST(request: NextRequest) {
                 affectedItemIds: string[]
               }
           const txResult: SalesTxResult = await db.transaction(async (tx): Promise<SalesTxResult> => {
+            // K4: the hold is consumed by this sale. It is deleted inside the write
+            // transaction, so a failed checkout keeps the hold and the sale and the
+            // deletion commit together.
+            if (heldSaleId) {
+              const deletedHolds = await tx
+                .delete(heldSales)
+                .where(and(
+                  eq(heldSales.id, heldSaleId),
+                  eq(heldSales.tenantId, session.user.tenantId),
+                ))
+                .returning({ id: heldSales.id })
+
+              if (deletedHolds.length !== 1) {
+                return {
+                  errorResponse: NextResponse.json(
+                    { error: 'Held sale is no longer available' },
+                    { status: 409 },
+                  ),
+                }
+              }
+
+              // The broadcast waits for the commit: a client must never see a hold that
+              // was rolled back.
+              broadcastChange(session.user.tenantId, 'held-sale', 'deleted', heldSaleId)
+            }
+
             // K5: the work order is locked before the invoice number is taken, like the
             // invoice route does: a work order that is already invoiced or not ready
             // must not burn a number.

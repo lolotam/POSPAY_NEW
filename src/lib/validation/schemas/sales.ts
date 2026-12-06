@@ -72,7 +72,19 @@ export const createSaleSchema = z.object({
   restaurantOrderId: optionalUuid,
   tipAmount: z.coerce.number().min(0).optional(),
   giftCardId: optionalUuid,
+  // K4: the POS sends the id of the hold it recalls. The hold is consumed by this
+  // sale, inside the same transaction, so the field is part of the request hash.
+  heldSaleId: optionalUuid,
 }).superRefine((data, ctx) => {
+  // A hold is consumed by a sale, never by a return.
+  if (data.heldSaleId && (data.isReturn || data.returnAgainst)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['heldSaleId'],
+      message: 'A return cannot consume a held sale',
+    })
+  }
+
   // Returns carry negative totals; keep >= 0 enforced for regular sales.
   if (!data.isReturn) {
     if (data.subtotal < 0) {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { authWithCompany } from '@/lib/auth'
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
-import { db as rawDb, withTenant } from '@/lib/db'
+import { withTenant } from '@/lib/db'
 import { sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
 import { eq, and, isNotNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -15,6 +15,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addSalePaymentSchema } from '@/lib/validation/schemas/sales'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
+import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -184,261 +186,342 @@ export async function POST(
     const permError = requirePermission(session, 'createSales')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session.user.tenantId, 'essential')
-    if (quotaError) return quotaError
-
-    // Pre-validate accounting config before starting transaction
-    const acctError = await requireAccountingConfig(rawDb, session.user.tenantId, 'payment')
-    if (acctError) return acctError
+    // The idempotency key is read before the body: a malformed key is refused before
+    // any write. A missing key is accepted (owner decision C4) and logged once below.
+    const parsedKey = parseIdempotencyKey(request)
+    if ('error' in parsedKey) return parsedKey.error
+    const idempotencyKey = parsedKey.key
 
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: saleId } = paramsParsed.data
+
     const parsed = await validateBody(request, addSalePaymentSchema)
     if (!parsed.success) return parsed.response
     const { amount, method, reference, creditAmount, addOverpaymentToCredit } = parsed.data
 
-    // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
-      // The currency of the tenant decides the decimals of the amounts below. The
-      // lookup is one query; when the database cannot answer it the request continues
-      // with the default currency and the write checks the amount against the column.
-      const currency = await getTenantCurrency(db, session.user.tenantId).catch(() => DEFAULT_CURRENCY_CODE)
+    if (!idempotencyKey) {
+      console.warn('[idempotency] idempotency_key_missing', {
+        operation: 'POST /api/sales/[id]/payments',
+        tenantId: session.user.tenantId,
+      })
+    }
 
-      for (const [name, value] of [['amount', amount], ['creditAmount', creditAmount]] as Array<[string, number]>) {
-        const error = moneyError(name, value, currency)
-        if (error) return NextResponse.json({ error }, { status: 400 })
-      }
+    // K7: the actor is the resolved tenant user, not the raw session id (a stale JWT
+    // can carry an account id here). It is resolved only after the request is known to
+    // be valid, so an invalid request provisions no user.
+    const userId = await resolveUserIdRequired(session)
 
-      const cashCardAmount = moneyNumber(amount, currency)
-      const creditUsed = moneyNumber(creditAmount, currency)
-      const totalPayment = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
+    // The scope and the fingerprint of the request: a retry of the same key must carry
+    // the same body and the same sale.
+    const scope = 'payment.create'
+    const requestHash = hashRequest('POST /api/sales/[id]/payments', { saleId }, parsed.data)
+    const routeResources: Record<string, unknown> = { saleId }
 
-      if (totalPayment <= 0) {
-        return NextResponse.json({ error: 'Payment amount is required' }, { status: 400 })
-      }
+    // The write and its idempotency key share one transaction: an error rolls both
+    // back, so the same key can be retried. The side effects wait for the commit.
+    const { value: response, effects } = await withDeferredEffects(async () =>
+      withTenant(session.user.tenantId, async (db) => {
+        // The membership of the actor (K2): a replay must come from the same membership.
+        const membership = idempotencyKey
+          ? await resolveMembership(db, session.user.accountId, session.user.tenantId)
+          : null
 
-      // Create payment in transaction with row-level locking
-      // All balance checks are INSIDE the transaction to prevent race conditions
-      const result = await db.transaction(async (tx) => {
-        // Lock sale row to prevent concurrent payment processing
-        const [sale] = await tx
-          .select()
-          .from(sales)
-          .where(eq(sales.id, saleId))
-          .for('update')
+        const reservation: IdempotencyReservation | null = idempotencyKey
+          ? {
+              tenantId: session.user.tenantId,
+              scope,
+              key: idempotencyKey,
+              userId,
+              membershipId: membership?.id ?? null,
+              membershipActive: membership?.isActive ?? true,
+              routeResources,
+              requestHash,
+            }
+          : null
 
-        if (!sale) {
-          throw new Error('NOT_FOUND')
-        }
+        return runIdempotentWrite(db, reservation, async () => {
+          // K6: the quota and the accounting configuration are mutable rows, so they are
+          // read after the reservation: a committed payment replays even when the quota
+          // ran out or the configuration changed meanwhile.
+          const quotaError = await requireQuota(session.user.tenantId, 'essential')
+          if (quotaError) return quotaError
 
-        // A voided sale must never receive payments (would revive it via the status update below)
-        if (sale.status === 'void') {
-          throw new Error('SALE_VOID')
-        }
+          const acctError = await requireAccountingConfig(db, session.user.tenantId, 'payment', { readThroughHandle: true })
+          if (acctError) return acctError
 
-        // Calculate current balance from non-voided payments (inside transaction with lock)
-        const existingPayments = await tx.query.payments.findMany({
-          where: eq(payments.saleId, saleId),
-        })
-        const activePayments = existingPayments.filter(p => !p.voidedAt)
-        const currentPaid = moneyNumber(sumMoney(activePayments.map(p => p.amount), currency), currency)
-        const saleTotal = moneyText(sale.total, currency)
-        const balanceDue = moneyNumber(subMoney(saleTotal, currentPaid, currency), currency)
+          // The currency of the tenant decides the decimals of the amounts below. The
+          // lookup is one query; when the database cannot answer it the request continues
+          // with the default currency and the write checks the amount against the column.
+          const currency = await getTenantCurrency(db, session.user.tenantId).catch(() => DEFAULT_CURRENCY_CODE)
 
-        if (balanceDue <= 0) {
-          throw new Error('ALREADY_PAID')
-        }
-
-        // Reject payment that exceeds remaining balance unless overpayment-to-credit is explicitly requested
-        if (totalPayment > balanceDue && !addOverpaymentToCredit) {
-          throw new Error(`OVERPAYMENT:${balanceDue}`)
-        }
-
-        const newTotalPaid = moneyNumber(addMoney(currentPaid, totalPayment, currency), currency)
-        const overpayment = compareMoney(newTotalPaid, saleTotal, currency) > 0
-          ? moneyNumber(subMoney(newTotalPaid, saleTotal, currency), currency)
-          : 0
-        const isFullyPaid = compareMoney(newTotalPaid, saleTotal, currency) >= 0
-
-        // Store credit can only be used or added against a customer account; without one the
-        // payment would be recorded but never debited (or the overpayment would vanish)
-        if (!sale.customerId && (creditUsed > 0 || (addOverpaymentToCredit && overpayment > 0))) {
-          throw new Error('CREDIT_REQUIRES_CUSTOMER')
-        }
-
-        if (addOverpaymentToCredit && overpayment > 0) {
-          const errorResponse = await requireOverpaymentAdvanceAccount(tx, session.user.tenantId)
-          if (errorResponse) return errorResponse
-        }
-
-        // Lock and verify customer credit balance inside transaction to prevent race conditions
-        if (creditUsed > 0 && sale.customerId) {
-          const [lockedCustomer] = await tx
-            .select()
-            .from(customers)
-            .where(eq(customers.id, sale.customerId))
-            .for('update') // Row-level lock prevents concurrent credit deductions
-
-          if (!lockedCustomer || compareMoney(lockedCustomer.balance, creditUsed, currency) < 0) {
-            throw new Error('Insufficient customer credit balance')
+          for (const [name, value] of [['amount', amount], ['creditAmount', creditAmount]] as Array<[string, number]>) {
+            const error = moneyError(name, value, currency)
+            if (error) return NextResponse.json({ error }, { status: 400 })
           }
-        }
 
-        // Create cash/card payment record
-        let cashCardPaymentId: string | null = null
-        if (cashCardAmount > 0) {
-          const [insertedPayment] = await tx.insert(payments).values({
-            tenantId: session.user.tenantId,
-            saleId,
-            amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
-            method: method || 'cash',
-            reference: reference || null,
-            receivedBy: session.user.id,
-          }).returning({ id: payments.id })
-          cashCardPaymentId = insertedPayment.id
-        }
+          const cashCardAmount = moneyNumber(amount, currency)
+          const creditUsed = moneyNumber(creditAmount, currency)
+          const totalPayment = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
 
-        // Create credit payment record
-        if (creditUsed > 0) {
-          await tx.insert(payments).values({
-            tenantId: session.user.tenantId,
-            saleId,
-            amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
-            method: 'credit',
-            reference: null,
-            receivedBy: session.user.id,
-          })
-        }
+          if (totalPayment <= 0) {
+            return NextResponse.json({ error: 'Payment amount is required' }, { status: 400 })
+          }
 
-        let overpaymentCredited = 0
-        // Handle customer credit transactions (customer already locked above if credit used)
-        if (sale.customerId && (creditUsed > 0 || (overpayment > 0 && addOverpaymentToCredit))) {
-          const [customer] = await tx
-            .select()
-            .from(customers)
-            .where(eq(customers.id, sale.customerId))
-            .for('update') // Lock row to prevent concurrent balance modifications
+          // Create payment in transaction with row-level locking
+          // All balance checks are INSIDE the transaction to prevent race conditions
+          const result = await db.transaction(async (tx) => {
+            // Lock sale row to prevent concurrent payment processing
+            const [sale] = await tx
+              .select()
+              .from(sales)
+              .where(and(
+                eq(sales.id, saleId),
+                eq(sales.tenantId, session.user.tenantId),
+              ))
+              .for('update')
 
-          if (customer) {
-            let newBalance = moneyNumber(customer.balance, currency)
+            if (!sale) {
+              throw new Error('NOT_FOUND')
+            }
 
-            // Deduct credit if used (re-verify balance with locked row)
-            if (creditUsed > 0) {
-              if (compareMoney(newBalance, creditUsed, currency) < 0) {
+            // A voided sale must never receive payments (would revive it via the status update below)
+            if (sale.status === 'void') {
+              throw new Error('SALE_VOID')
+            }
+
+            // Calculate current balance from non-voided payments (inside transaction with lock)
+            const existingPayments = await tx.query.payments.findMany({
+              where: and(
+              eq(payments.saleId, saleId),
+              eq(payments.tenantId, session.user.tenantId),
+            ),
+            })
+            const activePayments = existingPayments.filter(p => !p.voidedAt)
+            const currentPaid = moneyNumber(sumMoney(activePayments.map(p => p.amount), currency), currency)
+            const saleTotal = moneyText(sale.total, currency)
+            const balanceDue = moneyNumber(subMoney(saleTotal, currentPaid, currency), currency)
+
+            if (balanceDue <= 0) {
+              throw new Error('ALREADY_PAID')
+            }
+
+            // Reject payment that exceeds remaining balance unless overpayment-to-credit is explicitly requested
+            if (totalPayment > balanceDue && !addOverpaymentToCredit) {
+              throw new Error(`OVERPAYMENT:${balanceDue}`)
+            }
+
+            const newTotalPaid = moneyNumber(addMoney(currentPaid, totalPayment, currency), currency)
+            const overpayment = compareMoney(newTotalPaid, saleTotal, currency) > 0
+              ? moneyNumber(subMoney(newTotalPaid, saleTotal, currency), currency)
+              : 0
+            const isFullyPaid = compareMoney(newTotalPaid, saleTotal, currency) >= 0
+
+            // Store credit can only be used or added against a customer account; without one the
+            // payment would be recorded but never debited (or the overpayment would vanish)
+            if (!sale.customerId && (creditUsed > 0 || (addOverpaymentToCredit && overpayment > 0))) {
+              throw new Error('CREDIT_REQUIRES_CUSTOMER')
+            }
+
+            if (addOverpaymentToCredit && overpayment > 0) {
+              const errorResponse = await requireOverpaymentAdvanceAccount(tx, session.user.tenantId)
+              if (errorResponse) return errorResponse
+            }
+
+            // Lock and verify customer credit balance inside transaction to prevent race conditions
+            if (creditUsed > 0 && sale.customerId) {
+              const [lockedCustomer] = await tx
+                .select()
+                .from(customers)
+                .where(and(
+                  eq(customers.id, sale.customerId),
+                  eq(customers.tenantId, session.user.tenantId),
+                ))
+                .for('update') // Row-level lock prevents concurrent credit deductions
+
+              if (!lockedCustomer || compareMoney(lockedCustomer.balance, creditUsed, currency) < 0) {
                 throw new Error('Insufficient customer credit balance')
               }
-              newBalance = moneyNumber(subMoney(newBalance, creditUsed, currency), currency)
-              await tx.insert(customerCreditTransactions).values({
+            }
+
+            // Create cash/card payment record
+            let cashCardPaymentId: string | null = null
+            if (cashCardAmount > 0) {
+              const [insertedPayment] = await tx.insert(payments).values({
                 tenantId: session.user.tenantId,
-                customerId: sale.customerId,
-                type: 'use',
+                saleId,
+                amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
+                method: method || 'cash',
+                reference: reference || null,
+                receivedBy: userId,
+              }).returning({ id: payments.id })
+              cashCardPaymentId = insertedPayment.id
+            }
+
+            // Create credit payment record
+            if (creditUsed > 0) {
+              await tx.insert(payments).values({
+                tenantId: session.user.tenantId,
+                saleId,
                 amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
-                balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                referenceType: 'sale',
-                referenceId: saleId,
-                notes: `Payment for ${sale.invoiceNo}`,
-                createdBy: session.user.id,
+                method: 'credit',
+                reference: null,
+                receivedBy: userId,
               })
             }
 
-            // Add overpayment as credit (only if customer requested)
-            if (overpayment > 0 && addOverpaymentToCredit) {
-              overpaymentCredited = overpayment
-              newBalance = moneyNumber(addMoney(newBalance, overpayment, currency), currency)
-              await tx.insert(customerCreditTransactions).values({
-                tenantId: session.user.tenantId,
-                customerId: sale.customerId,
-                type: 'overpayment',
-                amount: toDbAmount(overpayment, currency, { integerDigits: 11 }),
-                balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                referenceType: 'sale',
-                referenceId: saleId,
-                notes: `Overpayment for ${sale.invoiceNo}`,
-                createdBy: session.user.id,
-              })
+            let overpaymentCredited = 0
+            // Handle customer credit transactions (customer already locked above if credit used)
+            if (sale.customerId && (creditUsed > 0 || (overpayment > 0 && addOverpaymentToCredit))) {
+              const [customer] = await tx
+                .select()
+                .from(customers)
+                .where(and(
+                  eq(customers.id, sale.customerId),
+                  eq(customers.tenantId, session.user.tenantId),
+                ))
+                .for('update') // Lock row to prevent concurrent balance modifications
+
+              if (customer) {
+                let newBalance = moneyNumber(customer.balance, currency)
+
+                // Deduct credit if used (re-verify balance with locked row)
+                if (creditUsed > 0) {
+                  if (compareMoney(newBalance, creditUsed, currency) < 0) {
+                    throw new Error('Insufficient customer credit balance')
+                  }
+                  newBalance = moneyNumber(subMoney(newBalance, creditUsed, currency), currency)
+                  await tx.insert(customerCreditTransactions).values({
+                    tenantId: session.user.tenantId,
+                    customerId: sale.customerId,
+                    type: 'use',
+                    amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
+                    balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+                    referenceType: 'sale',
+                    referenceId: saleId,
+                    notes: `Payment for ${sale.invoiceNo}`,
+                    createdBy: userId,
+                  })
+                }
+
+                // Add overpayment as credit (only if customer requested)
+                if (overpayment > 0 && addOverpaymentToCredit) {
+                  overpaymentCredited = overpayment
+                  newBalance = moneyNumber(addMoney(newBalance, overpayment, currency), currency)
+                  await tx.insert(customerCreditTransactions).values({
+                    tenantId: session.user.tenantId,
+                    customerId: sale.customerId,
+                    type: 'overpayment',
+                    amount: toDbAmount(overpayment, currency, { integerDigits: 11 }),
+                    balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+                    referenceType: 'sale',
+                    referenceId: saleId,
+                    notes: `Overpayment for ${sale.invoiceNo}`,
+                    createdBy: userId,
+                  })
+                }
+
+                // Update customer balance
+                await tx.update(customers)
+                  .set({
+                    balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+                    updatedAt: new Date(),
+                  })
+                  .where(and(
+                    eq(customers.id, sale.customerId),
+                    eq(customers.tenantId, session.user.tenantId),
+                  ))
+              }
             }
 
-            // Update customer balance
-            await tx.update(customers)
+            // Update sale paid amount and status
+            // Issue #13: Use 'partial' status for partially-paid sales
+            const newStatus = isFullyPaid ? 'completed' : newTotalPaid > 0 ? 'partial' : 'pending'
+
+            await tx.update(sales)
               .set({
-                balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                updatedAt: new Date(),
+                paidAmount: toDbAmount(
+                  compareMoney(newTotalPaid, saleTotal, currency) > 0 ? saleTotal : newTotalPaid,
+                  currency,
+                  { integerDigits: 11 },
+                ),
+                status: newStatus,
               })
-              .where(eq(customers.id, sale.customerId))
+              .where(and(
+                eq(sales.id, saleId),
+                eq(sales.tenantId, session.user.tenantId),
+              ))
+
+            const cashOverpayment = Math.min(cashCardAmount, overpaymentCredited)
+            const creditOverpayment = subMoney(overpaymentCredited, cashOverpayment, currency)
+
+            // Post payment to GL (account resolved from Modes of Payment in auto-post)
+            if (cashCardAmount > 0 && cashCardPaymentId) {
+              await postPaymentToGL(tx, session.user.tenantId, {
+                paymentId: cashCardPaymentId,
+                paymentDate: new Date().toISOString().split('T')[0],
+                amount: cashCardAmount,
+                overpaymentCredit: cashOverpayment,
+                paymentMethod: method || 'cash',
+                partyType: 'customer',
+                partyId: sale.customerId || null, // null for walk-in sales
+                referenceNumber: sale.invoiceNo,
+                costCenterId: sale.costCenterId,
+              })
+            }
+
+            // Post credit portion to GL: Dr Customer Advance, Cr Accounts Receivable
+            if (creditUsed > 0 && sale.customerId) {
+              await postCreditPaymentToGL(tx, session.user.tenantId, {
+                saleId,
+                paymentDate: new Date().toISOString().split('T')[0],
+                amount: moneyNumber(subMoney(creditUsed, creditOverpayment, currency), currency),
+                customerId: sale.customerId,
+                referenceNumber: sale.invoiceNo,
+                costCenterId: sale.costCenterId,
+              })
+            }
+
+            return {
+              totalPaid: newTotalPaid,
+              balanceDue: moneyNumber(
+                compareMoney(saleTotal, newTotalPaid, currency) > 0
+                  ? subMoney(saleTotal, newTotalPaid, currency)
+                  : '0',
+                currency,
+              ),
+              status: newStatus,
+              customerId: sale.customerId,
+            }
+          })
+
+          if (result instanceof NextResponse) return result
+
+          // Broadcast the change
+          logAndBroadcast(session.user.tenantId, 'sale', 'updated', saleId)
+          if (result.customerId) {
+            logAndBroadcast(session.user.tenantId, 'customer', 'updated', result.customerId)
           }
-        }
 
-        // Update sale paid amount and status
-        // Issue #13: Use 'partial' status for partially-paid sales
-        const newStatus = isFullyPaid ? 'completed' : newTotalPaid > 0 ? 'partial' : 'pending'
+          return NextResponse.json(result)
 
-        await tx.update(sales)
-          .set({
-            paidAmount: toDbAmount(
-              compareMoney(newTotalPaid, saleTotal, currency) > 0 ? saleTotal : newTotalPaid,
-              currency,
-              { integerDigits: 11 },
-            ),
-            status: newStatus,
-          })
-          .where(eq(sales.id, saleId))
-
-        const cashOverpayment = Math.min(cashCardAmount, overpaymentCredited)
-        const creditOverpayment = subMoney(overpaymentCredited, cashOverpayment, currency)
-
-        // Post payment to GL (account resolved from Modes of Payment in auto-post)
-        if (cashCardAmount > 0 && cashCardPaymentId) {
-          await postPaymentToGL(tx, session.user.tenantId, {
-            paymentId: cashCardPaymentId,
-            paymentDate: new Date().toISOString().split('T')[0],
-            amount: cashCardAmount,
-            overpaymentCredit: cashOverpayment,
-            paymentMethod: method || 'cash',
-            partyType: 'customer',
-            partyId: sale.customerId || null, // null for walk-in sales
-            referenceNumber: sale.invoiceNo,
-            costCenterId: sale.costCenterId,
-          })
-        }
-
-        // Post credit portion to GL: Dr Customer Advance, Cr Accounts Receivable
-        if (creditUsed > 0 && sale.customerId) {
-          await postCreditPaymentToGL(tx, session.user.tenantId, {
-            saleId,
-            paymentDate: new Date().toISOString().split('T')[0],
-            amount: moneyNumber(subMoney(creditUsed, creditOverpayment, currency), currency),
-            customerId: sale.customerId,
-            referenceNumber: sale.invoiceNo,
-            costCenterId: sale.costCenterId,
-          })
-        }
-
-        return {
-          totalPaid: newTotalPaid,
-          balanceDue: moneyNumber(
-            compareMoney(saleTotal, newTotalPaid, currency) > 0
-              ? subMoney(saleTotal, newTotalPaid, currency)
-              : '0',
-            currency,
-          ),
-          status: newStatus,
-          customerId: sale.customerId,
-        }
+        }, { resourceIdFromBody: () => saleId })
       })
+    )
 
-      if (result instanceof NextResponse) return result
+    // The write is committed: the broadcasts can run now.
+    flushEffects(effects)
 
-      // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'sale', 'updated', saleId)
-      if (result.customerId) {
-        logAndBroadcast(session.user.tenantId, 'customer', 'updated', result.customerId)
-      }
-
-      return NextResponse.json(result)
-    })
+    return response
   } catch (error) {
+    // The write was refused on purpose: the transaction is rolled back and the answer
+    // of the route is the one the write produced.
+    if (error instanceof AbortWrite) return error.response
+
     const message = error instanceof Error ? error.message : ''
+    if (message === 'USER_NOT_FOUND') {
+      return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+    }
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
     }
