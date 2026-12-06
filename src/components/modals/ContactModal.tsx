@@ -3,15 +3,12 @@
 import { useState, useRef } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Phone, MessageSquare, Send, Loader2 } from 'lucide-react'
-import { CONTACT_EMAILS } from '@/lib/config/contact'
+import { CONTACT_EMAILS, CONTACT_PHONE, CONTACT_WHATSAPP_HREF } from '@/lib/config/contact'
 
 interface ContactModalProps {
   isOpen: boolean
   onClose: () => void
 }
-
-const PHONE_NUMBER = '+94778407616'
-const WHATSAPP_NUMBER = '94778407616'
 
 export function ContactModal({ isOpen, onClose }: ContactModalProps) {
   const [form, setForm] = useState({ name: '', email: '', phone: '', message: '' })
@@ -61,36 +58,40 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
           Get in touch to discuss Enterprise solutions tailored for your business.
         </p>
 
-        {/* Contact Options */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <a
-            href={`tel:${PHONE_NUMBER}`}
-            className="flex items-center gap-3 p-4 rounded-pp-md border border-pp-border hover:bg-pp-surface-2 transition-colors"
-          >
-            <div className="w-10 h-10 rounded-pp-sm bg-pp-info-soft flex items-center justify-center flex-shrink-0">
-              <Phone className="w-5 h-5 text-pp-primary" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-pp-fg">Call Us</p>
-              <p className="text-xs text-pp-fg-muted">077 840 7616</p>
-            </div>
-          </a>
+        {/* Contact Options: shown only when a phone number is configured */}
+        {CONTACT_PHONE && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <a
+              href={`tel:${CONTACT_PHONE}`}
+              className="flex items-center gap-3 p-4 rounded-pp-md border border-pp-border hover:bg-pp-surface-2 transition-colors"
+            >
+              <div className="w-10 h-10 rounded-pp-sm bg-pp-info-soft flex items-center justify-center flex-shrink-0">
+                <Phone className="w-5 h-5 text-pp-primary" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-pp-fg">Call Us</p>
+                <p className="text-xs text-pp-fg-muted">{CONTACT_PHONE}</p>
+              </div>
+            </a>
 
-          <a
-            href={`https://wa.me/${WHATSAPP_NUMBER}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-3 p-4 rounded-pp-md border border-pp-border hover:bg-pp-surface-2 transition-colors"
-          >
-            <div className="w-10 h-10 rounded-pp-sm bg-pp-success-soft flex items-center justify-center flex-shrink-0">
-              <MessageSquare className="w-5 h-5 text-pp-success" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-pp-fg">WhatsApp</p>
-              <p className="text-xs text-pp-fg-muted">Chat with us</p>
-            </div>
-          </a>
-        </div>
+            {CONTACT_WHATSAPP_HREF && (
+              <a
+                href={CONTACT_WHATSAPP_HREF}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-3 p-4 rounded-pp-md border border-pp-border hover:bg-pp-surface-2 transition-colors"
+              >
+                <div className="w-10 h-10 rounded-pp-sm bg-pp-success-soft flex items-center justify-center flex-shrink-0">
+                  <MessageSquare className="w-5 h-5 text-pp-success" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-pp-fg">WhatsApp</p>
+                  <p className="text-xs text-pp-fg-muted">Chat with us</p>
+                </div>
+              </a>
+            )}
+          </div>
+        )}
 
         {/* Divider */}
         <div className="relative">

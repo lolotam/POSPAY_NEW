@@ -5,6 +5,19 @@
  */
 export const PLATFORM_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN || 'example.com'
 
+/**
+ * The public contact phone number.
+ *
+ * Set NEXT_PUBLIC_CONTACT_PHONE to publish it; when it is empty no phone or
+ * WhatsApp link is shown anywhere.
+ */
+export const CONTACT_PHONE = process.env.NEXT_PUBLIC_CONTACT_PHONE?.trim() || ''
+
+/** The WhatsApp link of CONTACT_PHONE; empty when no phone is set. */
+export const CONTACT_WHATSAPP_HREF = CONTACT_PHONE
+  ? `https://wa.me/${CONTACT_PHONE.replace(/\D/g, '')}`
+  : ''
+
 export const CONTACT_EMAILS = {
   support: process.env.NEXT_PUBLIC_SUPPORT_EMAIL || `support@${PLATFORM_DOMAIN}`,
   hello: process.env.NEXT_PUBLIC_CONTACT_EMAIL || `hello@${PLATFORM_DOMAIN}`,
