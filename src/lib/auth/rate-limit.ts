@@ -1,7 +1,7 @@
 import { db } from '@/lib/db'
 import { sql } from 'drizzle-orm'
 
-interface RateLimitConfig {
+export interface RateLimitConfig {
   maxAttempts: number
   windowMs: number
   category: string
@@ -189,6 +189,13 @@ export const SEND_OTP_RATE_LIMIT: RateLimitConfig = {
   maxAttempts: 10,
   windowMs: 60 * 60 * 1000, // 1 hour
   category: 'send_otp',
+}
+
+// Public price pages are read by every visitor, so the limit is generous but present.
+export const PUBLIC_PRICE_READ_RATE_LIMIT: RateLimitConfig = {
+  maxAttempts: 120,
+  windowMs: 60 * 1000, // 1 minute
+  category: 'public_price_read',
 }
 
 export const CONTACT_RATE_LIMIT: RateLimitConfig = {

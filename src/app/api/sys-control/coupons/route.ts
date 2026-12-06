@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { couponCodes } from '@/lib/db/schema'
 import { eq, desc } from 'drizzle-orm'
-import { adminAudit, withRateLimit, adminRateLimitKey, STRICT_LIMIT, validateAdminSession } from '@/lib/admin'
+import { adminAudit, withRateLimit, adminRateLimitKey, STRICT_LIMIT, READ_LIMIT, validateAdminSession } from '@/lib/admin'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { sysCreateCouponSchema } from '@/lib/validation/schemas/sys-control'
@@ -14,6 +14,13 @@ export async function GET() {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    const rateLimited = await withRateLimit(
+      adminRateLimitKey(session.superAdminId),
+      '/api/sys-control/coupons:read',
+      READ_LIMIT
+    )
+    if (rateLimited) return rateLimited
 
     const coupons = await db.query.couponCodes.findMany({
       orderBy: [desc(couponCodes.createdAt)],
