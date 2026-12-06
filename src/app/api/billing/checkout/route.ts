@@ -9,7 +9,10 @@ import { toDbAmount, toMinor } from '@/lib/money'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { lockAccount, paymentInProgressBody } from '@/lib/billing/wallet-reservations'
 import { hasPendingGatewayCheckout } from '@/lib/billing/pending-checkout'
-import { resolveGatewayAppUrl, resolvePlatformGateway } from '@/lib/payments/gateways/config'
+import {
+  resolveGatewayAppUrl,
+  resolvePlatformGatewayWithDiagnostics,
+} from '@/lib/payments/gateways/config'
 import { appendedEvents } from '@/lib/payments/gateways/events'
 import { LOCALE_COOKIE, toAppLocale } from '@/i18n/config'
 import { logError } from '@/lib/ai/error-logger'
@@ -88,8 +91,14 @@ export async function POST(request: NextRequest) {
     }
 
     // A connector is offered only when it is configured and visible.
-    const active = await resolvePlatformGateway()
-    if (!active) {
+    const resolution = await resolvePlatformGatewayWithDiagnostics()
+    if (!resolution.ready) {
+      if (resolution.reason === 'invalid_app_url') {
+        logError(
+          'api/billing/checkout',
+          new Error('Invalid or missing NEXT_PUBLIC_APP_URL for billing checkout'),
+        )
+      }
       return NextResponse.json(
         {
           error: 'Card payment is not available yet. Pay by bank deposit.',
@@ -98,7 +107,7 @@ export async function POST(request: NextRequest) {
         { status: 503 },
       )
     }
-    const { connection, gateway } = active
+    const { connection, gateway } = resolution.active
 
     // The provider writes every invoice in the base currency of the merchant
     // account. When that currency is not the currency of the plan, the money of

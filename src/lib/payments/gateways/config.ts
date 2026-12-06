@@ -209,6 +209,36 @@ export function getActivePlatformGateway(): ActivePlatformGateway | null {
   return null
 }
 
+/** Result of resolving a platform gateway for checkout, including failure reason. */
+export type PlatformGatewayResolution =
+  | { ready: true; active: ActivePlatformGateway }
+  | { ready: false; reason: 'invalid_app_url' | 'unavailable' }
+
+/**
+ * Resolves the platform checkout gateway and reports why none was ready.
+ *
+ * When a provider has valid credentials, currency, and visibility, but fails
+ * the shared readiness check due to `NEXT_PUBLIC_APP_URL`, returns
+ * `reason: 'invalid_app_url'` so callers can log the server-side diagnostic.
+ */
+export async function resolvePlatformGatewayWithDiagnostics(): Promise<PlatformGatewayResolution> {
+  let sawInvalidAppUrl = false
+  for (const provider of PLATFORM_GATEWAY_PROVIDERS) {
+    const connection = platformConnectionFromEnv(provider)
+    // An account of the provider that declares no currency, or another one,
+    // is not offered: the money of the customer would not be the money of the
+    // plan.
+    if (!isPlatformConnectionUsable(connection)) continue
+    if (!(await isConnectorVisible(provider))) continue
+    if (!isPlatformGatewayCheckoutReady(connection)) {
+      sawInvalidAppUrl = true
+      continue
+    }
+    return { ready: true, active: { connection, gateway: createGateway(connection, gatewayFetchImpl) } }
+  }
+  return { ready: false, reason: sawInvalidAppUrl ? 'invalid_app_url' : 'unavailable' }
+}
+
 /**
  * The platform provider a checkout may use: the first one that is configured
  * and visible.
@@ -217,14 +247,6 @@ export function getActivePlatformGateway(): ActivePlatformGateway | null {
  * checkout answers that card payment is not available.
  */
 export async function resolvePlatformGateway(): Promise<ActivePlatformGateway | null> {
-  for (const provider of PLATFORM_GATEWAY_PROVIDERS) {
-    const connection = platformConnectionFromEnv(provider)
-    // An account of the provider that declares no currency, or another one,
-    // is not offered: the money of the customer would not be the money of the
-    // plan.
-    if (!isPlatformGatewayCheckoutReady(connection)) continue
-    if (!(await isConnectorVisible(provider))) continue
-    return { connection, gateway: createGateway(connection, gatewayFetchImpl) }
-  }
-  return null
+  const resolution = await resolvePlatformGatewayWithDiagnostics()
+  return resolution.ready ? resolution.active : null
 }

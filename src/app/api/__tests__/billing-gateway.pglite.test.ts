@@ -75,6 +75,7 @@ import { POST as checkoutPost } from '@/app/api/billing/checkout/route'
 import { POST as webhookPost } from '@/app/api/billing/webhook/[provider]/route'
 import { GET as returnGet } from '@/app/api/billing/return/route'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
+import { logError } from '@/lib/ai/error-logger'
 import { getGatewayStatus, resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
 import { handleGatewayWebhook } from '@/lib/payments/gateways/webhook'
 import { findCompetingGatewayPayment } from '@/lib/billing/payment-crossing'
@@ -3004,8 +3005,8 @@ describe('the card checkout of the platform (PGlite)', () => {
       })
     })
 
-    describe('the eighth review round (money-moving review block + shared checkout/settings predicate)', () => {
-      it('P1: canceled refund, then Paid -> activates subscription and stays flagged for admin visibility', async () => {
+    describe('the eighth review round (refund/dispute review block + shared checkout/settings predicate)', () => {
+      it('P1: canceled refund, then Paid -> moves to needs_review with no activation and activation_blocked = true', async () => {
         const orderRef = await checkoutAndOrder()
         setPaidStatus(orderRef, INVOICE_ID, 50)
 
@@ -3014,21 +3015,33 @@ describe('the card checkout of the platform (PGlite)', () => {
         )
         expect(refundRes.status).toBe(200)
 
+        const [afterRefund] = await testDb.select().from(schema.gatewayTransactions)
+        expect(afterRefund.status).toBe('pending')
+        expect(afterRefund.reviewRequired).toBe(true)
+        expect(afterRefund.reviewReason).toBe('refund')
+        expect(afterRefund.reviewFlaggedAt).not.toBeNull()
+        expect(afterRefund.activationBlocked).toBe(true)
+        expect(afterRefund.activationBlockedReason).toBe('refund')
+        expect(afterRefund.activationBlockedAt).not.toBeNull()
+
         const paidRes = await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
         expect(paidRes.status).toBe(200)
 
         const [row] = await testDb.select().from(schema.gatewayTransactions)
-        expect(row.status).toBe('success')
+        expect(row.status).toBe('needs_review')
         expect(row.reviewRequired).toBe(true)
         expect(row.reviewReason).toBe('refund')
         expect(row.reviewFlaggedAt).not.toBeNull()
+        expect(row.activationBlocked).toBe(true)
+        expect(row.activationBlockedReason).toBe('refund')
+        expect(row.activationBlockedAt).not.toBeNull()
 
         const subscription = await testDb.query.subscriptions.findFirst({
           where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
         })
-        expect(subscription?.status).toBe('active')
-        expect(subscription?.isPaid).toBe(true)
-        expect(subscription?.currentPeriodEnd).not.toBeNull()
+        expect(subscription?.status).toBe('trial')
+        expect(subscription?.isPaid).toBe(false)
+        expect(subscription?.currentPeriodEnd).toBeNull()
       })
 
       it('P1: successful refund, then Paid -> moves to needs_review with no activation', async () => {
@@ -3065,6 +3078,9 @@ describe('the card checkout of the platform (PGlite)', () => {
         expect(row.status).toBe('needs_review')
         expect(row.reviewRequired).toBe(true)
         expect(row.reviewReason).toBe('refund')
+        expect(row.activationBlocked).toBe(true)
+        expect(row.activationBlockedReason).toBe('refund')
+        expect(row.activationBlockedAt).not.toBeNull()
 
         const pending = await testDb.query.pendingCompanies.findFirst({
           where: eq(schema.pendingCompanies.id, PENDING_COMPANY_ID),
@@ -3074,37 +3090,6 @@ describe('the card checkout of the platform (PGlite)', () => {
           where: eq(schema.tenants.slug, 'successful-refund-blocks-co'),
         })
         expect(tenant).toBeUndefined()
-      })
-
-      it('P1: FAILED or PENDING refund and WON or CANCELLED dispute keep review_required=true without blocking Paid activation', async () => {
-        const orderRef = await checkoutAndOrder()
-        setPaidStatus(orderRef, INVOICE_ID, 50)
-
-        expect(
-          (await deliverWebhook(refundEvent(orderRef, INVOICE_ID, 'PENDING', '50', '0', 'ref-pend-1'))).status,
-        ).toBe(200)
-        expect(
-          (await deliverWebhook(refundEvent(orderRef, INVOICE_ID, 'FAILED', '50', '0', 'ref-fail-1'))).status,
-        ).toBe(200)
-        expect(
-          (await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'WON'))).status,
-        ).toBe(200)
-        expect(
-          (await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'CANCELLED'))).status,
-        ).toBe(200)
-
-        const paidRes = await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
-        expect(paidRes.status).toBe(200)
-
-        const [row] = await testDb.select().from(schema.gatewayTransactions)
-        expect(row.status).toBe('success')
-        expect(row.reviewRequired).toBe(true)
-
-        const subscription = await testDb.query.subscriptions.findFirst({
-          where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-        })
-        expect(subscription?.status).toBe('active')
-        expect(subscription?.isPaid).toBe(true)
       })
 
       it('P1: LOST or OPEN dispute before Paid -> moves to needs_review with no activation', async () => {
@@ -3121,6 +3106,9 @@ describe('the card checkout of the platform (PGlite)', () => {
         expect(row.status).toBe('needs_review')
         expect(row.reviewRequired).toBe(true)
         expect(row.reviewReason).toBe('dispute')
+        expect(row.activationBlocked).toBe(true)
+        expect(row.activationBlockedReason).toBe('dispute')
+        expect(row.activationBlockedAt).not.toBeNull()
 
         const subscription = await testDb.query.subscriptions.findFirst({
           where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
@@ -3129,7 +3117,7 @@ describe('the card checkout of the platform (PGlite)', () => {
         expect(subscription?.isPaid).toBe(false)
       })
 
-      it('P1: dispute transitioning from PENDING to WON before Paid -> activates and stays flagged', async () => {
+      it('P1: dispute transitioning from PENDING to WON before Paid -> activation_blocked stays latched and Paid moves to needs_review', async () => {
         const orderRef = await checkoutAndOrder()
         setPaidStatus(orderRef, INVOICE_ID, 50)
 
@@ -3144,14 +3132,17 @@ describe('the card checkout of the platform (PGlite)', () => {
         expect(paidRes.status).toBe(200)
 
         const [row] = await testDb.select().from(schema.gatewayTransactions)
-        expect(row.status).toBe('success')
+        expect(row.status).toBe('needs_review')
         expect(row.reviewRequired).toBe(true)
+        expect(row.activationBlocked).toBe(true)
+        expect(row.activationBlockedReason).toBe('dispute')
+        expect(row.activationBlockedAt).not.toBeNull()
 
         const subscription = await testDb.query.subscriptions.findFirst({
           where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
         })
-        expect(subscription?.status).toBe('active')
-        expect(subscription?.isPaid).toBe(true)
+        expect(subscription?.status).toBe('trial')
+        expect(subscription?.isPaid).toBe(false)
       })
 
       it('P2: getGatewayStatus and checkout share the exact same readiness predicate for NEXT_PUBLIC_APP_URL', async () => {
@@ -3174,6 +3165,148 @@ describe('the card checkout of the platform (PGlite)', () => {
           )
           expect(resLive.status).toBe(200)
         } finally {
+          if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL
+          else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl
+          if (prevMode === undefined) delete process.env.MYFATOORAH_MODE
+          else process.env.MYFATOORAH_MODE = prevMode
+        }
+      })
+    })
+
+    describe('the ninth review round (PM rule: sticky activation_blocked + readiness diagnostic)', () => {
+      it('P0: full refund is recorded, then 60 other events are appended, then late Paid arrives -> needs_review with no activation', async () => {
+        const orderRef = await checkoutAndOrder()
+        setPaidStatus(orderRef, INVOICE_ID, 50)
+
+        const refundRes = await deliverWebhook(
+          refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '50', '0', 'ref-full-evict-1'),
+        )
+        expect(refundRes.status).toBe(200)
+
+        // Append 60 events so the 50-entry events cap evicts the REFUNDED entry.
+        for (let i = 1; i <= 60; i++) {
+          const canceledRes = await deliverWebhook(
+            refundEvent(orderRef, INVOICE_ID, 'CANCELED', '50', '0', `ref-canceled-pad-${i}`),
+          )
+          expect(canceledRes.status).toBe(200)
+        }
+
+        const [afterPadding] = await testDb.select().from(schema.gatewayTransactions)
+        const paddedEvents = afterPadding.events as Array<Record<string, unknown>>
+        expect(paddedEvents).toHaveLength(50)
+        expect(paddedEvents.some((e) => e.refundId === 'ref-full-evict-1')).toBe(false)
+        expect(afterPadding.activationBlocked).toBe(true)
+        expect(afterPadding.activationBlockedReason).toBe('refund')
+        expect(afterPadding.activationBlockedAt).not.toBeNull()
+
+        const paidRes = await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
+        expect(paidRes.status).toBe(200)
+
+        const [finalRow] = await testDb.select().from(schema.gatewayTransactions)
+        expect(finalRow.status).toBe('needs_review')
+        expect(finalRow.reviewRequired).toBe(true)
+        expect(finalRow.activationBlocked).toBe(true)
+        expect(finalRow.activationBlockedReason).toBe('refund')
+        expect(finalRow.activationBlockedAt).not.toBeNull()
+
+        const subscription = await testDb.query.subscriptions.findFirst({
+          where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+        })
+        expect(subscription?.status).toBe('trial')
+        expect(subscription?.isPaid).toBe(false)
+        expect(subscription?.currentPeriodEnd).toBeNull()
+      })
+
+      it('P0: dispute WON before Paid -> moves to needs_review with no activation and activation_blocked = true', async () => {
+        const orderRef = await checkoutAndOrder()
+        setPaidStatus(orderRef, INVOICE_ID, 50)
+
+        const disputeRes = await deliverWebhook(disputeEvent(orderRef, INVOICE_ID, 'WON'))
+        expect(disputeRes.status).toBe(200)
+
+        const [afterDispute] = await testDb.select().from(schema.gatewayTransactions)
+        expect(afterDispute.status).toBe('pending')
+        expect(afterDispute.reviewRequired).toBe(true)
+        expect(afterDispute.activationBlocked).toBe(true)
+        expect(afterDispute.activationBlockedReason).toBe('dispute')
+        expect(afterDispute.activationBlockedAt).not.toBeNull()
+
+        const paidRes = await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
+        expect(paidRes.status).toBe(200)
+
+        const [finalRow] = await testDb.select().from(schema.gatewayTransactions)
+        expect(finalRow.status).toBe('needs_review')
+        expect(finalRow.reviewRequired).toBe(true)
+        expect(finalRow.activationBlocked).toBe(true)
+        expect(finalRow.activationBlockedReason).toBe('dispute')
+        expect(finalRow.activationBlockedAt).not.toBeNull()
+
+        const subscription = await testDb.query.subscriptions.findFirst({
+          where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+        })
+        expect(subscription?.status).toBe('trial')
+        expect(subscription?.isPaid).toBe(false)
+        expect(subscription?.currentPeriodEnd).toBeNull()
+      })
+
+      it('P0: refund on an already successful row -> stays success and is flagged with activation_blocked = true', async () => {
+        const orderRef = await checkoutAndOrder()
+        await deliverWebhook(paymentEvent(orderRef, INVOICE_ID))
+
+        const refundRes = await deliverWebhook(
+          refundEvent(orderRef, INVOICE_ID, 'REFUNDED', '50', '0', 'ref-on-success-r9b'),
+        )
+        expect(refundRes.status).toBe(200)
+
+        const [row] = await testDb.select().from(schema.gatewayTransactions)
+        expect(row.status).toBe('success')
+        expect(row.reviewRequired).toBe(true)
+        expect(row.reviewReason).toBe('refund')
+        expect(row.reviewFlaggedAt).not.toBeNull()
+        expect(row.activationBlocked).toBe(true)
+        expect(row.activationBlockedReason).toBe('refund')
+        expect(row.activationBlockedAt).not.toBeNull()
+      })
+
+      it('P2: when readiness fails because of NEXT_PUBLIC_APP_URL, checkout calls logError with the reason (no value) and returns 503', async () => {
+        const prevAppUrl = process.env.NEXT_PUBLIC_APP_URL
+        const prevMode = process.env.MYFATOORAH_MODE
+        const prevApiKey = process.env.MYFATOORAH_API_KEY
+        const invalidUrl = 'http://secret-invalid-url.example.com/token123'
+        try {
+          process.env.MYFATOORAH_MODE = 'test'
+          process.env.NEXT_PUBLIC_APP_URL = invalidUrl
+
+          const res = await checkoutPost(
+            buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }),
+          )
+          expect(res.status).toBe(503)
+          expect(await res.json()).toMatchObject({
+            code: 'CARD_PAYMENT_UNAVAILABLE',
+          })
+
+          const logCalls = (logError as jest.Mock).mock.calls
+          const urlLogCall = logCalls.find(
+            ([source, err]) =>
+              source === 'api/billing/checkout' &&
+              err instanceof Error &&
+              err.message === 'Invalid or missing NEXT_PUBLIC_APP_URL for billing checkout',
+          )
+          expect(urlLogCall).toBeDefined()
+          expect(JSON.stringify(logCalls)).not.toContain(invalidUrl)
+
+          // Missing API key returns 503 without logging an invalid NEXT_PUBLIC_APP_URL error.
+          jest.clearAllMocks()
+          ;(auth as jest.Mock).mockResolvedValue({ user: { accountId: ACCOUNT_ID } })
+          delete process.env.MYFATOORAH_API_KEY
+          const resNoKey = await checkoutPost(
+            buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }),
+          )
+          expect(resNoKey.status).toBe(503)
+          expect((logError as jest.Mock).mock.calls).toHaveLength(0)
+        } finally {
+          if (prevApiKey === undefined) delete process.env.MYFATOORAH_API_KEY
+          else process.env.MYFATOORAH_API_KEY = prevApiKey
           if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL
           else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl
           if (prevMode === undefined) delete process.env.MYFATOORAH_MODE

@@ -4,6 +4,7 @@ jest.mock('@/lib/db', () => ({ db: {} }))
 import {
   getGatewayStatus,
   isPlatformGatewayCheckoutReady,
+  resolvePlatformGatewayWithDiagnostics,
 } from '../config'
 import { platformConnectionFromEnv } from '../connections'
 
@@ -192,5 +193,24 @@ describe('getGatewayStatus', () => {
     expect(validLive.configured).toBe(true)
     expect(validLive.mode).toBe('live')
     expect(isPlatformGatewayCheckoutReady(platformConnectionFromEnv('myfatoorah'))).toBe(true)
+  })
+
+  it('resolvePlatformGatewayWithDiagnostics reports invalid_app_url only when NEXT_PUBLIC_APP_URL is the readiness blocker', async () => {
+    process.env.MYFATOORAH_API_KEY = 'secret-api-key-value'
+    process.env.MYFATOORAH_WEBHOOK_SECRET = 'secret-webhook-value'
+    process.env.MYFATOORAH_BASE_CURRENCY = 'KWD'
+    process.env.MYFATOORAH_MODE = 'test'
+    process.env.NEXT_PUBLIC_APP_URL = 'http://pospay.example.com'
+
+    expect(await resolvePlatformGatewayWithDiagnostics()).toEqual({
+      ready: false,
+      reason: 'invalid_app_url',
+    })
+
+    delete process.env.MYFATOORAH_API_KEY
+    expect(await resolvePlatformGatewayWithDiagnostics()).toEqual({
+      ready: false,
+      reason: 'unavailable',
+    })
   })
 })

@@ -56,6 +56,9 @@ CREATE TABLE "gateway_transactions" (
 	"review_required" boolean DEFAULT false NOT NULL,
 	"review_reason" text,
 	"review_flagged_at" timestamp with time zone,
+	"activation_blocked" boolean DEFAULT false NOT NULL,
+	"activation_blocked_reason" text,
+	"activation_blocked_at" timestamp with time zone,
 	CONSTRAINT "gateway_transactions_order_ref_key" UNIQUE("order_ref"),
 	CONSTRAINT "gateway_transactions_owner_scope_tenant_check" CHECK (("gateway_transactions"."owner_scope" = 'platform' AND "gateway_transactions"."tenant_id" IS NULL) OR ("gateway_transactions"."owner_scope" = 'tenant' AND "gateway_transactions"."tenant_id" IS NOT NULL))
 );

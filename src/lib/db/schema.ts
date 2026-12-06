@@ -5132,6 +5132,12 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   reviewRequired: boolean('review_required').notNull().default(false),
   reviewReason: text('review_reason'),
   reviewFlaggedAt: timestamp('review_flagged_at', { withTimezone: true }),
+  // Set atomically on any verified refund or dispute webhook (regardless of provider
+  // status); survives event log capping, is never cleared automatically, and may only
+  // be cleared by a super admin after manual review (that admin action is not in this PR).
+  activationBlocked: boolean('activation_blocked').notNull().default(false),
+  activationBlockedReason: text('activation_blocked_reason'),
+  activationBlockedAt: timestamp('activation_blocked_at', { withTimezone: true }),
 }, (table) => [
   index('idx_gateway_transactions_account').on(table.accountId),
   index('idx_gateway_transactions_order_ref').on(table.orderRef),
