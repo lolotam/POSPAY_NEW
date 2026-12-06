@@ -1,4 +1,5 @@
-import { and, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, like, ne, notInArray, or, sql } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import {
   accounts,
@@ -21,13 +22,20 @@ import { logError } from '@/lib/ai/error-logger'
 import { createGateway, parseGatewayEvent } from './index'
 import { appendedEvents, lastEventValue, MAX_RECORDED_EVENTS } from './events'
 import { getGatewayFetchImpl } from './config'
-import { connectionSettlesCurrency, type ConnectionSource } from './connections'
+import {
+  connectionIdMode,
+  connectionSettlesCurrency,
+  parsePlatformConnectionId,
+  platformConnectionIdsForMode,
+  type ConnectionSource,
+} from './connections'
 import type {
   GatewayConnection,
   GatewayEventPeek,
   GatewayFetch,
   GatewayOwnerScope,
   GatewayProvider,
+  GatewayRefundReference,
   GatewayStatusResult,
   GatewayVerifiedEvent,
   GatewayWebhookHeaders,
@@ -181,6 +189,21 @@ export async function handleGatewayWebhook(
   // The events that carry no payment of ours are acknowledged and change nothing.
   if (!peek.handled) return { kind: 'ignored' }
 
+  // A refund of a provider that does not sign the charge it belongs to is
+  // matched by the charge the provider names, read server to server. The
+  // signature is verified first, so a forged event never reaches the provider.
+  if (peek.kind === 'refund') {
+    const refundOutcome = await handleRefundEvent(
+      connectionSource,
+      rawBody,
+      headers,
+      options,
+      peek,
+      fetchImpl,
+    )
+    if (refundOutcome) return refundOutcome
+  }
+
   // 2. Find the row the event belongs to: by our order reference first, else by the
   //    provider's own reference.
   const candidates = await findTransactionCandidates(
@@ -207,7 +230,14 @@ export async function handleGatewayWebhook(
   for (const candidate of candidates) {
     const candidateConnection = await connectionSource.getConnection(candidate.connectionId)
     if (!candidateConnection) continue
-    const candidateGateway = createGateway(candidateConnection, fetchImpl)
+    let candidateGateway: PaymentGateway
+    try {
+      candidateGateway = createGateway(candidateConnection, fetchImpl)
+    } catch {
+      // A connection the connector refuses is no connection of this event:
+      // the event is tried with the next one.
+      continue
+    }
     const verified = candidateGateway.verifyWebhook(rawBody, headers)
     if (!verified) continue
     row = candidate
@@ -229,10 +259,8 @@ export async function handleGatewayWebhook(
   //    activation_blocked = true, activation_blocked_reason, activation_blocked_at,
   //    and review_required = true in one atomic UPDATE, and appends to the
   //    informational events log without ever changing `status`.
-  if (
-    event.eventCode === 'REFUND_STATUS_CHANGED' ||
-    event.eventCode === 'DISPUTE_STATUS_CHANGED'
-  ) {
+  //    The kind of the event decides, never the name the provider gives it.
+  if (event.kind === 'refund' || event.kind === 'dispute') {
     return flagRefundOrDisputeForReview(row, event)
   }
 
@@ -274,6 +302,230 @@ export async function handleGatewayWebhook(
 }
 
 /**
+ * Handles a refund event of a provider that does not sign the charge it
+ * belongs to.
+ *
+ * The webhook of such a refund names no charge of ours: it signs the refund
+ * itself, and the body of the provider names the charge in a field the
+ * signature does not cover. The charge is therefore read from the provider,
+ * server to server, and the row is found by the reference the provider
+ * answered with.
+ *
+ * The signature is verified before the provider is asked: a forged event never
+ * reaches the provider, and it never reaches a row.
+ *
+ * It returns null when the connector of the provider does not resolve the
+ * reference of a refund: the generic path of the pipeline handles those
+ * refunds, because their provider signs the charge they belong to.
+ */
+async function handleRefundEvent(
+  connectionSource: ConnectionSource,
+  rawBody: string,
+  headers: GatewayWebhookHeaders,
+  options: GatewayWebhookOptions,
+  peek: GatewayEventPeek,
+  fetchImpl: GatewayFetch,
+): Promise<GatewayWebhookOutcome | null> {
+  const connections = await refundCandidateConnections(connectionSource, options)
+
+  // A provider that resolves the charge of a refund itself owns this path.
+  // When none of its connections verifies the signature, the event is refused
+  // here and never falls through to the generic path of the pipeline, which
+  // would look for a row by the references of an unsigned body.
+  let sawResolver = false
+
+  for (const connection of connections) {
+    let gateway: PaymentGateway
+    try {
+      gateway = createGateway(connection, fetchImpl)
+    } catch {
+      // A connection the connector refuses is no connection of this event.
+      continue
+    }
+    if (!gateway.resolveRefundReference) continue
+    sawResolver = true
+
+    const verified = gateway.verifyWebhook(rawBody, headers)
+    if (!verified) continue
+
+    // The signature is valid: the refund may now be read from the provider.
+    let reference: GatewayRefundReference | null = null
+    try {
+      reference = await gateway.resolveRefundReference(verified.providerRef ?? '')
+    } catch (error) {
+      logError('api/billing/webhook', error)
+      reference = null
+    }
+
+    if (!reference) {
+      // The provider named no charge: the event is refused like an event of an
+      // unknown reference, and nothing is written.
+      logError(
+        'api/billing/webhook',
+        new Error('The provider named no charge for the refund of the webhook'),
+      )
+      return { kind: 'not_found' }
+    }
+
+    // Only the rows of the environment that verified the signature are looked
+    // at: a refund that was signed with the key of the sandbox never flags a
+    // row of the live environment, and the other way round.
+    const scope = refundConnectionScope(connection, options.connectionIds)
+
+    const rows = await findTransactionCandidates(
+      {
+        eventCode: verified.eventCode,
+        kind: 'refund',
+        // Only the reference of the provider may match: the order reference of
+        // the body is not signed, so it never picks a row.
+        orderRef: null,
+        providerRef: reference.providerRef,
+        handled: true,
+        raw: verified.raw,
+      },
+      options.provider,
+      options.ownerScope,
+      scope,
+    )
+
+    // The row is the one of the very connection that verified the signature.
+    const candidates = rows.filter((row) => rowMatchesConnection(row, connection))
+
+    if (candidates.length === 0) {
+      logError(
+        'api/billing/webhook',
+        new Error(
+          'No gateway transaction for the charge ' + reference.providerRef + ' of a refund',
+        ),
+      )
+      return { kind: 'not_found' }
+    }
+
+    // More than one row of the same charge is ambiguous: the event is refused
+    // like an event of an unknown reference, and nothing is written.
+    if (candidates.length > 1) {
+      logError(
+        'api/billing/webhook',
+        new Error(
+          'More than one gateway transaction for the charge ' +
+            reference.providerRef +
+            ' of a refund',
+        ),
+      )
+      return { kind: 'not_found' }
+    }
+
+    const event: GatewayVerifiedEvent = {
+      ...verified,
+      // The charge the provider named is the payment the refund belongs to.
+      providerRef: reference.providerRef,
+      refundStatus: reference.status ?? verified.refundStatus,
+      refundAmount: reference.amount ?? verified.refundAmount,
+      currency: reference.currency ?? verified.currency,
+    }
+
+    return flagRefundOrDisputeForReview(candidates[0], event)
+  }
+
+  // The provider resolves the charge of a refund itself and no connection of
+  // it verified the signature: the event is a forged one.
+  if (sawResolver) {
+    logError(
+      'api/billing/webhook',
+      new Error('A refund webhook arrived with an invalid signature'),
+    )
+    return { kind: 'invalid_signature' }
+  }
+
+  return null
+}
+
+/**
+ * The connections whose rows a refund of this connection may flag.
+ *
+ * Only the environment that verified the signature is looked at, and only the
+ * connections the route serves are looked at at all.
+ */
+function refundConnectionScope(
+  connection: GatewayConnection,
+  routeConnectionIds?: readonly string[],
+): string[] {
+  let ids: string[]
+
+  if (connection.ownerScope === 'platform') {
+    const parsed = parsePlatformConnectionId(connection.id)
+    ids = parsed
+      ? platformConnectionIdsForMode(parsed.mode).filter((id) =>
+          id.startsWith('platform:' + parsed.provider + ':'),
+        )
+      : [connection.id]
+  } else {
+    ids = [connection.id]
+  }
+
+  if (routeConnectionIds && routeConnectionIds.length > 0) {
+    const allowed = new Set(routeConnectionIds)
+    ids = ids.filter((id) => allowed.has(id))
+  }
+
+  return ids
+}
+
+/**
+ * Whether a row belongs to the very connection that verified the signature.
+ *
+ * The comparison is on the provider and on the environment, never on the
+ * text of the id: the sandbox used to be written as 'test', and a row of
+ * the old name still belongs to the sandbox.
+ */
+function rowMatchesConnection(
+  row: GatewayTransactionRow,
+  connection: GatewayConnection,
+): boolean {
+  if (connection.ownerScope === 'platform') {
+    const parsed = parsePlatformConnectionId(row.connectionId)
+    return (
+      parsed !== null &&
+      parsed.provider === connection.provider &&
+      parsed.mode === connection.mode
+    )
+  }
+
+  return row.connectionId === connection.id
+}
+
+/**
+ * The connections a refund event may be verified with.
+ *
+ * The route of the platform serves its own connections only, so an event of
+ * another connection is never verified with another secret.
+ */
+async function refundCandidateConnections(
+  connectionSource: ConnectionSource,
+  options: GatewayWebhookOptions,
+): Promise<GatewayConnection[]> {
+  const connections: GatewayConnection[] = []
+  const seen = new Set<string>()
+
+  const ids = options.connectionIds
+  if (ids && ids.length > 0) {
+    for (const id of ids) {
+      const connection = await connectionSource.getConnection(id)
+      if (!connection) continue
+      const key = connection.provider + ':' + connection.mode
+      if (seen.has(key)) continue
+      seen.add(key)
+      connections.push(connection)
+    }
+    return connections
+  }
+
+  const connection = await connectionSource.getPlatformConnection(options.provider)
+  if (connection) connections.push(connection)
+  return connections
+}
+
+/**
  * The rows an event may belong to.
  *
  * Our order reference is unique, so it names one row. The provider's reference may be
@@ -286,9 +538,9 @@ async function findTransactionCandidates(
   ownerScope: GatewayOwnerScope,
   connectionIds?: readonly string[],
 ): Promise<GatewayTransactionRow[]> {
-  const isRefundOrDispute =
-    peek.eventCode === 'REFUND_STATUS_CHANGED' ||
-    peek.eventCode === 'DISPUTE_STATUS_CHANGED'
+  // The kind of the event decides how the row is found: a refund or a dispute
+  // is matched by the signed reference of the provider only.
+  const isRefundOrDispute = peek.kind === 'refund' || peek.kind === 'dispute'
 
   const conditions = []
   if (isRefundOrDispute) {
@@ -688,6 +940,12 @@ async function hasCompetingPaidPayment(
   // paid an hour ago is a payment of an hour ago.
   const paidAt = (status.paidAt ?? new Date()).toISOString()
 
+  // The rows that may compete with this payment. The connection itself is
+  // never compared: two connectors of the same environment are two ways of
+  // paying for the same plan.
+  const scope = competingConnectionCondition(row)
+  if (!scope) return false
+
   const [other] = await tx
     .select({ id: gatewayTransactions.id })
     .from(gatewayTransactions)
@@ -696,9 +954,9 @@ async function hasCompetingPaidPayment(
         // The row itself is never the other payment.
         ne(gatewayTransactions.id, row.id),
         eq(gatewayTransactions.status, 'success'),
-        // The decision never crosses an owner or a connection.
+        // The decision never crosses an owner.
         eq(gatewayTransactions.ownerScope, row.ownerScope),
-        eq(gatewayTransactions.connectionId, row.connectionId),
+        scope,
         target,
         // Two payments of the same plan are one payment taken twice when their
         // money arrived at the same time: computed in SQL on timestamptz columns
@@ -709,6 +967,56 @@ async function hasCompetingPaidPayment(
     .limit(1)
 
   return !!other
+}
+
+/**
+ * The rows that may compete with a payment.
+ *
+ * The comparison never crosses an owner, and it never crosses an
+ * environment: the sandbox and the live environment are two environments,
+ * and a payment of one of them is never a payment taken twice in the other
+ * one.
+ *
+ * The connection itself is not compared: the platform may pay with more than
+ * one connector, and a payment of MyFatoorah competes with a payment of Tap
+ * of the same environment. The rows of the sandbox compete with the rows of
+ * the sandbox, whichever name the connection carries ('test' is the old
+ * name of the sandbox).
+ */
+function competingConnectionCondition(row: {
+  ownerScope: GatewayOwnerScope
+  tenantId: string | null
+  connectionId: string
+}): SQL | undefined {
+  if (row.ownerScope === 'platform') {
+    const parsed = parsePlatformConnectionId(row.connectionId)
+    const mode = parsed?.mode ?? connectionIdMode(row.connectionId) ?? 'sandbox'
+    return inArray(
+      gatewayTransactions.connectionId,
+      platformConnectionIdsForMode(mode),
+    )
+  }
+
+  // A company pays with its own account: the payments of another company
+  // never compete with it, and only the payments of the same environment do.
+  const mode = connectionIdMode(row.connectionId)
+  const sameEnvironment =
+    mode === null
+      ? eq(gatewayTransactions.connectionId, row.connectionId)
+      : or(
+          like(gatewayTransactions.connectionId, '%:' + mode),
+          ...(mode === 'sandbox'
+            ? [like(gatewayTransactions.connectionId, '%:test')]
+            : []),
+        )
+
+  const tenantId = row.tenantId
+  const sameTenant =
+    tenantId === null
+      ? isNull(gatewayTransactions.tenantId)
+      : eq(gatewayTransactions.tenantId, tenantId)
+
+  return and(sameTenant, sameEnvironment)
 }
 
 /**
@@ -727,6 +1035,11 @@ export function findPaymentMismatch(
   // merchant. When that currency is not the currency of our own order, the
   // amount is not our money, whatever the provider shows on its page.
   const baseCurrency = status.baseCurrency ?? null
+  // A payment whose currency cannot be read is never a payment of the plan:
+  // the provider named no currency and the account declares none.
+  if (!baseCurrency && !status.currency) {
+    return 'Currency mismatch: expected ' + row.currency + ', got none'
+  }
   if (baseCurrency && baseCurrency !== row.currency) {
     return 'Base currency mismatch: expected ' + row.currency + ', got ' + baseCurrency
   }
@@ -920,7 +1233,7 @@ async function flagRefundOrDisputeForReview(
   event: GatewayVerifiedEvent,
 ): Promise<GatewayWebhookOutcome> {
   const receivedAt = new Date().toISOString()
-  const isRefund = event.eventCode === 'REFUND_STATUS_CHANGED'
+  const isRefund = event.kind === 'refund'
   const reason = isRefund ? 'refund' : 'dispute'
   const providerStatus = isRefund ? (event.refundStatus ?? null) : (event.disputeStatus ?? null)
 
@@ -978,11 +1291,14 @@ async function flagRefundOrDisputeForReview(
     .update(gatewayTransactions)
     .set({
       reviewRequired: true,
-      reviewReason: reason,
-      reviewFlaggedAt: sql`now()`,
+      // The first reason is the one that stays: a dispute that arrives
+      // after a refund never erases the reason of the refund, and the moment
+      // of the first flag is the moment the payment was flagged.
+      reviewReason: sql`coalesce(${gatewayTransactions.reviewReason}, ${reason})`,
+      reviewFlaggedAt: sql`coalesce(${gatewayTransactions.reviewFlaggedAt}, now())`,
       activationBlocked: true,
-      activationBlockedReason: reason,
-      activationBlockedAt: sql`now()`,
+      activationBlockedReason: sql`coalesce(${gatewayTransactions.activationBlockedReason}, ${reason})`,
+      activationBlockedAt: sql`coalesce(${gatewayTransactions.activationBlockedAt}, now())`,
       lastEvent: lastEventValue(signedLastEvent),
       events: appendedEvents(entry),
       updatedAt: new Date(),

@@ -175,7 +175,7 @@ describe('D6: the billing surface works without tiers (PGlite)', () => {
   beforeAll(async () => {
     process.env.MYFATOORAH_API_KEY = 'test_fake_key'
     process.env.MYFATOORAH_WEBHOOK_SECRET = 'test_fake_secret'
-    process.env.MYFATOORAH_MODE = 'test'
+    process.env.MYFATOORAH_MODE = 'sandbox'
     // The account of the provider declares the currency of its invoices: the
     // platform only offers a card payment of an account that is in the
     // currency of the plan.
@@ -203,6 +203,13 @@ describe('D6: the billing surface works without tiers (PGlite)', () => {
     }
 
     testDb = drizzle(drizzleClient as never, { schema })
+
+    // The platform pays with one connector only: the one the super admin
+    // chose as the primary one. There is no fallback.
+    await testDb.insert(schema.systemSettings).values({
+      key: 'payment_primary_connector',
+      value: { provider: 'myfatoorah' },
+    })
   }, 240_000)
 
   afterAll(async () => {

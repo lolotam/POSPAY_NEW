@@ -12,6 +12,7 @@ import {
   isZeroMoney,
   mulDivMoney,
   mulMoney,
+  normalizeMoneyScale,
   percentOf,
   roundMoney,
   subMoney,
@@ -310,6 +311,29 @@ describe('toDbAmount', () => {
 
   it('rounds a two-decimal currency to its own decimals', () => {
     expect(toDbAmount('1.235', 'SAR', { integerDigits: 11 })).toBe('1.240')
+  })
+})
+
+
+describe('the scale of an amount that comes from a provider', () => {
+  it('writes the amount at the decimals of the currency without changing its value', () => {
+    expect(normalizeMoneyScale('1', 'KWD')).toBe('1.000')
+    expect(normalizeMoneyScale('1.0', 'KWD')).toBe('1.000')
+    expect(normalizeMoneyScale('50', 'KWD')).toBe('50.000')
+    expect(normalizeMoneyScale('12.345', 'KWD')).toBe('12.345')
+    expect(normalizeMoneyScale('1.5', 'SAR')).toBe('1.50')
+    expect(normalizeMoneyScale('0', 'KWD')).toBe('0.000')
+  })
+
+  it('never rounds an amount away: a wrong amount stays a wrong amount', () => {
+    expect(normalizeMoneyScale('49.9995', 'KWD')).toBe('49.9995')
+    expect(normalizeMoneyScale('50.0001', 'KWD')).toBe('50.0001')
+    expect(compareMoneyExact(normalizeMoneyScale('49.9995', 'KWD'), '50.000')).toBe(-1)
+  })
+
+  it('drops the trailing zeros a provider adds and keeps the value', () => {
+    expect(normalizeMoneyScale('1.2300', 'KWD')).toBe('1.230')
+    expect(compareMoneyExact(normalizeMoneyScale('1.2300', 'KWD'), '1.230')).toBe(0)
   })
 })
 

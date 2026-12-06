@@ -454,6 +454,40 @@ export function allocateInclusiveTaxes(
   }
 }
 
+/**
+ * Strips the trailing zeros of a decimal without changing its value.
+ *
+ * `1.2300` becomes `1.23`; the value it stands for is the same.
+ */
+function stripTrailingZeros(value: DecimalValue): DecimalValue {
+  let units = value.units
+  let scale = value.scale
+  while (scale > 0 && units % TEN === ZERO) {
+    units = units / TEN
+    scale -= 1
+  }
+  return { units, scale }
+}
+
+/**
+ * The amount of a currency written at the decimals of that currency.
+ *
+ * A provider sends the amount of a payment as text, and every provider writes it
+ * its own way: Tap sends `1` for a Kuwaiti dinar and signs `1.000`. The scale of
+ * the text is normalised here so two texts of one amount compare equal.
+ *
+ * The value is never rounded. An amount with more decimals than the currency
+ * keeps them, so a payment of a wrong amount can never be rounded into the
+ * amount of the order.
+ */
+export function normalizeMoneyScale(value: MoneyInput, currency: string): string {
+  const decimals = currencyDecimals(currency)
+  const parsed = stripTrailingZeros(toDecimal(value))
+  if (parsed.scale > decimals) {
+    return formatDecimal(parsed, parsed.scale)
+  }
+  return formatDecimal(rescaleExact(parsed, decimals), decimals)
+}
 /** Compares two money values after rounding each of them to the currency's decimals. */
 export function compareMoney(a: MoneyInput, b: MoneyInput, currency: string): -1 | 0 | 1 {
   const left = toMinor(a, currency)

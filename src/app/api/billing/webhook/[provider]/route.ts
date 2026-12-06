@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import {
   envWebhookConnectionSource,
   platformConnectionIds,
-  platformWebhookConnectionFromEnv,
+  platformWebhookConfigured,
 } from '@/lib/payments/gateways/connections'
 import { handleGatewayWebhook } from '@/lib/payments/gateways/webhook'
 import { isGatewayProvider } from '@/lib/payments/gateways/types'
@@ -29,8 +29,10 @@ export async function POST(
     // Without a webhook secret no signature can be verified, so refuse before
     // reading the body. Verified refund/dispute events can still be flagged
     // when the secret exists even if the API key or base currency is missing.
-    const connection = platformWebhookConnectionFromEnv(provider)
-    if (!connection) {
+    //
+    // The question is asked of every environment: a payment of the sandbox
+    // keeps arriving after the platform moved to the live environment.
+    if (!platformWebhookConfigured(provider)) {
       logError(
         'api/billing/webhook',
         new Error('The payment provider ' + provider + ' is not configured'),

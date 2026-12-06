@@ -1,0 +1,14 @@
+{
+  "id": "rfd_4M7N2P",
+  "object": "refund",
+  "status": "REFUNDED",
+  "amount": 50,
+  "currency": "KWD",
+  "reference": {
+    "gateway": "gw_3S2D1F",
+    "payment": "pay_9KJ8H2"
+  },
+  "created": 1730000090000,
+  "charge_id": "chg_9BC7BDB6F8B4A8B",
+  "date": "2026-10-29T20:11:30.000Z"
+}

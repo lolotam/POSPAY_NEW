@@ -30,7 +30,7 @@ const CONNECTION: GatewayConnection = {
   ownerScope: 'platform',
   tenantId: null,
   provider: 'myfatoorah',
-  mode: 'test',
+  mode: 'sandbox',
   // The account of the platform is in the Kuwaiti dinar: every invoice it
   // writes is in this currency.
   baseCurrency: 'KWD',
@@ -941,7 +941,7 @@ describe('MyFatoorah connector (unit)', () => {
         ),
       )
 
-      await gateway.fetchStatus('PP-ORDER-1', 'CustomerReference')
+      await gateway.fetchStatus('PP-ORDER-1', 'orderRef')
 
       const body = JSON.parse(recorded[0].init?.body ?? '{}') as Record<string, unknown>
       expect(body.Key).toBe('PP-ORDER-1')

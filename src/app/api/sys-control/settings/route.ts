@@ -7,6 +7,25 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { sysUpdateSettingSchema } from '@/lib/validation/schemas/sys-control'
 import { PLATFORM_GATEWAY_PROVIDERS, getGatewayStatus } from '@/lib/payments/gateways/config'
+import {
+  CONNECTOR_MODE_SETTING_KEY,
+  PRIMARY_CONNECTOR_SETTING_KEY,
+} from '@/lib/payments/gateways/settings'
+import { CONNECTOR_VISIBILITY_SETTING_KEY } from '@/lib/payments/gateways/visibility'
+
+// The keys of the payment connectors.
+//
+// The connectors of the platform are changed through their own routes: those
+// routes check the rules of the platform (a hidden connector may not be the
+// primary one, the live environment needs the keys of the live environment)
+// and write the trail of the admin. The general route may not write around
+// them.
+const PAYMENT_CONNECTOR_SETTING_KEYS = [
+  CONNECTOR_VISIBILITY_SETTING_KEY,
+  PRIMARY_CONNECTOR_SETTING_KEY,
+  CONNECTOR_MODE_SETTING_KEY,
+  'payment_gateways_status',
+] as const
 
 // GET /api/sys-control/settings - Get all system settings
 export async function GET(request: NextRequest) {
@@ -30,7 +49,9 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({
           key: 'payment_gateways_status',
           value: {
-            providers: PLATFORM_GATEWAY_PROVIDERS.map((provider) => getGatewayStatus(provider)),
+            providers: await Promise.all(
+              PLATFORM_GATEWAY_PROVIDERS.map((provider) => getGatewayStatus(provider)),
+            ),
           },
         })
       }
@@ -63,6 +84,17 @@ export async function PUT(request: NextRequest) {
     const parsed = await validateBody(request, sysUpdateSettingSchema)
     if (!parsed.success) return parsed.response
     const { key, value, description } = parsed.data
+
+    if ((PAYMENT_CONNECTOR_SETTING_KEYS as readonly string[]).includes(key)) {
+      return NextResponse.json(
+        {
+          error:
+            'The payment connectors are changed through /api/sys-control/payment-connectors.',
+          code: 'USE_PAYMENT_CONNECTORS_ROUTE',
+        },
+        { status: 400 },
+      )
+    }
 
     // Check if setting exists
     const existing = await db.query.systemSettings.findFirst({

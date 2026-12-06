@@ -5,6 +5,7 @@ import {
   type GatewayCheckout,
   type GatewayCheckoutRequest,
   type GatewayConnection,
+  type GatewayEventKind,
   type GatewayEventPeek,
   type GatewayFetch,
   type GatewayRefundInfo,
@@ -29,9 +30,9 @@ import {
  * - Webhook V2: https://docs.myfatoorah.com/docs/webhook-v2
  */
 
-/** The API v2 hosts. The test host is the sandbox; the live host is the Kuwait one. */
+/** The API v2 hosts. The sandbox host is the trial one; the live host is the Kuwait one. */
 export const MYFATOORAH_BASE_URLS = {
-  test: 'https://apitest.myfatoorah.com/v2',
+  sandbox: 'https://apitest.myfatoorah.com/v2',
   live: 'https://api.myfatoorah.com/v2',
 } as const
 
@@ -51,6 +52,18 @@ export const MYFATOORAH_EVENT_CODES: Record<number, string> = {
   5: 'RECURRING_UPDATES',
   6: 'DISPUTE_STATUS_CHANGED',
   7: 'SUPPLIER_UPDATE_REQUEST_CHANGED',
+}
+
+/**
+ * The kind of the event of the provider, in the neutral names of this layer.
+ *
+ * The pipeline branches on the kind and never on the name the provider gives
+ * its own events: the name is the name of this provider only.
+ */
+export const MYFATOORAH_EVENT_KINDS: Record<string, GatewayEventKind> = {
+  PAYMENT_STATUS_CHANGED: 'payment',
+  REFUND_STATUS_CHANGED: 'refund',
+  DISPUTE_STATUS_CHANGED: 'dispute',
 }
 
 /**
@@ -344,6 +357,7 @@ export function parseMyfatoorahEvent(rawBody: string): MyfatoorahEvent | null {
 
   return {
     eventCode,
+    kind: MYFATOORAH_EVENT_KINDS[eventCode] ?? 'unknown',
     handled: (MYFATOORAH_APPLIED_EVENT_CODES as readonly string[]).includes(eventCode),
     orderRef,
     providerRef,
@@ -534,6 +548,7 @@ class MyfatoorahGateway implements PaymentGateway {
 
     return {
       eventCode: parsed.eventCode,
+      kind: parsed.kind,
       handled: true,
       orderRef: parsed.orderRef,
       providerRef: parsed.providerRef,
@@ -554,11 +569,13 @@ class MyfatoorahGateway implements PaymentGateway {
 
   async fetchStatus(
     reference: string,
-    keyType: GatewayStatusKey = 'InvoiceId',
+    keyType: GatewayStatusKey = 'providerRef',
   ): Promise<GatewayStatusResult> {
+    // The key of this layer maps to the key the provider knows: the id of
+    // the invoice, or the reference we sent with it.
     const payload = await this.post('/GetPaymentStatus', {
       Key: reference,
-      KeyType: keyType,
+      KeyType: keyType === 'orderRef' ? 'CustomerReference' : 'InvoiceId',
     })
     const data = payloadData(payload)
 
@@ -576,6 +593,12 @@ class MyfatoorahGateway implements PaymentGateway {
 
     // The amount of the invoice, as the number the provider publishes. The display value
     // is never read as an amount: it carries the currency with it ("0.510 KD").
+    //
+    // The text stays the text of the provider: MyFatoorah publishes the amount as
+    // an exact decimal of the currency of the account, and the comparison of the
+    // pipeline is exact, so two texts of one amount are one amount. An amount
+    // with more decimals than the currency keeps them, so a wrong amount can
+    // never pass for the amount of the order.
     const amount = textValue(data.InvoiceValue)
     if (amount === null) {
       throw new GatewayError('MyFatoorah answered the status query without an amount')

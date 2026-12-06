@@ -1,12 +1,16 @@
 import { createGateway } from './index'
 import {
+  isModeConfigured,
   isPlatformConnectionUsable,
-  MYFATOORAH_BASE_CURRENCY,
-  platformConnectionFromEnv,
+  legacyMyfatoorahMode,
+  legacyTapMode,
+  PLATFORM_BASE_CURRENCY,
+  platformConnectionForMode,
+  readBaseCurrency,
   readGatewayMode,
-  readMyfatoorahBaseCurrency,
 } from './connections'
 import { isConnectorVisible } from './visibility'
+import { readConnectorMode, readPrimaryConnector } from './settings'
 import {
   defaultGatewayFetch,
   type GatewayConnection,
@@ -24,8 +28,14 @@ import {
  * connection, and the connection is built here or in the connection source.
  */
 
-/** The providers the platform offers, in the order they are tried. */
-export const PLATFORM_GATEWAY_PROVIDERS: readonly GatewayProvider[] = ['myfatoorah']
+/**
+ * The providers the platform offers.
+ *
+ * The order is the order they are shown in; it is not a priority: the
+ * connector the platform pays with is the one the super admin chose, and the
+ * checkout uses only that one.
+ */
+export const PLATFORM_GATEWAY_PROVIDERS: readonly GatewayProvider[] = ['myfatoorah', 'tap']
 
 /**
  * The HTTP client the platform gateways use.
@@ -56,15 +66,19 @@ export function getGatewayFetchImpl(): GatewayFetch {
  * A provider is configured when its secrets are there, the account declares the
  * plan currency, and `NEXT_PUBLIC_APP_URL` satisfies the checkout return URL check.
  */
-export function isGatewayConfigured(provider: GatewayProvider): boolean {
-  return isPlatformGatewayCheckoutReady(platformConnectionFromEnv(provider))
+export async function isGatewayConfigured(provider: GatewayProvider): Promise<boolean> {
+  const mode = await readConnectorMode(provider)
+  // An environment that cannot be read is no environment at all: the
+  // connector is not ready, and the platform takes no card payment with it.
+  if (!mode) return false
+  return isPlatformGatewayCheckoutReady(platformConnectionForMode(provider, mode))
 }
 
 /** Status of a single environment variable for a provider. Never carries values. */
 export interface GatewayEnvVarStatus {
   name: string
   configured: boolean
-  /** Optional status label when a default applies instead of Missing (e.g. "default: test"). */
+  /** Optional status label when a default applies instead of Missing (e.g. "default: sandbox"). */
   statusLabel?: string
   /** Optional requirement note (never an actual env value). */
   note?: string
@@ -74,16 +88,31 @@ export interface GatewayEnvVarStatus {
 export interface GatewayStatus {
   provider: GatewayProvider
   configured: boolean
-  /** The environment the provider would be used in; null when it is not configured. */
-  mode: 'test' | 'live' | null
+  /**
+   * The environment the provider is in, as it is stored.
+   *
+   * It is told even when the provider is not ready: the admin has to see
+   * which environment the platform is in. It is null only when the
+   * environment cannot be read at all.
+   */
+  mode: GatewayMode | null
+  /** The state of every environment of the provider. */
+  modes: GatewayModeStatus[]
   /** Per-variable configured/missing status; never includes values. */
   envVars: GatewayEnvVarStatus[]
+}
+
+/** The state of one environment of a provider. */
+export interface GatewayModeStatus {
+  mode: GatewayMode
+  /** Whether the secrets of that environment are there. */
+  configured: boolean
 }
 
 /**
  * Parses and validates `NEXT_PUBLIC_APP_URL` for payment gateway return/callback URLs.
  *
- * Requires an absolute `https:` URL. In `test` mode only, `http://localhost`
+ * Requires an absolute `https:` URL. In the sandbox only, `http://localhost`
  * (with or without a port) is also accepted.
  */
 export function parseGatewayAppUrl(
@@ -102,7 +131,7 @@ export function parseGatewayAppUrl(
 
   if (parsed.username !== '' || parsed.password !== '') return null
   if (parsed.protocol === 'https:') return parsed
-  if (mode === 'test' && parsed.protocol === 'http:' && parsed.hostname === 'localhost') {
+  if (mode === 'sandbox' && parsed.protocol === 'http:' && parsed.hostname === 'localhost') {
     return parsed
   }
   return null
@@ -111,9 +140,9 @@ export function parseGatewayAppUrl(
 /**
  * Resolves the app base URL for payment gateway return/callback URLs.
  *
- * In `test` mode only, an unset `NEXT_PUBLIC_APP_URL` falls back to
- * `http://localhost:3000`. Whenever `NEXT_PUBLIC_APP_URL` is set (or in `live`
- * mode), it must pass `parseGatewayAppUrl`.
+ * In the sandbox only, an unset `NEXT_PUBLIC_APP_URL` falls back to
+ * `http://localhost:3000`. Whenever `NEXT_PUBLIC_APP_URL` is set (or in the
+ * live environment), it must pass `parseGatewayAppUrl`.
  */
 export function resolveGatewayAppUrl(
   rawUrl: string | undefined,
@@ -121,7 +150,7 @@ export function resolveGatewayAppUrl(
 ): URL | null {
   const trimmed = (rawUrl ?? '').trim()
   const candidate =
-    trimmed !== '' ? trimmed : mode === 'test' ? 'http://localhost:3000' : ''
+    trimmed !== '' ? trimmed : mode === 'sandbox' ? 'http://localhost:3000' : ''
   return parseGatewayAppUrl(candidate, mode)
 }
 
@@ -141,50 +170,152 @@ export function isPlatformGatewayCheckoutReady(
   return resolveGatewayAppUrl(rawAppUrl, connection.mode) !== null
 }
 
-function getProviderEnvVars(provider: GatewayProvider): GatewayEnvVarStatus[] {
-  if (provider !== 'myfatoorah') return []
-
-  const rawMode = (process.env.MYFATOORAH_MODE ?? '').trim().toLowerCase()
-  const modeConfigured = rawMode === 'test' || rawMode === 'live'
-  const effectiveMode = readGatewayMode(process.env.MYFATOORAH_MODE)
-  const baseCurrency = readMyfatoorahBaseCurrency(process.env.MYFATOORAH_BASE_CURRENCY)
-
-  return [
-    {
-      name: 'MYFATOORAH_API_KEY',
-      configured: (process.env.MYFATOORAH_API_KEY ?? '').trim() !== '',
-    },
-    {
-      name: 'MYFATOORAH_WEBHOOK_SECRET',
-      configured: (process.env.MYFATOORAH_WEBHOOK_SECRET ?? '').trim() !== '',
-    },
-    {
-      name: 'MYFATOORAH_MODE',
-      configured: modeConfigured,
-      ...(modeConfigured ? {} : { statusLabel: 'default: test' }),
-    },
-    {
-      name: 'MYFATOORAH_BASE_CURRENCY',
-      configured: baseCurrency === MYFATOORAH_BASE_CURRENCY,
-      note: 'Must be ' + MYFATOORAH_BASE_CURRENCY,
-    },
-    {
-      name: 'NEXT_PUBLIC_APP_URL',
-      configured: parseGatewayAppUrl(process.env.NEXT_PUBLIC_APP_URL, effectiveMode) !== null,
-      note: 'Required for return/callback URLs',
-    },
-  ]
+/**
+ * The status of one environment variable, and the legacy variable it falls
+ * back to.
+ *
+ * The legacy variables name no environment: they are the secrets of the
+ * environment the legacy mode variable names. The card says which variable is
+ * really there, and never what it is.
+ */
+function envVarStatus(
+  name: string,
+  explicitValue: string,
+  legacyName: string | null,
+): GatewayEnvVarStatus {
+  if (explicitValue !== '') return { name, configured: true }
+  if (legacyName !== null && (process.env[legacyName] ?? '').trim() !== '') {
+    return { name, configured: true, statusLabel: 'legacy: ' + legacyName }
+  }
+  return { name, configured: false }
 }
 
-/** The status of a provider, for the admin screen. */
-export function getGatewayStatus(provider: GatewayProvider): GatewayStatus {
-  const connection = platformConnectionFromEnv(provider)
+/**
+ * The environment variables of a provider, and whether each of them is there.
+ *
+ * The values are never shown: the card says which variable is missing and
+ * what it has to be, and never what it is.
+ */
+function getProviderEnvVars(
+  provider: GatewayProvider,
+  activeMode: GatewayMode,
+): GatewayEnvVarStatus[] {
+  if (provider === 'myfatoorah') {
+    const rawMode = (process.env.MYFATOORAH_MODE ?? '').trim().toLowerCase()
+    const modeConfigured = rawMode === 'sandbox' || rawMode === 'test' || rawMode === 'live'
+    const baseCurrency = readBaseCurrency('myfatoorah')
+    const legacyMode = legacyMyfatoorahMode()
+
+    return [
+      envVarStatus(
+        'MYFATOORAH_SANDBOX_API_KEY',
+        (process.env.MYFATOORAH_SANDBOX_API_KEY ?? '').trim(),
+        legacyMode === 'sandbox' ? 'MYFATOORAH_API_KEY' : null,
+      ),
+      envVarStatus(
+        'MYFATOORAH_SANDBOX_WEBHOOK_SECRET',
+        (process.env.MYFATOORAH_SANDBOX_WEBHOOK_SECRET ?? '').trim(),
+        legacyMode === 'sandbox' ? 'MYFATOORAH_WEBHOOK_SECRET' : null,
+      ),
+      envVarStatus(
+        'MYFATOORAH_LIVE_API_KEY',
+        (process.env.MYFATOORAH_LIVE_API_KEY ?? '').trim(),
+        legacyMode === 'live' ? 'MYFATOORAH_API_KEY' : null,
+      ),
+      envVarStatus(
+        'MYFATOORAH_LIVE_WEBHOOK_SECRET',
+        (process.env.MYFATOORAH_LIVE_WEBHOOK_SECRET ?? '').trim(),
+        legacyMode === 'live' ? 'MYFATOORAH_WEBHOOK_SECRET' : null,
+      ),
+      {
+        name: 'MYFATOORAH_MODE',
+        configured: modeConfigured,
+        ...(modeConfigured ? {} : { statusLabel: 'default: sandbox' }),
+      },
+      {
+        name: 'MYFATOORAH_BASE_CURRENCY',
+        configured: baseCurrency === PLATFORM_BASE_CURRENCY,
+        note: 'Must be ' + PLATFORM_BASE_CURRENCY,
+      },
+      {
+        name: 'NEXT_PUBLIC_APP_URL',
+        // The url is checked for the environment the connector is in: the
+        // local url is only a url of the sandbox.
+        configured: resolveGatewayAppUrl(process.env.NEXT_PUBLIC_APP_URL, activeMode) !== null,
+        note: 'Required for return/callback URLs',
+      },
+    ]
+  }
+
+  if (provider === 'tap') {
+    const rawMode = (process.env.TAP_MODE ?? '').trim().toLowerCase()
+    const modeConfigured = rawMode === 'sandbox' || rawMode === 'test' || rawMode === 'live'
+    const baseCurrency = readBaseCurrency('tap')
+    const legacyMode = legacyTapMode()
+
+    return [
+      envVarStatus(
+        'TAP_SANDBOX_SECRET_KEY',
+        (process.env.TAP_SANDBOX_SECRET_KEY ?? '').trim(),
+        legacyMode === 'sandbox' ? 'TAP_SECRET_KEY' : null,
+      ),
+      envVarStatus(
+        'TAP_LIVE_SECRET_KEY',
+        (process.env.TAP_LIVE_SECRET_KEY ?? '').trim(),
+        legacyMode === 'live' ? 'TAP_SECRET_KEY' : null,
+      ),
+      {
+        name: 'TAP_MODE',
+        configured: modeConfigured,
+        ...(modeConfigured ? {} : { statusLabel: 'default: sandbox' }),
+      },
+      {
+        name: 'TAP_BASE_CURRENCY',
+        configured: baseCurrency === PLATFORM_BASE_CURRENCY,
+        note: 'Must be ' + PLATFORM_BASE_CURRENCY,
+      },
+      {
+        name: 'NEXT_PUBLIC_APP_URL',
+        // The url is checked for the environment the connector is in: the
+        // local url is only a url of the sandbox.
+        configured: resolveGatewayAppUrl(process.env.NEXT_PUBLIC_APP_URL, activeMode) !== null,
+        note: 'Required for return/callback URLs',
+      },
+    ]
+  }
+
+  // UPayments arrives in the next release: it has no environment yet.
+  return []
+}
+
+/**
+ * The status of a provider, for the admin screen.
+ *
+ * It says which environment the provider talks to now, and whether every
+ * environment is set up. The secrets themselves are never in the answer.
+ */
+export async function getGatewayStatus(provider: GatewayProvider): Promise<GatewayStatus> {
+  // The environment the connector is in is read from the settings of the
+  // platform. It is told even when the connector is not ready: a connector
+  // that is in the live environment without the keys of the live
+  // environment is still in the live environment, and the admin has to see
+  // that.
+  const activeMode = await readConnectorMode(provider)
+  const connection = activeMode ? platformConnectionForMode(provider, activeMode) : null
   const configured = isPlatformGatewayCheckoutReady(connection)
   return {
     provider,
     configured,
-    mode: configured ? connection.mode : null,
-    envVars: getProviderEnvVars(provider),
+    mode: activeMode,
+    modes: (['sandbox', 'live'] as const).map((entry) => ({
+      mode: entry,
+      configured: isModeConfigured(provider, entry),
+    })),
+    // The variables of the card are those of the environment the connector
+    // is in. When that environment cannot be read at all, the variables of
+    // the deployment are shown: the card never shows a value, only whether
+    // a variable is there.
+    envVars: getProviderEnvVars(provider, activeMode ?? readGatewayMode(provider)),
   }
 }
 
@@ -195,56 +326,73 @@ export interface ActivePlatformGateway {
 }
 
 /**
- * The platform provider that is configured, or null when none is.
+ * Why the platform may not take a card payment.
  *
- * The visibility of the connector is not read here: this function answers
- * "is it set up", not "may the customer see it".
+ * - `no_primary`: no connector was chosen as the primary one.
+ * - `primary_hidden`: the primary connector is hidden from the customers.
+ * - `primary_not_configured`: the primary connector has no secrets for the
+ *   environment it is in, or its account is not in the currency of the plan.
+ * - `invalid_app_url`: everything is there but the return url is not.
  */
-export function getActivePlatformGateway(): ActivePlatformGateway | null {
-  for (const provider of PLATFORM_GATEWAY_PROVIDERS) {
-    const connection = platformConnectionFromEnv(provider)
-    if (!isPlatformGatewayCheckoutReady(connection)) continue
-    return { connection, gateway: createGateway(connection, gatewayFetchImpl) }
-  }
-  return null
-}
-
-/** Result of resolving a platform gateway for checkout, including failure reason. */
 export type PlatformGatewayResolution =
   | { ready: true; active: ActivePlatformGateway }
-  | { ready: false; reason: 'invalid_app_url' | 'unavailable' }
+  | {
+      ready: false
+      reason:
+        | 'no_primary'
+        | 'primary_hidden'
+        | 'primary_not_configured'
+        | 'invalid_app_url'
+        | 'unavailable'
+    }
 
 /**
  * Resolves the platform checkout gateway and reports why none was ready.
  *
- * When a provider has valid credentials, currency, and visibility, but fails
- * the shared readiness check due to `NEXT_PUBLIC_APP_URL`, returns
- * `reason: 'invalid_app_url'` so callers can log the server-side diagnostic.
+ * The platform pays with one connector only: the one the super admin chose
+ * as the primary one. There is no fallback: a platform that takes a card
+ * payment with an account nobody chose is a platform that takes money in the
+ * wrong place, so the checkout answers that card payment is not available and
+ * says why in the log of the server.
  */
 export async function resolvePlatformGatewayWithDiagnostics(): Promise<PlatformGatewayResolution> {
-  let sawInvalidAppUrl = false
-  for (const provider of PLATFORM_GATEWAY_PROVIDERS) {
-    const connection = platformConnectionFromEnv(provider)
-    // An account of the provider that declares no currency, or another one,
-    // is not offered: the money of the customer would not be the money of the
-    // plan.
-    if (!isPlatformConnectionUsable(connection)) continue
-    if (!(await isConnectorVisible(provider))) continue
-    if (!isPlatformGatewayCheckoutReady(connection)) {
-      sawInvalidAppUrl = true
-      continue
-    }
-    return { ready: true, active: { connection, gateway: createGateway(connection, gatewayFetchImpl) } }
+  const provider = await readPrimaryConnector()
+  if (!provider) return { ready: false, reason: 'no_primary' }
+
+  // A connector the customers may not see is not offered: the checkout of a
+  // card payment has to be a page of the platform.
+  if (!(await isConnectorVisible(provider))) {
+    return { ready: false, reason: 'primary_hidden' }
   }
-  return { ready: false, reason: sawInvalidAppUrl ? 'invalid_app_url' : 'unavailable' }
+
+  const mode = await readConnectorMode(provider)
+  // The environment of the connector could not be read: the platform does
+  // not know which account would take the money, so it takes none.
+  if (!mode) return { ready: false, reason: 'unavailable' }
+  const connection = platformConnectionForMode(provider, mode)
+  if (!connection) return { ready: false, reason: 'primary_not_configured' }
+
+  // An account of the provider that declares no currency, or another one, is
+  // not offered: the money of the customer would not be the money of the plan.
+  if (!isPlatformConnectionUsable(connection)) {
+    return { ready: false, reason: 'primary_not_configured' }
+  }
+
+  if (!isPlatformGatewayCheckoutReady(connection)) {
+    return { ready: false, reason: 'invalid_app_url' }
+  }
+
+  return {
+    ready: true,
+    active: { connection, gateway: createGateway(connection, gatewayFetchImpl) },
+  }
 }
 
 /**
- * The platform provider a checkout may use: the first one that is configured
- * and visible.
+ * The platform provider a checkout may use: the primary one, when it is set up.
  *
- * A provider that is switched off is skipped, and when no provider is left the
- * checkout answers that card payment is not available.
+ * A connector that is switched off is not used, and when the primary one is
+ * not ready the checkout answers that card payment is not available.
  */
 export async function resolvePlatformGateway(): Promise<ActivePlatformGateway | null> {
   const resolution = await resolvePlatformGatewayWithDiagnostics()

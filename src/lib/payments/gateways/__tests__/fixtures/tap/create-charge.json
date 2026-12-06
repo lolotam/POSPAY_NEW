@@ -1,0 +1,44 @@
+{
+  "id": "chg_9BC7BDB6F8B4A8B",
+  "object": "charge",
+  "amount": 50,
+  "currency": "KWD",
+  "status": "INITIATED",
+  "reference": {
+    "order": "PP-ORDER-1",
+    "gateway": "gw_3S2D1F",
+    "payment": "pay_9KJ8H2"
+  },
+  "transaction": {
+    "url": "https://tap.company/pay/chg_9BC7BDB6F8B4A8B",
+    "created": 1730000000000,
+    "amount": 50,
+    "currency": "KWD"
+  },
+  "activities": [
+    {
+      "id": "act_1",
+      "created": 1730000000000,
+      "status": "INITIATED",
+      "amount": 50,
+      "currency": "KWD"
+    }
+  ],
+  "redirect": {
+    "status": "PENDING",
+    "url": "https://tap.company/pay/chg_9BC7BDB6F8B4A8B"
+  },
+  "post": {
+    "status": "PENDING",
+    "url": "https://app.example/api/billing/webhook/tap"
+  },
+  "merchant": {
+    "id": "123456",
+    "country": "KW",
+    "currency": "KWD"
+  },
+  "live_mode": false,
+  "card": {
+    "id": "card_8HN2KL"
+  }
+}

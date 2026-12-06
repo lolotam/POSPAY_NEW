@@ -92,11 +92,13 @@ export async function GET(request: NextRequest) {
     if (reserved) {
       try {
         const gateway = createGateway(connection, getGatewayFetchImpl())
-        // The provider is asked by the id of the invoice when there is one, and
+        // The provider is asked by the id of the payment when there is one, and
         // by our own order reference when the id was never written: the
-        // reference is what the provider knows the invoice by.
+        // reference is what the provider knows the payment by. A connector that
+        // cannot look a payment up by our reference refuses the call, and the
+        // page stays what it is: the webhook finishes the work.
         const reference = transaction.providerRef ?? transaction.orderRef
-        const keyType = transaction.providerRef ? 'InvoiceId' : 'CustomerReference'
+        const keyType = transaction.providerRef ? 'providerRef' : 'orderRef'
         const status = await gateway.fetchStatus(reference, keyType)
         asked = true
         await applyGatewayStatus(transaction, status)
