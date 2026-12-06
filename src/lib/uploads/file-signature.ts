@@ -131,9 +131,9 @@ const TEXT_MIME_EXTENSIONS: Record<string, string[]> = {
 const TEXT_HEAD_BYTES = 64 * 1024
 
 /**
- * Markup is refused: a scriptable document (HTML, SVG) must never be stored, and a file
- * that starts with a tag is not plain text either. A "<" followed by a space or a digit is
- * ordinary text (a CSV cell like "< 10"), so it stays allowed.
+ * Markup is refused: a scriptable document (HTML, SVG) in the inspected head is not
+ * stored, and a file that starts with a tag is not plain text either. A "<" followed by
+ * a space or a digit is ordinary text (a CSV cell like "< 10"), so it stays allowed.
  */
 const TEXT_REFUSAL_PATTERNS = [
   /^<[a-z!?/]/i,
@@ -148,6 +148,13 @@ const MAX_ZIP_ENTRIES = 4096
 
 /** How many bytes of the central directory of a ZIP are read. */
 const MAX_ZIP_DIRECTORY_BYTES = 1024 * 1024
+
+/**
+ * How many end-of-central-directory candidates of a ZIP are walked.
+ * A real archive has one; the cap keeps a file that is full of fake records from turning
+ * the scan into a lot of work.
+ */
+const MAX_ZIP_EOCD_CANDIDATES = 32
 
 /** How many directory sectors of an OLE2 container are read. */
 const MAX_OLE_DIRECTORY_SECTORS = 1024
@@ -210,47 +217,62 @@ function isZipHeader(buffer: Uint8Array): boolean {
 }
 
 /**
- * Locate the end-of-central-directory record by scanning backwards for a signature whose
- * central directory fits before it and whose comment reaches exactly the end of the buffer.
+ * The offsets of the end-of-central-directory candidates, from the end of the buffer
+ * backwards. A ZIP comment may carry bytes that look like an EOCD record, so the
+ * candidates are not trusted on their signature alone: each one is tried in turn and the
+ * first one whose central directory really parses is the record of the archive.
  */
-function findZipEocd(buffer: Uint8Array, view: DataView): number {
+function zipEocdCandidates(buffer: Uint8Array): number[] {
   const minOffset = Math.max(0, buffer.length - 22 - 0xffff)
+  const candidates: number[] = []
   for (let offset = buffer.length - 22; offset >= minOffset; offset--) {
     if (
-      buffer[offset] !== 0x50 ||
-      buffer[offset + 1] !== 0x4b ||
-      buffer[offset + 2] !== 0x05 ||
-      buffer[offset + 3] !== 0x06
+      buffer[offset] === 0x50 &&
+      buffer[offset + 1] === 0x4b &&
+      buffer[offset + 2] === 0x05 &&
+      buffer[offset + 3] === 0x06
     ) {
-      continue
-    }
-    const cdSize = view.getUint32(offset + 12, true)
-    const cdOffset = view.getUint32(offset + 16, true)
-    const commentLength = view.getUint16(offset + 20, true)
-    if (cdOffset + cdSize <= offset && offset + 22 + commentLength === buffer.length) {
-      return offset
+      candidates.push(offset)
     }
   }
-  return -1
+  return candidates
 }
 
 /**
- * The entry names of a ZIP archive, read from its central directory.
- * Returns null when the archive cannot be read.
+ * The cheap bounds of an end-of-central-directory candidate: its central directory has to
+ * fit before it, its comment has to reach the end of the buffer, and the directory has to
+ * stay inside the limits.
  */
-function zipEntryNames(buffer: Uint8Array): string[] | null {
-  if (buffer.length < 22) return null
-  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
-  const eocd = findZipEocd(buffer, view)
-  if (eocd < 0) return null
+function isZipEocdCandidate(buffer: Uint8Array, view: DataView, eocd: number): boolean {
+  const entryCount = view.getUint16(eocd + 10, true)
+  const cdSize = view.getUint32(eocd + 12, true)
+  const cdOffset = view.getUint32(eocd + 16, true)
+  const commentLength = view.getUint16(eocd + 20, true)
+  if (cdOffset + cdSize > eocd) return false
+  if (eocd + 22 + commentLength !== buffer.length) return false
+  if (entryCount > MAX_ZIP_ENTRIES) return false
+  if (cdSize > MAX_ZIP_DIRECTORY_BYTES) return false
+  return true
+}
+
+/**
+ * The entry names of the central directory of one end-of-central-directory candidate.
+ * The candidate counts only when its central directory fits before it, its comment reaches
+ * exactly the end of the buffer, and the directory itself parses: every entry header has
+ * to be inside the directory and carry the central directory signature.
+ * Returns null when the candidate does not hold a readable directory.
+ */
+function readZipCentralDirectory(
+  buffer: Uint8Array,
+  view: DataView,
+  eocd: number
+): string[] | null {
+  if (!isZipEocdCandidate(buffer, view, eocd)) return null
 
   const entryCount = view.getUint16(eocd + 10, true)
   const cdSize = view.getUint32(eocd + 12, true)
   const cdOffset = view.getUint32(eocd + 16, true)
   const cdEnd = cdOffset + cdSize
-  if (entryCount > MAX_ZIP_ENTRIES) return null
-  if (cdSize > MAX_ZIP_DIRECTORY_BYTES) return null
-
   const decoder = new TextDecoder('utf-8')
   const names: string[] = []
   let cursor = cdOffset
@@ -270,6 +292,26 @@ function zipEntryNames(buffer: Uint8Array): string[] | null {
   return names
 }
 
+/**
+ * The entry names of a ZIP archive, read from its central directory.
+ * Every end-of-central-directory candidate is tried in turn, so a record that only looks
+ * like one (a plausible record inside the ZIP comment) cannot hide the real one.
+ * Returns null when no candidate holds a readable directory.
+ */
+function zipEntryNames(buffer: Uint8Array): string[] | null {
+  if (buffer.length < 22) return null
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+  let attempts = 0
+  for (const eocd of zipEocdCandidates(buffer)) {
+    if (!isZipEocdCandidate(buffer, view, eocd)) continue
+    if (attempts >= MAX_ZIP_EOCD_CANDIDATES) break
+    attempts += 1
+    const names = readZipCentralDirectory(buffer, view, eocd)
+    if (names) return names
+  }
+  return null
+}
+
 const OLE_ENDOFCHAIN = 0xfffffffe
 const OLE_NOSTREAM = 0xffffffff
 
@@ -281,11 +323,23 @@ interface OleDirectoryEntry {
   child: number
 }
 
-/** Collect the names of OLE2 directory entries reachable from root storage (SID 0). */
-function collectReachableOleNames(entries: OleDirectoryEntry[]): string[] | null {
+/** A directory entry of an OLE2 container, with the type of the object it names. */
+interface OleEntry {
+  name: string
+  /** 1 = storage, 2 = stream */
+  objectType: number
+}
+
+/**
+ * Collect the entries that are direct children of the root storage (SID 0).
+ * Only the child tree of the root is walked: the children of a nested storage are not
+ * reached, so a stream that lives inside a sub-storage is not a child of the root.
+ * Returns null when the root has no reachable child.
+ */
+function collectRootChildEntries(entries: OleDirectoryEntry[]): OleEntry[] | null {
   if (entries.length === 0 || entries[0].objectType !== 5) return null
 
-  const names: string[] = []
+  const collected: OleEntry[] = []
   const visited = new Set<number>([0])
   const stack: number[] = []
   if (entries[0].child !== OLE_NOSTREAM) {
@@ -301,25 +355,24 @@ function collectReachableOleNames(entries: OleDirectoryEntry[]): string[] | null
     const entry = entries[sid]
     if (entry.objectType !== 1 && entry.objectType !== 2) continue
     if (entry.name.length > 0) {
-      names.push(entry.name)
+      collected.push({ name: entry.name, objectType: entry.objectType })
     }
+    // Only the siblings of the entry are walked: the child pointer of a storage leads
+    // to the entries of that storage, which are not children of the root storage.
     if (entry.left !== OLE_NOSTREAM) stack.push(entry.left)
     if (entry.right !== OLE_NOSTREAM) stack.push(entry.right)
-    if (entry.objectType === 1 && entry.child !== OLE_NOSTREAM) {
-      stack.push(entry.child)
-    }
   }
 
-  return names.length > 0 ? names : null
+  return collected.length > 0 ? collected : null
 }
 
 /**
- * The names of the directory entries of an OLE2 container reachable from the root storage.
+ * The directory entries of an OLE2 container that are direct children of the root storage.
  * The directory is a stream of 128 byte entries whose name is UTF-16LE; the chain of
  * sectors is walked through the FAT and must terminate with ENDOFCHAIN (0xFFFFFFFE).
  * Returns null when the container is malformed.
  */
-function oleEntryNames(buffer: Uint8Array): string[] | null {
+function oleRootEntries(buffer: Uint8Array): OleEntry[] | null {
   if (buffer.length < 512) return null
 
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
@@ -379,7 +432,7 @@ function oleEntryNames(buffer: Uint8Array): string[] | null {
     sector = next
   }
 
-  return collectReachableOleNames(entries)
+  return collectRootChildEntries(entries)
 }
 
 /**
@@ -549,11 +602,18 @@ function detectZipType(buffer: Uint8Array): DetectedFileType | null {
 /**
  * An OLE2 container is a legacy .doc, .xls or .ppt; the entry names tell them apart.
  * A container with an encrypted package is a password-protected OOXML file.
+ *
+ * A marker only counts when it is a stream that is a direct child of the root storage:
+ * a storage of the same name, or a stream that lives inside a nested storage, is not a
+ * marker and the container stays an unknown OLE storage.
  */
 function detectOleType(buffer: Uint8Array): DetectedFileType | null {
-  const names = oleEntryNames(buffer)
-  if (!names) return null
-  const has = (name: string) => names.includes(name)
+  const entries = oleRootEntries(buffer)
+  if (!entries) return null
+  const streams = new Set(
+    entries.filter((entry) => entry.objectType === 2).map((entry) => entry.name)
+  )
+  const has = (name: string) => streams.has(name)
 
   if (has('WordDocument')) {
     return detected(
@@ -644,8 +704,9 @@ function isPortableExecutable(buffer: Uint8Array): boolean {
 
 /**
  * Text has no signature, so it is recognised by what it is not: the bytes carry no NUL and
- * no known binary signature. Markup is refused: a scriptable document (HTML, SVG) must
- * never be stored, and a file that starts with a tag is not plain text either.
+ * no known binary signature. Only the first 64 KiB are inspected, so the rules of this
+ * check cover that head of the file. Markup is refused: a scriptable document (HTML, SVG)
+ * in that head is not stored, and a file that starts with a tag is not plain text either.
  */
 function detectTextType(buffer: Uint8Array): DetectedFileType | null {
   const head = buffer.subarray(0, TEXT_HEAD_BYTES)
