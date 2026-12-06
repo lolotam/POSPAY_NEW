@@ -645,6 +645,11 @@ export async function POST(request: NextRequest) {
         const finalTax = moneyNumber(tax || 0, currency)
         let finalTotal = isReturn ? 0 : moneyNumber(total, currency)
 
+        // F3: the tier the loyalty discount was priced with. The discount is computed before
+        // the customer row is locked, so the tier is checked again under the lock before the
+        // sale is written (see the check after lockCustomerRow below).
+        let loyaltyPricedTier: 'bronze' | 'silver' | 'gold' | 'platinum' | null = null
+
         // Server-side tax recalculation result (populated when client doesn't send taxBreakdown)
         let serverTaxResult: Awaited<ReturnType<typeof recalculateDocumentTax>> | null = null
         let storedBreakdown = (bodyTaxBreakdown || null) as TaxBreakdownItem[] | null
@@ -719,7 +724,11 @@ export async function POST(request: NextRequest) {
               eq(loyaltyTiers.tenantId, session.user.tenantId),
               eq(loyaltyTiers.isActive, true),
             ))
-            const redeemRate = tiers.find(t => t.tier === (customer.loyaltyTier || 'bronze'))?.redeemRate ?? '1'
+            // F3: the tier the discount is priced with is kept, so it can be compared with
+            // the tier of the locked customer row before the sale is written.
+            const pricedTier = customer.loyaltyTier || 'bronze'
+            loyaltyPricedTier = pricedTier
+            const redeemRate = tiers.find(t => t.tier === pricedTier)?.redeemRate ?? '1'
             // Integer points times a two-decimal rate is exact; round the final product once.
             const pointsAtRate = mulMoney(String(loyaltyPointsRedeemed), redeemRate, currency)
             loyaltyValue = mulMoney(activeLoyalty.conversionFactor, pointsAtRate, currency)
@@ -1049,6 +1058,36 @@ export async function POST(request: NextRequest) {
             const customerLocksAfterOriginalSale = isReturn && !!returnAgainst
             if (!customerLocksAfterOriginalSale) {
               await lockCustomerRow()
+
+              // F3: the loyalty discount was priced from a read of the customer that was
+              // taken before the lock. The points and the tier are checked again here, under
+              // the lock of the row, so two sales of the same customer cannot both pass the
+              // check: the second one waits for the lock and then sees the balance of the
+              // first one. The answer is a 409 and the idempotency wrapper rolls the whole
+              // write back.
+              if (customerId && loyaltyPricedTier && loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
+                const [lockedCustomer] = await tx
+                  .select({
+                    id: customers.id,
+                    loyaltyPoints: customers.loyaltyPoints,
+                    loyaltyTier: customers.loyaltyTier,
+                  })
+                  .from(customers)
+                  .where(and(
+                    eq(customers.id, customerId),
+                    eq(customers.tenantId, session.user.tenantId),
+                  ))
+
+                if (!lockedCustomer) {
+                  return { errorResponse: NextResponse.json({ error: 'Customer not found' }, { status: 400 }) }
+                }
+                if ((lockedCustomer.loyaltyPoints || 0) < loyaltyPointsRedeemed) {
+                  return { errorResponse: NextResponse.json({ error: 'Insufficient loyalty points' }, { status: 409 }) }
+                }
+                if ((lockedCustomer.loyaltyTier || 'bronze') !== loyaltyPricedTier) {
+                  return { errorResponse: NextResponse.json({ error: 'Loyalty tier changed. Please refresh and try again.' }, { status: 409 }) }
+                }
+              }
             }
 
             if (!isReturn && addOverpaymentToCredit && overpayment > 0) {
@@ -1990,19 +2029,23 @@ export async function POST(request: NextRequest) {
 
                   // 1. Process redemption FIRST (before earning to prevent inflation)
                   if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
-                    const pointsToRedeem = Math.min(loyaltyPointsRedeemed, currentPoints)
-                    if (pointsToRedeem > 0) {
-                      currentPoints -= pointsToRedeem
-                      await tx.insert(loyaltyTransactions).values({
-                        tenantId: session.user.tenantId,
-                        customerId,
-                        type: 'redeem',
-                        points: -pointsToRedeem,
-                        balanceAfter: currentPoints,
-                        saleId: newSale.id,
-                        notes: `Redeemed ${pointsToRedeem} points for ${invoiceNo}`,
-                      })
+                    // F3: the points were checked under the lock of the customer row, so the
+                    // whole amount that was discounted is redeemed. A lower balance here means
+                    // the row was changed without the lock: the sale is refused instead of
+                    // keeping a discount that was not paid for with points.
+                    if (currentPoints < loyaltyPointsRedeemed) {
+                      throw new Error('LOYALTY_POINTS_CHANGED')
                     }
+                    currentPoints -= loyaltyPointsRedeemed
+                    await tx.insert(loyaltyTransactions).values({
+                      tenantId: session.user.tenantId,
+                      customerId,
+                      type: 'redeem',
+                      points: -loyaltyPointsRedeemed,
+                      balanceAfter: currentPoints,
+                      saleId: newSale.id,
+                      notes: `Redeemed ${loyaltyPointsRedeemed} points for ${invoiceNo}`,
+                    })
                   }
 
                   // 2. Calculate and add earned points
@@ -2049,7 +2092,15 @@ export async function POST(request: NextRequest) {
                         eq(customers.tenantId, session.user.tenantId),
                       ))
                   }
+                } else if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
+                  // F3: the row was locked and checked above, so it must be here. Without it the
+                  // redemption cannot be written and the discount would stay on the sale.
+                  throw new Error('LOYALTY_CUSTOMER_NOT_FOUND')
                 }
+              } else if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
+                // F3: the discount was priced with an active program. Without one the redemption
+                // cannot be written, so the sale must not keep the discount.
+                throw new Error('LOYALTY_PROGRAM_NOT_ACTIVE')
               }
             }
 
@@ -2326,6 +2377,18 @@ export async function POST(request: NextRequest) {
     }
     if (message === 'INSUFFICIENT_CREDIT') {
       return NextResponse.json({ error: 'Insufficient customer credit balance' }, { status: 400 })
+    }
+
+    // F3: the loyalty of the customer changed under the lock of the customer row. The write
+    // was rolled back and nothing was written; the sale is refused.
+    if (message === 'LOYALTY_POINTS_CHANGED') {
+      return NextResponse.json({ error: 'Insufficient loyalty points' }, { status: 409 })
+    }
+    if (message === 'LOYALTY_CUSTOMER_NOT_FOUND') {
+      return NextResponse.json({ error: 'Customer not found' }, { status: 400 })
+    }
+    if (message === 'LOYALTY_PROGRAM_NOT_ACTIVE') {
+      return NextResponse.json({ error: 'No active loyalty program' }, { status: 409 })
     }
 
     return NextResponse.json({ error: 'Failed to create sale' }, { status: 500 })
