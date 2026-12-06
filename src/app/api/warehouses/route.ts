@@ -10,6 +10,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { warehousesListSchema, createWarehouseSchema } from '@/lib/validation/schemas/stock'
+import { getDefaultBranch, lockHierarchy } from '@/lib/branches'
 
 // GET all warehouses for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -134,6 +135,12 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      // The hierarchy lock comes first: the default branch is read under it.
+      await lockHierarchy(db, session!.user.tenantId)
+
+      // A new stock location joins the default branch of the tenant.
+      const defaultBranch = await getDefaultBranch(db, session!.user.tenantId)
+
       // Check for duplicate warehouse code within tenant (RLS scopes the query)
       const existingWarehouse = await db.query.warehouses.findFirst({
         where: ilike(warehouses.code, code),
@@ -153,6 +160,7 @@ export async function POST(request: NextRequest) {
         tenantId: session!.user.tenantId,
         name,
         code: code.toUpperCase(),
+        branchId: defaultBranch?.id ?? null,
         address,
         phone,
         email,

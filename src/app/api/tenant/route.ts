@@ -64,13 +64,19 @@ export async function PUT(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { businessType, timezone, aiEnabled, taxRate, taxInclusive } = parsed.data
 
+    // The default activity is the authority for the business type (K7): the
+    // type is changed in Settings -> Activities, never through the tenant
+    // settings, so the two writers cannot drift apart.
+    if (businessType !== undefined) {
+      return NextResponse.json(
+        { error: 'Change the business type from Settings → Activities' },
+        { status: 400 }
+      )
+    }
+
     // Build update data
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const updateData: Record<string, any> = { updatedAt: new Date() }
-
-    if (businessType !== undefined) {
-      updateData.businessType = businessType
-    }
 
     if (timezone !== undefined) {
       // Validate timezone using Intl API

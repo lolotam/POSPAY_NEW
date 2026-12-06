@@ -36,6 +36,8 @@ import {
   printTemplateDocumentTypes,
 } from './seed-data'
 import type { ServiceGroupSeed } from './seed-data'
+import { getDefaultBranch } from '@/lib/branches'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 export interface WarehouseInput {
   name: string
@@ -164,7 +166,11 @@ export async function createSeedData(
   await tx.update(tenants).set(tenantUpdate).where(eq(tenants.id, tenantId))
 
   // 2. Create warehouses (multiple or single for backward compat)
-  const defaultWarehouse = await seedWarehouses(tx, tenantId, data)
+  //    The seeded stock locations and registers join the default branch of the
+  //    tenant, read under the hierarchy lock the caller holds.
+  const defaultBranch = await getDefaultBranch(tx as unknown as TenantDb, tenantId)
+  const defaultBranchId = defaultBranch?.id ?? null
+  const defaultWarehouse = await seedWarehouses(tx, tenantId, data, defaultBranchId)
 
   // 3. Create categories (deduplicated)
   const cats = data.selectedCategories || []
@@ -186,6 +192,7 @@ export async function createSeedData(
     code: 'DEFAULT',
     isDefault: true,
     warehouseId: defaultWarehouse.id,
+    branchId: defaultWarehouse.branchId ?? defaultBranchId,
     receiptPrintFormat: data.receiptFormat || '80mm',
     status: 'active',
   }).returning()
@@ -338,6 +345,8 @@ export async function createSeedData(
       })
       if (selectedWarehouse) {
         posUpdate.warehouseId = selectedWarehouse.id
+        // The register follows its stock location.
+        posUpdate.branchId = selectedWarehouse.branchId ?? defaultBranchId
       }
     }
 
@@ -378,7 +387,8 @@ async function seedWarehouses(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tx: any,
   tenantId: string,
-  data: SetupWizardData
+  data: SetupWizardData,
+  branchId: string | null = null
 ) {
   // Support both multi-warehouse and single warehouse (backward compat)
   if (data.warehouses && data.warehouses.length > 0) {
@@ -396,6 +406,7 @@ async function seedWarehouses(
         tenantId,
         name,
         code,
+        branchId,
         address: wh.address || null,
         phone: wh.phone || null,
         email: wh.email || null,
@@ -421,6 +432,7 @@ async function seedWarehouses(
     tenantId,
     name: data.warehouseName || 'Main Warehouse',
     code: 'MAIN',
+    branchId,
     isDefault: true,
     isActive: true,
   }).returning()
@@ -772,10 +784,14 @@ export async function createMinimalDefaults(
     updatedAt: new Date(),
   }).where(eq(tenants.id, tenantId))
 
+  const defaultBranch = await getDefaultBranch(tx as unknown as TenantDb, tenantId)
+  const defaultBranchId = defaultBranch?.id ?? null
+
   const [warehouse] = await tx.insert(warehouses).values({
     tenantId,
     name: 'Main Warehouse',
     code: 'MAIN',
+    branchId: defaultBranchId,
     isDefault: true,
     isActive: true,
   }).returning()
@@ -786,6 +802,7 @@ export async function createMinimalDefaults(
     code: 'DEFAULT',
     isDefault: true,
     warehouseId: warehouse.id,
+    branchId: defaultBranchId,
     status: 'active',
   }).returning()
 

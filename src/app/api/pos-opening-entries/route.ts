@@ -14,6 +14,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { posOpeningListSchema, createPosOpeningSchema } from '@/lib/validation/schemas/pos'
+import { assertShiftBranchReady, hierarchyErrorResponse, lockHierarchy } from '@/lib/branches'
 
 // GET list of opening entries (shifts)
 export async function GET(request: NextRequest) {
@@ -104,9 +105,14 @@ export async function POST(request: NextRequest) {
     const { posProfileId, openingBalances = [], notes } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      // The hierarchy lock comes first, before the numbering lock: the branch
+      // of the register and of its stock location are read under it, so a
+      // branch edit cannot slip in between the check and the insert.
+      await lockHierarchy(db, session.user.tenantId)
+
       // Verify profile exists and user has access
       const profile = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, posProfileId),
+        where: and(eq(posProfiles.id, posProfileId), eq(posProfiles.tenantId, session.user.tenantId)),
         with: {
           warehouse: true,
         },
@@ -131,6 +137,16 @@ export async function POST(request: NextRequest) {
       // Strict: only assigned users can open a shift
       if (!userAccess) {
         return NextResponse.json({ error: 'You are not assigned to this POS profile' }, { status: 403 })
+      }
+
+      // The register and its stock location have to sit on the same active
+      // branch, so a shift never opens on a branch that was deactivated.
+      try {
+        await assertShiftBranchReady(db, session.user.tenantId, posProfileId)
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return conflict
+        throw error
       }
 
       // Check if user already has an open shift

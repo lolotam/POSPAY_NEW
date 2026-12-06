@@ -12,6 +12,12 @@ import { updatePosClosingEntrySchema } from '@/lib/validation/schemas/pos'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import {
+  assertOpeningWarehouseMatchesProfile,
+  assertShiftBranchReady,
+  hierarchyErrorResponse,
+  lockHierarchy,
+} from '@/lib/branches'
 
 // GET a single closing entry
 export async function GET(
@@ -120,8 +126,12 @@ export async function PUT(
 
     // Use transaction for cancel (needs to update multiple tables atomically)
     const result = await withTenantTransaction(session.user.tenantId, async (db) => {
+      // The hierarchy lock comes first: the branch of the register and of its
+      // stock location are read under it.
+      await lockHierarchy(db, session.user.tenantId)
+
       const existing = await db.query.posClosingEntries.findFirst({
-        where: eq(posClosingEntries.id, id),
+        where: and(eq(posClosingEntries.id, id), eq(posClosingEntries.tenantId, session.user.tenantId)),
       })
 
       if (!existing) {
@@ -155,6 +165,18 @@ export async function PUT(
         // Require cancellation reason
         if (!cancellationReason) {
           return { error: NextResponse.json({ error: 'Cancellation reason is required' }, { status: 400 }) }
+        }
+
+        // Cancelling reopens the shift, so the register, its stock location
+        // and the branch have to still line up. The check runs before any
+        // cancellation, GL or reconciliation write.
+        try {
+          await assertShiftBranchReady(db, session.user.tenantId, existing.posProfileId)
+          await assertOpeningWarehouseMatchesProfile(db, session.user.tenantId, existing.openingEntryId)
+        } catch (error) {
+          const conflict = hierarchyErrorResponse(error)
+          if (conflict) return { error: conflict }
+          throw error
         }
 
         // 1. Cancel the closing entry

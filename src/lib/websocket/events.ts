@@ -31,6 +31,8 @@ export type EntityType =
   | 'held-sale'
   | 'settings'
   | 'tenant'
+  | 'activity'
+  | 'branch'
   | 'warehouse'
   | 'warehouse-stock'
   | 'stock-transfer'
@@ -291,6 +293,8 @@ export const tableToEntityMap: Record<string, EntityType> = {
   vehicle_models: 'vehicle-model',
   staff_invites: 'staff-invite',
   tenants: 'tenant',
+  activities: 'activity',
+  branches: 'branch',
   accounting_settings: 'accounting-settings',
   letter_heads: 'letter-head',
   print_templates: 'print-template',

@@ -12,6 +12,8 @@ import { sendStaffInviteEmail } from '@/lib/email/system-email'
 import { validateBody } from '@/lib/validation/helpers'
 import { setupCompleteSchema } from '@/lib/validation/schemas/settings'
 import { requireQuota } from '@/lib/db/storage-quota'
+import { lockHierarchy } from '@/lib/branches'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 export async function POST(
   request: NextRequest,
@@ -51,6 +53,10 @@ export async function POST(
       await tx.execute(
         sql`SELECT set_config('app.tenant_id', ${tenant.id}, true)`
       )
+
+      // The hierarchy lock comes after the tenant row lock and before anything
+      // else, so the seeded rows join the branch every other writer sees.
+      await lockHierarchy(tx as unknown as TenantDb, tenant.id)
 
       // Verify the user is an owner of this tenant
       const ownerUser = await tx.query.users.findFirst({

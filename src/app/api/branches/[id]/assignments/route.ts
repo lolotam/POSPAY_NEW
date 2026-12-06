@@ -1,0 +1,277 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { authWithCompany } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth/roles'
+import { withTenant, withTenantTransaction } from '@/lib/db'
+import { branches, posProfiles, warehouses } from '@/lib/db/schema'
+import { and, asc, eq, inArray } from 'drizzle-orm'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { logError } from '@/lib/ai/error-logger'
+import { validateBody, validateParams } from '@/lib/validation/helpers'
+import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchAssignmentsSchema } from '@/lib/validation/schemas/branches'
+import {
+  assertAssignmentAgreement,
+  assertBranchActive,
+  assertNoOpenShift,
+  assertResourcesMovable,
+  getBranch,
+  hierarchyErrorResponse,
+  lockHierarchy,
+} from '@/lib/branches'
+
+// GET the stock locations and registers of the tenant with their branch
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await authWithCompany()
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const permError = requirePermission(session, 'manageTenant')
+    if (permError) return permError
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return paramsParsed.response
+    const { id } = paramsParsed.data
+    const tenantId = session.user.tenantId
+
+    return await withTenant(tenantId, async (db) => {
+      const branch = await getBranch(db, tenantId, id)
+      if (!branch) {
+        return NextResponse.json({ error: 'Branch not found' }, { status: 404 })
+      }
+
+      const warehouseRows = await db
+        .select({
+          id: warehouses.id,
+          name: warehouses.name,
+          code: warehouses.code,
+          branchId: warehouses.branchId,
+          isActive: warehouses.isActive,
+        })
+        .from(warehouses)
+        .where(eq(warehouses.tenantId, tenantId))
+        .orderBy(asc(warehouses.name), asc(warehouses.id))
+
+      const profileRows = await db
+        .select({
+          id: posProfiles.id,
+          name: posProfiles.name,
+          code: posProfiles.code,
+          branchId: posProfiles.branchId,
+          warehouseId: posProfiles.warehouseId,
+          status: posProfiles.status,
+        })
+        .from(posProfiles)
+        .where(eq(posProfiles.tenantId, tenantId))
+        .orderBy(asc(posProfiles.name), asc(posProfiles.id))
+
+      const branchNames = new Map<string, string>()
+      const branchIds = [
+        ...warehouseRows.map((row) => row.branchId),
+        ...profileRows.map((row) => row.branchId),
+      ].filter((branchId): branchId is string => Boolean(branchId))
+      const uniqueBranchIds = [...new Set(branchIds)]
+      if (uniqueBranchIds.length > 0) {
+        const branchRows = await db
+          .select({ id: branches.id, name: branches.name })
+          .from(branches)
+          .where(and(eq(branches.tenantId, tenantId), inArray(branches.id, uniqueBranchIds)))
+        for (const row of branchRows) branchNames.set(row.id, row.name)
+      }
+
+      return NextResponse.json({
+        branch: {
+          id: branch.id,
+          name: branch.name,
+          nameAr: branch.nameAr,
+          code: branch.code,
+          activityId: branch.activityId,
+          isDefault: branch.isDefault,
+          isActive: branch.isActive,
+        },
+        warehouses: warehouseRows.map((row) => ({
+          id: row.id,
+          label: row.name,
+          code: row.code,
+          branchId: row.branchId,
+          branchName: row.branchId ? (branchNames.get(row.branchId) ?? null) : null,
+          isActive: row.isActive,
+        })),
+        posProfiles: profileRows.map((row) => ({
+          id: row.id,
+          label: row.name,
+          code: row.code,
+          branchId: row.branchId,
+          branchName: row.branchId ? (branchNames.get(row.branchId) ?? null) : null,
+          warehouseId: row.warehouseId,
+          status: row.status,
+          isActive: row.status === 'active',
+        })),
+      })
+    })
+  } catch (error) {
+    logError('api/branches/[id]/assignments', error)
+    return NextResponse.json({ error: 'Failed to fetch assignments' }, { status: 500 })
+  }
+}
+
+// PATCH move stock locations and registers to this branch
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await authWithCompany()
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const permError = requirePermission(session, 'manageTenant')
+    if (permError) return permError
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return paramsParsed.response
+    const { id } = paramsParsed.data
+
+    const parsed = await validateBody(request, branchAssignmentsSchema)
+    if (!parsed.success) return parsed.response
+    const warehouseIds = parsed.data.warehouseIds ?? []
+    const posProfileIds = parsed.data.posProfileIds ?? []
+    const tenantId = session.user.tenantId
+
+    let outcome:
+      | { kind: 'notFound' }
+      | {
+          kind: 'moved'
+          warehouseIds: string[]
+          posProfileIds: string[]
+          movedWarehouseIds: string[]
+          movedPosProfileIds: string[]
+        }
+
+    try {
+      outcome = await withTenantTransaction(tenantId, async (db) => {
+        // The lock is taken before anything mutable is read.
+        await lockHierarchy(db, tenantId)
+
+        const branch = await getBranch(db, tenantId, id)
+        if (!branch) return { kind: 'notFound' as const }
+        assertBranchActive(branch)
+
+        // The whole selection is verified before a single row is moved.
+        const foundWarehouses = warehouseIds.length
+          ? await db
+              .select({ id: warehouses.id, branchId: warehouses.branchId })
+              .from(warehouses)
+              .where(
+                and(
+                  eq(warehouses.tenantId, tenantId),
+                  inArray(warehouses.id, warehouseIds)
+                )
+              )
+          : []
+        if (foundWarehouses.length !== warehouseIds.length) {
+          return { kind: 'notFound' as const }
+        }
+
+        const foundProfiles = posProfileIds.length
+          ? await db
+              .select({ id: posProfiles.id, branchId: posProfiles.branchId })
+              .from(posProfiles)
+              .where(
+                and(
+                  eq(posProfiles.tenantId, tenantId),
+                  inArray(posProfiles.id, posProfileIds)
+                )
+              )
+          : []
+        if (foundProfiles.length !== posProfileIds.length) {
+          return { kind: 'notFound' as const }
+        }
+
+        const movedWarehouseIds = foundWarehouses
+          .filter((row) => row.branchId !== id)
+          .map((row) => row.id)
+        const movedPosProfileIds = foundProfiles
+          .filter((row) => row.branchId !== id)
+          .map((row) => row.id)
+
+        // A register with an open shift stays where it is.
+        await assertNoOpenShift(db, tenantId, movedPosProfileIds)
+
+        // K2: a register or a stock location that already carries operations
+        // cannot be moved before the branch history exists.
+        await assertResourcesMovable(db, tenantId, {
+          warehouseIds: movedWarehouseIds,
+          posProfileIds: movedPosProfileIds,
+        })
+
+        // A register and its stock location must not end up on different
+        // branches.
+        await assertAssignmentAgreement(db, tenantId, id, {
+          warehouseIds: movedWarehouseIds,
+          posProfileIds: movedPosProfileIds,
+        })
+
+        if (movedWarehouseIds.length > 0) {
+          await db
+            .update(warehouses)
+            .set({ branchId: id, updatedAt: new Date() })
+            .where(
+              and(
+                eq(warehouses.tenantId, tenantId),
+                inArray(warehouses.id, movedWarehouseIds)
+              )
+            )
+        }
+        if (movedPosProfileIds.length > 0) {
+          await db
+            .update(posProfiles)
+            .set({ branchId: id, updatedAt: new Date() })
+            .where(
+              and(
+                eq(posProfiles.tenantId, tenantId),
+                inArray(posProfiles.id, movedPosProfileIds)
+              )
+            )
+        }
+
+        return {
+          kind: 'moved' as const,
+          warehouseIds,
+          posProfileIds,
+          movedWarehouseIds,
+          movedPosProfileIds,
+        }
+      })
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (conflict) return conflict
+      throw error
+    }
+
+    if (outcome.kind === 'notFound') {
+      return NextResponse.json({ error: 'Branch or selection not found' }, { status: 404 })
+    }
+
+    for (const warehouseId of outcome.movedWarehouseIds) {
+      logAndBroadcast(tenantId, 'warehouse', 'updated', warehouseId)
+    }
+    for (const profileId of outcome.movedPosProfileIds) {
+      logAndBroadcast(tenantId, 'pos-profile', 'updated', profileId)
+    }
+
+    return NextResponse.json({
+      branchId: id,
+      warehouseIds: outcome.warehouseIds,
+      posProfileIds: outcome.posProfileIds,
+    })
+  } catch (error) {
+    logError('api/branches/[id]/assignments', error)
+    return NextResponse.json({ error: 'Failed to move assignments' }, { status: 500 })
+  }
+}

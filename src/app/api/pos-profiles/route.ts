@@ -9,6 +9,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { createPosProfileSchema } from '@/lib/validation/schemas/pos'
+import { lockHierarchy, resolveBranchForNewProfile } from '@/lib/branches'
 
 // GET current user's POS profiles (profiles they have access to)
 export async function GET(request: NextRequest) {
@@ -142,16 +143,25 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The hierarchy lock comes first: the branch of the register is read
+      // under it, so a branch edit cannot slip in between.
+      await lockHierarchy(db, session.user.tenantId)
+
       // Verify warehouse exists
       const warehouse = await db.query.warehouses.findFirst({
         where: and(
           eq(warehouses.id, warehouseId),
+          eq(warehouses.tenantId, session.user.tenantId),
           eq(warehouses.isActive, true)
         ),
       })
       if (!warehouse) {
         return NextResponse.json({ error: 'Warehouse not found or inactive' }, { status: 404 })
       }
+
+      // The register joins the branch of its stock location, or the tenant
+      // default when it has none.
+      const branchId = await resolveBranchForNewProfile(db, session.user.tenantId, warehouseId)
 
       // If setting as default, unset other defaults
       if (isDefault) {
@@ -166,6 +176,7 @@ export async function POST(request: NextRequest) {
         name: name.trim(),
         code: code?.trim() || null,
         warehouseId: warehouseId || null,
+        branchId,
         costCenterId: costCenterId || null,
         isDefault: isDefault || false,
         applyDiscountOn,

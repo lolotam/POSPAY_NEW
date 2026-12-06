@@ -2,13 +2,19 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { posProfiles, posProfileUsers, posProfilePaymentMethods, posProfileItemGroups } from '@/lib/db/schema'
+import { posProfiles, posProfileUsers, posProfilePaymentMethods, posProfileItemGroups, warehouses } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePosProfileSchema } from '@/lib/validation/schemas/pos'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import {
+  assertNoOpenShift,
+  hierarchyErrorResponse,
+  lockHierarchy,
+  resolveBranchForNewProfile,
+} from '@/lib/branches'
 
 // GET a single POS profile
 export async function GET(
@@ -81,9 +87,13 @@ export async function PUT(
     if (!parsed.success) return parsed.response
 
     return await withTenant(session.user.tenantId, async (db) => {
+      // The hierarchy lock comes first: the register and its stock location
+      // are read under it, so a branch edit cannot slip in between.
+      await lockHierarchy(db, session.user.tenantId)
+
       // Check if profile exists
       const existing = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, id),
+        where: and(eq(posProfiles.id, id), eq(posProfiles.tenantId, session.user.tenantId)),
       })
 
       if (!existing) {
@@ -120,6 +130,48 @@ export async function PUT(
         categoryIds,
       } = parsed.data
 
+      // Changing the stock location of a register is a hierarchy change: the
+      // register follows its stock location. A register with an open shift
+      // cannot be moved, and a stock location of another branch is refused.
+      let branchUpdate: string | null | undefined
+      if (warehouseId !== undefined && warehouseId !== existing.warehouseId) {
+        const newWarehouse = warehouseId
+          ? await db.query.warehouses.findFirst({
+              where: and(
+                eq(warehouses.id, warehouseId),
+                eq(warehouses.tenantId, session.user.tenantId)
+              ),
+            })
+          : null
+        if (warehouseId && !newWarehouse) {
+          return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 })
+        }
+
+        try {
+          await assertNoOpenShift(db, session.user.tenantId, [id])
+        } catch (error) {
+          const conflict = hierarchyErrorResponse(error)
+          if (conflict) return conflict
+          throw error
+        }
+
+        const newBranchId = await resolveBranchForNewProfile(
+          db,
+          session.user.tenantId,
+          newWarehouse?.id ?? null
+        )
+        if (existing.branchId && newBranchId && existing.branchId !== newBranchId) {
+          return NextResponse.json(
+            {
+              error: 'The stock location belongs to another branch.',
+              reason: 'BRANCH_MISMATCH',
+            },
+            { status: 409 }
+          )
+        }
+        branchUpdate = newBranchId
+      }
+
       // If setting as default, unset other defaults
       if (isDefault === true && !existing.isDefault) {
         await db.update(posProfiles)
@@ -135,6 +187,7 @@ export async function PUT(
       if (name !== undefined) updateData.name = name.trim()
       if (code !== undefined) updateData.code = code?.trim() || null
       if (warehouseId !== undefined) updateData.warehouseId = warehouseId || null
+      if (branchUpdate !== undefined) updateData.branchId = branchUpdate
       if (defaultCustomerId !== undefined) updateData.defaultCustomerId = defaultCustomerId || null
       if (costCenterId !== undefined) updateData.costCenterId = costCenterId || null
       if (isDefault !== undefined) updateData.isDefault = isDefault

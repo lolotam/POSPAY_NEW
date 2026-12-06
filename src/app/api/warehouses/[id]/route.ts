@@ -9,6 +9,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { assertWarehouseBranchAgreement, hierarchyErrorResponse, lockHierarchy } from '@/lib/branches'
 
 // GET single warehouse with summary
 export async function GET(
@@ -83,9 +84,13 @@ export async function PUT(
 
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      // The hierarchy lock comes first: the branch of the stock location and
+      // of its registers are read under it.
+      await lockHierarchy(db, session!.user.tenantId)
+
       // Verify warehouse exists (RLS scopes the query)
       const existing = await db.query.warehouses.findFirst({
-        where: eq(warehouses.id, id),
+        where: and(eq(warehouses.id, id), eq(warehouses.tenantId, session!.user.tenantId)),
       })
 
       if (!existing) {
@@ -113,6 +118,15 @@ export async function PUT(
       })
       if (existingCode) {
         return NextResponse.json({ error: 'A warehouse with this code already exists' }, { status: 400 })
+      }
+
+      // The registers of this stock location have to stay on its branch.
+      try {
+        await assertWarehouseBranchAgreement(db, session!.user.tenantId, id)
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return conflict
+        throw error
       }
 
       // If setting as default, check if it can be unset as default
