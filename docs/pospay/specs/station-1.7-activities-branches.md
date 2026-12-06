@@ -6,9 +6,9 @@ Give every company a business activity and a main branch from its first committe
 
 The contract follows `platform-foundation.md` §1.7 and §8. C1 option 1 introduces real activity rows even for a single-activity company. C2 option 1 keeps one role per membership. C3 option 1 keeps the company as the isolation boundary and reserves restrictive policies on sensitive operational tables for 1.9. R2 governs the foreign keys below, R14 governs rollout, and R3 applies to moving a register with an open shift.
 
-## 2. Migration — 0141 tentatively
+## 2. Migration — 0142
 
-Proposed file `drizzle/0141_activities_branches.sql`. Confirm the next journal slot after `0140_sale_idempotency_and_document_counters.sql` at integration. Update the journal, snapshot, Drizzle tables and relations in `src/lib/db/schema.ts` together.
+File `drizzle/0142_activities_branches.sql` (0141 went to D6 `0141_gateway_transactions`). Update the journal, snapshot, Drizzle tables and relations in `src/lib/db/schema.ts` together.
 
 | Table | Columns and constraints |
 | --- | --- |
@@ -81,7 +81,7 @@ Use the project's Node-environment PGlite suites and real journaled migrations f
 
 | Test | Required result |
 | --- | --- |
-| Empty install and seeded upgrade | Apply through 0141 from empty. Separately upgrade from 0140 with two business types, multiple and inactive warehouses/profiles, a warehouse-less profile and a tenant with zero warehouses. Assert exact seed fields, one pair per tenant, complete child links and no fabricated warehouse. Repeat data pass, preserve a deliberate assignment/default change, repair a simulated late null insert and report an occupied seed code. |
+| Empty install and seeded upgrade | Apply through 0142 from empty. Separately upgrade from 0141 with two business types, multiple and inactive warehouses/profiles, a warehouse-less profile and a tenant with zero warehouses. Assert exact seed fields, one pair per tenant, complete child links and no fabricated warehouse. Repeat data pass, preserve a deliberate assignment/default change, repair a simulated late null insert and report an occupied seed code. |
 | Schema and privileges | Check nullability, all three composite FK paths, partial default indexes, duplicate name/code rejection and cross-tenant code reuse. As migration role verify FORCE and policy definition. Exercise both `app_user` and `pospay_tenant` with transaction-local tenant A/B contexts: own SELECT/INSERT/UPDATE succeed, foreign reads/updates reach zero rows, foreign writes fail, DELETE denied. Verify other revoked privileges and denial with missing context. |
 | Rules and races | Reject default/last-active deactivation, inactive parent or destination, activity with active branches, open-shift deactivation and mid-shift moves. Allow deactivation after close when other guards pass. Test atomic default change, tenant type sync, rollback and repeated same-default request. Interleave competing default changes and shift opening with a move/deactivation on independent transactions where supported. |
 | Creation and seed | Immediate company POST and approved pending activation each create exactly one correct pair. Pending-only signup creates none. Inject branch creation failure and assert the tenant and activity roll back. Repeated activation cannot duplicate rows. Setup and ordinary create routes assign new warehouses and profiles. |
@@ -101,7 +101,7 @@ Station 1.8 owns branch IDs on operational tables, stored operation history, bra
 
 ## 9. Not verified / open decisions
 
-- **Migration number.** Prefer 0141, the next slot in this checkout. If another migration lands first, use the next free slot and regenerate metadata before integration.
+- **Migration number.** 0142 (D6 took 0141 first; renumbered at rebase).
 - **Empty branch provisioning.** Prefer permitting an active branch with zero warehouses during setup, including the seeded main branch. The owner assigns or creates stock locations when needed. An alternative is requiring a first warehouse when enabling stock operations in 1.8. Neither choice calls for synthesizing stock data during upgrade.
 - **Branch allowance.** Prefer an uncapped hook in 1.7. An alternative is an explicit per-plan limit once module control supplies the policy and values.
 - **Verification status.** This specification is based on source inspection. Migration execution, role behavior, concurrency tests and viewport checks are pending implementation.

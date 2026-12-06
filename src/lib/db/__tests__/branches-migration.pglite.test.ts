@@ -13,7 +13,7 @@ const { PGlite } = (
 
 const DRIZZLE_DIR = path.join(process.cwd(), 'drizzle')
 const JOURNAL_PATH = path.join(DRIZZLE_DIR, 'meta', '_journal.json')
-const MIGRATION_TAG = '0141_activities_branches'
+const MIGRATION_TAG = '0142_activities_branches'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
 const TENANT_B = '22222222-2222-4222-8222-222222222222'
@@ -51,7 +51,7 @@ async function applyStatements(pglite: PGliteType, statements: string[]): Promis
   }
 }
 
-async function createDbAt0140(): Promise<PGliteType> {
+async function createDbAt0141(): Promise<PGliteType> {
   const pglite = new PGlite()
   const journal = JSON.parse(fs.readFileSync(JOURNAL_PATH, 'utf8')) as {
     entries: Array<{ tag: string }>
@@ -67,11 +67,11 @@ async function createDbAt0140(): Promise<PGliteType> {
   return pglite
 }
 
-function split0141Sections() {
+function split0142Sections() {
   const all = statementsOf(MIGRATION_TAG)
   const doIndex = all.findIndex((s) => /(?:^|\n)DO \$\$/.test(s))
   if (doIndex < 0) {
-    throw new Error('Could not locate DO $$ conflict check block in 0141')
+    throw new Error('Could not locate DO $$ conflict check block in 0142')
   }
   return {
     ddlAndGrants: all.slice(0, doIndex),
@@ -80,8 +80,8 @@ function split0141Sections() {
   }
 }
 
-describe('migration 0141: activities, branches, backfill, and constraints (PGlite)', () => {
-  it('applies all journaled migrations from an empty database and creates 0141 objects with nullable branch_id columns', async () => {
+describe('migration 0142: activities, branches, backfill, and constraints (PGlite)', () => {
+  it('applies all journaled migrations from an empty database and creates 0142 objects with nullable branch_id columns', async () => {
     const freshDb = await createMigratedPglite()
     try {
       const regRes = await freshDb.query<{
@@ -122,20 +122,20 @@ describe('migration 0141: activities, branches, backfill, and constraints (PGlit
     }
   }, 240_000)
 
-  describe('upgrade path from 0140 to 0141 and schema constraints', () => {
+  describe('upgrade path from 0141 to 0142 and schema constraints', () => {
     let pglite: PGliteType
-    const { conflictCheckBlock, backfillStatements } = split0141Sections()
+    const { conflictCheckBlock, backfillStatements } = split0142Sections()
 
     beforeAll(async () => {
-      pglite = await createDbAt0140()
+      pglite = await createDbAt0141()
 
       // Seed two tenants with different business types:
       // - Tenant A (retail): active + inactive warehouses, profiles linked to them, plus a warehouse-less profile.
       // - Tenant B (restaurant): zero warehouses and a warehouse-less profile.
       await pglite.query(
         `INSERT INTO tenants (id, name, slug, email, business_type)
-         VALUES ($1, 'Alpha Retail', 'mig-0141-a', 'a@example.com', 'retail'),
-                ($2, 'Beta Bistro', 'mig-0141-b', 'b@example.com', 'restaurant')`,
+         VALUES ($1, 'Alpha Retail', 'mig-0142-a', 'a@example.com', 'retail'),
+                ($2, 'Beta Bistro', 'mig-0142-b', 'b@example.com', 'restaurant')`,
         [TENANT_A, TENANT_B]
       )
 
@@ -438,38 +438,38 @@ describe('migration 0141: activities, branches, backfill, and constraints (PGlit
       ).rejects.toMatchObject({ code: '23503' })
     })
 
-    it('aborts migration 0141 completely when a POS profile points to another tenant warehouse (K1 rollback)', async () => {
-      const db0140 = await createDbAt0140()
+    it('aborts migration 0142 completely when a POS profile points to another tenant warehouse (K1 rollback)', async () => {
+      const db0141 = await createDbAt0141()
       try {
-        await db0140.query(
+        await db0141.query(
           `INSERT INTO tenants (id, name, slug, email, business_type)
            VALUES ($1, 'Tenant One', 'abort-a', 'a@example.com', 'retail'),
                   ($2, 'Tenant Two', 'abort-b', 'b@example.com', 'retail')`,
           [TENANT_A, TENANT_B]
         )
-        await db0140.query(
+        await db0141.query(
           `INSERT INTO warehouses (id, tenant_id, name, code)
            VALUES ($1, $2, 'Tenant B Warehouse', 'WHB')`,
           [WH_C1, TENANT_B]
         )
-        await db0140.query(
+        await db0141.query(
           `INSERT INTO pos_profiles (id, tenant_id, name, code, warehouse_id)
            VALUES ($1, $2, 'Cross-Tenant Profile', 'POSX', $3)`,
           [PROF_A1, TENANT_A, WH_C1]
         )
 
-        await expect(applyStatements(db0140, statementsOf(MIGRATION_TAG))).rejects.toThrow(
+        await expect(applyStatements(db0141, statementsOf(MIGRATION_TAG))).rejects.toThrow(
           /Station 1\.7 backfill conflict: a POS profile points at a warehouse of another tenant/
         )
 
-        // Entire migration rolled back: 0141 tables do not exist.
-        const reg = await db0140.query<{ activities: string | null; branches: string | null }>(
+        // Entire migration rolled back: 0142 tables do not exist.
+        const reg = await db0141.query<{ activities: string | null; branches: string | null }>(
           `SELECT to_regclass('public.activities')::text AS activities,
                   to_regclass('public.branches')::text AS branches`
         )
         expect(reg.rows[0]).toEqual({ activities: null, branches: null })
       } finally {
-        await db0140.close()
+        await db0141.close()
       }
     }, 240_000)
 
@@ -551,7 +551,7 @@ describe('migration 0141: activities, branches, backfill, and constraints (PGlit
         },
       },
     ])(
-      'RAISE aborts 0141 conflict check on $scenario',
+      'RAISE aborts 0142 conflict check on $scenario',
       async ({ expectedMessage, seedConflict }) => {
         await pglite.exec('BEGIN')
         try {

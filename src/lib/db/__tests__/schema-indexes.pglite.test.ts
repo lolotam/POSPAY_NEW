@@ -406,7 +406,7 @@ describe('schema.ts index & unique constraint parity (PGlite catalog)', () => {
       -- Only the unique constraint itself classifies the index. A foreign key may
       -- reuse a unique index as its supporting index (conindid points at it), and
       -- that second pg_constraint row would otherwise report the same index a
-      -- second time with the wrong kind (migration 0141).
+      -- second time with the wrong kind (migration 0142).
       LEFT JOIN pg_constraint c ON c.conindid = ix.indexrelid AND c.contype = 'u'
       WHERE n.nspname = 'public'
         AND t.relkind = 'r'
