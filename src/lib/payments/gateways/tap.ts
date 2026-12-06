@@ -413,7 +413,7 @@ class TapGateway implements PaymentGateway {
     return {
       providerRef,
       redirectUrl,
-      currency: textValue(valueAtPath(payload, 'currency')),
+      currency: readCurrency(valueAtPath(payload, 'currency')),
     }
   }
 
