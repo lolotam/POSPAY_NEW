@@ -54,8 +54,13 @@
     "BRANCH_HAS_OPEN_SHIFT": "This branch has an open shift. Close it before deactivating the branch.",
     "BRANCH_MISMATCH": "A register and its linked stock location must belong to the same branch. Move them together.",
     "PROFILE_HAS_OPEN_SHIFT": "A register with an open shift cannot be moved.",
+    "PROFILE_NOT_FOUND": "This register no longer exists.",
+    "PROFILE_MISMATCH": "This shift was opened on another register.",
     "RESOURCE_HAS_HISTORY": "This stock location or register already has recorded operations and can only be moved after branch history is recorded.",
     "WAREHOUSE_MISMATCH": "The stock location of this shift no longer matches its register.",
+    "WAREHOUSE_NOT_FOUND": "The stock location of this shift no longer exists.",
+    "OPENING_ENTRY_NOT_FOUND": "This shift no longer exists.",
+    "HIERARCHY_NOT_READY": "The activity and branch setup of this company is not complete yet.",
     "ACTIVITY_NAME_TAKEN": "An activity with this name already exists.",
     "BRANCH_CODE_TAKEN": "A branch with this code already exists.",
     "unknown": "This action conflicts with a hierarchy rule."

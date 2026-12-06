@@ -978,7 +978,8 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       const profileOnB2 = await createProfileViaApi('Reg B2', whBranch2.id)
       expect(profileOnB2.branchId).toBe(b2.id)
 
-      // Legacy warehouse with null branchId -> falls back to tenant default branch
+      // A stock location without a branch cannot take a register: the register
+      // follows its stock location and never falls back to the default branch.
       const [legacyWh] = await withoutTenant((tx) =>
         tx
           .insert(schema.warehouses)
@@ -991,11 +992,19 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
           })
           .returning()
       )
-      const profileOnLegacy = await createProfileViaApi('Reg Legacy', legacyWh.id)
-      expect(profileOnLegacy.branchId).toBe(BRANCH_A_DEFAULT)
+      const legacyRes = await createPosProfile(
+        makeRequest('http://localhost/api/pos-profiles', 'POST', {
+          name: 'Reg Legacy',
+          warehouseId: legacyWh.id,
+          costCenterId: COST_CENTER_A,
+          userIds: [USER_A],
+        })
+      )
+      expect(legacyRes.status).toBe(409)
+      expect(await legacyRes.json()).toMatchObject({ reason: 'HIERARCHY_NOT_READY' })
     })
 
-    it('refuses changing a POS profile warehouse to a warehouse in another branch (409)', async () => {
+    it('moves a register to a stock location on another branch when it has no history, and refuses it with K2 when it has one', async () => {
       const b2 = await createExtraBranch(ACT_A_DEFAULT, 'Branch Two', 'BR2')
       const wh1 = await createWarehouseViaApi('WH One', 'WH1')
       const wh2 = await createWarehouseViaApi('WH Two', 'WH2')
@@ -1010,14 +1019,44 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       const profile = await createProfileViaApi('Reg One', wh1.id)
       mockLogAndBroadcast.mockClear()
 
+      // Without history the register follows its stock location to the other
+      // branch: the change of the stock location is a move of the register.
       const changeRes = await updatePosProfile(
         makeRequest(`http://localhost/api/pos-profiles/${profile.id}`, 'PUT', {
           warehouseId: wh2.id,
         }),
         idParams(profile.id)
       )
-      expect(changeRes.status).toBe(409)
-      expect(await changeRes.json()).toMatchObject({ reason: 'BRANCH_MISMATCH' })
+      expect(changeRes.status).toBe(200)
+
+      const [profRow] = await withoutTenant((tx) =>
+        tx.select().from(schema.posProfiles).where(eq(schema.posProfiles.id, profile.id))
+      )
+      expect(profRow.branchId).toBe(b2.id)
+      expect(profRow.warehouseId).toBe(wh2.id)
+
+      // With a shift in its history the register cannot change its branch
+      // (K2): the move is refused and nothing is written.
+      await withoutTenant((tx) =>
+        tx.insert(schema.posOpeningEntries).values({
+          tenantId: TENANT_A,
+          entryNumber: 'OPEN-HIST-BRANCH',
+          posProfileId: profile.id,
+          userId: USER_A,
+          warehouseId: wh2.id,
+          status: 'closed',
+        })
+      )
+
+      mockLogAndBroadcast.mockClear()
+      const refusedRes = await updatePosProfile(
+        makeRequest(`http://localhost/api/pos-profiles/${profile.id}`, 'PUT', {
+          warehouseId: wh1.id,
+        }),
+        idParams(profile.id)
+      )
+      expect(refusedRes.status).toBe(409)
+      expect(await refusedRes.json()).toMatchObject({ reason: 'RESOURCE_HAS_HISTORY' })
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
     })
 

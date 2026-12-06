@@ -37,6 +37,7 @@ import {
 } from './seed-data'
 import type { ServiceGroupSeed } from './seed-data'
 import { getDefaultBranch } from '@/lib/branches'
+import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 export interface WarehouseInput {
@@ -169,7 +170,15 @@ export async function createSeedData(
   //    The seeded stock locations and registers join the default branch of the
   //    tenant, read under the hierarchy lock the caller holds.
   const defaultBranch = await getDefaultBranch(tx as unknown as TenantDb, tenantId)
-  const defaultBranchId = defaultBranch?.id ?? null
+  if (!defaultBranch || !defaultBranch.isActive) {
+    // A NULL branch link would leave the seeded rows unlinked, and station
+    // 1.8 refuses unlinked rows. The setup refuses the write instead.
+    throw new HierarchyConflictError(
+      'HIERARCHY_NOT_READY',
+      'This company has no active default branch yet. Create one before completing the setup.'
+    )
+  }
+  const defaultBranchId = defaultBranch.id
   const defaultWarehouse = await seedWarehouses(tx, tenantId, data, defaultBranchId)
 
   // 3. Create categories (deduplicated)
@@ -361,7 +370,7 @@ export async function createSeedData(
     if (Object.keys(posUpdate).length > 0) {
       await tx.update(posProfiles)
         .set(posUpdate)
-        .where(eq(posProfiles.id, posProfile.id))
+        .where(and(eq(posProfiles.id, posProfile.id), eq(posProfiles.tenantId, tenantId)))
     }
   }
 
@@ -785,7 +794,13 @@ export async function createMinimalDefaults(
   }).where(eq(tenants.id, tenantId))
 
   const defaultBranch = await getDefaultBranch(tx as unknown as TenantDb, tenantId)
-  const defaultBranchId = defaultBranch?.id ?? null
+  if (!defaultBranch || !defaultBranch.isActive) {
+    throw new HierarchyConflictError(
+      'HIERARCHY_NOT_READY',
+      'This company has no active default branch yet. Create one before seeding the defaults.'
+    )
+  }
+  const defaultBranchId = defaultBranch.id
 
   const [warehouse] = await tx.insert(warehouses).values({
     tenantId,

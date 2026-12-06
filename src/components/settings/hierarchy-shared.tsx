@@ -21,8 +21,13 @@ const KNOWN_HIERARCHY_REASONS: ReadonlySet<string> = new Set<HierarchyReason>([
   'BRANCH_HAS_OPEN_SHIFT',
   'BRANCH_MISMATCH',
   'PROFILE_HAS_OPEN_SHIFT',
+  'PROFILE_NOT_FOUND',
+  'PROFILE_MISMATCH',
   'RESOURCE_HAS_HISTORY',
   'WAREHOUSE_MISMATCH',
+  'WAREHOUSE_NOT_FOUND',
+  'OPENING_ENTRY_NOT_FOUND',
+  'HIERARCHY_NOT_READY',
   'ACTIVITY_NAME_TAKEN',
   'BRANCH_CODE_TAKEN',
 ])
@@ -40,13 +45,20 @@ export function displayLocalizedName(
   return name
 }
 
+/**
+ * The IANA time zones the runtime knows, plus UTC.
+ *
+ * The list is built once: a name that is not in it is not an IANA name, so an
+ * offset such as "+03:00" is refused (the column stores a zone, not an
+ * offset). The server applies the same rule.
+ */
+const IANA_TIME_ZONES: ReadonlySet<string> = new Set<string>([
+  ...Intl.supportedValuesOf('timeZone'),
+  'UTC',
+])
+
 export function isValidIanaTimeZone(timeZone: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone })
-    return true
-  } catch {
-    return false
-  }
+  return IANA_TIME_ZONES.has(timeZone)
 }
 
 export interface ApiErrorPayload {

@@ -13,8 +13,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import {
-  assertOpeningWarehouseMatchesProfile,
-  assertShiftBranchReady,
+  assertReopenReady,
   hierarchyErrorResponse,
   lockHierarchy,
 } from '@/lib/branches'
@@ -167,12 +166,14 @@ export async function PUT(
           return { error: NextResponse.json({ error: 'Cancellation reason is required' }, { status: 400 }) }
         }
 
-        // Cancelling reopens the shift, so the register, its stock location
-        // and the branch have to still line up. The check runs before any
-        // cancellation, GL or reconciliation write.
+        // Cancelling reopens the shift, so the shift, its register, the stock
+        // location of the register and the branch have to still line up. The
+        // check runs before any cancellation, GL or reconciliation write.
         try {
-          await assertShiftBranchReady(db, session.user.tenantId, existing.posProfileId)
-          await assertOpeningWarehouseMatchesProfile(db, session.user.tenantId, existing.openingEntryId)
+          await assertReopenReady(db, session.user.tenantId, {
+            closingProfileId: existing.posProfileId,
+            openingEntryId: existing.openingEntryId,
+          })
         } catch (error) {
           const conflict = hierarchyErrorResponse(error)
           if (conflict) return { error: conflict }
@@ -188,7 +189,12 @@ export async function PUT(
         // 2. Revert the opening entry back to 'open' so the shift can be re-closed
         await db.update(posOpeningEntries)
           .set({ status: 'open' })
-          .where(eq(posOpeningEntries.id, existing.openingEntryId))
+          .where(
+            and(
+              eq(posOpeningEntries.id, existing.openingEntryId),
+              eq(posOpeningEntries.tenantId, session.user.tenantId)
+            )
+          )
 
         // 3. Reverse GL entries from cash over/short posting
         try {
@@ -199,13 +205,23 @@ export async function PUT(
 
         // 4. Delete reconciliation records (they'll be recreated on next close)
         await db.delete(posClosingReconciliation)
-          .where(eq(posClosingReconciliation.closingEntryId, id))
+          .where(
+            and(
+              eq(posClosingReconciliation.closingEntryId, id),
+              eq(posClosingReconciliation.tenantId, session.user.tenantId)
+            )
+          )
       }
 
       if (Object.keys(updateData).length > 0) {
         await db.update(posClosingEntries)
           .set(updateData)
-          .where(eq(posClosingEntries.id, id))
+          .where(
+            and(
+              eq(posClosingEntries.id, id),
+              eq(posClosingEntries.tenantId, session.user.tenantId)
+            )
+          )
       }
 
       return {

@@ -10,7 +10,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { warehousesListSchema, createWarehouseSchema } from '@/lib/validation/schemas/stock'
-import { getDefaultBranch, lockHierarchy } from '@/lib/branches'
+import { getDefaultBranch, hierarchyConflictResponse, lockHierarchy } from '@/lib/branches'
 
 // GET all warehouses for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -138,12 +138,23 @@ export async function POST(request: NextRequest) {
       // The hierarchy lock comes first: the default branch is read under it.
       await lockHierarchy(db, session!.user.tenantId)
 
-      // A new stock location joins the default branch of the tenant.
+      // A new stock location joins the default branch of the tenant. Without
+      // an active default branch there is nothing to link it to, so the write
+      // is refused instead of leaving a NULL link behind.
       const defaultBranch = await getDefaultBranch(db, session!.user.tenantId)
+      if (!defaultBranch || !defaultBranch.isActive) {
+        return hierarchyConflictResponse(
+          'HIERARCHY_NOT_READY',
+          'This company has no active default branch yet. Create one in Settings first.'
+        )
+      }
 
-      // Check for duplicate warehouse code within tenant (RLS scopes the query)
+      // Check for duplicate warehouse code within tenant
       const existingWarehouse = await db.query.warehouses.findFirst({
-        where: ilike(warehouses.code, code),
+        where: and(
+          ilike(warehouses.code, code),
+          eq(warehouses.tenantId, session!.user.tenantId),
+        ),
       })
       if (existingWarehouse) {
         return NextResponse.json({ error: 'A warehouse with this code already exists' }, { status: 400 })
@@ -153,14 +164,14 @@ export async function POST(request: NextRequest) {
       if (isDefault) {
         await db.update(warehouses)
           .set({ isDefault: false })
-          .where(eq(warehouses.isDefault, true))
+          .where(and(eq(warehouses.isDefault, true), eq(warehouses.tenantId, session!.user.tenantId)))
       }
 
       const [newWarehouse] = await db.insert(warehouses).values({
         tenantId: session!.user.tenantId,
         name,
         code: code.toUpperCase(),
-        branchId: defaultBranch?.id ?? null,
+        branchId: defaultBranch.id,
         address,
         phone,
         email,

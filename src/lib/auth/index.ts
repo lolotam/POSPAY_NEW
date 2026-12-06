@@ -436,7 +436,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
               eq(tenants.id, token.tenantId as string),
               eq(tenants.status, 'active')
             ),
-            columns: { id: true, logoUrl: true, aiEnabled: true },
+            // The business type is read here as well: the default activity is
+            // the authority for it, so a session that is already open has to
+            // see the new type after the owner changes it.
+            columns: { id: true, logoUrl: true, aiEnabled: true, businessType: true },
           })
 
           if (!tenant) {
@@ -478,6 +481,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
           token.logoUrl = tenant.logoUrl || undefined
           token.aiEnabled = tenant.aiEnabled
+          token.businessType = tenant.businessType
 
           if (token.invalid) {
             token.invalid = false

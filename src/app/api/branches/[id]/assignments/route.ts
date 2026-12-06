@@ -135,7 +135,9 @@ export async function PATCH(
 
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+    // The branch id is lowercased, so a link written in upper case names the
+    // same branch as the one written in lower case.
+    const branchId = paramsParsed.data.id.toLowerCase()
 
     const parsed = await validateBody(request, branchAssignmentsSchema)
     if (!parsed.success) return parsed.response
@@ -158,11 +160,12 @@ export async function PATCH(
         // The lock is taken before anything mutable is read.
         await lockHierarchy(db, tenantId)
 
-        const branch = await getBranch(db, tenantId, id)
+        const branch = await getBranch(db, tenantId, branchId)
         if (!branch) return { kind: 'notFound' as const }
-        assertBranchActive(branch)
 
-        // The whole selection is verified before a single row is moved.
+        // The whole selection is verified before a single row is moved. A
+        // foreign id is a 404, and only a selection that belongs to the
+        // tenant is checked against the destination branch.
         const foundWarehouses = warehouseIds.length
           ? await db
               .select({ id: warehouses.id, branchId: warehouses.branchId })
@@ -193,11 +196,14 @@ export async function PATCH(
           return { kind: 'notFound' as const }
         }
 
+        // The destination has to be active.
+        assertBranchActive(branch)
+
         const movedWarehouseIds = foundWarehouses
-          .filter((row) => row.branchId !== id)
+          .filter((row) => row.branchId !== branchId)
           .map((row) => row.id)
         const movedPosProfileIds = foundProfiles
-          .filter((row) => row.branchId !== id)
+          .filter((row) => row.branchId !== branchId)
           .map((row) => row.id)
 
         // A register with an open shift stays where it is.
@@ -212,7 +218,7 @@ export async function PATCH(
 
         // A register and its stock location must not end up on different
         // branches.
-        await assertAssignmentAgreement(db, tenantId, id, {
+        await assertAssignmentAgreement(db, tenantId, branchId, {
           warehouseIds: movedWarehouseIds,
           posProfileIds: movedPosProfileIds,
         })
@@ -220,7 +226,7 @@ export async function PATCH(
         if (movedWarehouseIds.length > 0) {
           await db
             .update(warehouses)
-            .set({ branchId: id, updatedAt: new Date() })
+            .set({ branchId: branchId, updatedAt: new Date() })
             .where(
               and(
                 eq(warehouses.tenantId, tenantId),
@@ -231,7 +237,7 @@ export async function PATCH(
         if (movedPosProfileIds.length > 0) {
           await db
             .update(posProfiles)
-            .set({ branchId: id, updatedAt: new Date() })
+            .set({ branchId: branchId, updatedAt: new Date() })
             .where(
               and(
                 eq(posProfiles.tenantId, tenantId),
@@ -266,7 +272,7 @@ export async function PATCH(
     }
 
     return NextResponse.json({
-      branchId: id,
+      branchId,
       warehouseIds: outcome.warehouseIds,
       posProfileIds: outcome.posProfileIds,
     })

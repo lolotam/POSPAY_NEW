@@ -38,7 +38,27 @@ export async function POST(
         sql`SELECT set_config('app.tenant_id', '', true)`
       )
 
-      // Find and lock the tenant row to prevent concurrent setup
+      // The tenant id keys the hierarchy lock, so it is read first without a
+      // row lock. The id never changes, and the row itself is re-read FOR
+      // UPDATE under the hierarchy lock below.
+      const [tenantRef] = await tx
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.slug, slug))
+        .limit(1)
+
+      if (!tenantRef) {
+        throw new Error('NOT_FOUND')
+      }
+
+      // The hierarchy lock is always the first lock (K3), setup included: the
+      // tenant row lock comes after it, so setup and a default-activity change
+      // (which updates the tenant row) can never wait for each other.
+      await lockHierarchy(tx as unknown as TenantDb, tenantRef.id)
+
+      // Lock the tenant row to prevent concurrent setup, and re-read it under
+      // both locks: every decision below (the owner, setupCompletedAt) is
+      // made on the row as it is now.
       const [tenant] = await tx
         .select()
         .from(tenants)
@@ -53,10 +73,6 @@ export async function POST(
       await tx.execute(
         sql`SELECT set_config('app.tenant_id', ${tenant.id}, true)`
       )
-
-      // The hierarchy lock comes after the tenant row lock and before anything
-      // else, so the seeded rows join the branch every other writer sees.
-      await lockHierarchy(tx as unknown as TenantDb, tenant.id)
 
       // Verify the user is an owner of this tenant
       const ownerUser = await tx.query.users.findFirst({

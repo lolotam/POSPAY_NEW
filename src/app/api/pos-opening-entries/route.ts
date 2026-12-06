@@ -6,6 +6,7 @@ import {
   posOpeningBalances,
   posProfiles,
   posProfileUsers,
+  warehouses,
 } from '@/lib/db/schema'
 import { eq, and, desc, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -14,7 +15,12 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { posOpeningListSchema, createPosOpeningSchema } from '@/lib/validation/schemas/pos'
-import { assertShiftBranchReady, hierarchyErrorResponse, lockHierarchy } from '@/lib/branches'
+import {
+  assertShiftBranchReady,
+  hierarchyConflictResponse,
+  hierarchyErrorResponse,
+  lockHierarchy,
+} from '@/lib/branches'
 
 // GET list of opening entries (shifts)
 export async function GET(request: NextRequest) {
@@ -110,20 +116,39 @@ export async function POST(request: NextRequest) {
       // branch edit cannot slip in between the check and the insert.
       await lockHierarchy(db, session.user.tenantId)
 
-      // Verify profile exists and user has access
+      // Verify profile exists and user has access. The stock location is read
+      // with an explicit tenant predicate (no relation load), so a row of
+      // another tenant is a missing row, not a silent NULL.
       const profile = await db.query.posProfiles.findFirst({
         where: and(eq(posProfiles.id, posProfileId), eq(posProfiles.tenantId, session.user.tenantId)),
-        with: {
-          warehouse: true,
-        },
       })
 
       if (!profile) {
+        // The register of the request does not exist for this tenant: the
+        // existing contract of this route is a 404, not a hierarchy conflict.
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
 
       if (!profile.warehouseId) {
         return NextResponse.json({ error: 'POS profile has no warehouse assigned. Please configure the profile first.' }, { status: 400 })
+      }
+
+      const warehouseRows = await db
+        .select({ id: warehouses.id })
+        .from(warehouses)
+        .where(
+          and(
+            eq(warehouses.id, profile.warehouseId),
+            eq(warehouses.tenantId, session.user.tenantId)
+          )
+        )
+        .limit(1)
+
+      if (warehouseRows.length === 0) {
+        return hierarchyConflictResponse(
+          'WAREHOUSE_NOT_FOUND',
+          'The stock location of this register does not belong to this tenant.'
+        )
       }
 
       // Check user has access to this profile

@@ -9,7 +9,11 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { createPosProfileSchema } from '@/lib/validation/schemas/pos'
-import { lockHierarchy, resolveBranchForNewProfile } from '@/lib/branches'
+import {
+  hierarchyErrorResponse,
+  lockHierarchy,
+  resolveBranchForNewProfile,
+} from '@/lib/branches'
 
 // GET current user's POS profiles (profiles they have access to)
 export async function GET(request: NextRequest) {
@@ -160,14 +164,22 @@ export async function POST(request: NextRequest) {
       }
 
       // The register joins the branch of its stock location, or the tenant
-      // default when it has none.
-      const branchId = await resolveBranchForNewProfile(db, session.user.tenantId, warehouseId)
+      // default when it has none. A stock location without an active branch is
+      // refused: the register never lands on another branch than its own.
+      let branchId: string | null
+      try {
+        branchId = await resolveBranchForNewProfile(db, session.user.tenantId, warehouseId)
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return conflict
+        throw error
+      }
 
       // If setting as default, unset other defaults
       if (isDefault) {
         await db.update(posProfiles)
           .set({ isDefault: false })
-          .where(eq(posProfiles.isDefault, true))
+          .where(and(eq(posProfiles.isDefault, true), eq(posProfiles.tenantId, session.user.tenantId)))
       }
 
       // Create the profile
@@ -228,7 +240,7 @@ export async function POST(request: NextRequest) {
 
       // Fetch complete profile
       const completeProfile = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, profile.id),
+        where: and(eq(posProfiles.id, profile.id), eq(posProfiles.tenantId, session.user.tenantId)),
         with: {
           warehouse: true,
           paymentMethods: true,

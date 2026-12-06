@@ -71,13 +71,21 @@ export const branchesListSchema = z
   })
   .strict()
 
-/** The code of a branch is trimmed, uppercased and at most 20 characters. */
+/**
+ * The code of a branch is trimmed, uppercased and at most 20 characters.
+ *
+ * The length is checked on the stored value: uppercasing can make a code
+ * longer (20 times "ss" becomes 40 characters), and the column is a
+ * varchar(20).
+ */
 const branchCodeSchema = z
   .string()
   .trim()
   .min(1, 'Code is required')
-  .max(20, 'Code must be 20 characters or less')
   .transform((value) => value.toUpperCase())
+  .refine((value) => value.length <= 20, {
+    message: 'Code must be 20 characters or less',
+  })
 
 /** POST /api/branches */
 export const createBranchSchema = z
@@ -145,8 +153,21 @@ export const updateBranchSchema = z
 /** PATCH /api/branches/[id]/assignments */
 export const branchAssignmentsSchema = z
   .object({
-    warehouseIds: z.array(uuidSchema).max(500).optional().default([]),
-    posProfileIds: z.array(uuidSchema).max(500).optional().default([]),
+    // The ids are lowercased before the duplicate check and before they are
+    // compared with the rows of the tenant, so the same id written in two
+    // ways is one row.
+    warehouseIds: z
+      .array(uuidSchema)
+      .max(500)
+      .optional()
+      .default([])
+      .transform((ids) => ids.map((id) => id.toLowerCase())),
+    posProfileIds: z
+      .array(uuidSchema)
+      .max(500)
+      .optional()
+      .default([])
+      .transform((ids) => ids.map((id) => id.toLowerCase())),
   })
   .strict()
   .superRefine((data, ctx) => {

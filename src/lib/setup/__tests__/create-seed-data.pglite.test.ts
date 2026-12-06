@@ -33,6 +33,32 @@ const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_MINIMAL_ID = '22222222-2222-4222-8222-222222222221'
 const TENANT_SEED_ID = '22222222-2222-4222-8222-222222222222'
 
+/**
+ * The setup writers refuse a NULL branch link, so a seeded company needs its
+ * default activity and default branch (station 1.7).
+ */
+async function seedDefaultHierarchy(tenantId: string, tenantName: string) {
+  const [activity] = await testDb
+    .insert(schema.activities)
+    .values({
+      tenantId,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    .returning()
+
+  await testDb.insert(schema.branches).values({
+    tenantId,
+    activityId: activity.id,
+    name: tenantName,
+    code: 'MAIN',
+    isDefault: true,
+    isActive: true,
+  })
+}
+
 describe('create-seed-data default Basic salary component (PGlite)', () => {
   beforeAll(async () => {
     pglite = new PGlite()
@@ -104,6 +130,7 @@ describe('create-seed-data default Basic salary component (PGlite)', () => {
       email: 'minimal@example.com',
       primaryOwnerId: ACCOUNT_ID,
     })
+    await seedDefaultHierarchy(TENANT_MINIMAL_ID, 'Minimal Defaults Store')
 
     await testDb.transaction((tx) =>
       createMinimalDefaults(tx, TENANT_MINIMAL_ID, 'retail', DEFAULT_CURRENCY_CODE)
@@ -130,6 +157,7 @@ describe('create-seed-data default Basic salary component (PGlite)', () => {
       email: 'seed@example.com',
       primaryOwnerId: ACCOUNT_ID,
     })
+    await seedDefaultHierarchy(TENANT_SEED_ID, 'Full Seed Store')
 
     const minimalWizardData: SetupWizardData = {
       coaTemplate: 'numbered',

@@ -35,6 +35,8 @@ type IssueKind =
   | 'missing_default_branch'
   | 'invalid_default_activity'
   | 'invalid_default_branch'
+  | 'seed_activity_name_taken'
+  | 'seed_branch_code_taken'
   | 'warehouse_null_branch'
   | 'warehouse_foreign_branch'
   | 'profile_null_branch'
@@ -47,6 +49,8 @@ const ISSUE_LABELS: Record<IssueKind, string> = {
   missing_default_branch: 'tenant has no default branch',
   invalid_default_activity: 'the default activity is not usable',
   invalid_default_branch: 'the default branch is not usable',
+  seed_activity_name_taken: 'the seed activity name is already used by another activity',
+  seed_branch_code_taken: 'the seed branch code MAIN is already used by another branch',
   warehouse_null_branch: 'warehouse without a branch',
   warehouse_foreign_branch: 'warehouse points at a branch of another tenant',
   profile_null_branch: 'POS profile without a branch',
@@ -121,33 +125,32 @@ function asRows<T>(result: { rows: unknown }): T[] {
 }
 
 export async function loadTenantState(handle: DbHandle, tenant: TenantRow): Promise<TenantState> {
-  // Every lookup below carries the tenant id explicitly (K6).
-  const [activities, branches, warehouses, profiles] = await Promise.all([
-    handle.execute(sql`
-      SELECT "id", "name", "business_type"::text AS "business_type", "is_default", "is_active"
-      FROM "activities"
-      WHERE "tenant_id" = ${tenant.id}
-      ORDER BY "id"
-    `),
-    handle.execute(sql`
-      SELECT "id", "name", "code", "activity_id", "is_default", "is_active"
-      FROM "branches"
-      WHERE "tenant_id" = ${tenant.id}
-      ORDER BY "id"
-    `),
-    handle.execute(sql`
-      SELECT "id", "name", "branch_id"
-      FROM "warehouses"
-      WHERE "tenant_id" = ${tenant.id}
-      ORDER BY "id"
-    `),
-    handle.execute(sql`
-      SELECT "id", "name", "branch_id", "warehouse_id"
-      FROM "pos_profiles"
-      WHERE "tenant_id" = ${tenant.id}
-      ORDER BY "id"
-    `),
-  ])
+  // Every lookup below carries the tenant id explicitly (K6). The queries run
+  // one after the other, so the state can also be read inside a transaction.
+  const activities = await handle.execute(sql`
+    SELECT "id", "name", "business_type"::text AS "business_type", "is_default", "is_active"
+    FROM "activities"
+    WHERE "tenant_id" = ${tenant.id}
+    ORDER BY "id"
+  `)
+  const branches = await handle.execute(sql`
+    SELECT "id", "name", "code", "activity_id", "is_default", "is_active"
+    FROM "branches"
+    WHERE "tenant_id" = ${tenant.id}
+    ORDER BY "id"
+  `)
+  const warehouses = await handle.execute(sql`
+    SELECT "id", "name", "branch_id"
+    FROM "warehouses"
+    WHERE "tenant_id" = ${tenant.id}
+    ORDER BY "id"
+  `)
+  const profiles = await handle.execute(sql`
+    SELECT "id", "name", "branch_id", "warehouse_id"
+    FROM "pos_profiles"
+    WHERE "tenant_id" = ${tenant.id}
+    ORDER BY "id"
+  `)
 
   return {
     tenant,
@@ -158,15 +161,22 @@ export async function loadTenantState(handle: DbHandle, tenant: TenantRow): Prom
   }
 }
 
-/** The warehouse a profile points at, with the tenant it really belongs to. */
+/**
+ * The warehouse a profile points at, read with the tenant on both sides.
+ *
+ * A warehouse of another tenant (or a warehouse that does not exist) is not
+ * returned: for the tenant that asks, it is a missing warehouse, and that is
+ * a conflict only a human can decide (K4).
+ */
 export async function loadWarehouse(
   handle: DbHandle,
+  tenantId: string,
   warehouseId: string
 ): Promise<{ id: string; tenant_id: string; branch_id: string | null } | null> {
   const res = await handle.execute(sql`
     SELECT "id", "tenant_id", "branch_id"
     FROM "warehouses"
-    WHERE "id" = ${warehouseId}
+    WHERE "id" = ${warehouseId} AND "tenant_id" = ${tenantId}
   `)
   const rows = asRows<{ id: string; tenant_id: string; branch_id: string | null }>(res)
   return rows[0] ?? null
@@ -211,6 +221,26 @@ export function collectIssues(state: TenantState): Issue[] {
     }
   }
 
+  // The seed name and the seed code only block the tenant when the seed has
+  // to be created.
+  if (!defaultActivity) {
+    const taken = state.activities.find(
+      (a) => !a.is_default && a.name === tenant.business_type
+    )
+    if (taken) {
+      add(
+        'seed_activity_name_taken',
+        `the activity ${taken.id} already uses the seed name "${tenant.business_type}"`
+      )
+    }
+  }
+  if (!defaultBranch) {
+    const taken = state.branches.find((b) => !b.is_default && b.code === 'MAIN')
+    if (taken) {
+      add('seed_branch_code_taken', `the branch ${taken.id} already uses the seed code "MAIN"`)
+    }
+  }
+
   const branchIds = new Set(state.branches.map((b) => b.id))
 
   for (const warehouse of state.warehouses) {
@@ -240,23 +270,13 @@ export async function collectProfileLinkIssues(handle: DbHandle, state: TenantSt
   for (const profile of state.profiles) {
     if (!profile.warehouse_id) continue
 
-    const warehouse = await loadWarehouse(handle, profile.warehouse_id)
+    const warehouse = await loadWarehouse(handle, tenant.id, profile.warehouse_id)
     if (!warehouse) {
       issues.push({
         kind: 'profile_foreign_warehouse',
         tenantId: tenant.id,
         tenantName: tenant.name,
-        detail: `profile ${profile.id} ("${profile.name}") points at the missing warehouse ${profile.warehouse_id}`,
-      })
-      continue
-    }
-
-    if (warehouse.tenant_id !== tenant.id) {
-      issues.push({
-        kind: 'profile_foreign_warehouse',
-        tenantId: tenant.id,
-        tenantName: tenant.name,
-        detail: `profile ${profile.id} ("${profile.name}") points at the warehouse ${warehouse.id} of tenant ${warehouse.tenant_id}`,
+        detail: `profile ${profile.id} ("${profile.name}") points at the warehouse ${profile.warehouse_id}, which does not belong to this tenant`,
       })
       continue
     }
@@ -277,9 +297,133 @@ export async function collectProfileLinkIssues(handle: DbHandle, state: TenantSt
   return issues
 }
 
+/** The advisory lock key of a tenant: 'branch_hierarchy_' + tenant id (K3). */
+const HIERARCHY_LOCK_PREFIX = 'branch_hierarchy_'
+
+/**
+ * A tenant has conflicts that only a human can decide. The repair stops and
+ * rolls back, so the tenant keeps exactly what it had.
+ */
+class RepairConflictError extends Error {
+  readonly conflicts: string[]
+
+  constructor(conflicts: string[]) {
+    super(conflicts.join('; '))
+    this.name = 'RepairConflictError'
+    this.conflicts = conflicts
+  }
+}
+
+/** The tenant and its hierarchy rows, read with the tenant id on both sides. */
+async function loadTenantStateFor(handle: DbHandle, tenantId: string): Promise<TenantState | null> {
+  const tenantsResult = await handle.execute(sql`
+    SELECT "id", "name", "business_type"::text AS "business_type"
+    FROM "tenants"
+    WHERE "id" = ${tenantId}
+  `)
+  const tenant = asRows<TenantRow>(tenantsResult)[0]
+  if (!tenant) return null
+  return loadTenantState(handle, tenant)
+}
+
+/**
+ * Every conflict of a tenant, read under the hierarchy lock.
+ *
+ * The conflicts are the ones the migration aborts on (K1) plus the ones the
+ * backfill rules refuse to decide (K4): an unusable default, a seed name or
+ * seed code that is already taken, a stock location of another tenant and a
+ * register that disagrees with its stock location.
+ */
+function detectConflicts(state: TenantState): string[] {
+  const conflicts: string[] = []
+  const { tenant } = state
+
+  const defaultActivity = state.activities.find((a) => a.is_default) ?? null
+  const defaultBranch = state.branches.find((b) => b.is_default) ?? null
+
+  if (defaultActivity) {
+    if (!defaultActivity.is_active) {
+      conflicts.push(`the default activity ${defaultActivity.id} is inactive`)
+    }
+    if (!defaultActivity.name.trim()) {
+      conflicts.push(`the default activity ${defaultActivity.id} has an empty name`)
+    }
+  } else {
+    const taken = state.activities.find(
+      (a) => !a.is_default && a.name === tenant.business_type
+    )
+    if (taken) {
+      conflicts.push(
+        `the seed activity name "${tenant.business_type}" is already used by the activity ${taken.id}`
+      )
+    }
+  }
+
+  if (defaultBranch) {
+    if (!defaultBranch.is_active) {
+      conflicts.push(`the default branch ${defaultBranch.id} is inactive`)
+    }
+    if (!defaultBranch.name.trim() || !defaultBranch.code.trim()) {
+      conflicts.push(`the default branch ${defaultBranch.id} has an empty name or code`)
+    }
+    const activity = state.activities.find((a) => a.id === defaultBranch.activity_id)
+    if (!activity) {
+      conflicts.push(
+        `the default branch ${defaultBranch.id} hangs under the unknown activity ${defaultBranch.activity_id}`
+      )
+    } else if (!activity.is_active) {
+      conflicts.push(
+        `the default branch ${defaultBranch.id} hangs under the inactive activity ${activity.id}`
+      )
+    }
+  } else {
+    const taken = state.branches.find((b) => !b.is_default && b.code === 'MAIN')
+    if (taken) {
+      conflicts.push(`the seed branch code "MAIN" is already used by the branch ${taken.id}`)
+    }
+  }
+
+  const branchIds = new Set(state.branches.map((b) => b.id))
+  for (const warehouse of state.warehouses) {
+    if (warehouse.branch_id && !branchIds.has(warehouse.branch_id)) {
+      conflicts.push(
+        `the warehouse ${warehouse.id} points at the branch ${warehouse.branch_id} of another tenant`
+      )
+    }
+  }
+
+  const warehousesById = new Map(state.warehouses.map((w) => [w.id, w]))
+  for (const profile of state.profiles) {
+    if (!profile.warehouse_id) continue
+    const warehouse = warehousesById.get(profile.warehouse_id)
+    if (!warehouse) {
+      conflicts.push(
+        `the profile ${profile.id} points at the warehouse ${profile.warehouse_id}, which does not belong to this tenant`
+      )
+      continue
+    }
+    if (!profile.branch_id) continue
+    // The stock location is resolved first (K4): an unlinked one joins the
+    // default branch, so a register on another branch disagrees with it.
+    const resolvedBranch = warehouse.branch_id ?? defaultBranch?.id ?? null
+    if (!resolvedBranch || resolvedBranch !== profile.branch_id) {
+      conflicts.push(
+        `the profile ${profile.id} is on branch ${profile.branch_id} but its warehouse ${warehouse.id} is on branch ${warehouse.branch_id ?? 'the new default branch'}`
+      )
+    }
+  }
+
+  return conflicts
+}
 /**
  * Apply the same rules as the migration backfill (K1/K4) for one tenant, in one
  * transaction. Every statement filters on the tenant id.
+ *
+ * The hierarchy lock is taken first, then the state of the tenant is read
+ * inside the transaction. Every conflict is detected before the first write:
+ * a tenant with a conflict is rolled back and reported, a tenant without one
+ * only gets its missing defaults and its NULL links filled. An existing
+ * default and an existing link are never changed.
  */
 export async function repairTenant(handle: DbHandle, state: TenantState): Promise<RepairResult> {
   const result: RepairResult = {
@@ -294,200 +438,133 @@ export async function repairTenant(handle: DbHandle, state: TenantState): Promis
 
   const tenantId = state.tenant.id
 
-  await handle.transaction(async (tx) => {
-    // 1. the default activity
-    let defaultActivity = state.activities.find((a) => a.is_default) ?? null
+  // The counters live in the transaction: they are only reported when it
+  // commits, so a rolled back repair never claims a change.
+  const counters = {
+    activitiesCreated: 0,
+    branchesCreated: 0,
+    warehousesUpdated: 0,
+    profilesUpdated: 0,
+  }
 
-    if (!defaultActivity) {
-      const seedName = state.tenant.business_type
-      const taken = await tx.execute(sql`
-        SELECT "id" FROM "activities"
-        WHERE "tenant_id" = ${tenantId} AND "name" = ${seedName}
-      `)
-      if (asRows<{ id: string }>(taken).length > 0) {
-        result.conflicts.push(
-          `the seed activity name "${seedName}" is already used by a non-default activity`
-        )
-        return
-      }
-
-      const inserted = await tx.execute(sql`
-        INSERT INTO "activities" ("tenant_id", "name", "business_type", "is_default", "is_active")
-        VALUES (${tenantId}, ${seedName}, ${state.tenant.business_type}::business_type, true, true)
-        RETURNING "id"
-      `)
-      defaultActivity = {
-        id: asRows<{ id: string }>(inserted)[0].id,
-        name: seedName,
-        business_type: state.tenant.business_type,
-        is_default: true,
-        is_active: true,
-      }
-      result.activitiesCreated++
-    } else {
-      const newName = defaultActivity.name.trim() ? defaultActivity.name : state.tenant.business_type
-      const renamed = newName !== defaultActivity.name
-      if (renamed) {
-        const taken = await tx.execute(sql`
-          SELECT "id" FROM "activities"
-          WHERE "tenant_id" = ${tenantId} AND "name" = ${newName} AND "id" <> ${defaultActivity.id}
-        `)
-        if (asRows<{ id: string }>(taken).length > 0) {
-          result.conflicts.push(
-            `the default activity ${defaultActivity.id} has an empty name and "${newName}" is taken`
-          )
-          return
-        }
-      }
-      if (renamed || !defaultActivity.is_active) {
-        await tx.execute(sql`
-          UPDATE "activities"
-          SET "name" = ${newName}, "is_active" = true, "updated_at" = now()
-          WHERE "tenant_id" = ${tenantId} AND "id" = ${defaultActivity.id}
-        `)
-        result.activitiesUpdated++
-      }
-    }
-
-    // 2. the default branch, under the tenant's default activity
-    let defaultBranch = state.branches.find((b) => b.is_default) ?? null
-
-    if (!defaultBranch) {
-      const seedCode = 'MAIN'
-      const taken = await tx.execute(sql`
-        SELECT "id" FROM "branches"
-        WHERE "tenant_id" = ${tenantId} AND "code" = ${seedCode}
-      `)
-      if (asRows<{ id: string }>(taken).length > 0) {
-        result.conflicts.push(`the seed branch code "${seedCode}" is already used by a non-default branch`)
-        return
-      }
-
-      const inserted = await tx.execute(sql`
-        INSERT INTO "branches" ("tenant_id", "activity_id", "name", "code", "is_default", "is_active")
-        VALUES (${tenantId}, ${defaultActivity.id}, ${state.tenant.name}, ${seedCode}, true, true)
-        RETURNING "id"
-      `)
-      defaultBranch = {
-        id: asRows<{ id: string }>(inserted)[0].id,
-        name: state.tenant.name,
-        code: seedCode,
-        activity_id: defaultActivity.id,
-        is_default: true,
-        is_active: true,
-      }
-      result.branchesCreated++
-    } else {
-      const newName = defaultBranch.name.trim() ? defaultBranch.name : state.tenant.name
-      const newCode = defaultBranch.code.trim() ? defaultBranch.code : 'MAIN'
-      const renamed = newName !== defaultBranch.name || newCode !== defaultBranch.code
-      if (renamed) {
-        const taken = await tx.execute(sql`
-          SELECT "id" FROM "branches"
-          WHERE "tenant_id" = ${tenantId} AND "code" = ${newCode} AND "id" <> ${defaultBranch.id}
-        `)
-        if (asRows<{ id: string }>(taken).length > 0) {
-          result.conflicts.push(
-            `the default branch ${defaultBranch.id} has an empty name or code and "${newCode}" is taken`
-          )
-          return
-        }
-      }
-      // The default branch and the default activity are independent (spec 5.1), so a
-      // branch that hangs under another active activity of the same tenant is a
-      // deliberate setup and must not be reparented. Only an unusable activity
-      // (unknown, of another tenant, or inactive) makes the default branch
-      // invalid, and that case is a conflict a human has to resolve (K1).
-      const branchActivityId = defaultBranch.activity_id
-      const branchActivity = state.activities.find((a) => a.id === branchActivityId)
-      if (!branchActivity) {
-        result.conflicts.push(
-          `the default branch ${defaultBranch.id} hangs under the unknown activity ${defaultBranch.activity_id}`
-        )
-        return
-      }
-      // The default activity was activated in step 1, so it is usable now even
-      // when the snapshot still shows it as inactive.
-      const activityUsable =
-        branchActivity.is_active || branchActivity.id === defaultActivity.id
-      if (!activityUsable) {
-        result.conflicts.push(
-          `the default branch ${defaultBranch.id} hangs under the inactive activity ${branchActivity.id}`
-        )
-        return
-      }
-
-      if (renamed || !defaultBranch.is_active) {
-        await tx.execute(sql`
-          UPDATE "branches"
-          SET "name" = ${newName},
-              "code" = ${newCode},
-              "is_active" = true,
-              "updated_at" = now()
-          WHERE "tenant_id" = ${tenantId} AND "id" = ${defaultBranch.id}
-        `)
-        result.branchesUpdated++
-      }
-    }
-
-    // 3. the warehouses follow the tenant's default branch (K4: warehouses first)
-    const warehouses = await tx.execute(sql`
-      UPDATE "warehouses"
-      SET "branch_id" = ${defaultBranch.id}, "updated_at" = now()
-      WHERE "tenant_id" = ${tenantId}
-        AND ("branch_id" IS NULL OR "branch_id" NOT IN (SELECT "id" FROM "branches" WHERE "tenant_id" = ${tenantId}))
-    `)
-    result.warehousesUpdated += warehouses.rowCount ?? 0
-
-    // 4. the profiles follow their own warehouse, then the tenant's default
-    const profiles = await tx.execute(sql`
-      UPDATE "pos_profiles" p
-      SET "branch_id" = w."branch_id", "updated_at" = now()
-      FROM "warehouses" w
-      WHERE p."tenant_id" = ${tenantId}
-        AND w."id" = p."warehouse_id"
-        AND w."tenant_id" = ${tenantId}
-        AND w."branch_id" IS NOT NULL
-        AND (p."branch_id" IS NULL OR p."branch_id" <> w."branch_id")
-    `)
-    result.profilesUpdated += profiles.rowCount ?? 0
-
-    // Only a profile without a warehouse falls back to the default branch
-    // (K4). A profile that points at a warehouse of another tenant, or at a
-    // warehouse that does not exist, keeps its NULL branch until a human
-    // decides where it belongs.
-    const profilesWithoutWarehouse = await tx.execute(sql`
-      UPDATE "pos_profiles"
-      SET "branch_id" = ${defaultBranch.id}, "updated_at" = now()
-      WHERE "tenant_id" = ${tenantId}
-        AND "branch_id" IS NULL
-        AND "warehouse_id" IS NULL
-    `)
-    result.profilesUpdated += profilesWithoutWarehouse.rowCount ?? 0
-
-    // A profile whose warehouse is missing or belongs to another tenant is a
-    // conflict: only a human can decide which branch it belongs to (K4).
-    const foreign = await tx.execute(sql`
-      SELECT p."id", p."warehouse_id", w."tenant_id" AS "warehouse_tenant_id"
-      FROM "pos_profiles" p
-      LEFT JOIN "warehouses" w ON w."id" = p."warehouse_id"
-      WHERE p."tenant_id" = ${tenantId}
-        AND p."warehouse_id" IS NOT NULL
-        AND (w."id" IS NULL OR w."tenant_id" <> ${tenantId})
-      ORDER BY p."id"
-    `)
-    for (const row of asRows<{
-      id: string
-      warehouse_id: string
-      warehouse_tenant_id: string | null
-    }>(foreign)) {
-      result.conflicts.push(
-        row.warehouse_tenant_id
-          ? `profile ${row.id} points at a warehouse of tenant ${row.warehouse_tenant_id}`
-          : `profile ${row.id} points at the missing warehouse ${row.warehouse_id}`
+  try {
+    await handle.transaction(async (tx) => {
+      // The hierarchy lock comes first (K3): the defaults and the links of
+      // this tenant are read under it, so a branch edit cannot slip in
+      // between the read and the write.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${HIERARCHY_LOCK_PREFIX}::text || ${tenantId}))`
       )
+
+      // The tenant state is read inside the transaction.
+      const fresh = await loadTenantStateFor(tx as unknown as DbHandle, tenantId)
+      if (!fresh) {
+        throw new RepairConflictError([`the tenant ${tenantId} does not exist`])
+      }
+
+      // Every conflict is detected before the first write: a tenant with a
+      // conflict keeps exactly what it had.
+      const conflicts = detectConflicts(fresh)
+      if (conflicts.length > 0) {
+        throw new RepairConflictError(conflicts)
+      }
+
+      // 1. the default activity
+      let defaultActivity = fresh.activities.find((a) => a.is_default) ?? null
+
+      if (!defaultActivity) {
+        const seedName = fresh.tenant.business_type
+        const inserted = await tx.execute(sql`
+          INSERT INTO "activities" ("tenant_id", "name", "business_type", "is_default", "is_active")
+          VALUES (${tenantId}, ${seedName}, ${fresh.tenant.business_type}::business_type, true, true)
+          RETURNING "id"
+        `)
+        const insertedId = asRows<{ id: string }>(inserted)[0]?.id
+        if (!insertedId) {
+          throw new Error(`Failed to create the default activity of tenant ${tenantId}.`)
+        }
+        defaultActivity = {
+          id: insertedId,
+          name: seedName,
+          business_type: fresh.tenant.business_type,
+          is_default: true,
+          is_active: true,
+        }
+        counters.activitiesCreated++
+      }
+      // 2. the default branch, under the tenant's default activity
+      let defaultBranch = fresh.branches.find((b) => b.is_default) ?? null
+
+      if (!defaultBranch) {
+        const inserted = await tx.execute(sql`
+          INSERT INTO "branches" ("tenant_id", "activity_id", "name", "code", "is_default", "is_active")
+          VALUES (${tenantId}, ${defaultActivity.id}, ${fresh.tenant.name}, 'MAIN', true, true)
+          RETURNING "id"
+        `)
+        const insertedId = asRows<{ id: string }>(inserted)[0]?.id
+        if (!insertedId) {
+          throw new Error(`Failed to create the default branch of tenant ${tenantId}.`)
+        }
+        defaultBranch = {
+          id: insertedId,
+          name: fresh.tenant.name,
+          code: 'MAIN',
+          activity_id: defaultActivity.id,
+          is_default: true,
+          is_active: true,
+        }
+        counters.branchesCreated++
+      }
+
+      // 3. the warehouses follow the tenant's default branch (K4: the
+      // warehouses first, so a register follows its own stock location)
+      const warehouses = await tx.execute(sql`
+        UPDATE "warehouses"
+        SET "branch_id" = ${defaultBranch.id}, "updated_at" = now()
+        WHERE "tenant_id" = ${tenantId}
+          AND "branch_id" IS NULL
+      `)
+      counters.warehousesUpdated += warehouses.rowCount ?? 0
+
+      // 4. the profiles follow their own warehouse, then the tenant's default
+      const profiles = await tx.execute(sql`
+        UPDATE "pos_profiles" p
+        SET "branch_id" = w."branch_id", "updated_at" = now()
+        FROM "warehouses" w
+        WHERE p."tenant_id" = ${tenantId}
+          AND w."id" = p."warehouse_id"
+          AND w."tenant_id" = ${tenantId}
+          AND w."branch_id" IS NOT NULL
+          AND p."branch_id" IS NULL
+      `)
+      counters.profilesUpdated += profiles.rowCount ?? 0
+
+      // A register without a stock location joins the default branch (K4). A
+      // register that points at a stock location of another tenant is a
+      // conflict, and it was reported before the first write, so it never
+      // reaches this statement.
+      const profilesWithoutWarehouse = await tx.execute(sql`
+        UPDATE "pos_profiles"
+        SET "branch_id" = ${defaultBranch.id}, "updated_at" = now()
+        WHERE "tenant_id" = ${tenantId}
+          AND "branch_id" IS NULL
+          AND "warehouse_id" IS NULL
+      `)
+      counters.profilesUpdated += profilesWithoutWarehouse.rowCount ?? 0
+    })
+  } catch (error) {
+    if (error instanceof RepairConflictError) {
+      // The transaction rolled back: the tenant keeps exactly what it had.
+      result.conflicts.push(...error.conflicts)
+      return result
     }
-  })
+    throw error
+  }
+
+  result.activitiesCreated = counters.activitiesCreated
+  result.branchesCreated = counters.branchesCreated
+  result.warehousesUpdated = counters.warehousesUpdated
+  result.profilesUpdated = counters.profilesUpdated
 
   return result
 }

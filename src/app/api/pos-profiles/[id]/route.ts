@@ -11,9 +11,11 @@ import { updatePosProfileSchema } from '@/lib/validation/schemas/pos'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import {
   assertNoOpenShift,
+  assertResourcesMovable,
   hierarchyErrorResponse,
   lockHierarchy,
   resolveBranchForNewProfile,
+  resolveEffectiveProfileBranch,
 } from '@/lib/branches'
 
 // GET a single POS profile
@@ -147,6 +149,32 @@ export async function PUT(
           return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 })
         }
 
+        // The register follows its stock location, so the new stock location
+        // has to sit on an active branch of this tenant.
+        let newBranchId: string | null
+        try {
+          newBranchId = await resolveBranchForNewProfile(
+            db,
+            session.user.tenantId,
+            newWarehouse?.id ?? null
+          )
+        } catch (error) {
+          const conflict = hierarchyErrorResponse(error)
+          if (conflict) return conflict
+          throw error
+        }
+
+        // The effective branch of the register before the change. A register
+        // whose branch is still NULL has an effective branch too, so it is a
+        // move when that branch changes.
+        const currentBranchId = await resolveEffectiveProfileBranch(
+          db,
+          session.user.tenantId,
+          existing
+        )
+        const branchChanges = currentBranchId !== newBranchId
+
+        // A register with an open shift stays where it is.
         try {
           await assertNoOpenShift(db, session.user.tenantId, [id])
         } catch (error) {
@@ -155,20 +183,20 @@ export async function PUT(
           throw error
         }
 
-        const newBranchId = await resolveBranchForNewProfile(
-          db,
-          session.user.tenantId,
-          newWarehouse?.id ?? null
-        )
-        if (existing.branchId && newBranchId && existing.branchId !== newBranchId) {
-          return NextResponse.json(
-            {
-              error: 'The stock location belongs to another branch.',
-              reason: 'BRANCH_MISMATCH',
-            },
-            { status: 409 }
-          )
+        // K2: a register that already carries shifts cannot change its branch
+        // before the branch history is recorded.
+        if (branchChanges) {
+          try {
+            await assertResourcesMovable(db, session.user.tenantId, {
+              posProfileIds: [id],
+            })
+          } catch (error) {
+            const conflict = hierarchyErrorResponse(error)
+            if (conflict) return conflict
+            throw error
+          }
         }
+
         branchUpdate = newBranchId
       }
 
@@ -178,6 +206,7 @@ export async function PUT(
           .set({ isDefault: false })
           .where(and(
             eq(posProfiles.isDefault, true),
+            eq(posProfiles.tenantId, session.user.tenantId),
           ))
       }
 
@@ -212,7 +241,7 @@ export async function PUT(
       // Update main profile
       await db.update(posProfiles)
         .set(updateData)
-        .where(eq(posProfiles.id, id))
+        .where(and(eq(posProfiles.id, id), eq(posProfiles.tenantId, session.user.tenantId)))
         .returning()
 
       // Update related records (withTenant already wraps in a transaction —
@@ -220,7 +249,7 @@ export async function PUT(
       // Update payment methods if provided
       if (paymentMethods !== undefined) {
         await db.delete(posProfilePaymentMethods)
-          .where(eq(posProfilePaymentMethods.posProfileId, id))
+          .where(and(eq(posProfilePaymentMethods.posProfileId, id), eq(posProfilePaymentMethods.tenantId, session.user.tenantId)))
 
         if (paymentMethods.length > 0) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -252,7 +281,7 @@ export async function PUT(
       const resolvedUserAssignments = userAssignments || (userIds !== undefined ? userIds.map((uid: string) => ({ userId: uid })) : undefined)
       if (resolvedUserAssignments !== undefined) {
         await db.delete(posProfileUsers)
-          .where(eq(posProfileUsers.posProfileId, id))
+          .where(and(eq(posProfileUsers.posProfileId, id), eq(posProfileUsers.tenantId, session.user.tenantId)))
 
         if (resolvedUserAssignments.length > 0) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -269,7 +298,7 @@ export async function PUT(
       // Update category filters if provided
       if (categoryIds !== undefined) {
         await db.delete(posProfileItemGroups)
-          .where(eq(posProfileItemGroups.posProfileId, id))
+          .where(and(eq(posProfileItemGroups.posProfileId, id), eq(posProfileItemGroups.tenantId, session.user.tenantId)))
 
         if (categoryIds.length > 0) {
           const catValues = categoryIds.map((categoryId: string) => ({
@@ -283,7 +312,7 @@ export async function PUT(
 
       // Fetch complete updated profile
       const completeProfile = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, id),
+        where: and(eq(posProfiles.id, id), eq(posProfiles.tenantId, session.user.tenantId)),
         with: {
           warehouse: true,
           defaultCustomer: true,

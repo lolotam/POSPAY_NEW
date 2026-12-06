@@ -3,11 +3,13 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useSession } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSidebar } from './Sidebar'
 import { getModuleFromPathname, getModuleSidebar, isDetailPage } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
 import { ICON_MAP } from '@/components/workspace/icon-map'
+import { translateNavLabel } from '@/i18n/nav-label'
 import { X } from 'lucide-react'
 
 interface ModuleSidebarProps {
@@ -24,6 +26,11 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   const businessType = company?.businessType || session?.user?.businessType
   const userRole = session?.user?.role
   const basePath = `/c/${companySlug}`
+
+  // The sidebar labels are drawn in the language of the user, through the
+  // same `nav.labels` keys the phase 2 shell uses.
+  const tNav = useTranslations('nav')
+  const navLabel = (english: string) => translateNavLabel(tNav, english)
 
   // Determine which module we're in
   const currentModule = getModuleFromPathname(pathname, businessType)
@@ -49,7 +56,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
             className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider"
             style={{ color: 'var(--sidebar-section-text)' }}
           >
-            {section.title}
+            {navLabel(section.title)}
           </div>
 
           {/* Section items */}
@@ -98,7 +105,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
                         }}
                       />
                     )}
-                    <span>{item.label}</span>
+                    <span>{navLabel(item.label)}</span>
                   </Link>
                 </li>
               )

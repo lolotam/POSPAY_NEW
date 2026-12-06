@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { useLocale, useTranslations } from 'next-intl'
 import {
@@ -166,6 +166,10 @@ export default function BranchesSettingsPage() {
   const [selectedWarehouseIds, setSelectedWarehouseIds] = useState<string[]>([])
   const [selectedProfileIds, setSelectedProfileIds] = useState<string[]>([])
   const [assignSaving, setAssignSaving] = useState(false)
+  // The request that loads the assignments of the open dialog. A request that
+  // is still running when the dialog closes (or another branch opens) is
+  // aborted, so a late answer cannot overwrite the data of the next dialog.
+  const assignRequestRef = useRef<AbortController | null>(null)
 
   const fetchActiveActivities = useCallback(async () => {
     if (!canManageTenant) return
@@ -234,6 +238,13 @@ export default function BranchesSettingsPage() {
     }
     void refreshAll()
   }, [sessionStatus, canManageTenant, refreshAll])
+
+  // A request that is still running when the page goes away is aborted.
+  useEffect(() => {
+    return () => {
+      assignRequestRef.current?.abort()
+    }
+  }, [])
 
   const activitySelectItems = useMemo(() => {
     const items = activeActivities.map((activity) => ({
@@ -457,6 +468,12 @@ export default function BranchesSettingsPage() {
   }
 
   async function openAssignDialog(branch: BranchRow) {
+    // The request of the dialog that is closing is aborted: its answer
+    // belongs to that dialog, not to the one that opens now.
+    assignRequestRef.current?.abort()
+    const controller = new AbortController()
+    assignRequestRef.current = controller
+
     setAssignBranch(branch)
     setAssignData(null)
     setAssignError(null)
@@ -464,12 +481,17 @@ export default function BranchesSettingsPage() {
     setSelectedProfileIds([])
     setAssignLoading(true)
     try {
-      const res = await fetch(`/api/branches/${branch.id}/assignments`)
+      const res = await fetch(`/api/branches/${branch.id}/assignments`, {
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
       if (res.ok) {
         const data: BranchAssignmentsResponse = await res.json()
+        if (controller.signal.aborted) return
         setAssignData(data)
       } else {
         const payload = await res.json().catch(() => null)
+        if (controller.signal.aborted) return
         const message = resolveHierarchyApiError(t, res.status, payload, t('branches.assignDialog.loadError'))
         if (res.status === 403) {
           setForbiddenMessage(message)
@@ -478,12 +500,21 @@ export default function BranchesSettingsPage() {
         toast.error(message)
       }
     } catch {
+      if (controller.signal.aborted) return
       const message = t('common.networkError')
       setAssignError(message)
       toast.error(message)
     } finally {
-      setAssignLoading(false)
+      if (!controller.signal.aborted) {
+        setAssignLoading(false)
+      }
     }
+  }
+
+  function closeAssignDialog() {
+    assignRequestRef.current?.abort()
+    assignRequestRef.current = null
+    setAssignBranch(null)
   }
 
   async function handleAssignSubmit(event: React.FormEvent) {
@@ -507,7 +538,7 @@ export default function BranchesSettingsPage() {
       })
       if (res.ok) {
         toast.success(t('branches.assignDialog.saved'))
-        setAssignBranch(null)
+        closeAssignDialog()
         await fetchBranches()
       } else {
         const payload = await res.json().catch(() => null)
@@ -1053,7 +1084,7 @@ export default function BranchesSettingsPage() {
               details.cancel()
               return
             }
-            setAssignBranch(null)
+            closeAssignDialog()
           }
         }}
       >
