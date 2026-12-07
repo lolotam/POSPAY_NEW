@@ -359,18 +359,23 @@ BEGIN
                 -- A vehicle link that does not resolve inside the tenant is
                 -- never replaced by the default branch: the link is reported
                 -- (FOREIGN_OR_DANGLING_LINK) and the sale keeps a NULL stamp
-                -- until the data is repaired.
+                -- until the data is repaired. A vehicle of the tenant without a
+                -- stock location is not a broken link: it names no branch of its
+                -- own, so the invoice falls to the default branch like any other
+                -- invoice without evidence of its own.
                 AND NOT EXISTS (SELECT 1
                                  FROM "vehicle_sale_details" vsd0
                                 WHERE vsd0."tenant_id" = s."tenant_id"
                                   AND vsd0."sale_id" = s."id"
                                   AND NOT EXISTS (SELECT 1
                                                    FROM "vehicle_inventory" vi0
-                                                   JOIN "warehouses" w0
-                                                     ON w0."tenant_id" = vi0."tenant_id"
-                                                    AND w0."id" = vi0."warehouse_id"
                                                   WHERE vi0."tenant_id" = vsd0."tenant_id"
-                                                    AND vi0."id" = vsd0."vehicle_inventory_id"))
+                                                    AND vi0."id" = vsd0."vehicle_inventory_id"
+                                                    AND (vi0."warehouse_id" IS NULL
+                                                       OR EXISTS (SELECT 1
+                                                         FROM "warehouses" w0
+                                                        WHERE w0."tenant_id" = vi0."tenant_id"
+                                                          AND w0."id" = vi0."warehouse_id"))))
                  THEN (SELECT d."branch_id"
                          FROM branch_default_0143 d
                         WHERE d."tenant_id" = s."tenant_id")
@@ -403,6 +408,24 @@ BEGIN
                          FROM "sales_orders" so
                         WHERE so."tenant_id" = s."tenant_id"
                           AND so."id" = s."sales_order_id"))
+       -- The vehicle link is a named link like the others: a vehicle of
+       -- another tenant, or a vehicle whose stock location is not a
+       -- warehouse of the tenant, keeps the stamp empty and is reported.
+       -- A vehicle of the tenant without a stock location resolves and
+       -- names no branch of its own.
+       AND NOT EXISTS (SELECT 1
+            FROM "vehicle_sale_details" vsd0w
+                        WHERE vsd0w."tenant_id" = s."tenant_id"
+                        AND vsd0w."sale_id" = s."id"
+                        AND NOT EXISTS (SELECT 1
+                          FROM "vehicle_inventory" vi0w
+                          WHERE vi0w."tenant_id" = vsd0w."tenant_id"
+                            AND vi0w."id" = vsd0w."vehicle_inventory_id"
+                            AND (vi0w."warehouse_id" IS NULL
+                                 OR EXISTS (SELECT 1
+                                    FROM "warehouses" w0w
+                                   WHERE w0w."tenant_id" = vi0w."tenant_id"
+                                     AND w0w."id" = vi0w."warehouse_id"))))
   )
   UPDATE "sales" s
      SET "branch_id" = t."branch_id"
@@ -438,12 +461,15 @@ BEGIN
                 -- of the pair (work order and restaurant order) are the
                 -- links of the OTHER pairs, and each pair is resolved on its
                 -- own.
+                -- own. A vehicle of the tenant without a stock location names no
+                -- branch of its own: it is empty evidence as well.
                 OR EXISTS (SELECT 1
                             FROM "sales" s2
                            WHERE s2."tenant_id" = r."tenant_id"
                              AND s2."id" = r."sale_id"
                              AND s2."branch_id" IS NULL
                              AND s2."pos_opening_entry_id" IS NULL
+                             AND s2."work_order_id" IS NULL
                              AND s2."warehouse_id" IS NULL
                              AND s2."sales_order_id" IS NULL
                              AND NOT EXISTS (SELECT 1
@@ -452,11 +478,9 @@ BEGIN
                                                AND vsd2."sale_id" = s2."id"
                                                AND NOT EXISTS (SELECT 1
                                                                 FROM "vehicle_inventory" vi2
-                                                                JOIN "warehouses" w2
-                                                                  ON w2."tenant_id" = vi2."tenant_id"
-                                                                 AND w2."id" = vi2."warehouse_id"
-                                                                WHERE vi2."tenant_id" = vsd2."tenant_id"
-                                                                  AND vi2."id" = vsd2."vehicle_inventory_id")))
+                                                               WHERE vi2."tenant_id" = vsd2."tenant_id"
+                                                                AND vi2."id" = vsd2."vehicle_inventory_id"
+                                                                AND vi2."warehouse_id" IS NULL)))
                 THEN (SELECT d."branch_id"
                         FROM branch_default_0143 d
                        WHERE d."tenant_id" = r."tenant_id")
@@ -533,11 +557,13 @@ BEGIN
                          AND vsd3."sale_id" = s."id"
                          AND NOT EXISTS (SELECT 1
                                           FROM "vehicle_inventory" vi3
-                                          JOIN "warehouses" w3
-                                            ON w3."tenant_id" = vi3."tenant_id"
-                                           AND w3."id" = vi3."warehouse_id"
                                           WHERE vi3."tenant_id" = vsd3."tenant_id"
-                                            AND vi3."id" = vsd3."vehicle_inventory_id"))
+                                            AND vi3."id" = vsd3."vehicle_inventory_id"
+                                            AND (vi3."warehouse_id" IS NULL
+                                               OR EXISTS (SELECT 1
+                                                 FROM "warehouses" w3
+                                                WHERE w3."tenant_id" = vi3."tenant_id"
+                                                  AND w3."id" = vi3."warehouse_id"))))
   )
   UPDATE "sales" s
      SET "branch_id" = t."branch_id"
@@ -547,32 +573,6 @@ BEGIN
      AND t."branch_id" IS NOT NULL;
 END
 $sales_and_restaurant_orders$;
---> statement-breakpoint
-
--- The origin branch of a return is the branch of the invoice it was made
--- against. A return without an invoice stays NULL: the origin of a return
--- without an invoice is unknown.
-WITH target AS (
-  SELECT s."id" AS id,
-         s."tenant_id" AS tenant_id,
-         (SELECT o."branch_id"
-            FROM "sales" o
-           WHERE o."tenant_id" = s."tenant_id"
-             AND o."id" = s."return_against") AS branch_id
-    FROM "sales" s
-   WHERE s."original_branch_id" IS NULL
-     AND s."return_against" IS NOT NULL
-     AND EXISTS (SELECT 1
-                   FROM "sales" o
-                  WHERE o."tenant_id" = s."tenant_id"
-                    AND o."id" = s."return_against")
-)
-UPDATE "sales" s
-   SET "original_branch_id" = t."branch_id"
-  FROM target t
- WHERE s."id" = t."id"
-   AND s."tenant_id" = t."tenant_id"
-   AND t."branch_id" IS NOT NULL;
 --> statement-breakpoint
 
 -- A hold takes the stamp of the shift it was taken in, then its own stock
@@ -640,6 +640,18 @@ WITH target AS (
               FROM "sales" s
              WHERE s."tenant_id" = wo."tenant_id"
                AND s."id" = wo."sale_id"),
+           -- The invoice of the work order may name the work order instead of
+           -- being named by it: the other direction of the pair is read as
+           -- well, so a pair linked in one direction only is resolved from the
+           -- branch of the invoice (the restaurant order reads its pair in
+           -- both directions as well).
+           (SELECT s2."branch_id"
+              FROM "sales" s2
+             WHERE s2."tenant_id" = wo."tenant_id"
+               AND s2."work_order_id" = wo."id"
+               AND s2."branch_id" IS NOT NULL
+             ORDER BY s2."id"
+             LIMIT 1),
            CASE
              WHEN wo."warehouse_id" IS NULL
               AND (wo."sale_id" IS NULL
@@ -648,6 +660,10 @@ WITH target AS (
                    -- branch of the tenant (spec K3). The invoice is
                    -- evidence-free when every link that is not the link of
                    -- the pair is empty.
+                   -- The links of the pair (work order and restaurant order) are the
+                   -- links of the OTHER pairs, and each pair is resolved on its own.
+                   -- A vehicle of the tenant without a stock location names no branch
+                   -- of its own: it is empty evidence as well.
                    OR EXISTS (SELECT 1
                                FROM "sales" s
                               WHERE s."tenant_id" = wo."tenant_id"
@@ -655,6 +671,7 @@ WITH target AS (
                                 AND s."branch_id" IS NULL
                                 AND s."pos_opening_entry_id" IS NULL
                                 AND s."warehouse_id" IS NULL
+                                AND s."restaurant_order_id" IS NULL
                                 AND s."sales_order_id" IS NULL
                                 AND NOT EXISTS (SELECT 1
                                                  FROM "vehicle_sale_details" vsd4
@@ -662,11 +679,9 @@ WITH target AS (
                                                   AND vsd4."sale_id" = s."id"
                                                   AND NOT EXISTS (SELECT 1
                                                                    FROM "vehicle_inventory" vi4
-                                                                   JOIN "warehouses" w4
-                                                                     ON w4."tenant_id" = vi4."tenant_id"
-                                                                    AND w4."id" = vi4."warehouse_id"
                                                                    WHERE vi4."tenant_id" = vsd4."tenant_id"
-                                                                     AND vi4."id" = vsd4."vehicle_inventory_id"))))
+                                                                     AND vi4."id" = vsd4."vehicle_inventory_id"
+                                                                     AND vi4."warehouse_id" IS NULL))))
                THEN (SELECT d."branch_id"
                        FROM branch_default_0143 d
                       WHERE d."tenant_id" = wo."tenant_id")
@@ -740,11 +755,13 @@ UPDATE "sales" s
                      AND vsd5."sale_id" = s."id"
                      AND NOT EXISTS (SELECT 1
                                       FROM "vehicle_inventory" vi5
-                                      JOIN "warehouses" w5
-                                        ON w5."tenant_id" = vi5."tenant_id"
-                                       AND w5."id" = vi5."warehouse_id"
                                       WHERE vi5."tenant_id" = vsd5."tenant_id"
-                                        AND vi5."id" = vsd5."vehicle_inventory_id"));
+                                        AND vi5."id" = vsd5."vehicle_inventory_id"
+                                        AND (vi5."warehouse_id" IS NULL
+                                           OR EXISTS (SELECT 1
+                                             FROM "warehouses" w5
+                                            WHERE w5."tenant_id" = vi5."tenant_id"
+                                              AND w5."id" = vi5."warehouse_id"))));
 --> statement-breakpoint
 
 -- A purchase order takes the branch of its receiving stock location. The
@@ -918,6 +935,34 @@ $appointments$;
 -- ---------------------------------------------------------------------------
 -- 5. The children of the sales.
 -- ---------------------------------------------------------------------------
+
+-- The origin branch of a return is the branch of the invoice it was made
+-- against. A return without an invoice stays NULL: the origin of a return
+-- without an invoice is unknown. The origin is read after every stamp of the
+-- invoices is final, so a return against the invoice of a work order takes the
+-- branch of that invoice and never a branch of its own.
+WITH target AS (
+  SELECT s."id" AS id,
+         s."tenant_id" AS tenant_id,
+         (SELECT o."branch_id"
+            FROM "sales" o
+           WHERE o."tenant_id" = s."tenant_id"
+             AND o."id" = s."return_against") AS branch_id
+    FROM "sales" s
+   WHERE s."original_branch_id" IS NULL
+     AND s."return_against" IS NOT NULL
+     AND EXISTS (SELECT 1
+                   FROM "sales" o
+                  WHERE o."tenant_id" = s."tenant_id"
+                    AND o."id" = s."return_against")
+)
+UPDATE "sales" s
+   SET "original_branch_id" = t."branch_id"
+  FROM target t
+ WHERE s."id" = t."id"
+   AND s."tenant_id" = t."tenant_id"
+   AND t."branch_id" IS NOT NULL;
+--> statement-breakpoint
 
 -- A payment takes the stamp of the invoice it was paid against.
 WITH target AS (
@@ -1287,11 +1332,9 @@ BEGIN
                        AND vsd6."sale_id" = s."id"
                        AND NOT EXISTS (SELECT 1
                                         FROM "vehicle_inventory" vi6
-                                        JOIN "warehouses" w6
-                                          ON w6."tenant_id" = vi6."tenant_id"
-                                         AND w6."id" = vi6."warehouse_id"
-                                        WHERE vi6."tenant_id" = vsd6."tenant_id"
-                                          AND vi6."id" = vsd6."vehicle_inventory_id"))
+                                          WHERE vi6."tenant_id" = vsd6."tenant_id"
+                                         AND vi6."id" = vsd6."vehicle_inventory_id"
+                                         AND vi6."warehouse_id" IS NULL))
      AND NOT EXISTS (SELECT 1
                        FROM branch_default_0143 d
                       WHERE d."tenant_id" = r."tenant_id");
@@ -1313,11 +1356,9 @@ BEGIN
                        AND vsd6."sale_id" = s."id"
                        AND NOT EXISTS (SELECT 1
                                         FROM "vehicle_inventory" vi6
-                                        JOIN "warehouses" w6
-                                          ON w6."tenant_id" = vi6."tenant_id"
-                                         AND w6."id" = vi6."warehouse_id"
-                                        WHERE vi6."tenant_id" = vsd6."tenant_id"
-                                          AND vi6."id" = vsd6."vehicle_inventory_id"))
+                                          WHERE vi6."tenant_id" = vsd6."tenant_id"
+                                         AND vi6."id" = vsd6."vehicle_inventory_id"
+                                         AND vi6."warehouse_id" IS NULL))
      AND NOT EXISTS (SELECT 1
                        FROM branch_default_0143 d
                       WHERE d."tenant_id" = s."tenant_id");
@@ -1340,11 +1381,9 @@ BEGIN
                        AND vsd7."sale_id" = s."id"
                        AND NOT EXISTS (SELECT 1
                                         FROM "vehicle_inventory" vi7
-                                        JOIN "warehouses" w7
-                                          ON w7."tenant_id" = vi7."tenant_id"
-                                         AND w7."id" = vi7."warehouse_id"
-                                        WHERE vi7."tenant_id" = vsd7."tenant_id"
-                                          AND vi7."id" = vsd7."vehicle_inventory_id"))
+                                          WHERE vi7."tenant_id" = vsd7."tenant_id"
+                                         AND vi7."id" = vsd7."vehicle_inventory_id"
+                                         AND vi7."warehouse_id" IS NULL))
      AND NOT EXISTS (SELECT 1
                        FROM branch_default_0143 d
                       WHERE d."tenant_id" = wo."tenant_id");
@@ -1367,11 +1406,9 @@ BEGIN
                        AND vsd7."sale_id" = s."id"
                        AND NOT EXISTS (SELECT 1
                                         FROM "vehicle_inventory" vi7
-                                        JOIN "warehouses" w7
-                                          ON w7."tenant_id" = vi7."tenant_id"
-                                         AND w7."id" = vi7."warehouse_id"
-                                        WHERE vi7."tenant_id" = vsd7."tenant_id"
-                                          AND vi7."id" = vsd7."vehicle_inventory_id"))
+                                          WHERE vi7."tenant_id" = vsd7."tenant_id"
+                                         AND vi7."id" = vsd7."vehicle_inventory_id"
+                                         AND vi7."warehouse_id" IS NULL))
      AND NOT EXISTS (SELECT 1
                        FROM branch_default_0143 d
                       WHERE d."tenant_id" = s."tenant_id");
