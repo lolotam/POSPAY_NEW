@@ -617,8 +617,6 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
       })
     })
 
-    // BUG: PUT /api/appointments/[id] returns 400 ('Invalid work order') instead of 404 or 409
-    // when workOrderId belongs to another tenant.
     it('refuses linking a work order of another tenant with 404/409 and writes no link', async () => {
       const res = mustRespond(
         await updateAppointment(
@@ -633,7 +631,7 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
         tx.select().from(schema.appointments).where(eq(schema.appointments.id, APPT_A))
       )
       expect(apptAfter.workOrderId).toBeNull()
-      expect([404, 409]).toContain(res.status)
+      expect(res.status).toBe(404)
     })
 
     it('refuses linking a work order of another branch (409) and refuses changing an existing link (409)', async () => {
@@ -786,7 +784,8 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
         }),
         idParams(bound.id)
       )
-      expect([200, 409]).toContain(changeWhPut.status)
+      expect(changeWhPut.status).toBe(409)
+      expect(await changeWhPut.json()).toMatchObject({ reason: 'WAREHOUSE_MISMATCH' })
 
       const [boundAfter] = await withoutTenant((tx) =>
         tx.select().from(schema.heldSales).where(eq(schema.heldSales.id, bound.id))

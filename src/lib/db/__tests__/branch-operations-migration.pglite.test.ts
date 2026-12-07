@@ -728,9 +728,9 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
         purch_branch: BR_A2,
         dayend_branch: BR_A,
       })
-      // Verify purch_ret_branch separately below (// BUG: 0143 defaults return purchases before $purchase_returns$).
+      // The purchase return's branch is checked in its own test below.
 
-      // Parent appointment takes WO_A's branch BR_A2 (recurring children checked separately below due to bug).
+      // Parent appointment takes WO_A's branch BR_A2 (recurring children are checked in their own test below).
       const apptRows = await pglite.query<{ id: string; branch_id: string }>(
         `SELECT id, branch_id FROM appointments WHERE id = $1`,
         [APPT_A]
@@ -799,9 +799,7 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
       expect(afterRerun).toEqual(beforeRerun)
     })
 
-    // BUG: drizzle/0143_branch_operations.sql lines 324-338 fall back to the tenant default branch
-    // before the $purchase_returns$ loop (lines 344-364) runs, so a purchase return without a
-    // warehouse_id gets stamped with default BR_A instead of its original purchase's branch BR_A2.
+    // A purchase return without a stock location copies its original purchase's branch before the default step.
     it('backfills a warehouse-less purchase return from its original purchase branch rather than tenant default', async () => {
       const res = await pglite.query<{ branch_id: string }>(
         `SELECT branch_id FROM purchases WHERE id = $1`,
@@ -810,9 +808,7 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
       expect(res.rows[0].branch_id).toBe(BR_A2)
     })
 
-    // BUG: drizzle/0143_branch_operations.sql lines 370-380 fall back to the tenant default branch
-    // before the $appointment_recurrence$ loop (lines 384-404) runs, so recurring child appointments
-    // without a work_order_id get stamped with default BR_A instead of inheriting parent APPT_A's BR_A2.
+    // Recurring child appointments without a work order copy their parent's branch before the default step.
     it('backfills recurring child appointments from their parent appointment branch rather than tenant default', async () => {
       const apptRows = await pglite.query<{ id: string; branch_id: string }>(
         `SELECT id, branch_id FROM appointments ORDER BY id`
@@ -1215,6 +1211,158 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
       }
     }, 240_000)
 
+    test.each([
+      {
+        label: 'warehouse-less vehicle falls back to active default branch',
+        vehicleWarehouseId: null as string | null,
+        expectedBranchId: BR_A,
+      },
+      {
+        label: 'vehicle with warehouse on non-default branch stamps that branch',
+        vehicleWarehouseId: WH_A2 as string | null,
+        expectedBranchId: BR_A2,
+      },
+    ])(
+      'backfills vehicle sale and its payment: $label',
+      async ({ vehicleWarehouseId, expectedBranchId }) => {
+        const db = await createDbAt0142()
+        const vehInvId = 'a8500000-0000-4000-8000-0000000000c1'
+        const vehSaleId = 'a8000000-0000-4000-8000-0000000000c1'
+        const vehSaleDetailId = 'a8510000-0000-4000-8000-0000000000c1'
+        const vehPayId = 'a8200000-0000-4000-8000-0000000000c1'
+        try {
+          await seedPre0143Data(db)
+          await db.query(
+            `INSERT INTO vehicle_inventory (id, tenant_id, warehouse_id) VALUES ($1, $2, $3)`,
+            [vehInvId, TENANT_A, vehicleWarehouseId]
+          )
+          await db.query(
+            `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, pos_opening_entry_id, subtotal, total, status)
+             VALUES ($1, $2, 'INV-VEH-REG', NULL, NULL, '4000.000', '4000.000', 'completed')`,
+            [vehSaleId, TENANT_A]
+          )
+          await db.query(
+            `INSERT INTO vehicle_sale_details (id, tenant_id, sale_id, vehicle_inventory_id)
+             VALUES ($1, $2, $3, $4)`,
+            [vehSaleDetailId, TENANT_A, vehSaleId, vehInvId]
+          )
+          await db.query(
+            `INSERT INTO payments (id, tenant_id, sale_id, amount, method)
+             VALUES ($1, $2, $3, '4000.000', 'cash')`,
+            [vehPayId, TENANT_A, vehSaleId]
+          )
+
+          await applyStatements(db, statementsOf(MIGRATION_TAG))
+
+          const res = await db.query<{ sale_branch: string; pay_branch: string }>(
+            `SELECT s.branch_id AS sale_branch, p.branch_id AS pay_branch
+               FROM sales s
+               JOIN payments p ON p.tenant_id = s.tenant_id AND p.sale_id = s.id
+              WHERE s.id = $1 AND p.id = $2`,
+            [vehSaleId, vehPayId]
+          )
+          expect(res.rows).toEqual([
+            { sale_branch: expectedBranchId, pay_branch: expectedBranchId },
+          ])
+        } finally {
+          await db.close()
+        }
+      },
+      240_000
+    )
+
+    it('backfills original_branch_id on a return against a service work-order invoice and installs the origin CHECK', async () => {
+      const db = await createDbAt0142()
+      const svcWoId = 'ac000000-0000-4000-8000-0000000000c2'
+      const svcSaleId = 'a8000000-0000-4000-8000-0000000000c2'
+      const svcRetSaleId = 'a8000000-0000-4000-8000-0000000000c3'
+      try {
+        await seedPre0143Data(db)
+        await db.query(
+          `INSERT INTO work_orders (id, tenant_id, order_no, warehouse_id, total)
+           VALUES ($1, $2, 'WO-SVC-RET', NULL, '120.000')`,
+          [svcWoId, TENANT_A]
+        )
+        await db.query(
+          `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, pos_opening_entry_id, work_order_id, subtotal, total, status)
+           VALUES ($1, $3, 'INV-SVC-1', NULL, NULL, $4, '120.000', '120.000', 'completed'),
+                  ($2, $3, 'RET-SVC-1', $5, NULL, NULL, '-120.000', '-120.000', 'completed')`,
+          [svcSaleId, svcRetSaleId, TENANT_A, svcWoId, WH_A2]
+        )
+        await db.query(
+          `UPDATE work_orders SET sale_id = $1 WHERE id = $2`,
+          [svcSaleId, svcWoId]
+        )
+        await db.query(
+          `UPDATE sales SET is_return = true, return_against = $1 WHERE id = $2`,
+          [svcSaleId, svcRetSaleId]
+        )
+
+        await applyStatements(db, statementsOf(MIGRATION_TAG))
+
+        const saleRes = await db.query<{
+          id: string
+          branch_id: string
+          original_branch_id: string | null
+        }>(
+          `SELECT id, branch_id, original_branch_id FROM sales WHERE id IN ($1, $2) ORDER BY id`,
+          [svcSaleId, svcRetSaleId]
+        )
+        expect(saleRes.rows).toEqual([
+          { id: svcSaleId, branch_id: BR_A, original_branch_id: null },
+          { id: svcRetSaleId, branch_id: BR_A2, original_branch_id: BR_A },
+        ])
+
+        const checkRes = await db.query<{ conname: string }>(
+          `SELECT c.conname
+             FROM pg_constraint c
+             JOIN pg_class t ON t.oid = c.conrelid
+             JOIN pg_namespace n ON n.oid = t.relnamespace
+            WHERE n.nspname = 'public'
+              AND t.relname = 'sales'
+              AND c.conname = 'sales_origin_branch_and_return_together_check'
+              AND c.contype = 'c'`
+        )
+        expect(checkRes.rows).toEqual([{ conname: 'sales_origin_branch_and_return_together_check' }])
+      } finally {
+        await db.close()
+      }
+    }, 240_000)
+
+    it('stamps a warehouse-less work order with NULL sale_id from the sale linked via sales.work_order_id without WORK_ORDER_SALE_BRANCH_MISMATCH', async () => {
+      const db = await createDbAt0142()
+      const oneWayWoId = 'ac000000-0000-4000-8000-0000000000c4'
+      const oneWaySaleId = 'a8000000-0000-4000-8000-0000000000c4'
+      try {
+        await seedPre0143Data(db)
+        await db.query(
+          `INSERT INTO work_orders (id, tenant_id, order_no, warehouse_id, sale_id, total)
+           VALUES ($1, $2, 'WO-ONEWAY-1', NULL, NULL, '175.000')`,
+          [oneWayWoId, TENANT_A]
+        )
+        await db.query(
+          `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, work_order_id, subtotal, total, status)
+           VALUES ($1, $2, 'INV-ONEWAY-1', $3, $4, '175.000', '175.000', 'completed')`,
+          [oneWaySaleId, TENANT_A, WH_A2, oneWayWoId]
+        )
+
+        await applyStatements(db, statementsOf(MIGRATION_TAG))
+
+        const woRes = await db.query<{ branch_id: string }>(
+          `SELECT branch_id FROM work_orders WHERE id = $1`,
+          [oneWayWoId]
+        )
+        const saleRes = await db.query<{ branch_id: string }>(
+          `SELECT branch_id FROM sales WHERE id = $1`,
+          [oneWaySaleId]
+        )
+        expect(woRes.rows).toEqual([{ branch_id: BR_A2 }])
+        expect(saleRes.rows).toEqual([{ branch_id: BR_A2 }])
+      } finally {
+        await db.close()
+      }
+    }, 240_000)
+
     const PREFLIGHT_ABORT_CASES: Array<{
       name: string
       expectedReason: string
@@ -1341,6 +1489,31 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
           await db.query(
             `UPDATE branches SET is_active = false WHERE id = $1 AND tenant_id = $2`,
             [BR_A, TENANT_A]
+          )
+        },
+      },
+      {
+        name: 'vehicle_inventory warehouse_id pointing to another tenant row',
+        expectedReason: 'FOREIGN_OR_DANGLING_LINK',
+        expectedTable: 'vehicle_inventory.warehouse_id',
+        targetRowId: 'a8500000-0000-4000-8000-0000000000f7',
+        inject: async (db) => {
+          const vehInvId = 'a8500000-0000-4000-8000-0000000000f7'
+          const vehSaleId = 'a8000000-0000-4000-8000-0000000000f7'
+          const vehDetailId = 'a8510000-0000-4000-8000-0000000000f7'
+          await db.query(
+            `INSERT INTO vehicle_inventory (id, tenant_id, warehouse_id) VALUES ($1, $2, $3)`,
+            [vehInvId, TENANT_A, WH_B1]
+          )
+          await db.query(
+            `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, subtotal, total, status)
+             VALUES ($1, $2, 'INV-VEH-FWH', NULL, '3000.000', '3000.000', 'completed')`,
+            [vehSaleId, TENANT_A]
+          )
+          await db.query(
+            `INSERT INTO vehicle_sale_details (id, tenant_id, sale_id, vehicle_inventory_id)
+             VALUES ($1, $2, $3, $4)`,
+            [vehDetailId, TENANT_A, vehSaleId, vehInvId]
           )
         },
       },
