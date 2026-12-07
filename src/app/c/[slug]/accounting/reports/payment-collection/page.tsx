@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -45,6 +45,17 @@ export default function PaymentCollectionPage() {
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<PaymentCollectionData | null>(null)
   const [loading, setLoading] = useState(false)
+
+  // Station 1.8 (K1): the report on the screen belongs to the branch of the
+  // header. When the branch changes, the report is generated again, so the
+  // numbers never belong to another branch than the one in the header.
+  const branchIdRef = useRef(branchId)
+  useEffect(() => {
+    if (branchIdRef.current === branchId) return
+    branchIdRef.current = branchId
+    if (data !== null) void handleGenerate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchId])
 
   async function handleGenerate() {
     if (!fromDate || !toDate) { toast.error('Please select both dates'); return }

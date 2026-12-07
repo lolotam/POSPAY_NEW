@@ -63,11 +63,10 @@ export function BranchSwitcher({ className }: { className?: string }) {
         const data = await res.json()
         if (!cancelled && Array.isArray(data)) {
           setBranches(data as BranchOption[])
+          setLoaded(true)
         }
       } catch {
         // A failed request leaves the switcher hidden.
-      } finally {
-        if (!cancelled) setLoaded(true)
       }
     }
 
@@ -88,6 +87,16 @@ export function BranchSwitcher({ className }: { className?: string }) {
     ],
     [branches, locale, t]
   )
+
+  // A branch that is not active any more (deactivated, or of another
+  // company) cannot stay chosen: the stored value goes back to "all", so the
+  // reports read every branch and not a branch that does not exist.
+  useEffect(() => {
+    if (!loaded || !tenantId) return
+    if (value === ALL_BRANCHES_VALUE) return
+    if (branches.some((branch) => branch.id === value)) return
+    setBranchId(null)
+  }, [branches, loaded, setBranchId, tenantId, value])
 
   // One branch needs no switcher: the reports are already of that branch.
   if (!loaded || branches.length <= 1) return null

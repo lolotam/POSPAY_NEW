@@ -1142,6 +1142,9 @@ export default function POSPage() {
             tableId,
             customerId: selectedCustomer?.id,
             orderType: 'dine_in',
+            // Station 1.8: the order belongs to the branch of the shift the
+            // cashier works in, so the id of that shift travels with it.
+            posOpeningEntryId: activeShift?.id,
           }),
         })
         if (res.ok) {
@@ -1172,6 +1175,9 @@ export default function POSPage() {
       const body: Record<string, unknown> = {
         orderType,
         customerId: selectedCustomer?.id,
+        // Station 1.8: the order belongs to the branch of the shift the
+        // cashier works in, so the id of that shift travels with it.
+        posOpeningEntryId: activeShift?.id,
       }
       if (orderType === 'dine_in' && selectedTableId) {
         body.tableId = selectedTableId

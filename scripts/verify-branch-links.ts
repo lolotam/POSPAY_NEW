@@ -53,8 +53,10 @@ type IssueKind =
   | 'profile_branch_mismatch'
   | 'operation_null_stamp'
   | 'child_parent_branch_mismatch'
+  | 'dangling_parent_link'
   | 'return_origin_mismatch'
   | 'open_shift_branch_mismatch'
+  | 'open_shift_warehouse_mismatch'
 
 const ISSUE_LABELS: Record<IssueKind, string> = {
   missing_default_activity: 'tenant has no default activity',
@@ -71,8 +73,10 @@ const ISSUE_LABELS: Record<IssueKind, string> = {
   profile_branch_mismatch: 'POS profile and its warehouse disagree on the branch',
   operation_null_stamp: 'an operational row has no branch stamp',
   child_parent_branch_mismatch: 'a child and its parent carry different branches',
+  dangling_parent_link: 'a child points at a parent that is missing or belongs to another tenant',
   return_origin_mismatch: 'the origin of a return does not carry the branch of its invoice',
   open_shift_branch_mismatch: 'an open shift disagrees with its register or its stock location',
+  open_shift_warehouse_mismatch: 'an open shift works on another stock location than its register',
 }
 
 /**
@@ -699,6 +703,119 @@ export async function repairTenant(handle: DbHandle, state: TenantState): Promis
 }
 
 /**
+ * The pairs of a child and its parent that the steady state checks.
+ *
+ * The tenant is on both sides of every pair, and the parent is read with a
+ * LEFT JOIN, so a link that points at nothing (or at a row of another
+ * tenant) is reported and not skipped silently (K3).
+ *
+ * The last pairs are the pairs of K5: the links that no composite foreign
+ * key protects, so the verifier is the only thing that keeps them honest.
+ */
+const STEADY_LINK_PAIRS: ReadonlyArray<{
+  childTable: string
+  childColumn: string
+  parentTable: string
+  /** The name of the child in the report. */
+  child: string
+  /** The name of the parent in the report. */
+  parent: string
+}> = [
+  {
+    childTable: 'payments',
+    childColumn: 'sale_id',
+    parentTable: 'sales',
+    child: 'payment',
+    parent: 'sale',
+  },
+  {
+    childTable: 'refunds',
+    childColumn: 'sale_id',
+    parentTable: 'sales',
+    child: 'refund',
+    parent: 'sale',
+  },
+  {
+    childTable: 'pos_closing_entries',
+    childColumn: 'opening_entry_id',
+    parentTable: 'pos_opening_entries',
+    child: 'closing',
+    parent: 'shift',
+  },
+  {
+    childTable: 'sales',
+    childColumn: 'pos_opening_entry_id',
+    parentTable: 'pos_opening_entries',
+    child: 'sale',
+    parent: 'shift',
+  },
+  {
+    childTable: 'held_sales',
+    childColumn: 'pos_opening_entry_id',
+    parentTable: 'pos_opening_entries',
+    child: 'hold',
+    parent: 'shift',
+  },
+  // The pairs of K5.
+  {
+    childTable: 'purchases',
+    childColumn: 'purchase_order_id',
+    parentTable: 'purchase_orders',
+    child: 'purchase',
+    parent: 'purchase order',
+  },
+  {
+    childTable: 'purchases',
+    childColumn: 'return_against',
+    parentTable: 'purchases',
+    child: 'purchase return',
+    parent: 'original purchase',
+  },
+  {
+    childTable: 'appointments',
+    childColumn: 'work_order_id',
+    parentTable: 'work_orders',
+    child: 'appointment',
+    parent: 'work order',
+  },
+  {
+    childTable: 'appointments',
+    childColumn: 'parent_appointment_id',
+    parentTable: 'appointments',
+    child: 'recurring appointment',
+    parent: 'parent appointment',
+  },
+  {
+    childTable: 'work_orders',
+    childColumn: 'sale_id',
+    parentTable: 'sales',
+    child: 'work order',
+    parent: 'sale',
+  },
+  {
+    childTable: 'sales',
+    childColumn: 'work_order_id',
+    parentTable: 'work_orders',
+    child: 'sale',
+    parent: 'work order',
+  },
+  {
+    childTable: 'restaurant_orders',
+    childColumn: 'sale_id',
+    parentTable: 'sales',
+    child: 'restaurant order',
+    parent: 'sale',
+  },
+  {
+    childTable: 'sales',
+    childColumn: 'restaurant_order_id',
+    parentTable: 'restaurant_orders',
+    child: 'sale',
+    parent: 'restaurant order',
+  },
+]
+
+/**
  * The steady state of station 1.8: the contract of 0143 has run, so every
  * required stamp is filled and every child agrees with its parent.
  *
@@ -736,80 +853,53 @@ export async function collectSteadyStateIssues(
   }
 
   // 2. A child carries the branch of its parent.
-
-  const paymentRows = await handle.execute(sql`
-    SELECT p."id"::text AS "id", p."branch_id"::text AS "branch", s."branch_id"::text AS "parent"
-    FROM "payments" p
-    JOIN "sales" s ON s."tenant_id" = p."tenant_id" AND s."id" = p."sale_id"
-    WHERE p."tenant_id" = ${tenant.id}
-      AND p."branch_id" IS DISTINCT FROM s."branch_id"
-    ORDER BY p."id"
-  `)
-  for (const row of asRows<{ id: string; branch: string | null; parent: string | null }>(paymentRows)) {
-    add(
-      'child_parent_branch_mismatch',
-      `payment ${row.id} is on branch ${row.branch ?? 'NULL'} but its sale is on branch ${row.parent ?? 'NULL'}`
-    )
-  }
-
-  const refundRows = await handle.execute(sql`
-    SELECT r."id"::text AS "id", r."branch_id"::text AS "branch", s."branch_id"::text AS "parent"
-    FROM "refunds" r
-    JOIN "sales" s ON s."tenant_id" = r."tenant_id" AND s."id" = r."sale_id"
-    WHERE r."tenant_id" = ${tenant.id}
-      AND r."branch_id" IS DISTINCT FROM s."branch_id"
-    ORDER BY r."id"
-  `)
-  for (const row of asRows<{ id: string; branch: string | null; parent: string | null }>(refundRows)) {
-    add(
-      'child_parent_branch_mismatch',
-      `refund ${row.id} is on branch ${row.branch ?? 'NULL'} but its sale is on branch ${row.parent ?? 'NULL'}`
-    )
-  }
-
-  const closingRows = await handle.execute(sql`
-    SELECT c."id"::text AS "id", c."branch_id"::text AS "branch", o."branch_id"::text AS "parent"
-    FROM "pos_closing_entries" c
-    JOIN "pos_opening_entries" o ON o."tenant_id" = c."tenant_id" AND o."id" = c."opening_entry_id"
-    WHERE c."tenant_id" = ${tenant.id}
-      AND c."branch_id" IS DISTINCT FROM o."branch_id"
-    ORDER BY c."id"
-  `)
-  for (const row of asRows<{ id: string; branch: string | null; parent: string | null }>(closingRows)) {
-    add(
-      'child_parent_branch_mismatch',
-      `closing ${row.id} is on branch ${row.branch ?? 'NULL'} but its shift is on branch ${row.parent ?? 'NULL'}`
-    )
-  }
-
-  const saleRows = await handle.execute(sql`
-    SELECT s."id"::text AS "id", s."branch_id"::text AS "branch", o."branch_id"::text AS "parent"
-    FROM "sales" s
-    JOIN "pos_opening_entries" o ON o."tenant_id" = s."tenant_id" AND o."id" = s."pos_opening_entry_id"
-    WHERE s."tenant_id" = ${tenant.id}
-      AND s."branch_id" IS DISTINCT FROM o."branch_id"
-    ORDER BY s."id"
-  `)
-  for (const row of asRows<{ id: string; branch: string | null; parent: string | null }>(saleRows)) {
-    add(
-      'child_parent_branch_mismatch',
-      `sale ${row.id} is on branch ${row.branch ?? 'NULL'} but its shift is on branch ${row.parent ?? 'NULL'}`
-    )
-  }
-
-  const holdRows = await handle.execute(sql`
-    SELECT h."id"::text AS "id", h."branch_id"::text AS "branch", o."branch_id"::text AS "parent"
-    FROM "held_sales" h
-    JOIN "pos_opening_entries" o ON o."tenant_id" = h."tenant_id" AND o."id" = h."pos_opening_entry_id"
-    WHERE h."tenant_id" = ${tenant.id}
-      AND h."branch_id" IS DISTINCT FROM o."branch_id"
-    ORDER BY h."id"
-  `)
-  for (const row of asRows<{ id: string; branch: string | null; parent: string | null }>(holdRows)) {
-    add(
-      'child_parent_branch_mismatch',
-      `hold ${row.id} is on branch ${row.branch ?? 'NULL'} but its shift is on branch ${row.parent ?? 'NULL'}`
-    )
+  //
+  //    The parent is read with a LEFT JOIN, so a link that points at nothing
+  //    (or at a row of another tenant) is reported and not skipped silently
+  //    (K3). The link itself is optional: a row that has no link is not a
+  //    finding.
+  for (const pair of STEADY_LINK_PAIRS) {
+    const linkRows = await handle.execute(sql`
+      SELECT c."id"::text AS "id", c."branch_id"::text AS "branch",
+             c.${sql.identifier(pair.childColumn)}::text AS "link",
+             p."id"::text AS "parent_id", p."branch_id"::text AS "parent",
+             x."tenant_id"::text AS "parent_tenant"
+      FROM ${sql.identifier(pair.childTable)} c
+      LEFT JOIN ${sql.identifier(pair.parentTable)} p
+        ON p."tenant_id" = c."tenant_id" AND p."id" = c.${sql.identifier(pair.childColumn)}
+      LEFT JOIN ${sql.identifier(pair.parentTable)} x
+        ON x."id" = c.${sql.identifier(pair.childColumn)}
+      WHERE c."tenant_id" = ${tenant.id}
+        AND c.${sql.identifier(pair.childColumn)} IS NOT NULL
+        AND (p."id" IS NULL OR c."branch_id" IS DISTINCT FROM p."branch_id")
+      ORDER BY c."id"
+    `)
+    for (const row of asRows<{
+      id: string
+      branch: string | null
+      link: string | null
+      parent_id: string | null
+      parent: string | null
+      parent_tenant: string | null
+    }>(linkRows)) {
+      if (!row.parent_id) {
+        // The parent is not there: the link points at nothing, or at a row of
+        // another tenant.
+        const where =
+          row.parent_tenant && row.parent_tenant !== tenant.id
+            ? 'belongs to another tenant'
+            : 'does not exist'
+        add(
+          'dangling_parent_link',
+          `the ${pair.child} ${row.id} points at the ${pair.parent} ${row.link ?? 'NULL'}, which ${where}`
+        )
+        continue
+      }
+      add(
+        'child_parent_branch_mismatch',
+        `${pair.child} ${row.id} is on branch ${row.branch ?? 'NULL'} but its ${pair.parent} is on branch ${row.parent ?? 'NULL'}`
+      )
+    }
   }
 
   // 3. The origin of a return carries the branch of the invoice it was made
@@ -852,6 +942,30 @@ export async function collectSteadyStateIssues(
     add(
       'open_shift_branch_mismatch',
       `the open shift ${row.id} is on branch ${row.branch ?? 'NULL'} but its register is on ${row.profile ?? 'NULL'} and its stock location on ${row.warehouse ?? 'NULL'}`
+    )
+  }
+
+  // The stock location of an open shift is the stock location of its
+  // register: a shift that works on another stock location than its register
+  // is a finding of today, not a history.
+  const shiftWarehouseRows = await handle.execute(sql`
+    SELECT o."id"::text AS "id", o."warehouse_id"::text AS "shift_warehouse",
+           p."warehouse_id"::text AS "profile_warehouse"
+    FROM "pos_opening_entries" o
+    LEFT JOIN "pos_profiles" p ON p."tenant_id" = o."tenant_id" AND p."id" = o."pos_profile_id"
+    WHERE o."tenant_id" = ${tenant.id}
+      AND o."status" = 'open'
+      AND o."warehouse_id" IS DISTINCT FROM p."warehouse_id"
+    ORDER BY o."id"
+  `)
+  for (const row of asRows<{
+    id: string
+    shift_warehouse: string | null
+    profile_warehouse: string | null
+  }>(shiftWarehouseRows)) {
+    add(
+      'open_shift_warehouse_mismatch',
+      `the open shift ${row.id} works on the stock location ${row.shift_warehouse ?? 'NULL'} but its register works on ${row.profile_warehouse ?? 'NULL'}`
     )
   }
 
@@ -922,6 +1036,8 @@ export interface VerificationResult {
   repairedProfiles: number
   /** The empty stamps of the steady state that were filled. */
   repairedSteadyRows: number
+  /** The tenants that only the repair of the steady state changed. */
+  repairedSteadyTenants: number
   /** True when nothing is open: no finding and no conflict left. */
   clean: boolean
 }
@@ -951,6 +1067,7 @@ export async function runVerification(
   let repairedWarehouses = 0
   let repairedProfiles = 0
   let repairedSteadyRows = 0
+  let repairedSteadyTenants = 0
 
   for (const tenant of tenants) {
     const state = await loadTenantState(handle, tenant)
@@ -971,6 +1088,9 @@ export async function runVerification(
     if (issues.length === 0) continue
 
     if (repair) {
+      // A tenant is counted once, whether the repair of the hierarchy or the
+      // repair of the steady state is the one that wrote something.
+      let tenantRepaired = false
       const repairResult = await repairTenant(handle, state)
       conflicts.push(...repairResult.conflicts.map((c) => `tenant ${tenant.id} (${tenant.name}): ${c}`))
       repairedActivities += repairResult.activitiesCreated + repairResult.activitiesUpdated
@@ -982,18 +1102,26 @@ export async function runVerification(
           repairResult.branchesUpdated + repairResult.warehousesUpdated + repairResult.profilesUpdated >
         0
       ) {
-        repairedTenants++
+        tenantRepaired = true
       }
 
       // The repair of the steady state fills the empty stamps only.
       if (steady) {
         const steadyRepair = await repairSteadyState(handle, tenant)
         repairedSteadyRows += steadyRepair.salesOriginsFilled
+        if (steadyRepair.salesOriginsFilled > 0) {
+          tenantRepaired = true
+          repairedSteadyTenants++
+        }
         conflicts.push(
           ...steadyRepair.conflicts.map(
             (conflict) => `tenant ${tenant.id} (${tenant.name}): ${conflict}`
           )
         )
+      }
+
+      if (tenantRepaired) {
+        repairedTenants++
       }
 
       // The findings below are what is still open after the repair, so a clean
@@ -1030,6 +1158,7 @@ export async function runVerification(
     repairedWarehouses,
     repairedProfiles,
     repairedSteadyRows,
+    repairedSteadyTenants,
     clean: total === 0 && conflicts.length === 0,
   }
 }
@@ -1048,6 +1177,7 @@ function printReport(result: VerificationResult, repair: boolean, steady: boolea
     console.log(`  warehouses linked     : ${result.repairedWarehouses}`)
     console.log(`  profiles linked       : ${result.repairedProfiles}`)
     console.log(`  empty stamps filled   : ${result.repairedSteadyRows}`)
+    console.log(`  steady tenants fixed  : ${result.repairedSteadyTenants}`)
     console.log('')
   }
 

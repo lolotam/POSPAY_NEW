@@ -120,7 +120,7 @@ const LOCAL_TS_B = new Date('2026-06-15T12:00:00')
 
 function buildSession(
   tenantId: string,
-  role: 'owner' | 'manager' | 'cashier' | 'report_user' = 'owner'
+  role: 'owner' | 'manager' | 'cashier' | 'report_user' | 'waiter' = 'owner'
 ) {
   return {
     user: {
@@ -831,13 +831,18 @@ describe('Station 1.8 dispatch 4: branch reports filtering & /api/branches/optio
   })
 
   describe('GET /api/branches/options', () => {
-    it('lists only active branches of the caller tenant and enforces authentication + viewReports', async () => {
+    it('lists only active branches of the caller tenant and enforces authentication + viewReports or managePOS', async () => {
       // Unauthenticated -> 401
       mockAuthWithCompany.mockResolvedValueOnce(null)
       expect((await getBranchOptions()).status).toBe(401)
 
-      // Role without viewReports (cashier) -> 403
+      // Role without viewReports but with managePOS (cashier) -> 200: the
+      // switcher is shown to the users who work on the register too.
       mockAuthWithCompany.mockResolvedValueOnce(buildSession(TENANT_A, 'cashier'))
+      expect((await getBranchOptions()).status).toBe(200)
+
+      // Role without viewReports and without managePOS (waiter) -> 403
+      mockAuthWithCompany.mockResolvedValueOnce(buildSession(TENANT_A, 'waiter'))
       expect((await getBranchOptions()).status).toBe(403)
 
       // Role with viewReports (report_user, not owner) -> 200 and active own-tenant branches only

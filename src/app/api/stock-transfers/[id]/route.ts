@@ -13,7 +13,7 @@ import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateStockTransferSchema } from '@/lib/validation/schemas/stock'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
+import { currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -285,7 +285,11 @@ async function resolveLegBranch(
   storedStamp: string,
   label: string
 ): Promise<string> {
-  const currentBranchId = await branchOfWarehouse(
+  // Station 1.8: a transfer that is in transit is shipped, received or
+  // cancelled on the branch it was stamped with. The stock location only
+  // has to sit on that branch NOW: a branch that was deactivated in the
+  // meantime does not stop the transfer (spec section 5).
+  const currentBranchId = await currentBranchOfWarehouse(
     tx as unknown as TenantDb,
     tenantId,
     warehouseId

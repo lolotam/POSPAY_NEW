@@ -26,7 +26,7 @@ import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createPurchaseReturnSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
+import { currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -79,7 +79,11 @@ export async function POST(
       let returnMovementBranchId: string | null = null
       try {
         if (originalPurchase.warehouseId) {
-          const warehouseBranchId = await branchOfWarehouse(
+          // Station 1.8: a return of a historical invoice belongs to the
+          // branch that invoice was stamped with. A branch that was
+          // deactivated in the meantime does not stop the return (spec
+          // section 5).
+          const warehouseBranchId = await currentBranchOfWarehouse(
             tx,
             session.user.tenantId,
             originalPurchase.warehouseId

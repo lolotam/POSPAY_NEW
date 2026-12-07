@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { compareMoney, isZeroMoney, sumMoney } from '@/lib/money'
 import { CalendarDays, TrendingUp, TrendingDown, DollarSign, Receipt, AlertTriangle, Printer, ChevronDown, ChevronRight } from 'lucide-react'
@@ -89,6 +89,16 @@ export default function DailySummaryPage() {
   }, [selectedDate, branchId])
 
   useRealtimeData(fetchSummary, { entityType: ['pos-shift', 'pos-closing'] })
+
+  // Station 1.8 (K1): the summary on the screen belongs to the branch of the
+  // header. When the branch changes, the summary is read again, so the
+  // numbers never belong to another branch than the one in the header.
+  const branchIdRef = useRef(branchId)
+  useEffect(() => {
+    if (branchIdRef.current === branchId) return
+    branchIdRef.current = branchId
+    void fetchSummary()
+  }, [branchId, fetchSummary])
 
   function toggleShift(shiftId: string) {
     setExpandedShifts(prev => {

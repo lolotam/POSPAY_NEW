@@ -40,21 +40,21 @@ export async function GET(request: NextRequest) {
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       // Build where clause
+      //
+      // The tenant is explicit on every query (WSR-012): the rows of another
+      // company never come out of this route, not even in the count of the
+      // pages.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let where: any = undefined
+      let where: any = eq(posClosingEntries.tenantId, session.user.tenantId)
       if (status) {
-        where = eq(posClosingEntries.status, status as 'draft' | 'submitted' | 'cancelled')
+        where = and(where, eq(posClosingEntries.status, status as 'draft' | 'submitted' | 'cancelled'))
       }
       if (userId) {
-        where = where
-          ? and(where, eq(posClosingEntries.userId, userId))
-          : eq(posClosingEntries.userId, userId)
+        where = and(where, eq(posClosingEntries.userId, userId))
       }
       if (branch.branchId) {
         // The branch the shift was closed at (station 1.8).
-        where = where
-          ? and(where, eq(posClosingEntries.branchId, branch.branchId))
-          : eq(posClosingEntries.branchId, branch.branchId)
+        where = and(where, eq(posClosingEntries.branchId, branch.branchId))
       }
 
       const entries = await db.query.posClosingEntries.findMany({

@@ -385,9 +385,27 @@ export async function PUT(
       if (!serviceType) return { error: NextResponse.json({ error: 'Invalid service type' }, { status: 400 }) }
     }
 
-    // Handle linking to existing work order
+    // Handle linking to existing work order.
+    //
+    // Station 1.8 (K5): a work order id that is sent is ALWAYS validated
+    // before it is written. The link is written only for an appointment that
+    // has no work order yet and only in a status that allows the link; every
+    // other case is refused instead of writing a link of another tenant or
+    // of another branch.
     let autoStatus: string | undefined
-    if (workOrderId && !currentAppointment.workOrderId && ['scheduled', 'confirmed'].includes(currentAppointment.status)) {
+    let linkedWorkOrderId: string | undefined
+    if (workOrderId !== undefined && workOrderId !== null) {
+      if (currentAppointment.workOrderId) {
+        return { error: NextResponse.json({
+          error: 'This appointment is already linked to a work order. The link cannot be changed.',
+        }, { status: 409 }) }
+      }
+      if (!['scheduled', 'confirmed'].includes(currentAppointment.status)) {
+        return { error: NextResponse.json({
+          error: `Cannot link a work order to an appointment with status '${currentAppointment.status}'.`,
+        }, { status: 409 }) }
+      }
+
       const linkedWorkOrder = await db.query.workOrders.findFirst({
         where: and(
           eq(workOrders.id, workOrderId),
@@ -414,6 +432,7 @@ export async function PUT(
       }
 
       autoStatus = 'arrived'
+      linkedWorkOrderId = workOrderId
 
       if (currentAppointment.notes) {
         let newComplaint = currentAppointment.notes
@@ -422,7 +441,10 @@ export async function PUT(
         }
         await db.update(workOrders)
           .set({ customerComplaint: newComplaint, updatedAt: new Date() })
-          .where(eq(workOrders.id, workOrderId))
+          .where(and(
+            eq(workOrders.id, workOrderId),
+            eq(workOrders.tenantId, session.user.tenantId)
+          ))
       }
     }
 
@@ -435,7 +457,9 @@ export async function PUT(
       durationMinutes: durationMinutes !== undefined ? durationMinutes : undefined,
       status: status || autoStatus || undefined,
       notes: notes !== undefined ? (notes || null) : undefined,
-      workOrderId: workOrderId !== undefined ? workOrderId : undefined,
+      // The link is written only through the validated path above; a
+      // refused link never reaches the update.
+      workOrderId: linkedWorkOrderId,
       updatedAt: new Date(),
     }
 
@@ -446,7 +470,10 @@ export async function PUT(
 
     const [updated] = await db.update(appointments)
       .set(updateData)
-      .where(eq(appointments.id, id))
+      .where(and(
+        eq(appointments.id, id),
+        eq(appointments.tenantId, session.user.tenantId)
+      ))
       .returning()
 
     if (!updated) {

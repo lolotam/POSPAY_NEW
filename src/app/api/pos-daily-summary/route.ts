@@ -45,6 +45,9 @@ export async function GET(request: NextRequest) {
       // Get all closing entries for the date
       const closingEntries = await db.query.posClosingEntries.findMany({
         where: and(
+          // The tenant is explicit on every query (WSR-012): the rows of
+          // another company never come out of this route.
+          eq(posClosingEntries.tenantId, session.user.tenantId),
           gte(posClosingEntries.closingTime, dayStart),
           lte(posClosingEntries.closingTime, dayEnd),
           // The branch the shift was closed at (station 1.8).
@@ -69,9 +72,12 @@ export async function GET(request: NextRequest) {
             .select()
             .from(posClosingReconciliation)
             .where(
-              inArray(
-                posClosingReconciliation.closingEntryId,
-                closingEntries.map((entry) => entry.id),
+              and(
+                eq(posClosingReconciliation.tenantId, session.user.tenantId),
+                inArray(
+                  posClosingReconciliation.closingEntryId,
+                  closingEntries.map((entry) => entry.id),
+                ),
               ),
             )
         : []

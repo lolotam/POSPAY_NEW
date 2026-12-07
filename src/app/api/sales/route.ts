@@ -707,7 +707,7 @@ export async function POST(request: NextRequest) {
               return NextResponse.json(
                 {
                   error: 'The held cart belongs to another stock location.',
-                  reason: 'BRANCH_MISMATCH',
+                  reason: 'WAREHOUSE_MISMATCH',
                 },
                 { status: 409 }
               )
@@ -754,26 +754,6 @@ export async function POST(request: NextRequest) {
           }
 
           if (!warehouseId) {
-            const defaultWarehouse = await db.query.warehouses.findFirst({
-              where: and(
-                eq(warehouses.isDefault, true),
-                eq(warehouses.isActive, true)
-              ),
-            })
-            if (defaultWarehouse) {
-              warehouseId = defaultWarehouse.id
-            } else {
-              // Fallback: get any active warehouse
-              const anyWarehouse = await db.query.warehouses.findFirst({
-                where: eq(warehouses.isActive, true),
-              })
-              if (anyWarehouse) {
-                warehouseId = anyWarehouse.id
-              }
-            }
-          }
-
-          if (!warehouseId) {
             return NextResponse.json({ error: 'No warehouse configured. Please set up a warehouse first.' }, { status: 400 })
           }
 
@@ -813,16 +793,19 @@ export async function POST(request: NextRequest) {
               return NextResponse.json(
                 {
                   error: 'The held cart belongs to another stock location.',
-                  reason: 'BRANCH_MISMATCH',
+                  reason: 'WAREHOUSE_MISMATCH',
                 },
                 { status: 409 }
               )
             }
-            if (holdOpeningEntryId && posOpeningEntryId && holdOpeningEntryId !== posOpeningEntryId) {
+            // A hold that is bound to a shift is paid in that exact shift
+            // (K7). A request without a shift never consumes a hold of a
+            // shift: the two ids have to be the same one.
+            if (holdOpeningEntryId && holdOpeningEntryId !== (posOpeningEntryId ?? null)) {
               return NextResponse.json(
                 {
                   error: 'The held cart belongs to another shift.',
-                  reason: 'BRANCH_MISMATCH',
+                  reason: 'HELD_SHIFT_MISMATCH',
                 },
                 { status: 409 }
               )

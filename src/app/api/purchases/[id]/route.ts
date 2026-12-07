@@ -16,7 +16,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
+import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -189,7 +189,10 @@ export async function PUT(
       let cancellationBranchId: string | null = currentPurchase.branchId
       try {
         if (currentPurchase.warehouseId) {
-          const warehouseBranchId = await branchOfWarehouse(
+          // Station 1.8: a historical invoice is cancelled or deleted on
+          // the branch it was stamped with. A branch that was deactivated
+          // in the meantime does not stop the reversal (spec section 5).
+          const warehouseBranchId = await currentBranchOfWarehouse(
             tx,
             session.user.tenantId,
             currentPurchase.warehouseId
@@ -1039,7 +1042,10 @@ export async function DELETE(
     let deletionBranchId: string | null = currentPurchase.branchId
     try {
       if (currentPurchase.warehouseId) {
-        const warehouseBranchId = await branchOfWarehouse(
+        // Station 1.8: a historical invoice is deleted on the branch it was
+        // stamped with. A branch that was deactivated in the meantime does
+        // not stop the reversal (spec section 5).
+        const warehouseBranchId = await currentBranchOfWarehouse(
           tx,
           session.user.tenantId,
           currentPurchase.warehouseId

@@ -99,6 +99,11 @@ export default function WaitstaffPage() {
   const [itemNotes, setItemNotes] = useState('')
   const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set())
 
+  // Station 1.8: the order belongs to the branch of the shift of the person
+  // that takes it, so the id of the open shift of the waiter travels with
+  // the request. Without a shift the server falls back to the default branch.
+  const [activeShiftId, setActiveShiftId] = useState<string | null>(null)
+
   // View mode: 'tables' or 'orders'
   const [viewMode, setViewMode] = useState<'tables' | 'orders'>('tables')
 
@@ -143,6 +148,26 @@ export default function WaitstaffPage() {
     fetchData()
   }, [fetchData])
 
+  useEffect(() => {
+    let cancelled = false
+    const loadCurrentShift = async () => {
+      try {
+        const res = await fetch('/api/pos-opening-entries?current=true')
+        if (!res.ok) return
+        const data = await res.json()
+        if (cancelled) return
+        const shift = data.shift ?? null
+        setActiveShiftId(shift ? shift.id : null)
+      } catch {
+        // The waiter simply has no shift: the order takes the default branch.
+      }
+    }
+    void loadCurrentShift()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   // Get active order for a specific table
   const getTableOrder = useCallback((tableId: string) => {
     return activeOrders.find(o => o.tableId === tableId && o.status === 'open')
@@ -160,6 +185,9 @@ export default function WaitstaffPage() {
           tableId: selectedTable.id,
           orderType: newOrderType,
           customerCount: newOrderCustomerCount,
+          // Station 1.8: the branch of the order is the branch of the shift
+          // of the waiter that took it.
+          posOpeningEntryId: activeShiftId ?? undefined,
         }),
       })
       if (!res.ok) {

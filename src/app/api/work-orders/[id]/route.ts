@@ -17,7 +17,7 @@ import { MoneyRangeError, MoneyScaleError, compareMoney, toDbAmount } from '@/li
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
+import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -314,17 +314,21 @@ export async function PUT(
 
         // Station 1.8: a stock location may only be replaced by one on the
         // branch of the work order itself. A draft cannot be moved to
-        // another branch either.
-        const warehouseBranchId = await branchOfWarehouse(
-          tx as unknown as TenantDb,
-          session.user.tenantId,
-          warehouseId!
-        )
-        assertStampsAgree(
-          currentWorkOrder.branchId,
-          warehouseBranchId,
-          'The stock location of this work order belongs to another branch than the work order itself.'
-        )
+        // another branch either. A work order without a stock location
+        // keeps the branch it was stamped with, so there is nothing to
+        // compare here.
+        if (warehouseId) {
+          const warehouseBranchId = await branchOfWarehouse(
+            tx as unknown as TenantDb,
+            session.user.tenantId,
+            warehouseId
+          )
+          assertStampsAgree(
+            currentWorkOrder.branchId,
+            warehouseBranchId,
+            'The stock location of this work order belongs to another branch than the work order itself.'
+          )
+        }
       }
 
       // Update customer/vehicle snapshots when IDs change
@@ -519,7 +523,11 @@ export async function PUT(
           // the work order itself.
           let reversalBranchId: string | null = currentWorkOrder.branchId
           if (currentWorkOrder.warehouseId) {
-            const warehouseBranchId = await branchOfWarehouse(
+            // Station 1.8: a historical work order is reversed on the branch
+            // it was stamped with. The stock location only has to sit on
+            // that branch NOW: a branch that was deactivated in the
+            // meantime does not stop the reversal (spec section 5).
+            const warehouseBranchId = await currentBranchOfWarehouse(
               tx as unknown as TenantDb,
               session.user.tenantId,
               currentWorkOrder.warehouseId

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { History, Loader2 } from 'lucide-react'
@@ -48,6 +48,17 @@ export default function StockMovementPage() {
   const [movementType, setMovementType] = useState('')
   const [data, setData] = useState<MovementRow[] | null>(null)
   const [loading, setLoading] = useState(false)
+
+  // Station 1.8 (K1): the report on the screen belongs to the branch of the
+  // header. When the branch changes, the report is generated again, so the
+  // numbers never belong to another branch than the one in the header.
+  const branchIdRef = useRef(branchId)
+  useEffect(() => {
+    if (branchIdRef.current === branchId) return
+    branchIdRef.current = branchId
+    if (data !== null) void handleGenerate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchId])
 
   async function handleGenerate() {
     if (!fromDate || !toDate) { toast.error('Please select both dates'); return }

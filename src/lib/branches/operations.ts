@@ -333,6 +333,9 @@ async function resolveShiftBranch(
     )
   }
 
+  // The register is locked FOR SHARE too: the decision depends on its
+  // branch and its stock location, so it cannot change while the caller
+  // decides and writes.
   const profileRows = await tx
     .select({
       id: posProfiles.id,
@@ -343,6 +346,7 @@ async function resolveShiftBranch(
     .from(posProfiles)
     .where(and(eq(posProfiles.tenantId, tenantId), eq(posProfiles.id, opening.posProfileId)))
     .limit(1)
+    .for('share')
   const profile = profileRows[0]
   if (!profile) {
     throw new HierarchyConflictError(
@@ -629,6 +633,47 @@ export type SingleBranchResolution =
 /** The branch of a resolved operation. */
 export function branchIdOf(resolved: SingleBranchResolution): string {
   return resolved.branchId
+}
+
+/**
+ * The shift a hold is bound to, locked FOR SHARE.
+ *
+ * A hold that is bound to a shift keeps the branch and the stock location of
+ * that shift, so the shift is locked before the hold (K2): it cannot be
+ * closed, moved or relinked while the caller decides and writes.
+ *
+ * The shift does NOT have to belong to the actor: another cashier may hold
+ * a cart again that is bound to a shift, and the cart stays the cart of its
+ * shift. The caller checks the ownership itself when it binds a hold to a
+ * shift of the actor (the resolver of the shift does that).
+ */
+export async function lockBoundShift(
+  tx: TenantDb,
+  tenantId: string,
+  openingEntryId: string
+): Promise<{ branchId: string; warehouseId: string }> {
+  const rows = await tx
+    .select({
+      branchId: posOpeningEntries.branchId,
+      warehouseId: posOpeningEntries.warehouseId,
+    })
+    .from(posOpeningEntries)
+    .where(
+      and(
+        eq(posOpeningEntries.tenantId, tenantId),
+        eq(posOpeningEntries.id, openingEntryId)
+      )
+    )
+    .limit(1)
+    .for('share')
+  const opening = rows[0]
+  if (!opening) {
+    throw new HierarchyConflictError(
+      'OPENING_ENTRY_NOT_FOUND',
+      'This shift does not exist.'
+    )
+  }
+  return { branchId: opening.branchId, warehouseId: opening.warehouseId }
 }
 
 /**

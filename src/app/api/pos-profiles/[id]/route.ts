@@ -203,6 +203,38 @@ export async function PUT(
         branchUpdate = newBranchId
       }
 
+      // Station 1.8: a register with an open shift stays active. Deactivating
+      // it would make every sale of that shift fail, so the register row is
+      // locked FOR UPDATE NOWAIT first and the open shift is checked before
+      // the status is written.
+      if (status === 'inactive' && existing.status !== 'inactive') {
+        try {
+          await db
+            .select({ id: posProfiles.id })
+            .from(posProfiles)
+            .where(and(
+              eq(posProfiles.id, id),
+              eq(posProfiles.tenantId, session.user.tenantId),
+            ))
+            .for('update', { noWait: true })
+        } catch {
+          // A checkout holds the register row: the deactivation does not
+          // race it, it is refused.
+          return NextResponse.json(
+            { error: 'This register is busy. Try again in a moment.', reason: 'PROFILE_BUSY' },
+            { status: 409 }
+          )
+        }
+
+        try {
+          await assertNoOpenShift(db, session.user.tenantId, [id])
+        } catch (error) {
+          const conflict = hierarchyErrorResponse(error)
+          if (conflict) return conflict
+          throw error
+        }
+      }
+
       // If setting as default, unset other defaults
       if (isDefault === true && !existing.isDefault) {
         await db.update(posProfiles)

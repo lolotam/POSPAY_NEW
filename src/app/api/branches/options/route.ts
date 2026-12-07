@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
-import { requirePermission } from '@/lib/auth/roles'
+import { hasPermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { branches } from '@/lib/db/schema'
 import { and, asc, desc, eq } from 'drizzle-orm'
@@ -24,10 +24,19 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const permError = requirePermission(session, 'viewReports')
-    if (permError) return permError
-
     const tenantId = session.user.tenantId
+
+    // The switcher is shown to the users who read the reports and to the
+    // users who work on the register: one of the two permissions is enough.
+    const customRoleId = (session.user as Record<string, unknown>).customRoleId as
+      | string
+      | undefined
+    const canReadBranches =
+      hasPermission(session.user.role, 'viewReports', tenantId, customRoleId) ||
+      hasPermission(session.user.role, 'managePOS', tenantId, customRoleId)
+    if (!canReadBranches) {
+      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    }
 
     return await withTenant(tenantId, async (db) => {
       const rows = await db

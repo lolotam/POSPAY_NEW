@@ -13,7 +13,7 @@ import { restaurantOrdersListSchema, createRestaurantOrderSchema } from '@/lib/v
 import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
-import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
+import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { restaurantOrderInsert } from '@/lib/branches/inserts'
@@ -202,19 +202,30 @@ export async function POST(request: NextRequest) {
         // The order is taken in the shift of the actor when the request
         // names one: the resolver checks that the shift is open, that it
         // belongs to this cashier and that its register and its stock
-        // location agree on a branch. Without a shift the order takes the
-        // default branch of the company.
+        // location agree on a branch.
+        //
+        // A request that names no shift does NOT fall back to the default
+        // branch right away: the open shift of the actor is looked up first
+        // (the shift of the waiter is the shift of the order), and only a
+        // cashier without an open shift takes the default branch of the
+        // company.
+        const tenantDb = tx as unknown as TenantDb
+        const actorOpenShift = posOpeningEntryId
+          ? null
+          : await findOpenShiftOfCashier(tenantDb, session.user.tenantId, userId)
         const orderBranch = posOpeningEntryId
-          ? await resolveBranch(
-              tx as unknown as TenantDb,
-              session.user.tenantId,
-              { kind: 'shift', openingEntryId: posOpeningEntryId, actorUserId: userId }
-            )
-          : await resolveBranch(
-              tx as unknown as TenantDb,
-              session.user.tenantId,
-              { kind: 'default' }
-            )
+          ? await resolveBranch(tenantDb, session.user.tenantId, {
+              kind: 'shift',
+              openingEntryId: posOpeningEntryId,
+              actorUserId: userId,
+            })
+          : actorOpenShift
+            ? await resolveBranch(tenantDb, session.user.tenantId, {
+                kind: 'shift',
+                openingEntryId: actorOpenShift.id,
+                actorUserId: userId,
+              })
+            : await resolveBranch(tenantDb, session.user.tenantId, { kind: 'default' })
         const orderBranchId = branchIdOf(orderBranch)
 
         // Advisory lock to prevent duplicate order numbers under concurrency
