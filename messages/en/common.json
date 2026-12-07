@@ -9,5 +9,11 @@
   "yes": "Yes",
   "no": "No",
   "arabic": "العربية",
-  "english": "English"
+  "english": "English",
+  "publicPayment": {
+    "title": "Payment",
+    "received": "The payment was received.",
+    "processing": "The payment is being processed.",
+    "notCompleted": "The payment was not completed."
+  }
 }

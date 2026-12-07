@@ -86,6 +86,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/work-orders/[id]/invoice/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/work-orders/route.ts', table: 'work_orders', inserts: 1 },
+  { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'payments', inserts: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'pos_profiles', inserts: 2 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', inserts: 3 },
 ]

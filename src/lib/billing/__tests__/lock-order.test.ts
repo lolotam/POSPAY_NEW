@@ -4,7 +4,7 @@
  * Every path that locks the billing tables locks them in this order:
  *
  *   accounts -> subscriptions -> tenants -> pending_companies ->
- *   gateway_transactions -> payment_deposits
+ *   gateway_transactions -> payment_deposits -> sales -> customers -> payments
  *
  * Two paths that take two of these locks in a different order can deadlock.
  * PostgreSQL then cancels one of the transactions, and a payment that was
@@ -30,6 +30,9 @@ const EXPECTED_LOCK_ORDER = [
   'pending_companies',
   'gateway_transactions',
   'payment_deposits',
+  'sales',
+  'customers',
+  'payments',
 ] as const
 
 type BillingTable = (typeof EXPECTED_LOCK_ORDER)[number]
@@ -53,6 +56,14 @@ const LOCKED_PATHS: ReadonlyArray<{ file: string; what: string }> = [
     file: 'src/app/api/sys-control/subscriptions/[id]/route.ts',
     what: 'the admin edit of a subscription',
   },
+  {
+    file: 'src/lib/payments/gateways/tenant-sale-payment.ts',
+    what: 'the application of an online payment to a sale',
+  },
+  {
+    file: 'src/app/api/sales/[id]/payments/route.ts',
+    what: 'the payment of a sale taken at the counter',
+  },
 ]
 
 /** The spellings of the tables in the sources, and the table they name. */
@@ -69,6 +80,9 @@ const TABLE_NAMES: ReadonlyArray<{ pattern: RegExp; table: BillingTable }> = [
     pattern: /\bpayment_deposits\b|\bpaymentDeposits\b/,
     table: 'payment_deposits',
   },
+  { pattern: /\bsales\b/, table: 'sales' },
+  { pattern: /\bcustomers\b/, table: 'customers' },
+  { pattern: /\bpayments\b/, table: 'payments' },
 ]
 
 /** The comments of a source, so a word in a comment is never read as a table. */

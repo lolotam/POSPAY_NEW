@@ -237,8 +237,14 @@ export const userRoleValues = [
 ] as const
 export const userRoleSchema = z.enum(userRoleValues) // schema.ts: userRoleEnum
 
-export const paymentMethodValues = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card'] as const
+export const paymentMethodValues = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card', 'online'] as const
 export const paymentMethodSchema = z.enum(paymentMethodValues) // schema.ts: paymentMethodEnum
+
+// The methods a member of the company may record by hand. An online payment
+// is money the customer paid on the page of the provider: it arrives on its
+// own and is never written by a person.
+export const recordablePaymentMethodValues = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card'] as const
+export const recordablePaymentMethodSchema = z.enum(recordablePaymentMethodValues)
 
 export const saleStatusValues = ['pending', 'partial', 'completed', 'void'] as const
 export const saleStatusSchema = z.enum(saleStatusValues) // schema.ts: saleStatusEnum

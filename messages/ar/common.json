@@ -9,5 +9,11 @@
   "yes": "نعم",
   "no": "لا",
   "arabic": "العربية",
-  "english": "English"
+  "english": "English",
+  "publicPayment": {
+    "title": "الدفع",
+    "received": "تم استلام الدفع.",
+    "processing": "يتم معالجة الدفع.",
+    "notCompleted": "لم تكتمل عملية الدفع."
+  }
 }

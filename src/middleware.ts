@@ -198,7 +198,10 @@ export async function middleware(request: NextRequest) {
     // Allowed paths for app domain
     const allowedPaths = [
       '/account', '/login', '/register', '/reset-password', '/forgot-password',
-      '/verify-email', '/setup', '/billing', '/plans', '/team', '/settings'
+      '/verify-email', '/setup', '/billing', '/plans', '/team', '/settings',
+      // The page a customer comes back to after paying: it belongs to no
+      // company and to no account.
+      '/pay'
     ]
 
     const isAllowed = allowedPaths.some(allowed =>
@@ -248,6 +251,13 @@ export async function middleware(request: NextRequest) {
     const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/ // lowercase, numbers, hyphens
     if (!slugRegex.test(subdomain)) {
       return NextResponse.redirect(`${protocol}://${APP_DOMAIN}/error?code=invalid-subdomain`)
+    }
+
+    // The page of a payment is not a page of the company: the customer
+    // comes back to it after paying, and it is the same page for every
+    // company. It is never rewritten into the workspace of a company.
+    if (pathname === '/pay' || pathname.startsWith('/pay/')) {
+      return NextResponse.next()
     }
 
     try {

@@ -29,6 +29,10 @@ import {
   platformConnectionIdsForMode,
   type ConnectionSource,
 } from './connections'
+import {
+  applyTenantSalePayment,
+  type TenantPaymentRow,
+} from './tenant-sale-payment'
 import type {
   GatewayConnection,
   GatewayEventPeek,
@@ -93,14 +97,24 @@ export interface GatewayTransactionRow {
   ownerScope: 'platform' | 'tenant'
   tenantId: string | null
   connectionId: string
-  accountId: string
+  /** The account of the platform. A row of a company has none. */
+  accountId: string | null
   subscriptionId: string | null
   pendingCompanyId: string | null
   orderRef: string
   providerRef: string | null
   amount: string
   currency: string
-  periodMonths: number
+  /** The months of the plan of the platform. A row of a company has none. */
+  periodMonths: number | null
+  /** The sale a row of a company pays for. */
+  saleId?: string | null
+  /** The member of the company who created the link. */
+  createdBy?: string | null
+  /** The payment this row created. */
+  paymentId?: string | null
+  /** The url of the provider the customer pays on. */
+  paymentUrl?: string | null
   status: string
   createdAt: Date
   /** The last moment the provider was asked about this transaction. */
@@ -716,7 +730,46 @@ export async function applyGatewayStatus(
     return { kind: 'recorded', status: 'failed' }
   }
 
+  // The owner of the money decides what a paid payment means. The path of the
+  // platform locks the account of the plan and extends a subscription; the
+  // path of a company locks the sale of the invoice and writes a payment of
+  // the company. The dispatch comes before any of the work of the platform,
+  // because a row of a company names no account and no subscription.
+  if (row.ownerScope === 'tenant') {
+    const outcome = await applyTenantSalePayment(toTenantPaymentRow(row), event, status)
+    switch (outcome.kind) {
+      case 'applied':
+        return { kind: 'applied', subscriptionId: null }
+      case 'duplicate':
+        return { kind: 'duplicate' }
+      case 'needs_review':
+        return { kind: 'needs_review', reason: outcome.reason }
+      case 'already_final':
+        return { kind: 'already_final', status: outcome.status }
+      default:
+        return { kind: 'not_found' }
+    }
+  }
+
   return applyPaidPayment(row, event, status)
+}
+
+/**
+ * The row of the link of a company, as the apply of a payment of a sale reads it.
+ */
+function toTenantPaymentRow(row: GatewayTransactionRow): TenantPaymentRow {
+  return {
+    id: row.id,
+    orderRef: row.orderRef,
+    provider: row.provider,
+    providerRef: row.providerRef,
+    amount: row.amount,
+    currency: row.currency,
+    tenantId: row.tenantId,
+    saleId: row.saleId ?? null,
+    createdBy: row.createdBy ?? null,
+    status: row.status,
+  }
 }
 
 /**
@@ -732,6 +785,16 @@ export async function applyPaidPayment(
   event: GatewayVerifiedEvent | null,
   status: GatewayStatusResult,
 ): Promise<GatewayWebhookOutcome> {
+  // A row of the platform always names its account: the shape of the row is
+  // held by a check of the database. The guard is here so a row that somehow
+  // does not is a loud failure and never a silent one.
+  const accountId = row.accountId
+  if (!accountId) {
+    const reason = 'The row of the payment names no account'
+    await markNeedsReview(db, row, event, reason, status.providerRef)
+    return { kind: 'needs_review', reason }
+  }
+
   const outcome = await db.transaction(async (tx) => {
     // The lock order of the billing paths is
     //   accounts -> subscriptions -> tenants -> pending_companies ->
@@ -742,7 +805,7 @@ export async function applyPaidPayment(
     await tx
       .select({ id: accounts.id })
       .from(accounts)
-      .where(eq(accounts.id, row.accountId))
+      .where(eq(accounts.id, accountId))
       .for('update')
 
     let subscription: typeof subscriptions.$inferSelect | null = null
@@ -860,7 +923,12 @@ export async function applyPaidPayment(
       try {
         // The activation runs in this transaction: the payment is only a success when
         // the company exists.
-        await activateCompanyFromPending(pending, row.amount, row.periodMonths, tx)
+        await activateCompanyFromPending(
+          pending,
+          row.amount,
+          row.periodMonths ?? 12,
+          tx,
+        )
       } catch (error) {
         if (error instanceof ActivationError) {
           await markNeedsReview(tx, locked, event, error.message, status.providerRef)
@@ -901,7 +969,7 @@ export async function applyPaidPayment(
 
   if (outcome.kind === 'applied' && outcome.subscriptionId) {
     broadcastAccountChange(
-      row.accountId,
+      accountId,
       'account-subscription',
       'updated',
       outcome.subscriptionId,
@@ -945,7 +1013,7 @@ async function applySubscriptionPayment(
   row: GatewayTransactionRow,
 ): Promise<void> {
   const now = new Date()
-  const months = row.periodMonths > 0 ? row.periodMonths : 12
+  const months = row.periodMonths && row.periodMonths > 0 ? row.periodMonths : 12
 
   const currentEnd = subscription.currentPeriodEnd
     ? new Date(subscription.currentPeriodEnd)

@@ -1,0 +1,279 @@
+/** @jest-environment node */
+
+/**
+ * D6 PR 3c-ii: the deletion of a company that took money online.
+ *
+ * The rows of the gateway of a company belong to the company: they are
+ * deleted with it, before the payments and the sales they name. A company
+ * that took money and could not apply it to a sale is not deleted at all:
+ * the money of the customer would disappear with the company, and nobody
+ * would ever see it again.
+ */
+
+import fs from 'node:fs'
+import Module from 'node:module'
+import path from 'node:path'
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { eq } from 'drizzle-orm'
+import * as schema from '@/lib/db/schema'
+
+const { PGlite } = (
+  Module as unknown as {
+    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
+  }
+)._load(require.resolve('@electric-sql/pglite'), null, false)
+
+type PgQueryConfig = { text: string; values?: unknown[]; rowMode?: 'array' }
+
+const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
+const TENANT_ID = '22222222-2222-4222-8222-222222222222'
+const PLAN_ID = '33333333-3333-4333-8333-333333333331'
+const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
+const USER_ID = '55555555-5555-4555-8555-555555555555'
+const BRANCH_ID = 'b0000000-0000-4000-8000-00000000000a'
+const SALE_ID = '66666666-6666-4666-8666-666666666666'
+const PAYMENT_ID = '77777777-7777-4777-8777-777777777777'
+const LINK_ID = '88888888-8888-4888-8888-888888888888'
+
+let pglite: PGliteType
+let testDb: ReturnType<typeof drizzle<typeof schema>>
+
+function getTestDb() {
+  if (!testDb) throw new Error('PGlite testDb is not initialized yet')
+  return testDb
+}
+
+jest.mock('@/lib/db', () => {
+  const dbProxy = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        const instance = getTestDb() as unknown as Record<string | symbol, unknown>
+        const value = instance[prop]
+        return typeof value === 'function' ? value.bind(instance) : value
+      },
+    },
+  )
+
+  return {
+    db: dbProxy,
+    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+      cb(getTestDb()),
+    ),
+    withTenantTransaction: jest.fn(
+      async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+        getTestDb().transaction((tx) => cb(tx) as never),
+    ),
+    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
+  }
+})
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+  logWarning: jest.fn(),
+  logInfo: jest.fn(),
+}))
+
+import { cascadeDeleteTenant } from '@/lib/billing/delete-tenant'
+import { UnsettledOnlinePaymentsError } from '@/lib/payments/gateways/tenant-online-payments'
+
+beforeAll(async () => {
+  pglite = new PGlite()
+
+  const fakeClient = {
+    async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
+      const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+      const params =
+        values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
+      const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
+      const res = await pglite.query(
+        text,
+        params,
+        rowMode === 'array' ? { rowMode: 'array' } : undefined,
+      )
+      return {
+        rows: res.rows,
+        rowCount: res.affectedRows ?? res.rows.length,
+        fields: res.fields,
+        command: text.trim().split(/\s+/)[0]?.toUpperCase() ?? '',
+      }
+    },
+    release() {},
+  }
+
+  const drizzleDir = path.join(process.cwd(), 'drizzle')
+  const journal = JSON.parse(
+    fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8'),
+  ) as { entries: Array<{ tag: string }> }
+
+  for (const entry of journal.entries) {
+    const rawSql = fs.readFileSync(path.join(drizzleDir, entry.tag + '.sql'), 'utf8')
+    for (const piece of rawSql
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)) {
+      await pglite.exec(piece)
+    }
+  }
+
+  testDb = drizzle(fakeClient as never, { schema })
+
+  await testDb.insert(schema.accounts).values({
+    id: ACCOUNT_ID,
+    email: 'owner@example.com',
+    passwordHash: 'hash',
+    fullName: 'Owner',
+    phone: '+96550000003',
+    walletBalance: '0.000',
+  })
+  await testDb.delete(schema.subscriptionPlans)
+  await testDb.insert(schema.subscriptionPlans).values({
+    id: PLAN_ID,
+    code: 'standard',
+    priceYearly: '50.000',
+  })
+  await testDb.insert(schema.tenants).values({
+    id: TENANT_ID,
+    name: 'Gone Co',
+    slug: 'gone-co',
+    email: 'gone@example.com',
+    primaryOwnerId: ACCOUNT_ID,
+    currency: 'KWD',
+  })
+  await testDb.insert(schema.subscriptions).values({
+    id: SUBSCRIPTION_ID,
+    tenantId: TENANT_ID,
+    billingAccountId: ACCOUNT_ID,
+    planId: PLAN_ID,
+    status: 'active',
+  })
+  await testDb.insert(schema.users).values({
+    id: USER_ID,
+    tenantId: TENANT_ID,
+    email: 'gone-owner@example.com',
+    passwordHash: 'hash',
+    fullName: 'Gone Owner',
+    role: 'owner',
+  })
+  await testDb.insert(schema.activities).values({
+    id: BRANCH_ID,
+    tenantId: TENANT_ID,
+    name: 'retail',
+    businessType: 'retail',
+    isDefault: true,
+    isActive: true,
+  })
+  await testDb.insert(schema.branches).values({
+    id: BRANCH_ID,
+    tenantId: TENANT_ID,
+    activityId: BRANCH_ID,
+    name: 'Main',
+    code: 'MAIN',
+    isDefault: true,
+    isActive: true,
+  })
+  await testDb.insert(schema.sales).values({
+    id: SALE_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    invoiceNo: 'INV-GONE-1',
+    subtotal: '100.000',
+    total: '100.000',
+    paidAmount: '100.000',
+    status: 'completed',
+  })
+  await testDb.insert(schema.payments).values({
+    id: PAYMENT_ID,
+    tenantId: TENANT_ID,
+    saleId: SALE_ID,
+    branchId: BRANCH_ID,
+    amount: '100.000',
+    method: 'online',
+    reference: 'myfatoorah:9001',
+    receivedBy: USER_ID,
+  })
+}, 240_000)
+
+afterAll(async () => {
+  if (pglite) await pglite.close()
+})
+
+beforeEach(async () => {
+  await testDb.delete(schema.gatewayTransactions)
+})
+
+/** The row of the link of a payment of the company. */
+async function insertLink(status: string) {
+  await testDb.insert(schema.gatewayTransactions).values({
+    id: LINK_ID,
+    provider: 'myfatoorah',
+    ownerScope: 'tenant',
+    tenantId: TENANT_ID,
+    connectionId: 'tenant:99999999-9999-4999-8999-999999999999:sandbox',
+    saleId: SALE_ID,
+    createdBy: USER_ID,
+    orderRef: 'S-22222222-aaaaaaaaaaaa',
+    providerRef: '9001',
+    paymentId: PAYMENT_ID,
+    amount: '100.000',
+    currency: 'KWD',
+    status: status as never,
+  })
+}
+
+/** The deletion of the company, with the triggers of the storage usage off. */
+async function deleteCompany() {
+  await pglite.exec("SET session_replication_role = 'replica'")
+  try {
+    await cascadeDeleteTenant(TENANT_ID)
+  } finally {
+    await pglite.exec("SET session_replication_role = 'origin'")
+  }
+}
+
+describe('the deletion of a company that took money online (PGlite)', () => {
+  it('refuses to delete a company whose online payment waits for a person', async () => {
+    await insertLink('needs_review')
+
+    await expect(deleteCompany()).rejects.toBeInstanceOf(UnsettledOnlinePaymentsError)
+
+    // The company and its money are still there: the customer paid.
+    const [tenant] = await testDb.select().from(schema.tenants).where(eq(schema.tenants.id, TENANT_ID))
+    expect(tenant).toBeDefined()
+    const links = await testDb.select().from(schema.gatewayTransactions)
+    expect(links).toHaveLength(1)
+    expect(links[0].status).toBe('needs_review')
+  })
+
+  it.each(['duplicate', 'refunded', 'charged_back'])(
+    'refuses to delete a company with an online payment in %s',
+    async (status) => {
+      await insertLink(status)
+
+      await expect(deleteCompany()).rejects.toBeInstanceOf(UnsettledOnlinePaymentsError)
+
+      const [tenant] = await testDb
+        .select()
+        .from(schema.tenants)
+        .where(eq(schema.tenants.id, TENANT_ID))
+      expect(tenant).toBeDefined()
+    },
+  )
+
+  it('deletes the rows of the gateway with the company when the money is settled', async () => {
+    await insertLink('success')
+
+    await deleteCompany()
+
+    const [tenant] = await testDb.select().from(schema.tenants).where(eq(schema.tenants.id, TENANT_ID))
+    expect(tenant).toBeUndefined()
+
+    const links = await testDb.select().from(schema.gatewayTransactions)
+    expect(links).toHaveLength(0)
+    const payments = await testDb.select().from(schema.payments)
+    expect(payments).toHaveLength(0)
+    const sales = await testDb.select().from(schema.sales)
+    expect(sales).toHaveLength(0)
+  })
+})

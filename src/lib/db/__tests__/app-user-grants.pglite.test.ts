@@ -145,26 +145,45 @@ describe('app_user write grants (WSR-005)', () => {
     }
   })
 
-  it('gives app_user no write privilege on the gateway transactions nor on the PayHere history', async () => {
-    expect(await appUserWrites('gateway_transactions')).toEqual([])
+  it('gives app_user the writes on the links of a company, and none on the PayHere history', async () => {
+    // A company writes the link of its own payment and the state of that
+    // link, inside the transaction of the company. It never writes the
+    // history of the card payments of the platform.
+    expect(await appUserWrites('gateway_transactions')).toEqual(['INSERT', 'UPDATE'])
     expect(await appUserWrites('payhere_transactions')).toEqual([])
   })
 
-  it('lets a tenant session read only the gateway transactions of its own tenant', async () => {
+  it('lets a tenant session read and write only the gateway transactions of its own tenant', async () => {
     const accountId = '11111111-1111-4111-8111-111111111111'
     const tenantId = '22222222-2222-4222-8222-222222222222'
+    const otherTenantId = '55555555-5555-4555-8555-555555555555'
+    const branchId = '33333333-3333-4333-8333-333333333333'
+    const saleId = '44444444-4444-4444-8444-444444444444'
+    const otherSaleId = '66666666-6666-4666-8666-666666666666'
 
     await pglite.query(
       "insert into accounts (id, email, password_hash, full_name, phone) values ($1, 'grants@example.com', 'hash', 'Grants Owner', '+96550000003')",
       [accountId],
     )
     await pglite.query(
-      "insert into tenants (id, name, slug, email, primary_owner_id, status) values ($1, 'Grants Tenant', 'grants-tenant', 'tenant@example.com', $2, 'active')",
-      [tenantId, accountId],
+      "insert into tenants (id, name, slug, email, primary_owner_id, status) values ($1, 'Grants Tenant', 'grants-tenant', 'tenant@example.com', $2, 'active'), ($3, 'Other Tenant', 'other-tenant', 'other@example.com', $2, 'active')",
+      [tenantId, accountId, otherTenantId],
     )
     await pglite.query(
-      "insert into gateway_transactions (provider, owner_scope, tenant_id, connection_id, account_id, order_ref, amount, currency) values ('myfatoorah', 'platform', null, 'platform:myfatoorah', $1, 'PP-PLATFORM', '50.000', 'KWD'), ('myfatoorah', 'tenant', $2, 'tenant:acme:myfatoorah', $1, 'PP-TENANT', '50.000', 'KWD')",
-      [accountId, tenantId],
+      "insert into activities (id, tenant_id, name, business_type, is_default, is_active) values ($1, $2, 'retail', 'retail', true, true)",
+      [branchId, tenantId],
+    )
+    await pglite.query(
+      "insert into branches (id, tenant_id, activity_id, name, code, is_default, is_active) values ($1, $2, $1, 'Main', 'MAIN', true, true)",
+      [branchId, tenantId],
+    )
+    await pglite.query(
+      "insert into sales (id, tenant_id, branch_id, invoice_no, subtotal, total, paid_amount, status) values ($1, $2, $3, 'INV-GRANTS-1', '100.000', '100.000', '0.000', 'pending'), ($4, $2, $3, 'INV-GRANTS-2', '100.000', '100.000', '0.000', 'pending')",
+      [saleId, tenantId, branchId, otherSaleId],
+    )
+    await pglite.query(
+      "insert into gateway_transactions (provider, owner_scope, tenant_id, connection_id, account_id, sale_id, order_ref, amount, currency) values ('myfatoorah', 'platform', null, 'platform:myfatoorah', $1, null, 'PP-PLATFORM', '50.000', 'KWD'), ('myfatoorah', 'tenant', $2, 'tenant:acme:myfatoorah', null, $3, 'PP-TENANT', '50.000', 'KWD')",
+      [accountId, tenantId, saleId],
     )
 
     // The session of a tenant: it reads as the tenant role, with the tenant set.
@@ -176,12 +195,27 @@ describe('app_user write grants (WSR-005)', () => {
         'PP-TENANT',
       ])
 
+      // The link of the payment of the company is written by the company.
+      await pglite.query(
+        "insert into gateway_transactions (provider, owner_scope, tenant_id, connection_id, sale_id, order_ref, amount, currency) values ('myfatoorah', 'tenant', $1, 'tenant:acme:myfatoorah', $2, 'PP-OWN', '1.000', 'KWD')",
+        [tenantId, otherSaleId],
+      )
+
+      // A row of the platform is never written by a company.
       await expect(
         pglite.query(
-          "insert into gateway_transactions (provider, owner_scope, tenant_id, connection_id, account_id, order_ref, amount, currency) values ('myfatoorah', 'tenant', $1, 'tenant:acme:myfatoorah', $2, 'PP-FORGED', '1.000', 'KWD')",
-          [tenantId, accountId],
+          "insert into gateway_transactions (provider, owner_scope, tenant_id, connection_id, account_id, order_ref, amount, currency) values ('myfatoorah', 'platform', null, 'platform:myfatoorah', $1, 'PP-FORGED-PLATFORM', '1.000', 'KWD')",
+          [accountId],
         ),
-      ).rejects.toThrow(/permission denied/i)
+      ).rejects.toThrow(/row-level security|permission denied/i)
+
+      // A row of another company is never written by this company.
+      await expect(
+        pglite.query(
+          "insert into gateway_transactions (provider, owner_scope, tenant_id, connection_id, sale_id, order_ref, amount, currency) values ('myfatoorah', 'tenant', $1, 'tenant:other:myfatoorah', $2, 'PP-FORGED-OTHER', '1.000', 'KWD')",
+          [otherTenantId, otherSaleId],
+        ),
+      ).rejects.toThrow(/row-level security|permission denied/i)
     } finally {
       await pglite.query('reset role')
     }

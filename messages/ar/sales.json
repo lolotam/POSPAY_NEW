@@ -109,7 +109,8 @@
     "transfer": "تحويل",
     "credit": "ائتمان",
     "giftCard": "بطاقة هدايا",
-    "storeCredit": "رصيد المتجر"
+    "storeCredit": "رصيد المتجر",
+    "online": "دفع إلكتروني"
   },
   "statuses": {
     "draft": "مسودة",

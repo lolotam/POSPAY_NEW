@@ -624,6 +624,16 @@ class TapGateway implements PaymentGateway {
     const given = (request.webhookUrl ?? '').trim()
     if (given !== '') return given
 
+    // A company pays with its own account: its webhook is the route of that
+    // company, and never the route of the platform. A company whose webhook
+    // url cannot be built has no webhook at all, so the checkout is refused
+    // instead of sending the money of a customer to the platform.
+    if (this.connection.ownerScope === 'tenant') {
+      throw new GatewayError(
+        'The webhook url of the Tap payment of the company cannot be built',
+      )
+    }
+
     try {
       const url = new URL(request.callbackUrl)
       const path = url.pathname.replace(/\/api\/billing\/return$/, '')

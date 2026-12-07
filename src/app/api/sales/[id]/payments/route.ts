@@ -277,7 +277,10 @@ export async function POST(
           // Create payment in transaction with row-level locking
           // All balance checks are INSIDE the transaction to prevent race conditions
           const result = await db.transaction(async (tx) => {
-            // Lock sale row to prevent concurrent payment processing
+            // The lock order of the billing paths is
+            //   gateway_transactions -> sales -> customers -> payments
+            // The sale is locked first, then the customer: the online payment
+            // of a provider takes the same locks in the same order.
             const [sale] = await tx
               .select()
               .from(sales)

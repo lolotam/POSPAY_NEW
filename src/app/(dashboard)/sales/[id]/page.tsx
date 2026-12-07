@@ -118,6 +118,7 @@ export default function SalesInvoiceDetailPage() {
     bank_transfer: t('paymentMethods.bankTransfer'),
     credit: t('paymentMethods.credit'),
     gift_card: t('paymentMethods.giftCard'),
+    online: t('paymentMethods.online'),
   }
   const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
     pending: { label: t('salesInvoice.statusPending'), color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },

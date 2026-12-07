@@ -116,8 +116,9 @@ export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKep
 
     const saleKeptByMethod: Record<string, string> = {}
     const addSaleKept = (method: string, amount: string) => {
-      // Store credit is not money in the drawer
-      if (method === 'credit') return
+      // Store credit is not money in the drawer, and neither is a payment
+      // the customer made on the page of the provider.
+      if (method === 'credit' || method === 'online') return
       ensureMethod(method)
       saleKeptByMethod[method] = addMoney(saleKeptByMethod[method] ?? zero, amount, currency)
     }
@@ -497,7 +498,7 @@ export function validatePaymentBreakdown(
  * Type guard to check if a string is a valid PaymentMethod
  */
 export function isValidPaymentMethod(method: string): method is PaymentMethod {
-  const validMethods: PaymentMethod[] = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card']
+  const validMethods: PaymentMethod[] = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card', 'online']
   return validMethods.includes(method as PaymentMethod)
 }
 
@@ -512,6 +513,7 @@ export function getPaymentMethodLabel(method: PaymentMethod): string {
     bank_transfer: 'Bank Transfer',
     credit: 'Store Credit',
     gift_card: 'Gift Card',
+    online: 'Online',
   }
   return labels[method] || method
 }

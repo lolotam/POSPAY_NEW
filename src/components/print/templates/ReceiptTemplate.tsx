@@ -97,7 +97,8 @@ export function ReceiptTemplate({
       mobile_payment: 'Mobile Payment',
       gift_card: 'Gift Card',
       layaway: 'Layaway',
-      credit: 'Credit'
+      credit: 'Credit',
+      online: 'Online'
     }
     return labels[method] || method
   }

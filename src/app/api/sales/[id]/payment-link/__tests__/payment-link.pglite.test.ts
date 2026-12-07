@@ -1,0 +1,655 @@
+/** @jest-environment node */
+
+/**
+ * D6 PR 3c-ii: the link a company hands to its customer.
+ *
+ * The customer pays on the hosted page of the provider of the company, so the
+ * link is the money of the sale: the amount is what is still due, or a part
+ * of it, and one sale has one open link at a time. The link that is open is
+ * handed out again instead of a second checkout being started for the same
+ * sale, and the money of the sale is never more than what is due.
+ */
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import Module from 'node:module'
+import path from 'node:path'
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { eq } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
+import * as schema from '@/lib/db/schema'
+
+const { PGlite } = (
+  Module as unknown as {
+    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
+  }
+)._load(require.resolve('@electric-sql/pglite'), null, false)
+
+type PgQueryConfig = { text: string; values?: unknown[]; rowMode?: 'array' }
+
+let pglite: PGliteType
+let testDb: ReturnType<typeof drizzle<typeof schema>>
+
+function getTestDb() {
+  if (!testDb) throw new Error('PGlite testDb is not initialized yet')
+  return testDb
+}
+
+jest.mock('@/lib/db', () => {
+  const dbProxy = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        const instance = getTestDb() as unknown as Record<string | symbol, unknown>
+        const value = instance[prop]
+        return typeof value === 'function' ? value.bind(instance) : value
+      },
+    },
+  )
+
+  return {
+    db: dbProxy,
+    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+      cb(getTestDb()),
+    ),
+    withTenantTransaction: jest.fn(
+      async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+        getTestDb().transaction((tx) => cb(tx) as never),
+    ),
+    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
+  }
+})
+
+jest.mock('@/lib/db/tenant-context', () => {
+  const dbProxy = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        const instance = getTestDb() as unknown as Record<string | symbol, unknown>
+        const value = instance[prop]
+        return typeof value === 'function' ? value.bind(instance) : value
+      },
+    },
+  )
+
+  return {
+    db: dbProxy,
+    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+      cb(getTestDb()),
+    ),
+    withTenantTransaction: jest.fn(
+      async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+        getTestDb().transaction((tx) => cb(tx) as never),
+    ),
+    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
+    withAuthTenant: jest.fn(async () => null),
+    withAuthTenantTransaction: jest.fn(async () => null),
+    isUnauthorized: jest.fn(() => true),
+  }
+})
+
+jest.mock('@/lib/auth', () => ({
+  authWithCompany: jest.fn(),
+  resolveUserIdRequired: jest.fn(),
+}))
+
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+  logWarning: jest.fn(),
+  logInfo: jest.fn(),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  broadcastAccountChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+
+import { encryptSecret, paymentConnectionAad } from '@/lib/crypto/secret-box'
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
+import { tenantConnectionId } from '@/lib/payments/gateways/tenant-connections'
+import type { GatewayFetch } from '@/lib/payments/gateways/types'
+import { POST as createPaymentLink } from '@/app/api/sales/[id]/payment-link/route'
+import { POST as checkPaymentLink } from '@/app/api/sales/[id]/payment-link/check/route'
+
+const TENANT_A = '11111111-1111-4111-8111-111111111111'
+const TENANT_B = '22222222-2222-4222-8222-222222222222'
+const BRANCH_A = 'b0000000-0000-4000-8000-00000000000a'
+const BRANCH_B = 'b0000000-0000-4000-8000-00000000000b'
+const USER_A = '33333333-3333-4333-8333-333333333333'
+const CONN_A = '44444444-4444-4444-8444-444444444444'
+const SALE_A = '66666666-6666-4666-8666-666666666666'
+const SALE_B = '77777777-7777-4777-8777-777777777777'
+const FISCAL_YEAR_A = '88888888-8888-4888-8888-888888888888'
+const SETTINGS_A = '99999999-9999-4999-8999-999999999999'
+const ACC_RECEIVABLE = 'a0000000-0000-4000-8000-000000000001'
+const ACC_CASH = 'a0000000-0000-4000-8000-000000000002'
+const ACC_PAYABLE = 'a0000000-0000-4000-8000-000000000003'
+const ACC_BANK = 'a0000000-0000-4000-8000-000000000004'
+
+const API_KEY = 'myfatoorah_fake_api_key_1234'
+const WEBHOOK_SECRET = 'myfatoorah_fake_webhook_secret'
+const CHECKOUT_URL = 'https://pay.example.com/invoice/5001'
+
+const FAKE_SECRETS_KEY = crypto.randomBytes(32).toString('base64')
+
+const mockAuthWithCompany = authWithCompany as jest.Mock
+const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
+
+function buildSession(tenantId: string) {
+  return {
+    user: {
+      id: USER_A,
+      accountId: null,
+      email: 'owner@example.com',
+      name: 'Owner',
+      role: 'owner',
+      tenantId,
+      tenantSlug: 'alpha-store',
+      tenantName: 'Alpha Store',
+      businessType: 'retail',
+      aiEnabled: false,
+      isSuperAdmin: false,
+      isOwner: true,
+      mode: 'company' as const,
+    },
+  }
+}
+
+/** The answer of the provider when a checkout is started. */
+/** What the provider answers about the invoice of a link. */
+let invoiceStatus = 'Paid'
+
+const fakeCheckoutFetch: GatewayFetch = (async (url: string, options?: unknown) => {
+  if (url.includes('/SendPayment')) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ Data: { InvoiceId: 5001, InvoiceURL: CHECKOUT_URL } }),
+      text: async () => '{}',
+    } as never
+  }
+  if (url.includes('/GetPaymentStatus')) {
+    // The provider answers about the invoice it is asked for: the reference
+    // of the order and the amount of the link come from the row of the link.
+    const body = JSON.parse(String((options as { body?: string }).body ?? '{}')) as {
+      Key?: string
+    }
+    const [row] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.providerRef, body.Key ?? ''))
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        Data: {
+          InvoiceId: Number(body.Key ?? 0),
+          InvoiceStatus: invoiceStatus,
+          InvoiceValue: row?.amount ?? '100.000',
+          Currency: 'KWD',
+          CustomerReference: row?.orderRef ?? '',
+          InvoiceTransactions: [
+            { TransactionStatus: 'Succss', TransactionDate: '2026-01-01T00:00:00Z' },
+          ],
+        },
+      }),
+      text: async () => '{}',
+    } as never
+  }
+  return { ok: true, status: 200, json: async () => ({}), text: async () => '{}' } as never
+}) as GatewayFetch
+
+function linkRequest(saleId: string, body: Record<string, unknown>) {
+  return new NextRequest(`http://localhost/api/sales/${saleId}/payment-link`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+function checkRequest(saleId: string) {
+  return new NextRequest(`http://localhost/api/sales/${saleId}/payment-link/check`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+}
+
+beforeAll(async () => {
+  process.env.PAYMENT_SECRETS_KEY = FAKE_SECRETS_KEY
+  process.env.PAYMENT_SECRETS_KEY_VERSION = '1'
+  process.env.NEXT_PUBLIC_APP_URL = 'https://app.example.com'
+
+  pglite = new PGlite()
+
+  const fakeClient = {
+    async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
+      const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+      const params =
+        values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
+      const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
+      const res = await pglite.query(
+        text,
+        params,
+        rowMode === 'array' ? { rowMode: 'array' } : undefined,
+      )
+      return {
+        rows: res.rows,
+        rowCount: res.affectedRows ?? res.rows.length,
+        fields: res.fields,
+        command: text.trim().split(/\s+/)[0]?.toUpperCase() ?? '',
+      }
+    },
+    release() {},
+  }
+
+  const drizzleDir = path.join(process.cwd(), 'drizzle')
+  const journal = JSON.parse(
+    fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8'),
+  ) as { entries: Array<{ tag: string }> }
+
+  for (const entry of journal.entries) {
+    const rawSql = fs.readFileSync(path.join(drizzleDir, entry.tag + '.sql'), 'utf8')
+    for (const piece of rawSql
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)) {
+      await pglite.exec(piece)
+    }
+  }
+
+  testDb = drizzle(fakeClient as never, { schema })
+
+  await testDb.insert(schema.tenants).values([
+    {
+      id: TENANT_A,
+      name: 'Alpha Store',
+      slug: 'alpha-store',
+      email: 'alpha@example.com',
+      currency: 'KWD',
+      timezone: 'Asia/Kuwait',
+    },
+    {
+      id: TENANT_B,
+      name: 'Beta Store',
+      slug: 'beta-store',
+      email: 'beta@example.com',
+      currency: 'KWD',
+      timezone: 'Asia/Kuwait',
+    },
+  ])
+
+  await testDb.insert(schema.activities).values([
+    { id: BRANCH_A, tenantId: TENANT_A, name: 'retail', businessType: 'retail', isDefault: true, isActive: true },
+    { id: BRANCH_B, tenantId: TENANT_B, name: 'retail', businessType: 'retail', isDefault: true, isActive: true },
+  ])
+
+  await testDb.insert(schema.branches).values([
+    {
+      id: BRANCH_A,
+      tenantId: TENANT_A,
+      activityId: BRANCH_A,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    },
+    {
+      id: BRANCH_B,
+      tenantId: TENANT_B,
+      activityId: BRANCH_B,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    },
+  ])
+
+  await testDb.insert(schema.users).values({
+    id: USER_A,
+    tenantId: TENANT_A,
+    email: 'owner@example.com',
+    passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+    fullName: 'Alpha Owner',
+    role: 'owner',
+  })
+
+  await testDb.insert(schema.paymentConnections).values({
+    id: CONN_A,
+    tenantId: TENANT_A,
+    provider: 'myfatoorah',
+    mode: 'sandbox',
+    baseCurrency: 'KWD',
+    sandboxSecretEnc: encryptSecret(
+      JSON.stringify({ apiKey: API_KEY, webhookSecret: WEBHOOK_SECRET }),
+      paymentConnectionAad({
+        tenantId: TENANT_A,
+        connectionId: CONN_A,
+        provider: 'myfatoorah',
+        mode: 'sandbox',
+      }),
+    ),
+    sandboxSecretLast4: '1234',
+  })
+
+  await testDb.insert(schema.fiscalYears).values({
+    id: FISCAL_YEAR_A,
+    tenantId: TENANT_A,
+    name: '2020-2035',
+    startDate: '2020-01-01',
+    endDate: '2035-12-31',
+    isClosed: false,
+  })
+
+  await testDb.insert(schema.chartOfAccounts).values([
+    {
+      id: ACC_RECEIVABLE,
+      tenantId: TENANT_A,
+      name: 'Accounts Receivable',
+      accountNumber: '1100',
+      rootType: 'asset',
+      accountType: 'receivable',
+      currency: 'KWD',
+      isActive: true,
+    },
+    {
+      id: ACC_CASH,
+      tenantId: TENANT_A,
+      name: 'Cash',
+      accountNumber: '1200',
+      rootType: 'asset',
+      accountType: 'cash',
+      currency: 'KWD',
+      isActive: true,
+    },
+    {
+      id: ACC_PAYABLE,
+      tenantId: TENANT_A,
+      name: 'Accounts Payable',
+      accountNumber: '2100',
+      rootType: 'liability',
+      accountType: 'payable',
+      currency: 'KWD',
+      isActive: true,
+    },
+    {
+      id: ACC_BANK,
+      tenantId: TENANT_A,
+      name: 'Bank',
+      accountNumber: '1220',
+      rootType: 'asset',
+      accountType: 'cash',
+      currency: 'KWD',
+      isActive: true,
+    },
+  ])
+
+  await testDb.insert(schema.accountingSettings).values({
+    id: SETTINGS_A,
+    tenantId: TENANT_A,
+    defaultReceivableAccountId: ACC_RECEIVABLE,
+    defaultCashAccountId: ACC_CASH,
+    defaultPayableAccountId: ACC_PAYABLE,
+    defaultBankAccountId: ACC_BANK,
+    currentFiscalYearId: FISCAL_YEAR_A,
+    autoPostSales: true,
+  })
+
+  await testDb.insert(schema.sales).values([
+    {
+      id: SALE_A,
+      tenantId: TENANT_A,
+      branchId: BRANCH_A,
+      invoiceNo: 'INV-A-1',
+      subtotal: '100.000',
+      total: '100.000',
+      paidAmount: '0.000',
+      status: 'pending',
+    },
+    {
+      id: SALE_B,
+      tenantId: TENANT_B,
+      branchId: BRANCH_B,
+      invoiceNo: 'INV-B-1',
+      subtotal: '100.000',
+      total: '100.000',
+      paidAmount: '0.000',
+      status: 'pending',
+    },
+  ])
+}, 240_000)
+
+afterAll(async () => {
+  resetGatewayFetchImpl()
+  if (pglite) await pglite.close()
+})
+
+beforeEach(async () => {
+  jest.clearAllMocks()
+  invoiceStatus = 'Paid'
+  setGatewayFetchImpl(fakeCheckoutFetch)
+  mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A))
+  mockResolveUserIdRequired.mockResolvedValue(USER_A)
+
+  await testDb.delete(schema.glEntries)
+  await testDb.delete(schema.payments)
+  await testDb.delete(schema.gatewayTransactions)
+  await testDb.delete(schema.systemSettings)
+  await testDb
+    .update(schema.sales)
+    .set({ paidAmount: '0.000', status: 'pending' })
+    .where(eq(schema.sales.tenantId, TENANT_A))
+})
+
+/** The rows of the links of a sale. */
+async function linksOf(saleId: string) {
+  return testDb
+    .select()
+    .from(schema.gatewayTransactions)
+    .where(eq(schema.gatewayTransactions.saleId, saleId))
+}
+
+describe('the link of the payment of a company (PGlite)', () => {
+  it('takes the money that is still due, and keeps the url of the provider', async () => {
+    const response = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      url: string
+      orderRef: string
+      amount: string
+      expiresAt: string
+    }
+
+    expect(body.url).toBe(CHECKOUT_URL)
+    expect(body.amount).toBe('100.000')
+    expect(body.orderRef.startsWith('S-11111111-')).toBe(true)
+    expect(body.expiresAt).toBeTruthy()
+
+    const links = await linksOf(SALE_A)
+    expect(links).toHaveLength(1)
+    expect(links[0].status).toBe('pending')
+    expect(links[0].ownerScope).toBe('tenant')
+    expect(links[0].tenantId).toBe(TENANT_A)
+    expect(links[0].saleId).toBe(SALE_A)
+    expect(links[0].createdBy).toBe(USER_A)
+    expect(links[0].connectionId).toBe(tenantConnectionId(CONN_A, 'sandbox'))
+    expect(links[0].amount).toBe('100.000')
+    expect(links[0].paymentUrl).toBe(CHECKOUT_URL)
+    expect(links[0].providerRef).toBe('5001')
+  })
+
+  it('takes a part of the money that is due', async () => {
+    const response = await createPaymentLink(
+      linkRequest(SALE_A, { provider: 'myfatoorah', amount: '40.000' }),
+      { params: Promise.resolve({ id: SALE_A }) },
+    )
+
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as { amount: string }).amount).toBe('40.000')
+
+    const links = await linksOf(SALE_A)
+    expect(links[0].amount).toBe('40.000')
+  })
+
+  it('refuses an amount that is more than what is still due', async () => {
+    const response = await createPaymentLink(
+      linkRequest(SALE_A, { provider: 'myfatoorah', amount: '100.001' }),
+      { params: Promise.resolve({ id: SALE_A }) },
+    )
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).code).toBe('AMOUNT_OVER_OUTSTANDING')
+
+    // Nothing was written: the customer has no link to pay.
+    expect(await linksOf(SALE_A)).toHaveLength(0)
+  })
+
+  it('hands out the link that is open instead of starting a second checkout', async () => {
+    const first = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+    expect(first.status).toBe(200)
+    const firstBody = (await first.json()) as { url: string; orderRef: string }
+
+    const second = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(second.status).toBe(409)
+    const secondBody = (await second.json()) as { code: string; url: string; orderRef: string }
+    expect(secondBody.code).toBe('PAYMENT_IN_PROGRESS')
+    expect(secondBody.url).toBe(firstBody.url)
+    expect(secondBody.orderRef).toBe(firstBody.orderRef)
+
+    // One sale has one open link: the second request wrote nothing.
+    expect(await linksOf(SALE_A)).toHaveLength(1)
+  })
+
+  it('refuses a provider the company is not connected to', async () => {
+    const response = await createPaymentLink(linkRequest(SALE_A, { provider: 'tap' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('CONNECTOR_NOT_READY')
+    expect(await linksOf(SALE_A)).toHaveLength(0)
+  })
+
+  it('keeps working for a provider the platform hides from the customers', async () => {
+    // The platform hides a provider from the offering, but a connection that
+    // is already working is never broken by that.
+    await testDb.insert(schema.systemSettings).values({
+      key: 'payment_connector_visibility',
+      value: { myfatoorah: false },
+    })
+
+    const response = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(await linksOf(SALE_A)).toHaveLength(1)
+  })
+
+  it('answers 404 for the sale of another company', async () => {
+    const response = await createPaymentLink(linkRequest(SALE_B, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_B }),
+    })
+
+    expect(response.status).toBe(404)
+    expect(await linksOf(SALE_B)).toHaveLength(0)
+  })
+
+  it('refuses a sale that is paid in full', async () => {
+    // The money of the sale was paid: there is nothing left to ask for.
+    await testDb.insert(schema.payments).values({
+      tenantId: TENANT_A,
+      saleId: SALE_A,
+      branchId: BRANCH_A,
+      amount: '100.000',
+      method: 'cash',
+    })
+    await testDb
+      .update(schema.sales)
+      .set({ paidAmount: '100.000', status: 'completed' })
+      .where(eq(schema.sales.id, SALE_A))
+
+    const response = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).code).toBe('SALE_NOT_PAYABLE')
+    expect(await linksOf(SALE_A)).toHaveLength(0)
+  })
+})
+
+describe('the check of the status of a link (PGlite)', () => {
+  it('asks the provider and applies the payment of the customer', async () => {
+    const created = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+    expect(created.status).toBe(200)
+
+    const response = await checkPaymentLink(checkRequest(SALE_A), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(200)
+    expect((await response.json()).status).toBe('applied')
+
+    // The money of the customer is a payment of the company now.
+    const payments = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, SALE_A))
+    expect(payments).toHaveLength(1)
+    expect(payments[0].method).toBe('online')
+    expect(payments[0].amount).toBe('100.000')
+
+    const links = await linksOf(SALE_A)
+    expect(links[0].status).toBe('success')
+    expect(links[0].paymentId).toBe(payments[0].id)
+  })
+
+  it('answers 404 when the sale has no link at all', async () => {
+    const response = await checkPaymentLink(checkRequest(SALE_A), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(404)
+    expect((await response.json()).code).toBe('NO_PAYMENT_LINK')
+  })
+
+  it('asks the provider once every few seconds, not once per press', async () => {
+    // The customer has not paid yet: the link stays open, so a second press
+    // would ask the provider again.
+    invoiceStatus = 'Pending'
+
+    await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    const first = await checkPaymentLink(checkRequest(SALE_A), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+    expect(first.status).toBe(200)
+    expect((await first.json()).status).toBe('pending')
+
+    const second = await checkPaymentLink(checkRequest(SALE_A), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+    expect(second.status).toBe(429)
+    expect((await second.json()).code).toBe('CHECK_THROTTLED')
+  })
+})

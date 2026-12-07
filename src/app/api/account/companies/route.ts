@@ -21,6 +21,7 @@ import { isFreeSubscription } from '@/lib/billing/pricing'
 import { hasUsableCredit } from '@/lib/billing/usable-credit'
 import { getCurrentPlan } from '@/lib/billing/plan'
 import { createCompanyHierarchy } from '@/lib/branches'
+import { countUnsettledOnlinePayments } from '@/lib/payments/gateways/tenant-online-payments'
 
 // Length of the one free trial a new account's first company gets.
 const FREE_TRIAL_MONTHS = 1
@@ -581,6 +582,22 @@ export async function DELETE(request: NextRequest) {
     })
     if (!tenant) {
       return NextResponse.json({ error: 'Company not found', code: 'COMPANY_NOT_FOUND' }, { status: 404 })
+    }
+
+    // A company that took money on the page of a provider and that could not
+    // apply it to a sale is not deleted: the money of the customer would
+    // disappear with the company.
+    const unsettled = await countUnsettledOnlinePayments(db, tenantId)
+    if (unsettled > 0) {
+      return NextResponse.json(
+        {
+          error:
+            'This company has online payments that are not settled yet. Settle them before deleting the company.',
+          code: 'UNSETTLED_ONLINE_PAYMENTS',
+          count: unsettled,
+        },
+        { status: 409 },
+      )
     }
 
     // Clean up R2 storage BEFORE deleting DB records (need tenant slug for key prefix)

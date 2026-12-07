@@ -201,3 +201,27 @@ export const dbConnectionSource: ConnectionSource = {
     return null
   },
 }
+
+/**
+ * Reads the row of a connection of a company, with the privileged client.
+ *
+ * The table of the connections is under forced row level security, so the row
+ * of a company is invisible to a plain login. The privilege of the login is
+ * checked before the read, and a login without it fails loudly instead of
+ * answering that the connection does not exist.
+ */
+export async function loadTenantConnectionRow(
+  connectionId: string,
+): Promise<typeof paymentConnections.$inferSelect | null> {
+  return withoutTenant(async (db) => {
+    await assertPrivilegedBypass(db)
+
+    const [row] = await db
+      .select()
+      .from(paymentConnections)
+      .where(eq(paymentConnections.id, connectionId))
+      .limit(1)
+
+    return row ?? null
+  })
+}
