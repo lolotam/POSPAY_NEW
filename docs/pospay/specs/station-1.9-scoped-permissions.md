@@ -229,15 +229,11 @@ These bind the implementation and override §1–§10 where they differ.
 - **K14 Delivery (D1).** 1.9a = migration, K1–K8, K10 gate module (flag false), K12, write checks, the five tables,
   scope screen/API. 1.9b = read sweep (81 files, reports, export, dashboards, search), K9, K11; flips the flag.
 
-## Open decisions for the owner
+## Decisions (owner, 2026-12-07)
 
-- **D1 Delivery size.** (1) Two PRs 1.9a/1.9b as in §10, scoped mode switched on only at the end of 1.9b — each
-  review stays reviewable; (2) one PR with everything (~3–4× the planned 1300 lines).
-- **D2 `module_access` server check** (foundation §1.9 item 5). (1) Move it to the module-control stage, where module
-  plans and limits are built anyway (it needs a server route→module map and custom-role support that do not exist);
-  (2) do it in 1.9b.
-- **D3 Who may change a user's scope.** (1) Company-scope users with `manageUsers` (owner, manager, system manager);
-  (2) owner only.
-- **D4 Reports and screens without a branch dimension** (accounting, AR/AP, purchase summaries, AI tools). (1) Closed
-  (403) for scoped users in 1.9, opened per report later when each gets a branch filter; (2) show tenant-wide figures
-  to scoped users.
+| Choice | Decision |
+| --- | --- |
+| D1 Delivery | Option 1: two PRs. 1.9a = plumbing, migration, writes, the five money tables, scope screen with scoped mode switched off; 1.9b = read sweep, exports, dashboards, realtime, then scoped mode switched on. |
+| D2 `module_access` server check | Option 1: moves to the module-control stage. |
+| D3 Who changes a scope | Option 1: company-wide users with `manageUsers` (owner, manager, system manager); the owner can never be scoped. |
+| D4 Screens without a branch dimension | Option 1: 403 for scoped users in 1.9; opened per report later. |
