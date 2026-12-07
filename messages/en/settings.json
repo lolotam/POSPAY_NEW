@@ -288,5 +288,19 @@
         "description": "Cards through UPayments."
       }
     }
+  },
+  "salonSetup": {
+    "title": "Service Categories",
+    "description": "Every new salon starts with these service categories. Add more if you need them.",
+    "addPlaceholder": "Add custom category...",
+    "addAriaLabel": "Add category",
+    "removeAriaLabel": "Remove {name}",
+    "categories": {
+      "hairServices": "Hair Services",
+      "colourTreatment": "Colour & Treatment",
+      "stylingBlowDry": "Styling & Blow-dry",
+      "nailCare": "Nail Care",
+      "skinFacial": "Skin & Facial"
+    }
   }
 }

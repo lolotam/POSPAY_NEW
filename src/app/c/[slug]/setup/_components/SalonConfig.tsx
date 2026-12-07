@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { CheckIcon, Plus, X } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
@@ -14,46 +15,82 @@ interface SalonConfigProps {
 }
 
 /**
- * The service categories every new salon starts with. They are always created
- * by the seed, so they are shown as fixed; the setup adds the extra ones.
+ * The service categories every new salon starts with. The seed always creates
+ * them, so the setup shows them as fixed and lets the owner add more.
  */
 const DEFAULT_CATEGORY_NAMES = salonCategories
   .filter((category) => category.selected)
   .map((category) => category.name)
 
+/** The label key of every default category, in the settings namespace. */
+const DEFAULT_CATEGORY_LABEL_KEYS: Record<string, string> = {
+  'Hair Services': 'hairServices',
+  'Colour & Treatment': 'colourTreatment',
+  'Styling & Blow-dry': 'stylingBlowDry',
+  'Nail Care': 'nailCare',
+  'Skin & Facial': 'skinFacial',
+}
+
+/** Two names are the same category when they read the same, whatever the case. */
+function sameName(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase()
+}
+
 export function SalonConfig({ data, onChange }: SalonConfigProps) {
+  const t = useTranslations('settings')
   const [customCategory, setCustomCategory] = useState('')
 
-  const extraCategories = data.selectedCategories.filter(
-    (name) => !DEFAULT_CATEGORY_NAMES.includes(name)
+  const selected = data.selectedCategories ?? []
+
+  // The five default categories belong to every salon catalog, so the setup
+  // starts with them selected, the same pattern as the retail step.
+  useEffect(() => {
+    if (selected.length === 0) {
+      onChange({ selectedCategories: [...DEFAULT_CATEGORY_NAMES] })
+    }
+  }, [selected.length, onChange])
+
+  const extraCategories = selected.filter(
+    (name) => !DEFAULT_CATEGORY_NAMES.some((defaultName) => sameName(defaultName, name))
   )
 
   const addCustom = () => {
     const trimmed = customCategory.trim()
-    if (trimmed && !data.selectedCategories.includes(trimmed)) {
-      onChange({ selectedCategories: [...data.selectedCategories, trimmed] })
-      setCustomCategory('')
-    }
+    if (!trimmed) return
+    const alreadyThere =
+      DEFAULT_CATEGORY_NAMES.some((name) => sameName(name, trimmed)) ||
+      selected.some((name) => sameName(name, trimmed))
+    if (alreadyThere) return
+    onChange({ selectedCategories: [...selected, trimmed] })
+    setCustomCategory('')
   }
 
   const removeCustom = (name: string) => {
-    onChange({ selectedCategories: data.selectedCategories.filter((c) => c !== name) })
+    onChange({ selectedCategories: selected.filter((other) => !sameName(other, name)) })
   }
+
+  const defaultCategories = DEFAULT_CATEGORY_NAMES.map((name) => {
+    const labelKey = DEFAULT_CATEGORY_LABEL_KEYS[name]
+    return {
+      name,
+      label: labelKey
+        ? t(`salonSetup.categories.${labelKey}` as Parameters<typeof t>[0])
+        : name,
+    }
+  })
 
   return (
     <div className="space-y-4">
-      <div>
-        <label className="block text-sm font-medium text-pp-fg-soft mb-3">
-          Service Categories
-        </label>
-        <p className="text-xs text-pp-fg-muted mb-3">
-          Every new salon starts with these service categories. Add more if you need them.
-        </p>
+      <fieldset className="border-0 p-0 m-0">
+        <legend className="block text-sm font-medium text-pp-fg-soft mb-3">
+          {t('salonSetup.title')}
+        </legend>
+        <p className="text-xs text-pp-fg-muted mb-3">{t('salonSetup.description')}</p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-          {DEFAULT_CATEGORY_NAMES.map((name) => (
+          {defaultCategories.map((category) => (
             <label
-              key={name}
+              key={category.name}
               className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-2.5 rounded border border-pp-border bg-pp-surface-2 text-pp-fg-soft"
             >
               <Checkbox checked disabled>
@@ -61,11 +98,11 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
                   <CheckIcon aria-hidden="true" className="size-[12px]" />
                 </CheckboxIndicator>
               </Checkbox>
-              <span className="text-sm">{name}</span>
+              <span className="text-sm">{category.label}</span>
             </label>
           ))}
         </div>
-      </div>
+      </fieldset>
 
       {/* Add extra category */}
       <div className="flex gap-2 max-w-sm">
@@ -78,14 +115,15 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
               addCustom()
             }
           }}
-          placeholder="Add custom category..."
+          aria-label={t('salonSetup.addPlaceholder')}
+          placeholder={t('salonSetup.addPlaceholder')}
           className="flex-1"
         />
         <Button
           type="button"
-          data-variant="outline"
+          data-variant="secondary"
           onClick={addCustom}
-          aria-label="Add category"
+          aria-label={t('salonSetup.addAriaLabel')}
           disabled={!customCategory.trim()}
           className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
         >
@@ -102,14 +140,15 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
               className="inline-flex items-center gap-1 ps-2.5 pe-1 py-0.5 bg-pp-info-soft text-pp-primary rounded-full text-xs"
             >
               {name}
-              <button
+              <Button
                 type="button"
+                data-variant="ghost"
                 onClick={() => removeCustom(name)}
-                aria-label={`Remove ${name}`}
-                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-info"
+                aria-label={t('salonSetup.removeAriaLabel', { name })}
+                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
               >
                 <X size={14} />
-              </button>
+              </Button>
             </span>
           ))}
         </div>

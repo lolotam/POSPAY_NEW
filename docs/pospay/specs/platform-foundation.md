@@ -285,7 +285,7 @@ Why this order: 1.10 and 1.11 fix live correctness risks (double sale, invoice r
 
 ## 7. Not in this stage
 
-Offline POS queue (uses the 1.10 key later), salon/laundry business types (stage 2 enum PR), plan limits on branch count (module control stage), removing `tenants.businessType`, per-branch tax or currency.
+Offline POS queue (uses the 1.10 key later), laundry business type (stage 2 enum PR), plan limits on branch count (module control stage), removing `tenants.businessType`, per-branch tax or currency.
 
 ## 8. Plan-critique revisions (Codex gpt-6.2-sol, 2026-12-05)
 

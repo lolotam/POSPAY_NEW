@@ -482,7 +482,6 @@ export const salonCategories: CategorySeed[] = [
   { name: 'Styling & Blow-dry', selected: true },
   { name: 'Nail Care', selected: true },
   { name: 'Skin & Facial', selected: true },
-  { name: 'Men\'s Grooming', selected: false },
 ]
 
 export interface SalonServiceSeed {

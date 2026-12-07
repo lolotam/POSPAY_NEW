@@ -46,7 +46,7 @@ POSPAY_NEW is a fork of the open-source Retail Smart ERP (GPL-3.0): a multi-tena
 Next.js 16 (App Router) + React 19 app on PostgreSQL with Drizzle ORM. The target product is described
 by the PosPay PRD; `docs/pospay/PRD_GAP_ANALYSIS.md` lists what the fork lacks and the owner's decisions
 (evolve this code base, 3-decimal KWD money first). Business types: retail, restaurant, supermarket,
-auto_service, dealership.
+auto_service, dealership, salon.
 
 ## Commands
 

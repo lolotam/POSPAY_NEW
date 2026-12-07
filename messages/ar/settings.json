@@ -288,5 +288,19 @@
         "description": "البطاقات عبر UPayments."
       }
     }
+  },
+  "salonSetup": {
+    "title": "فئات الخدمات",
+    "description": "يبدأ كل صالون جديد بفئات الخدمات هذه. أضف المزيد عند الحاجة.",
+    "addPlaceholder": "أضف فئة مخصصة...",
+    "addAriaLabel": "إضافة فئة",
+    "removeAriaLabel": "إزالة {name}",
+    "categories": {
+      "hairServices": "خدمات الشعر",
+      "colourTreatment": "الصبغات والعلاجات",
+      "stylingBlowDry": "التصفيف والتجفيف",
+      "nailCare": "العناية بالأظافر",
+      "skinFacial": "العناية بالبشرة والوجه"
+    }
   }
 }

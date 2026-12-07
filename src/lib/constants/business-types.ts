@@ -71,7 +71,7 @@ export const BUSINESS_TYPES: BusinessType[] = [
     emoji: '💇',
     description: 'Hair salons, beauty studios and spa services',
     color: 'bg-pink-100 text-pink-600 dark:bg-pink-900/30 dark:text-pink-400',
-    features: ['Service Catalog', 'Client Records', 'Stylist Commissions', 'Service Appointments'],
+    features: ['Service Catalog', 'Client Records', 'POS & Visits', 'Staff & Accounting'],
   },
 ]
 

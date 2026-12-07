@@ -193,13 +193,22 @@ export async function createSeedData(
     businessType === 'salon'
       ? [...selectedCats, ...salonCategories.filter(c => c.selected).map(c => c.name)]
       : selectedCats
-  const uniqueCats = [...new Set(cats.filter(c => c.trim()))]
+  //    The names are trimmed, the empty ones are dropped, and the rest are
+  //    deduplicated whatever their case or spacing: the first spelling wins.
+  const trimmedCats = cats.map((name: string) => name.trim()).filter(Boolean)
+  const uniqueCats: string[] = []
+  for (const name of trimmedCats) {
+    const key = name.replace(/\s+/g, ' ').toLowerCase()
+    if (!uniqueCats.some((existing) => existing.replace(/\s+/g, ' ').toLowerCase() === key)) {
+      uniqueCats.push(name)
+    }
+  }
   const createdCategories: { id: string; name: string }[] = []
   if (uniqueCats.length > 0) {
     const rows = await tx.insert(categories).values(
       uniqueCats.map((name: string) => ({
         tenantId,
-        name: name.trim(),
+        name,
         isActive: true,
       }))
     ).returning()
