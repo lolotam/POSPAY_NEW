@@ -41,7 +41,7 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
     const parsed = await validateBody(request, setCredentialsSchema)
     if (!parsed.success) return parsed.response
 
-    const updated = await withTenantTransaction(tenantId, (tx) =>
+    const updated = await withTenantTransaction(auth.session, (tx) =>
       setConnectorCredentials(tx, {
         tenantId,
         connectionId: params.data.id,
@@ -77,7 +77,7 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
     const parsed = validateSearchParams(request, clearCredentialsQuerySchema)
     if (!parsed.success) return parsed.response
 
-    const updated = await withTenantTransaction(tenantId, (tx) =>
+    const updated = await withTenantTransaction(auth.session, (tx) =>
       clearConnectorCredentials(tx, {
         tenantId,
         connectionId: params.data.id,

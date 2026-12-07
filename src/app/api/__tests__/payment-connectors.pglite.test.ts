@@ -80,6 +80,7 @@ import { PUT as modePut } from '@/app/api/settings/payment-connectors/[id]/mode/
 import { POST as testPost } from '@/app/api/settings/payment-connectors/[id]/test/route'
 import { resetConnectionTestLimiter } from '@/lib/payments/tenant-connectors/rate-limit'
 import { withTenantTransaction } from '@/lib/db'
+import { systemTenant } from '@/lib/db/system-tenant'
 import {
   blobOf,
   createConnector,
@@ -1029,7 +1030,7 @@ describe('the result of the last test', () => {
     // The credentials are written again while the provider is answering.
     await setCredentials(id, { mode: 'sandbox', apiKey: API_KEY + 'X' })
 
-    await withTenantTransaction(TENANT_ID, (tx) =>
+    await withTenantTransaction(systemTenant(TENANT_ID, 'the test fixture'), (tx) =>
       recordConnectorTest(tx, {
         tenantId: TENANT_ID,
         connectionId: id,
@@ -1127,7 +1128,7 @@ describe('the credentials that cannot be read', () => {
 
 describe('the creation of a connection', () => {
   it('refuses a second connection of the same provider when the two are created at the same moment', async () => {
-    await withTenantTransaction(TENANT_ID, (tx) =>
+    await withTenantTransaction(systemTenant(TENANT_ID, 'the test fixture'), (tx) =>
       createConnector(tx, {
         tenantId: TENANT_ID,
         provider: 'tap',
@@ -1136,7 +1137,7 @@ describe('the creation of a connection', () => {
     )
 
     await expect(
-      withTenantTransaction(TENANT_ID, (tx) =>
+      withTenantTransaction(systemTenant(TENANT_ID, 'the test fixture'), (tx) =>
         createConnector(tx, {
           tenantId: TENANT_ID,
           provider: 'tap',
