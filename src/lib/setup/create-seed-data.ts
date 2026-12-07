@@ -39,7 +39,7 @@ import {
   salonServices,
 } from './seed-data'
 import type { ServiceGroupSeed } from './seed-data'
-import { dedupeCategoryNames } from './category-name'
+import { categoryNameKey, dedupeCategoryNames, normalizeCategoryName } from './category-name'
 import { getDefaultBranch, resolveBranchForNewProfile } from '@/lib/branches'
 import { posProfileInsert, warehouseInsert } from '@/lib/branches/inserts'
 import { HierarchyConflictError } from '@/lib/branches/errors'
@@ -256,7 +256,11 @@ export async function createSeedData(
   // 6. Business-type specific setup
   if (businessType === 'restaurant' && data.numberOfTables) {
     const clampedTables = Math.min(Math.max(1, data.numberOfTables), 200)
-    await createRestaurantTables(tx, tenantId, clampedTables, data.tableAreas || ['Main Hall'])
+    // The areas that are given are cleaned up, and the default area is used
+    // when none is left: an empty list of areas would seed no table at all.
+    const areas = (data.tableAreas || []).map(area => area.trim()).filter(Boolean)
+    const tableAreas = areas.length > 0 ? areas : ['Main Hall']
+    await createRestaurantTables(tx, tenantId, clampedTables, tableAreas)
   }
 
   if (businessType === 'auto_service') {
@@ -803,6 +807,15 @@ async function createRestaurantTables(
 
 // ==================== AUTO SERVICE TYPES ====================
 
+/**
+ * The services of the new company.
+ *
+ * The name of a service is unique for the tenant: a name that repeats
+ * another one, whatever its case or its spacing, is kept once, with its
+ * first spelling. The names that are already stored for the tenant are taken
+ * as well, so the catalog of the company and the names of the owner can
+ * never break the unique index on (tenant_id, name).
+ */
 async function createAutoServiceTypes(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tx: any,
@@ -810,6 +823,15 @@ async function createAutoServiceTypes(
   groups: ServiceGroupSeed[],
   defaultLaborRate?: number
 ) {
+  // The names that are already taken for this tenant.
+  const existing = await tx.query.serviceTypes.findMany({
+    where: eq(serviceTypes.tenantId, tenantId),
+    columns: { name: true },
+  })
+  const takenNames = new Set<string>(
+    existing.map((row: { name: string }) => categoryNameKey(row.name))
+  )
+
   for (const group of groups) {
     const [createdGroup] = await tx.insert(serviceTypeGroups).values({
       tenantId,
@@ -818,21 +840,38 @@ async function createAutoServiceTypes(
       isActive: true,
     }).returning()
 
-    if (group.services.length > 0) {
-      await tx.insert(serviceTypes).values(
-        group.services.map((service) => ({
-          tenantId,
-          groupId: createdGroup.id,
-          name: service.name,
-          defaultHours: service.defaultHours ? String(service.defaultHours) : null,
-          defaultRate: defaultLaborRate
-            ? String(defaultLaborRate)
-            : service.defaultRate
-              ? String(service.defaultRate)
-              : null,
-          isActive: true,
-        }))
-      )
+    // The services are walked once, in the order they were given, so a long
+    // list stays linear.
+    const services: Array<{
+      tenantId: string
+      groupId: string
+      name: string
+      defaultHours: string | null
+      defaultRate: string | null
+      isActive: boolean
+    }> = []
+    for (const service of group.services) {
+      const name = normalizeCategoryName(service.name)
+      if (!name) continue
+      const key = categoryNameKey(name)
+      if (takenNames.has(key)) continue
+      takenNames.add(key)
+      services.push({
+        tenantId,
+        groupId: createdGroup.id,
+        name,
+        defaultHours: service.defaultHours ? String(service.defaultHours) : null,
+        defaultRate: defaultLaborRate
+          ? String(defaultLaborRate)
+          : service.defaultRate
+            ? String(service.defaultRate)
+            : null,
+        isActive: true,
+      })
+    }
+
+    if (services.length > 0) {
+      await tx.insert(serviceTypes).values(services)
     }
   }
 }

@@ -251,16 +251,25 @@ export const setupStepSchema = z.object({
 // POST /api/c/[slug]/setup/complete
 // All fields optional because stripNullValues removes empty strings before Zod runs,
 // which would cause required fields to fail when the user leaves inputs blank.
+/**
+ * A bank account of the new company.
+ *
+ * The bounds are the lengths of the bank_accounts columns the seed writes to:
+ * account_name and bank_name are varchar(255), account_number is varchar(100)
+ * and branch_code is varchar(50).
+ */
 const setupBankAccountSchema = z.object({
-  accountName: z.string().max(255).optional(),
-  bankName: z.string().max(255).optional(),
-  accountNumber: z.string().max(100).optional(),
-  branchCode: z.string().max(100).optional(),
+  accountName: z.string().trim().max(255).optional(),
+  bankName: z.string().trim().max(255).optional(),
+  accountNumber: z.string().trim().max(100).optional(),
+  branchCode: z.string().trim().max(50).optional(),
   isDefault: z.boolean().optional(),
 })
 
 const setupUserSchema = z.object({
-  email: z.string().email().max(255).optional(),
+  // users.email is a varchar(255); the address is trimmed here and lowered
+  // and trimmed again by the route before it is written.
+  email: z.string().trim().email().max(255).optional(),
   // Invited users can never be given the owner role from the setup wizard
   role: userRoleSchema.exclude(['owner']).optional(),
   sendInvite: z.boolean().optional(),
@@ -291,6 +300,148 @@ const setupCategoriesSchema = z
   .max(50, 'A company can start with at most 50 categories')
   .optional()
 
+/**
+ * A warehouse (storage location) of the new company.
+ *
+ * The bounds are the lengths of the warehouses columns the seed writes to:
+ * name is a varchar(255), code a varchar(50), phone a varchar(50) and email a
+ * varchar(255). The address column is a text, so it is bounded to the same
+ * 500 characters the warehouse form accepts.
+ */
+const setupWarehouseSchema = z.object({
+  name: z.string().trim().max(255).optional(),
+  code: z.string().trim().max(50).optional(),
+  address: z.string().trim().max(500).optional(),
+  phone: z.string().trim().max(50).optional(),
+  email: z.string().trim().max(255).optional(),
+  isDefault: z.boolean().optional(),
+})
+
+/**
+ * The warehouses of the new company.
+ *
+ * The wizard allows five storage locations; twenty is the hard ceiling so a
+ * single request cannot flood the seed with warehouse rows.
+ */
+const setupWarehousesSchema = z
+  .array(setupWarehouseSchema)
+  .max(20, 'A company can start with at most 20 warehouses')
+  .optional()
+
+/**
+ * The cost centers of the new company.
+ *
+ * Every entry is a name written to cost_centers.name, a varchar(255), so the
+ * name is trimmed and bounded. The wizard allows ten cost centers; fifty is
+ * the hard ceiling for the list.
+ */
+const setupCostCentersSchema = z
+  .array(z.string().trim().max(255))
+  .max(50, 'A company can start with at most 50 cost centers')
+  .optional()
+
+/**
+ * The bank accounts of the new company.
+ *
+ * The wizard allows five bank accounts. The hard ceiling is nine: every bank
+ * account gets its own leaf under the "Bank Accounts" chart-of-accounts
+ * group (#1120), numbered from 1121 upwards, and the default chart already
+ * holds 1130 (Accounts Receivable) and 1140 (Inventory). A tenth account
+ * would be given the number 1130 and would duplicate a system account.
+ */
+const setupBankAccountsSchema = z
+  .array(setupBankAccountSchema)
+  .max(9, 'A company can start with at most 9 bank accounts')
+  .optional()
+
+/**
+ * The payment methods enabled on the POS profile.
+ *
+ * Every entry is written to pos_profile_payment_methods.payment_method, a
+ * varchar(30), and the POS profile routes already cap this list at twenty.
+ */
+const setupPaymentMethodsSchema = z
+  .array(z.string().trim().min(1, 'Payment method is required').max(30))
+  .max(20, 'A POS profile can enable at most 20 payment methods')
+  .optional()
+
+/**
+ * A service of a service group.
+ *
+ * The name is written to service_types.name, a varchar(255). The default
+ * hours fit service_types.default_hours, a decimal(6,2), and the default rate
+ * fits service_types.default_rate, a decimal(14,3).
+ */
+const setupServiceTypeSchema = z.object({
+  name: z.string().trim().min(1, 'Service name is required').max(255),
+  defaultHours: z.coerce.number().min(0, 'Default hours cannot be negative').max(9999.99).optional(),
+  defaultRate: z.coerce.number().min(0, 'Default rate cannot be negative').max(99999999999.999).optional(),
+})
+
+/**
+ * A group of services of the new company.
+ *
+ * The name is written to service_type_groups.name, a varchar(255), and the
+ * description to a text column, so it is bounded to 1000 characters like the
+ * other descriptions of the project.
+ */
+const setupServiceGroupSchema = z.object({
+  name: z.string().trim().min(1, 'Service group name is required').max(255),
+  description: z.string().trim().max(1000).optional(),
+  services: z.array(setupServiceTypeSchema).max(50, 'A service group can hold at most 50 services').default([]),
+})
+
+/**
+ * The service groups of the new company.
+ *
+ * The seeded catalog ships four groups of five or six services; twenty groups
+ * of fifty services is the hard ceiling.
+ */
+const setupServiceGroupsSchema = z
+  .array(setupServiceGroupSchema)
+  .max(20, 'A company can start with at most 20 service groups')
+  .optional()
+
+/**
+ * The areas of the restaurant tables.
+ *
+ * Every area name is written to restaurant_tables.area, a varchar(100). The
+ * wizard ships three areas; fifty is the hard ceiling for the list.
+ */
+const setupTableAreasSchema = z
+  .array(z.string().trim().max(100))
+  .max(50, 'A restaurant can start with at most 50 table areas')
+  .optional()
+
+/**
+ * The team members invited during setup.
+ *
+ * The wizard allows ten users; fifty is the hard ceiling for the list.
+ */
+const setupUsersSchema = z
+  .array(setupUserSchema)
+  .max(50, 'A company can invite at most 50 users')
+  .optional()
+
+/**
+ * The system account overrides of the new company.
+ *
+ * The keys are the setting names of SYSTEM_ACCOUNT_DEFAULTS (the longest one
+ * is 30 characters) and the values are account numbers written to
+ * chart_of_accounts.account_number, a varchar(20). The seeded defaults hold
+ * 23 settings, so thirty overrides is the hard ceiling.
+ */
+const setupAccountOverridesSchema = z
+  .record(
+    z.string().trim().max(64, 'Account setting name must be 64 characters or less'),
+    z.string().trim().max(20, 'Account number must be 20 characters or less')
+  )
+  .refine(
+    (overrides) => Object.keys(overrides).length <= 30,
+    'A company can override at most 30 system accounts'
+  )
+  .optional()
+
 export const setupCompleteSchema = z.object({
   taxRate: z.coerce.number().min(0).max(100).optional(),
   taxInclusive: z.boolean().optional(),
@@ -299,24 +450,27 @@ export const setupCompleteSchema = z.object({
   coaTemplate: z.string().max(50).optional(),
   fiscalYearStart: z.string().max(20).optional(),
   fiscalYearEnd: z.string().max(20).optional(),
-  fiscalYearName: z.string().max(100).optional(),
+  // fiscal_years.name is a varchar(50).
+  fiscalYearName: z.string().trim().max(50).optional(),
   selectedCategories: setupCategoriesSchema,
   numberOfTables: z.coerce.number().int().min(0).max(500).optional(),
-  tableAreas: z.array(z.any()).optional(),
-  selectedServiceGroups: z.array(z.any()).optional(),
-  defaultLaborRate: z.coerce.number().min(0).optional(),
-  warehouses: z.array(z.any()).optional(),
+  tableAreas: setupTableAreasSchema,
+  selectedServiceGroups: setupServiceGroupsSchema,
+  // The labor rate is written to service_types.default_rate, a decimal(14,3).
+  defaultLaborRate: z.coerce.number().min(0, 'Default labor rate cannot be negative').max(99999999999.999, 'Default labor rate must be 99999999999.999 or less').optional(),
+  warehouses: setupWarehousesSchema,
   warehouseName: z.string().max(255).optional(),
-  costCenters: z.array(z.any()).optional(),
+  costCenters: setupCostCentersSchema,
   defaultCostCenter: z.string().max(255).optional(),
-  bankAccounts: z.array(setupBankAccountSchema).optional(),
-  accountOverrides: z.record(z.string(), z.string()).optional(),
-  paymentMethods: z.array(z.string()).optional(),
-  posProfileName: z.string().max(255).optional(),
+  bankAccounts: setupBankAccountsSchema,
+  accountOverrides: setupAccountOverridesSchema,
+  paymentMethods: setupPaymentMethodsSchema,
+  // pos_profiles.name is a varchar(100).
+  posProfileName: z.string().trim().max(100).optional(),
   receiptFormat: z.string().max(20).optional(),
   posWarehouseName: z.string().max(255).optional(),
   posCostCenter: z.string().max(255).optional(),
-  users: z.array(setupUserSchema).optional(),
+  users: setupUsersSchema,
 })
 
 // ==================== WORKSPACE ====================
