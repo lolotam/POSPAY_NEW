@@ -4,6 +4,7 @@ import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
+import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
@@ -634,6 +635,55 @@ describe('the payment connectors of the super admin (PGlite)', () => {
     expect(body.providers.every((entry) => entry.visible)).toBe(true)
     // No company has a connector of its own until PR 3c.
     expect(body.providers.every((entry) => entry.connectedTenants === 0)).toBe(true)
+  })
+
+  it('counts the companies that have a connection of their own', async () => {
+    const tenantId = '66666666-6666-4666-8666-666666666666'
+    const connectionId = '77777777-7777-4777-8777-777777777777'
+
+    await testDb.insert(schema.tenants).values({
+      id: tenantId,
+      name: 'Connected Store',
+      slug: 'connected-store',
+      email: 'connected@example.com',
+      currency: 'KWD',
+    })
+    await testDb.insert(schema.paymentConnections).values({
+      id: connectionId,
+      tenantId,
+      provider: 'myfatoorah',
+      mode: 'sandbox',
+      baseCurrency: 'KWD',
+      sandboxSecretEnc: 'v1.ZmFrZQ.ZmFrZQ==.ZmFrZQ==',
+      sandboxSecretLast4: '1234',
+    })
+
+    const res = await getPaymentConnectors(
+      new NextRequest('http://localhost/api/sys-control/payment-connectors'),
+    )
+    const body = (await res.json()) as {
+      providers: Array<{ provider: string; connectedTenants: number }>
+    }
+    expect(body.providers.find((entry) => entry.provider === 'myfatoorah')?.connectedTenants).toBe(1)
+    expect(body.providers.find((entry) => entry.provider === 'tap')?.connectedTenants).toBe(0)
+
+    // A connection without a secret is not a connection yet.
+    await testDb
+      .update(schema.paymentConnections)
+      .set({ sandboxSecretEnc: null })
+      .where(eq(schema.paymentConnections.id, connectionId))
+
+    const after = await getPaymentConnectors(
+      new NextRequest('http://localhost/api/sys-control/payment-connectors'),
+    )
+    const afterBody = (await after.json()) as {
+      providers: Array<{ provider: string; connectedTenants: number }>
+    }
+    expect(
+      afterBody.providers.find((entry) => entry.provider === 'myfatoorah')?.connectedTenants,
+    ).toBe(0)
+
+    await testDb.delete(schema.paymentConnections)
   })
 
   it('keeps both changes when two admins change two connectors at the same moment', async () => {

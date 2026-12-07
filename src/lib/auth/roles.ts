@@ -21,6 +21,19 @@ export function registerPermissionOverrides(fns: {
   _getCustomRoleBaseRole = fns.getCustomRoleBaseRole
 }
 
+/**
+ * Forgets the permission overrides.
+ *
+ * The overrides live in the module, so a test that registers one has to
+ * forget it: the override of one test would answer the permission of the
+ * next one.
+ */
+export function resetPermissionOverrides(): void {
+  _getPermissionOverride = null
+  _getCustomRolePermission = null
+  _getCustomRoleBaseRole = null
+}
+
 // Role hierarchy: owner > manager > cashier/technician/chef/waiter > specialized managers
 export type UserRole = 'owner' | 'manager' | 'cashier' | 'technician' | 'chef' | 'waiter' | 'system_manager' | 'accounts_manager' | 'sales_manager' | 'purchase_manager' | 'hr_manager' | 'stock_manager' | 'pos_user' | 'report_user' | 'dealer_sales'
 
@@ -114,13 +127,16 @@ export const ROLE_PERMISSIONS = {
   approveAdvances: ['owner', 'manager', 'hr_manager'],
   disburseAdvances: ['owner', 'hr_manager'],
   manageModuleAccess: ['owner'],
+  // The credentials of the payment provider of the company are the money of the
+  // company: only its owner may hand them over or change them.
+  managePaymentConnectors: ['owner'],
 } as const
 
 export type Permission = keyof typeof ROLE_PERMISSIONS
 
 // Permissions grouped by category for the settings UI
 export const PERMISSION_CATEGORIES: Record<string, Permission[]> = {
-  'Settings & System': ['manageSettings', 'manageTenant', 'manageModuleAccess'],
+  'Settings & System': ['manageSettings', 'manageTenant', 'manageModuleAccess', 'managePaymentConnectors'],
   'User Management': ['manageUsers'],
   'Inventory': ['manageItems', 'manageCategories', 'manageInventory'],
   'Sales': ['createSales', 'voidSales', 'processReturns', 'manageSales', 'managePOS'],
@@ -195,10 +211,15 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   requestAdvance: 'Request Advance',
   approveAdvances: 'Approve Advances',
   disburseAdvances: 'Disburse Advances',
+  managePaymentConnectors: 'Manage Payment Connectors',
 }
 
 // Permissions that cannot be granted to non-owner roles (protected)
-export const OWNER_ONLY_PERMISSIONS: Permission[] = ['manageTenant', 'manageModuleAccess']
+export const OWNER_ONLY_PERMISSIONS: Permission[] = [
+  'manageTenant',
+  'manageModuleAccess',
+  'managePaymentConnectors',
+]
 
 // Roles that are specific to certain business types
 // Roles NOT listed here are shown for ALL business types

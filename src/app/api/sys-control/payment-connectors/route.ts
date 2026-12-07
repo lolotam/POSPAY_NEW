@@ -13,6 +13,7 @@ import {
 import { getGatewayStatus } from '@/lib/payments/gateways/config'
 import { isLiveAllowed } from '@/lib/payments/gateways/connections'
 import { readPrimaryConnector } from '@/lib/payments/gateways/settings'
+import { countConnectedTenantsByProvider } from '@/lib/payments/tenant-connectors/connected-count'
 import {
   adminAuditContext,
   insertSettingAudit,
@@ -42,6 +43,10 @@ export async function GET(_request: NextRequest) {
     // The connector the platform pays with: the checkout uses this one only.
     const primary = await readPrimaryConnector()
 
+    // How many companies have a connection of their own for every provider.
+    // The count is a number: no secret is read and none is kept.
+    const connectedTenants = await countConnectedTenantsByProvider()
+
     const providers = await Promise.all(
       GATEWAY_PROVIDERS.map(async (provider) => {
         const status = await getGatewayStatus(provider)
@@ -58,9 +63,8 @@ export async function GET(_request: NextRequest) {
           modes: status.modes,
           // Whether the platform may take real money with this connector.
           liveAllowed: isLiveAllowed(provider),
-          // No company has a connector of its own until the companies pay with
-          // their own account (PR 3c).
-          connectedTenants: 0,
+          // The companies that have a connection of this provider.
+          connectedTenants: connectedTenants[provider] ?? 0,
         }
       }),
     )

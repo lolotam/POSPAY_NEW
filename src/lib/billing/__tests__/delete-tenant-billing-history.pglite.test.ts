@@ -24,6 +24,8 @@ const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_ID = '22222222-2222-4222-8222-222222222222'
 const PLAN_ID = '33333333-3333-4333-8333-333333333331'
 const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
+const USER_ID = '55555555-5555-4555-8555-555555555555'
+const CONNECTION_ID = '66666666-6666-4666-8666-666666666666'
 let pglite: PGliteType
 let testDb: ReturnType<typeof drizzle<typeof schema>>
 
@@ -122,6 +124,25 @@ describe('cascadeDeleteTenant keeps the wallet ledger, deposits and card payment
     await testDb.insert(schema.paymentDeposits).values({
       accountId: ACCOUNT_ID, subscriptionId: SUBSCRIPTION_ID, amount: '3.000', depositDate: '2026-12-01', status: 'approved',
     })
+    // The connection of the company was created by a user of the company:
+    // the user is removed before the company is, and the connection must not
+    // hold the removal of the company back.
+    await testDb.insert(schema.users).values({
+      id: USER_ID,
+      tenantId: TENANT_ID,
+      email: 'gone-owner@example.com',
+      passwordHash: 'hash',
+      fullName: 'Gone Owner',
+      role: 'owner',
+    })
+    await testDb.insert(schema.paymentConnections).values({
+      id: CONNECTION_ID,
+      tenantId: TENANT_ID,
+      provider: 'myfatoorah',
+      mode: 'sandbox',
+      baseCurrency: 'KWD',
+      createdBy: USER_ID,
+    })
     await testDb.insert(schema.payhereTransactions).values([
       { accountId: ACCOUNT_ID, subscriptionId: SUBSCRIPTION_ID, orderId: 'CRON-PAID', amount: '3.000', status: 'success' },
       { accountId: ACCOUNT_ID, subscriptionId: SUBSCRIPTION_ID, orderId: 'CRON-OPEN', amount: '3.000', status: 'pending' },
@@ -151,6 +172,47 @@ describe('cascadeDeleteTenant keeps the wallet ledger, deposits and card payment
     const net = ledger.reduce((sum, row) => sum + (row.type === 'credit' ? 1 : -1) * Number(row.amount), 0)
     const account = await testDb.query.accounts.findFirst({ where: eq(schema.accounts.id, ACCOUNT_ID) })
     expect(Number(account?.walletBalance)).toBe(net)
+  })
+
+  it('lets the user who created a connection leave the company', async () => {
+    // The connection of a company names the user who created it, and that
+    // user may leave the company before the company is removed: the row of
+    // the connection keeps the name of no one, and the removal of the
+    // company is not held back by it.
+    const tenantId = '77777777-7777-4777-8777-777777777777'
+    const userId = '88888888-8888-4888-8888-888888888888'
+    const connectionId = '99999999-9999-4999-8999-999999999999'
+
+    await testDb.insert(schema.tenants).values({
+      id: tenantId,
+      name: 'Another Co',
+      slug: 'another-co',
+      email: 'another@example.com',
+    })
+    await testDb.insert(schema.users).values({
+      id: userId,
+      tenantId,
+      email: 'another-owner@example.com',
+      passwordHash: 'hash',
+      fullName: 'Another Owner',
+      role: 'owner',
+    })
+    await testDb.insert(schema.paymentConnections).values({
+      id: connectionId,
+      tenantId,
+      provider: 'myfatoorah',
+      mode: 'sandbox',
+      baseCurrency: 'KWD',
+      createdBy: userId,
+    })
+
+    await testDb.delete(schema.users).where(eq(schema.users.id, userId))
+
+    const row = await testDb.query.paymentConnections.findFirst({
+      where: eq(schema.paymentConnections.id, connectionId),
+    })
+    expect(row).toBeDefined()
+    expect(row?.createdBy).toBeNull()
   })
 
   it('keeps deposits and card payments, and cancels the open checkout', async () => {

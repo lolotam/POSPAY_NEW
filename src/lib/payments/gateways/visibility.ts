@@ -57,3 +57,59 @@ export async function isConnectorVisible(
     return true
   }
 }
+
+/**
+ * What the visibility of a connector is right now, and whether it is known.
+ *
+ * A setting that cannot be read is not a connector that is hidden: it is a
+ * connector whose visibility is unknown, and the two are told apart so the
+ * screen can say "cannot verify right now" instead of "hidden by the admin".
+ */
+export interface ConnectorVisibility {
+  /** Whether the connector is offered. */
+  visible: boolean
+  /** Whether the setting could not be read at all. */
+  unknown: boolean
+}
+
+/**
+ * Reads the visibility of a connector and says whether it could be read.
+ *
+ * The read never fails: a database that cannot be read leaves the visibility
+ * unknown, and the caller decides what to do with a connector it cannot
+ * verify.
+ */
+export async function readConnectorVisibility(
+  provider: GatewayProvider,
+  client: SettingsReader = db,
+): Promise<ConnectorVisibility> {
+  try {
+    const [row] = await client
+      .select({ value: systemSettings.value })
+      .from(systemSettings)
+      .where(eq(systemSettings.key, CONNECTOR_VISIBILITY_SETTING_KEY))
+      .limit(1)
+
+    if (!row) return { visible: true, unknown: false }
+    return { visible: connectorVisibleFromSetting(row.value, provider), unknown: false }
+  } catch {
+    return { visible: false, unknown: true }
+  }
+}
+
+/**
+ * Whether a company may connect a provider right now, failing closed.
+ *
+ * The platform reads the visibility with `isConnectorVisible`, which fails
+ * open: a payment of the platform is never refused because the settings table
+ * was briefly unreachable. A company that is about to hand its credentials to
+ * us is the other way round: a visibility that cannot be verified is no
+ * permission, so the connector is treated as hidden until it is verified.
+ */
+export async function isConnectorVisibleFailClosed(
+  provider: GatewayProvider,
+  client: SettingsReader = db,
+): Promise<boolean> {
+  const visibility = await readConnectorVisibility(provider, client)
+  return visibility.visible && !visibility.unknown
+}

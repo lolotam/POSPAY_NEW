@@ -4,7 +4,9 @@
     "activities": "الأنشطة",
     "activitiesDescription": "إدارة أنشطة الشركة ونوع النشاط الافتراضي",
     "branches": "الفروع",
-    "branchesDescription": "إدارة الفروع وتعيين المستودعات ونقاط البيع"
+    "branchesDescription": "إدارة الفروع وتعيين المستودعات ونقاط البيع",
+    "paymentConnectors": "بوابات الدفع",
+    "paymentConnectorsDescription": "اربط حساب مزود الدفع الخاص بك"
   },
   "common": {
     "active": "نشط",
@@ -210,6 +212,80 @@
       "deactivated": "تم تعطيل الفرع.",
       "saveError": "تعذّر حفظ الفرع.",
       "actionError": "تعذّر تحديث الفرع."
+    }
+  },
+  "paymentConnectors": {
+    "title": "بوابات الدفع",
+    "description": "ربط حساب مزود الدفع الخاص، لتصل دفوعات شركتك عبر حساب التاجر الخاص بك.",
+    "available": "متاح",
+    "hidden": "غير معروض",
+    "hiddenDescription": "أخفى المدير هذا المزوّد، فلا يمكن إنشاء اتصال جديد الآن.",
+    "visibilityUnknown": "لا يمكن التأكد",
+    "visibilityUnknownDescription": "لا يمكن التأكد من متوفّرية هذا المزوّد حالًا، حاول مرة أخرى.",
+    "connect": "توصيل",
+    "connected": "موصول",
+    "label": "الاسم",
+    "labelPlaceholder": "حساب MyFatoorah",
+    "labelDescription": "اسم تختاره لهذا الاتصال.",
+    "saveLabel": "حفظ الاسم",
+    "liveEnvironment": "بيئة الإنتاج",
+    "liveEnvironmentDescription": "شغّل هذا لأخذ أموال حقيقية. يجب أن تكون بيانات البيئة الحية مُعدّة.",
+    "baseCurrency": "عملة الاتصال",
+    "webhookUrl": "رابط الإشعار",
+    "mode": {
+      "sandbox": "البيئة التجريبية",
+      "live": "البيئة الحقيقية"
+    },
+    "apiKey": "مفتاح الـ API",
+    "apiKeyDescription": "مفتاح حسابك عند المزوّد. يُخزَّن مشفّرًا ولا يُعاد عرضه مرة أخرى.",
+    "webhookSecret": "سر الإشعار",
+    "webhookSecretDescription": "السر الذي يوقّع به المزوّد إشعاراته. يُخزَّن مشفّرًا ولا يُعاد عرضه مرة أخرى.",
+    "merchantId": "رقم التاجر",
+    "merchantIdDescription": "فقط إذا طلبه المزوّد.",
+    "optional": "اختياري",
+    "set": "مربوط",
+    "notSet": "غير مربوط",
+    "keepValue": "اتركه فارغًا للاحتفاظ بالقيمة الحالية",
+    "saveCredentials": "حفظ بيانات الاتصال",
+    "saved": "حُفظت بيانات الاتصال",
+    "clear": "مسح بيانات الاتصال",
+    "cleared": "مُسحت بيانات الاتصال",
+    "test": "اختبار الاتصال",
+    "testAccepted": "قبل المزوّد بيانات الاتصال.",
+    "testRejected": "رفض المزوّد بيانات الاتصال.",
+    "testNotVerified": "لم يتصل المزوّد، فلم يتم التأكد من بيانات الاتصال.",
+    "testError": "تعذّر اختبار الاتصال",
+    "lastTest": "آخر اختبار",
+    "lastTestOutcome": {
+      "accepted": "مقبول",
+      "rejected": "مرفوض",
+      "notVerified": "لم يتم التأكد"
+    },
+    "errors": {
+      "PROVIDER_HIDDEN": "هذا المزوّد غير معروض حاليًا.",
+      "PROVIDER_VISIBILITY_UNKNOWN": "لا يمكن التأكد من متوفّرية هذا المزوّد حالًا، حاول مرة أخرى.",
+      "CONNECTION_EXISTS": "هذا المزوّد موصول بالفعل.",
+      "CONNECTION_NOT_FOUND": "هذا الاتصال غير موجود.",
+      "LIVE_NOT_CONFIGURED": "بيانات البيئة الحية لهذا الاتصال غير مُعدّة بعد.",
+      "INVALID_CREDENTIALS": "بيانات الاتصال لا تناسب هذا المزوّد أو هذه البيئة.",
+      "INVALID_MODE": "هذه البيئة ليست إحدى بيئتي المزوّد.",
+      "INVALID_CURRENCY": "عملة الشركة لا يمكن استخدامها لاتصال دفع.",
+      "RATE_LIMITED": "تم اختبار الاتصال مرات كثيرة، حاول بعد قليل.",
+      "SECRETS_KEY_MISSING": "تعذّر على الخادم تشفير بيانات الاتصال حاليًا، حاول مرة أخرى لاحقًا.",
+      "SECRETS_UNREADABLE": "تعذّرت قراءة بيانات الاتصال المحفوظة، أعد إدخالها."
+    },
+    "loadError": "تعذّر تحميل بوابات الدفع",
+    "forbiddenDescription": "مالك الشركة فقط هو من يدير بوابات الدفع.",
+    "providers": {
+      "myfatoorah": {
+        "description": "البطاقات والكنت عبر MyFatoorah."
+      },
+      "tap": {
+        "description": "البطاقات عبر Tap."
+      },
+      "upayments": {
+        "description": "البطاقات عبر UPayments."
+      }
     }
   }
 }

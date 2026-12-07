@@ -1,0 +1,96 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { withTenantTransaction } from '@/lib/db'
+import { logError } from '@/lib/ai/error-logger'
+import { validateBody, validateSearchParams, validateParams } from '@/lib/validation/helpers'
+import { requireConnectorOwner } from '@/lib/payments/tenant-connectors/auth'
+import { connectorErrorResponse } from '@/lib/payments/tenant-connectors/http'
+import {
+  clearConnectorCredentials,
+  setConnectorCredentials,
+} from '@/lib/payments/tenant-connectors/service'
+import {
+  clearCredentialsQuerySchema,
+  setCredentialsSchema,
+} from '@/lib/payments/tenant-connectors/validation'
+import { z } from 'zod'
+
+/**
+ * The credentials of one mode of one connection of the company.
+ *
+ * PUT writes them: a field the company does not send keeps the value it had,
+ * and the secrets are read, merged and written again in the same transaction
+ * under the same lock.
+ *
+ * DELETE clears the credentials of a mode. The row is never removed: the
+ * company disconnects by clearing its secrets, so its audit trail stays
+ * complete.
+ */
+
+const idParamSchema = z.object({ id: z.string().uuid() })
+
+/** PUT the credentials of a mode of the connection. */
+export async function PUT(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  try {
+    const auth = await requireConnectorOwner()
+    if (!auth.ok) return auth.response
+    const tenantId = auth.session.user.tenantId
+
+    const params = await validateParams(await context.params, idParamSchema)
+    if (!params.success) return params.response
+
+    const parsed = await validateBody(request, setCredentialsSchema)
+    if (!parsed.success) return parsed.response
+
+    const updated = await withTenantTransaction(tenantId, (tx) =>
+      setConnectorCredentials(tx, {
+        tenantId,
+        connectionId: params.data.id,
+        mode: parsed.data.mode,
+        input: {
+          apiKey: parsed.data.apiKey,
+          webhookSecret: parsed.data.webhookSecret,
+          merchantId: parsed.data.merchantId,
+        },
+        userId: auth.session.user.id,
+      }),
+    )
+
+    return NextResponse.json(updated)
+  } catch (error) {
+    const known = connectorErrorResponse(error)
+    if (known) return known
+    logError('api/settings/payment-connectors/credentials', error)
+    return NextResponse.json({ error: 'Failed to save the credentials' }, { status: 500 })
+  }
+}
+
+/** DELETE the credentials of a mode of the connection. */
+export async function DELETE(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  try {
+    const auth = await requireConnectorOwner()
+    if (!auth.ok) return auth.response
+    const tenantId = auth.session.user.tenantId
+
+    const params = await validateParams(await context.params, idParamSchema)
+    if (!params.success) return params.response
+
+    const parsed = validateSearchParams(request, clearCredentialsQuerySchema)
+    if (!parsed.success) return parsed.response
+
+    const updated = await withTenantTransaction(tenantId, (tx) =>
+      clearConnectorCredentials(tx, {
+        tenantId,
+        connectionId: params.data.id,
+        mode: parsed.data.mode,
+        userId: auth.session.user.id,
+      }),
+    )
+
+    return NextResponse.json(updated)
+  } catch (error) {
+    const known = connectorErrorResponse(error)
+    if (known) return known
+    logError('api/settings/payment-connectors/credentials', error)
+    return NextResponse.json({ error: 'Failed to clear the credentials' }, { status: 500 })
+  }
+}

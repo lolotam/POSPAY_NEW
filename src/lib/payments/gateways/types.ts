@@ -54,7 +54,14 @@ export type GatewayOwnerScope = 'platform' | 'tenant'
  */
 export type GatewayMode = 'sandbox' | 'live'
 
-/** The secrets a connector needs. They live on the connection, never in the database. */
+/**
+ * The secrets a connector needs. They live on the connection.
+ *
+ * The connection of the platform carries the secrets of the environment. The
+ * connection of a company carries the secrets the company entered: they are
+ * stored encrypted in the database and are read through the connection source,
+ * so no connector ever reads them from anywhere else.
+ */
 export interface GatewayCredentials {
   apiKey: string
   webhookSecret: string
@@ -383,6 +390,14 @@ export interface GatewayRequestInit {
   method?: string
   headers?: Record<string, string>
   body?: string
+  /**
+   * The signal that stops the call.
+   *
+   * A call to a provider that hangs must not hold the request of a person
+   * forever: the caller gives the call a deadline, and the provider that did
+   * not answer in time is a provider that could not be reached.
+   */
+  signal?: AbortSignal
 }
 
 /** The HTTP answer a connector reads. */

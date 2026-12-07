@@ -82,6 +82,11 @@ export const gatewayProviderEnum = pgEnum('gateway_provider', ['tap', 'myfatoora
 // Who owns the money of a gateway transaction: the platform itself, or a tenant
 export const gatewayOwnerScopeEnum = pgEnum('gateway_owner_scope', ['platform', 'tenant'])
 
+// The mode a gateway connection runs in. The sandbox and the live environment of a
+// provider carry separate credentials, so the mode is part of the key of a secret
+// blob and the mode of a connection is stored next to it.
+export const gatewayModeEnum = pgEnum('gateway_mode', ['sandbox', 'live'])
+
 // Gateway transaction status enum. A duplicate is a second successful payment for the
 // same period; it is recorded for the admin and never applied. A needs_review is a
 // payment that was taken but cannot be applied (the company expired or was deleted);
@@ -5498,6 +5503,53 @@ export const gatewayTransactionsRelations = relations(gatewayTransactions, ({ on
   subscription: one(subscriptions, { fields: [gatewayTransactions.subscriptionId], references: [subscriptions.id] }),
   pendingCompany: one(pendingCompanies, { fields: [gatewayTransactions.pendingCompanyId], references: [pendingCompanies.id] }),
   tenant: one(tenants, { fields: [gatewayTransactions.tenantId], references: [tenants.id] }),
+}))
+
+// Payment connections - the credentials a company enters for a payment provider.
+// A company has at most one connection per provider. The credentials of the
+// sandbox and of the live mode are separate and encrypted at rest, so the row
+// never holds a secret in clear text. The row is never deleted: disconnecting
+// clears the secrets (an update), so the audit trail stays complete.
+export const paymentConnections = pgTable('payment_connections', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  provider: gatewayProviderEnum('provider').notNull(),
+  // The mode the company currently runs with. Live is only allowed once the live
+  // credentials are set, and the switch is the company's decision.
+  mode: gatewayModeEnum('mode').notNull().default('sandbox'),
+  // A free name for the company, shown in the settings page.
+  label: varchar('label', { length: 100 }),
+  // The encrypted credential set of the sandbox, and the last four characters of
+  // its API key. The blob holds the whole set of the mode as JSON.
+  sandboxSecretEnc: text('sandbox_secret_enc'),
+  sandboxSecretLast4: varchar('sandbox_secret_last4', { length: 4 }),
+  // The same two columns for the live mode.
+  liveSecretEnc: text('live_secret_enc'),
+  liveSecretLast4: varchar('live_secret_last4', { length: 4 }),
+  // The currency of the tenant at the moment the connection was created. It is
+  // the currency the provider is called with, and it never changes afterwards.
+  baseCurrency: varchar('base_currency', { length: 3 }).notNull(),
+  // The result of the last read-only test of the connection. A null lastTestOk
+  // means the provider could not be reached, not that the credentials are wrong.
+  lastTestedAt: timestamp('last_tested_at', { withTimezone: true }),
+  lastTestOk: boolean('last_test_ok'),
+  lastTestMode: gatewayModeEnum('last_test_mode'),
+  // The user who created the connection may leave the company before the
+  // company is removed: the row keeps the connection, and the name of the
+  // user is not what the row is about.
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  // One connection per provider per company.
+  uniqueIndex('payment_connections_tenant_provider_key').on(table.tenantId, table.provider),
+  index('idx_payment_connections_tenant').on(table.tenantId),
+])
+
+// Payment connections relations
+export const paymentConnectionsRelations = relations(paymentConnections, ({ one }) => ({
+  tenant: one(tenants, { fields: [paymentConnections.tenantId], references: [tenants.id] }),
+  creator: one(users, { fields: [paymentConnections.createdBy], references: [users.id] }),
 }))
 
 // Lockout events - audit trail for lockout lifecycle

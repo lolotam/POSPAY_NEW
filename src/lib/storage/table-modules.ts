@@ -277,6 +277,10 @@ export const TABLE_MODULES: Record<string, ModuleInfo> = {
       staff_chat_conversations: { label: 'Chat Conversations', bytesPerRow: 250 },
       staff_chat_participants: { label: 'Chat Participants', bytesPerRow: 100 },
       staff_chat_messages: { label: 'Chat Messages', bytesPerRow: 300 },
+      // The payment connections of a company are settings, not content: one
+      // row per provider and per company. The estimate is the default of the
+      // storage functions of the database (250), so the two sides agree.
+      payment_connections: { label: 'Payment Connections', bytesPerRow: 250 },
     },
   },
 
