@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, ReactNode } from 'react'
+import type { TerminologyMap } from '@/lib/terminology'
 
 export interface CompanyContext {
   tenantId: string
@@ -12,6 +13,8 @@ export interface CompanyContext {
   currency: string
   dateFormat: string
   timeFormat: string
+  /** Business-type words already in the user's language (salon only today). */
+  terms?: TerminologyMap
 }
 
 const CompanyCtx = createContext<CompanyContext | null>(null)

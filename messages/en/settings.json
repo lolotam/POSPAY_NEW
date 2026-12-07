@@ -302,5 +302,30 @@
       "nailCare": "Nail Care",
       "skinFacial": "Skin & Facial"
     }
+  },
+  "salonTerms": {
+    "item": "Service",
+    "items": "Services",
+    "addItem": "Add Service",
+    "newItem": "New Service",
+    "editItem": "Edit Service",
+    "category": "Service Category",
+    "categories": "Service Categories",
+    "addCategory": "Add Service Category",
+    "categoryPlaceholder": "Select Service Category",
+    "sale": "Visit",
+    "sales": "Visits",
+    "newSale": "New Visit",
+    "invoiceNo": "Visit #",
+    "customer": "Client",
+    "customers": "Clients",
+    "newCustomer": "New Client",
+    "stockModule": "Stock",
+    "sellingModule": "Selling",
+    "currentSale": "Current Visit",
+    "walkInCustomer": "Walk-in Client",
+    "payNow": "Pay Now",
+    "saleCompleted": "Visit completed",
+    "searchPlaceholder": "Search services..."
   }
 }

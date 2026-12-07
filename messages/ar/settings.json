@@ -302,5 +302,30 @@
       "nailCare": "العناية بالأظافر",
       "skinFacial": "العناية بالبشرة والوجه"
     }
+  },
+  "salonTerms": {
+    "item": "خدمة",
+    "items": "الخدمات",
+    "addItem": "إضافة خدمة",
+    "newItem": "خدمة جديدة",
+    "editItem": "تعديل الخدمة",
+    "category": "فئة الخدمة",
+    "categories": "فئات الخدمات",
+    "addCategory": "إضافة فئة خدمة",
+    "categoryPlaceholder": "اختر فئة الخدمة",
+    "sale": "زيارة",
+    "sales": "الزيارات",
+    "newSale": "زيارة جديدة",
+    "invoiceNo": "رقم الزيارة",
+    "customer": "زبون",
+    "customers": "الزبائن",
+    "newCustomer": "زبون جديد",
+    "stockModule": "المخزون",
+    "sellingModule": "البيع",
+    "currentSale": "الزيارة الحالية",
+    "walkInCustomer": "زبون بدون موعد",
+    "payNow": "ادفع الآن",
+    "saleCompleted": "اكتملت الزيارة",
+    "searchPlaceholder": "ابحث عن الخدمات..."
   }
 }
