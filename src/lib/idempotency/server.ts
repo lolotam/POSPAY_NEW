@@ -239,7 +239,7 @@ function inProgressResponse(): NextResponse {
 export async function finishIdempotency(
   tx: IdempotencyDb,
   key: { tenantId: string; scope: string; key: string },
-  result: { status: number; body: unknown; resourceId?: string | null }
+  result: { status: number; body: unknown; resourceId?: string | null; branchId?: string | null }
 ): Promise<void> {
   const updated = await tx
     .update(idempotencyKeys)
@@ -248,6 +248,9 @@ export async function finishIdempotency(
       responseStatus: result.status,
       responseBody: (result.body ?? {}) as Record<string, unknown>,
       resourceId: result.resourceId ?? null,
+      // The branch of the operation is stored with the key (station 1.8, K6):
+      // a replay of the key belongs to the same branch as the write it replays.
+      branchId: result.branchId ?? null,
     })
     .where(and(
       eq(idempotencyKeys.tenantId, key.tenantId),
@@ -301,6 +304,16 @@ export interface IdempotentWriteOptions {
    * the id of the gift-card transaction it created.
    */
   resourceIdFromBody?: (body: unknown) => string | null
+  /**
+   * The branch of the operation, read after the write ran.
+   *
+   * The write knows the branch it stamped (station 1.8): the sale route reports
+   * the branch of the sale it wrote, the payment route the branch of the
+   * invoice it paid. The branch is stored on the key row in the same
+   * transaction as the write, so a replay of the key belongs to the same
+   * branch as the write it replays.
+   */
+  operationBranch?: () => string | null | undefined
 }
 
 /**
@@ -339,6 +352,7 @@ export async function runIdempotentWrite(
         resourceId: options?.resourceIdFromBody
           ? options.resourceIdFromBody(body)
           : resourceIdOf(body),
+        branchId: options?.operationBranch?.() ?? null,
       },
     )
   }

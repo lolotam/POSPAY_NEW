@@ -31,6 +31,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { absMoney, addMoney, compareMoneyExact, isZeroMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, toMinor } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { posClosingEntryInsert } from '@/lib/branches/inserts'
 
 // POST close a shift with enhanced payment method validation and optimistic locking
 export async function POST(
@@ -58,10 +59,46 @@ export async function POST(
     const { id } = paramsParsed.data
     const parsed = await validateBody(request, closePosShiftSchema)
     if (!parsed.success) return parsed.response
-    const { actualAmounts, notes, version: _version } = parsed.data
+    const { actualAmounts, notes, version: _version, posProfileId } = parsed.data
 
     return await withTenantTransaction(session.user.tenantId, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
+
+      // Station 1.8, K2: the shift row is locked FOR UPDATE BEFORE the sales
+      // of the shift are read and counted, so a checkout cannot slip in
+      // between the read and the close.
+      const [lockedOpening] = await db
+        .select({
+          id: posOpeningEntries.id,
+          status: posOpeningEntries.status,
+          posProfileId: posOpeningEntries.posProfileId,
+          branchId: posOpeningEntries.branchId,
+        })
+        .from(posOpeningEntries)
+        .where(
+          and(
+            eq(posOpeningEntries.id, id),
+            eq(posOpeningEntries.tenantId, session.user.tenantId),
+          )
+        )
+        .for('update')
+
+      if (!lockedOpening) {
+        return NextResponse.json({
+          error: 'Opening entry not found or already closed'
+        }, { status: 404 })
+      }
+
+      // Station 1.8: the register of the closing has to be the register of
+      // the shift that is closed. The closing never infers a register from
+      // the latest assignment of the register.
+      if (posProfileId && posProfileId !== lockedOpening.posProfileId) {
+        return NextResponse.json({
+          error: 'This shift was opened on another register.',
+          reason: 'PROFILE_MISMATCH',
+        }, { status: 409 })
+      }
+
       // Get the opening entry with optimistic locking check
       const openingEntry = await db.query.posOpeningEntries.findFirst({
         where: and(
@@ -283,11 +320,13 @@ export async function POST(
       const entryNumber = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.posClosingEntry, datePrefix)
 
       // Create closing entry
-      const [closingEntry] = await db.insert(posClosingEntries).values({
+      const [closingEntry] = await db.insert(posClosingEntries).values(posClosingEntryInsert({
         tenantId: session.user.tenantId,
         entryNumber,
         openingEntryId: id,
         posProfileId: openingEntry.posProfileId,
+        // Station 1.8: the closing carries the branch of the shift it closes.
+        branchId: openingEntry.branchId,
         userId: session.user.id,
         openingTime: openingEntry.openingTime,
         closingTime: new Date(),
@@ -299,7 +338,7 @@ export async function POST(
         submittedAt: new Date(),
         submittedBy: session.user.id,
         notes: notes || null,
-      }).returning()
+      })).returning()
 
       // Update reconciliation values with closing entry ID
       const finalReconciliationValues = reconciliationValues.map(item => ({

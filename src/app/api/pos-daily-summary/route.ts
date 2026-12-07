@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { resolveBranchFilter } from '@/lib/branches'
 import { posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
-import { and, gte, inArray, lte } from 'drizzle-orm'
+import { and, eq, gte, inArray, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
@@ -24,18 +25,33 @@ export async function GET(request: NextRequest) {
     const parsed = validateSearchParams(request, posDailySummarySchema)
     if (!parsed.success) return parsed.response
     const dateStr = parsed.data.date
+    // The branch filter of the shift report (station 1.8). An absent value
+    // and "all" mean every branch.
+    const branchParam =
+      parsed.data.branchId === 'all' || parsed.data.branchId === ''
+        ? null
+        : parsed.data.branchId
 
     // Parse date range for the given day
     const dayStart = new Date(dateStr + 'T00:00:00')
     const dayEnd = new Date(dateStr + 'T23:59:59.999')
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const branch = await resolveBranchFilter(db, session.user.tenantId, branchParam)
+      if (!branch.ok) {
+        return NextResponse.json({ error: branch.error }, { status: branch.status ?? 400 })
+      }
       const currency = await getTenantCurrency(db, session.user.tenantId)
       // Get all closing entries for the date
       const closingEntries = await db.query.posClosingEntries.findMany({
         where: and(
+          // The tenant is explicit on every query (WSR-012): the rows of
+          // another company never come out of this route.
+          eq(posClosingEntries.tenantId, session.user.tenantId),
           gte(posClosingEntries.closingTime, dayStart),
           lte(posClosingEntries.closingTime, dayEnd),
+          // The branch the shift was closed at (station 1.8).
+          branch.branchId ? eq(posClosingEntries.branchId, branch.branchId) : undefined,
         ),
         with: {
           posProfile: true,
@@ -56,9 +72,12 @@ export async function GET(request: NextRequest) {
             .select()
             .from(posClosingReconciliation)
             .where(
-              inArray(
-                posClosingReconciliation.closingEntryId,
-                closingEntries.map((entry) => entry.id),
+              and(
+                eq(posClosingReconciliation.tenantId, session.user.tenantId),
+                inArray(
+                  posClosingReconciliation.closingEntryId,
+                  closingEntries.map((entry) => entry.id),
+                ),
               ),
             )
         : []

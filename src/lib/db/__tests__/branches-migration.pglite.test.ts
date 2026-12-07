@@ -81,7 +81,7 @@ function split0142Sections() {
 }
 
 describe('migration 0142: activities, branches, backfill, and constraints (PGlite)', () => {
-  it('applies all journaled migrations from an empty database and creates 0142 objects with nullable branch_id columns', async () => {
+  it('applies all journaled migrations from an empty database, creates the 0142 objects, and the 0143 branch contract', async () => {
     const freshDb = await createMigratedPglite()
     try {
       const regRes = await freshDb.query<{
@@ -113,9 +113,11 @@ describe('migration 0142: activities, branches, backfill, and constraints (PGlit
         ORDER BY table_name
       `)
 
+      // The contract of 0143 makes the branch of a stock location and of a
+      // register mandatory.
       expect(colRes.rows).toEqual([
-        { table_name: 'pos_profiles', column_name: 'branch_id', is_nullable: 'YES' },
-        { table_name: 'warehouses', column_name: 'branch_id', is_nullable: 'YES' },
+        { table_name: 'pos_profiles', column_name: 'branch_id', is_nullable: 'NO' },
+        { table_name: 'warehouses', column_name: 'branch_id', is_nullable: 'NO' },
       ])
     } finally {
       await freshDb.close()

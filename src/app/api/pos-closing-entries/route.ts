@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { resolveBranchFilter } from '@/lib/branches'
 import { posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
 import { eq, desc, and, inArray, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
@@ -24,20 +25,36 @@ export async function GET(request: NextRequest) {
     const parsed = validateSearchParams(request, posClosingListSchema)
     if (!parsed.success) return parsed.response
     const { status, userId, page, pageSize } = parsed.data
+    // The branch filter of the shift report (station 1.8). An absent value
+    // and "all" mean every branch.
+    const branchParam =
+      parsed.data.branchId === 'all' || parsed.data.branchId === ''
+        ? null
+        : parsed.data.branchId
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const branch = await resolveBranchFilter(db, session.user.tenantId, branchParam)
+      if (!branch.ok) {
+        return NextResponse.json({ error: branch.error }, { status: branch.status ?? 400 })
+      }
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       // Build where clause
+      //
+      // The tenant is explicit on every query (WSR-012): the rows of another
+      // company never come out of this route, not even in the count of the
+      // pages.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let where: any = undefined
+      let where: any = eq(posClosingEntries.tenantId, session.user.tenantId)
       if (status) {
-        where = eq(posClosingEntries.status, status as 'draft' | 'submitted' | 'cancelled')
+        where = and(where, eq(posClosingEntries.status, status as 'draft' | 'submitted' | 'cancelled'))
       }
       if (userId) {
-        where = where
-          ? and(where, eq(posClosingEntries.userId, userId))
-          : eq(posClosingEntries.userId, userId)
+        where = and(where, eq(posClosingEntries.userId, userId))
+      }
+      if (branch.branchId) {
+        // The branch the shift was closed at (station 1.8).
+        where = and(where, eq(posClosingEntries.branchId, branch.branchId))
       }
 
       const entries = await db.query.posClosingEntries.findMany({

@@ -1142,6 +1142,9 @@ export default function POSPage() {
             tableId,
             customerId: selectedCustomer?.id,
             orderType: 'dine_in',
+            // Station 1.8: the order belongs to the branch of the shift the
+            // cashier works in, so the id of that shift travels with it.
+            posOpeningEntryId: activeShift?.id,
           }),
         })
         if (res.ok) {
@@ -1172,6 +1175,9 @@ export default function POSPage() {
       const body: Record<string, unknown> = {
         orderType,
         customerId: selectedCustomer?.id,
+        // Station 1.8: the order belongs to the branch of the shift the
+        // cashier works in, so the id of that shift travels with it.
+        posOpeningEntryId: activeShift?.id,
       }
       if (orderType === 'dine_in' && selectedTableId) {
         body.tableId = selectedTableId
@@ -1236,6 +1242,9 @@ export default function POSPage() {
           customerId: selectedCustomer?.id,
           vehicleId: selectedVehicle?.id,
           warehouseId: posWarehouse?.id,
+          // Station 1.8: the shift the cart is held in. The server takes the
+          // branch and the stock location of the hold from it.
+          posOpeningEntryId: activeShift?.id,
           cartItems: cart,
           subtotal,
           // R2: the revision of the hold that is updated. Another cashier that re-held
@@ -1252,11 +1261,14 @@ export default function POSPage() {
         clearCart()
         fetchHeldSales()
       } else {
-        const error = (await res.json().catch(() => ({}))) as { error?: string }
+        const error = (await res.json().catch(() => ({}))) as { error?: string; reason?: string }
         // R2: the hold was changed by another cashier: the cart stays, the cashier has to
         // recall the hold again before it is held or paid.
+        // Station 1.8: a rule conflict of the server carries a stable reason and
+        // its own message (a shift that does not fit this hold, a branch that does
+        // not fit this cart): that message is the one the cashier has to read.
         toast.error(
-          res.status === 409
+          res.status === 409 && !error.reason
             ? 'The held sale was changed by another cashier. Recall the hold again.'
             : error.error || 'Failed to hold sale'
         )

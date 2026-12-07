@@ -115,6 +115,10 @@ import { POST as createWorkOrder } from '@/app/api/work-orders/route'
 import { PUT as updateWorkOrder } from '@/app/api/work-orders/[id]/route'
 import { POST as invoiceWorkOrder } from '@/app/api/work-orders/[id]/invoice/route'
 
+// Station 1.8: the branch of the company that the fixtures below use.
+const BRANCH_KWD = 'b0000000-0000-4000-8000-000000000001'
+const BRANCH_SAR = 'b0000000-0000-4000-8000-000000000002'
+
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
 
@@ -129,10 +133,12 @@ interface TenantFixture {
   vehicleId: string
   itemId: string
   serviceTypeId: string
+  branchId: string
 }
 
 const KWD: TenantFixture = {
   tenantId: '11111111-1111-4111-8111-111111111111',
+  branchId: BRANCH_KWD,
   slug: 'kwd-workshop',
   name: 'Kuwait Workshop',
   currency: 'KWD',
@@ -146,6 +152,7 @@ const KWD: TenantFixture = {
 
 const SAR: TenantFixture = {
   tenantId: '22222222-2222-4222-8222-222222222222',
+  branchId: BRANCH_SAR,
   slug: 'sar-workshop',
   name: 'Riyadh Workshop',
   currency: 'SAR',
@@ -187,6 +194,26 @@ async function seedTenant(tenant: TenantFixture) {
     currency: tenant.currency,
     businessType: 'auto_service',
   })
+  // Station 1.8: every operational row carries a branch stamp, so the
+  // fixture seeds the default hierarchy of the company first.
+  await testDb.insert(schema.activities).values({
+    id: tenant.branchId,
+    tenantId: tenant.tenantId,
+    name: 'retail',
+    businessType: 'retail',
+    isDefault: true,
+    isActive: true,
+  })
+  await testDb.insert(schema.branches).values({
+    id: tenant.branchId,
+    tenantId: tenant.tenantId,
+    activityId: tenant.branchId,
+    name: 'Main',
+    code: 'MAIN',
+    isDefault: true,
+    isActive: true,
+  })
+
   await testDb.insert(schema.users).values({
     id: tenant.userId,
     tenantId: tenant.tenantId,
@@ -198,6 +225,7 @@ async function seedTenant(tenant: TenantFixture) {
   await testDb.insert(schema.warehouses).values({
     id: tenant.warehouseId,
     tenantId: tenant.tenantId,
+    branchId: tenant.branchId,
     name: 'Main Workshop',
     code: 'MAIN',
     isDefault: true,

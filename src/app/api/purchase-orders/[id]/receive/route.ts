@@ -10,6 +10,9 @@ import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { receivePurchaseOrderSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
+import { stockMovementInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST receive items for a purchase order (partial receiving)
 export async function POST(
@@ -34,15 +37,41 @@ export async function POST(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
-    // Get purchase order with lock (RLS filters by tenant)
+    // Get purchase order with lock (explicit tenant predicate, WSR-012)
     const [order] = await tx
       .select()
       .from(purchaseOrders)
-      .where(eq(purchaseOrders.id, id))
+      .where(and(
+        eq(purchaseOrders.id, id),
+        eq(purchaseOrders.tenantId, session.user.tenantId)
+      ))
       .for('update')
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
+    }
+
+    // Station 1.8: the goods of this receipt arrive in the stock location of
+    // the order, and that stock location has to sit on the branch the order
+    // was stamped with. A stock location that was moved to another branch
+    // makes this receipt fail before anything is written (spec section 5).
+    let receiptBranchId: string | null = order.branchId
+    try {
+      const warehouseBranchId = await branchOfWarehouse(
+        tx,
+        session.user.tenantId,
+        order.warehouseId
+      )
+      assertStampsAgree(
+        order.branchId,
+        warehouseBranchId,
+        'The stock location of this order is on another branch than the order itself.'
+      )
+      receiptBranchId = order.branchId
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (conflict) return { error: conflict }
+      throw error
     }
 
     // Validate PO status - must be 'confirmed' or 'partially_received'
@@ -122,6 +151,7 @@ export async function POST(
           .select()
           .from(warehouseStock)
           .where(and(
+            eq(warehouseStock.tenantId, session.user.tenantId),
             eq(warehouseStock.warehouseId, order.warehouseId),
             eq(warehouseStock.itemId, poItem.itemId)
           ))
@@ -147,17 +177,20 @@ export async function POST(
         }
 
         // Create stock movement record
-        await tx.insert(stockMovements).values({
+        await tx.insert(stockMovements).values(stockMovementInsert({
           tenantId: session.user.tenantId,
           warehouseId: order.warehouseId,
           itemId: poItem.itemId,
           type: 'in',
           quantity: receiveItem.receivedQuantity.toString(),
+          // Station 1.8: the movement carries the branch of its own stock
+          // location.
+          branchId: receiptBranchId,
           referenceType: 'purchase_order_receive',
           referenceId: id,
           notes: receiveItem.notes || notes || `Partial receive for PO ${order.orderNo}`,
           createdBy: session.user.id,
-        })
+        }))
       }
     }
 

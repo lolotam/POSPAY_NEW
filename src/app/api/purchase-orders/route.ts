@@ -15,6 +15,9 @@ import { addMoney, mulMoney, parseMoneyInput, sumMoney, toDbAmount } from '@/lib
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
+import { branchOfWarehouse } from '@/lib/branches/writers'
+import { purchaseOrderInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { purchaseOrdersListSchema, createPurchaseOrderSchema } from '@/lib/validation/schemas/purchases'
 
 /**
@@ -202,31 +205,53 @@ export async function POST(request: NextRequest) {
       return { error: NextResponse.json({ error: 'Supplier not found' }, { status: 404 }) }
     }
 
-    // Validate warehouse exists (RLS filters by tenant)
+    // Validate warehouse exists (explicit tenant predicate, WSR-012)
     const [warehouse] = await tx
       .select({ id: warehouses.id })
       .from(warehouses)
-      .where(eq(warehouses.id, warehouseId))
+      .where(and(
+        eq(warehouses.id, warehouseId),
+        eq(warehouses.tenantId, session.user.tenantId)
+      ))
 
     if (!warehouse) {
       return { error: NextResponse.json({ error: 'Warehouse not found' }, { status: 404 }) }
+    }
+
+    // Station 1.8: the branch of this order is the branch of the stock
+    // location that receives the goods. The resolver locks that stock
+    // location FOR SHARE, so it cannot move between this decision and the
+    // insert below.
+    let orderBranchId: string | null = null
+    try {
+      orderBranchId = await branchOfWarehouse(
+        tx,
+        session.user.tenantId,
+        warehouseId
+      )
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (conflict) return { error: conflict }
+      throw error
     }
 
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
     const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseOrder, `PO-${dateStr}-`)
 
     // Create purchase order
-    const [newOrder] = await tx.insert(purchaseOrders).values({
+    const [newOrder] = await tx.insert(purchaseOrders).values(purchaseOrderInsert({
       tenantId: session.user.tenantId,
       orderNo,
       supplierId,
       warehouseId,
+      // Station 1.8: the branch of the receiving stock location.
+      branchId: orderBranchId,
       expectedDeliveryDate: expectedDeliveryDate || null,
       notes: notes || null,
       tags: tags && tags.length > 0 ? JSON.stringify(tags) : null,
       status: 'draft',
       createdBy: session.user.id,
-    }).returning()
+    })).returning()
 
     // Add items if provided
     if (items && items.length > 0) {

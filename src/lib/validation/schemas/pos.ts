@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { uuidSchema, optionalUuid, paymentMethodSchema, currencyAmountSchema } from './common'
+import { uuidSchema, optionalUuid, paymentMethodSchema, currencyAmountSchema, branchIdParamSchema } from './common'
 
 // GET /api/pos-opening-entries
 export const posOpeningListSchema = z.object({
@@ -30,6 +30,9 @@ export const closePosShiftSchema = z.object({
   actualAmounts: z.array(closingAmountSchema).min(1, 'At least one payment method amount is required').max(50),
   notes: z.string().max(2000).optional(),
   version: z.string().optional(), // Optimistic locking
+  // The register of the closing. When it is named, it has to be the register
+  // of the shift that is closed (station 1.8).
+  posProfileId: optionalUuid,
 })
 
 // GET /api/pos-closing-entries
@@ -38,11 +41,17 @@ export const posClosingListSchema = z.object({
   userId: z.string().uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  // The branch of the shifts (station 1.8); an absent value means every
+  // branch.
+  branchId: branchIdParamSchema,
 })
 
 // GET /api/pos-daily-summary
 export const posDailySummarySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
+  // The branch of the shifts (station 1.8); an absent value means every
+  // branch.
+  branchId: branchIdParamSchema,
 })
 
 // ==================== POS PROFILES ====================

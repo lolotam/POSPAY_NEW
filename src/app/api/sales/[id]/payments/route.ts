@@ -17,6 +17,8 @@ import { addSalePaymentSchema } from '@/lib/validation/schemas/sales'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { paymentInsert } from '@/lib/branches/inserts'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -240,6 +242,10 @@ export async function POST(
             }
           : null
 
+        // Station 1.8: the branch of the invoice this payment belongs to. It
+        // is stored on the idempotency key row (K6).
+        let operationBranchId: string | null = null
+
         return runIdempotentWrite(db, reservation, async () => {
           // K6: the quota and the accounting configuration are mutable rows, so they are
           // read after the reservation: a committed payment replays even when the quota
@@ -344,30 +350,39 @@ export async function POST(
               }
             }
 
+            // Station 1.8: a payment of an old invoice inherits the branch of
+            // that invoice. Every invoice carries that branch after the
+            // contract step of station 1.8. The check runs after the money
+            // guards, so an invalid request is refused with its own answer
+            // first.
+            operationBranchId = sale.branchId
+
             // Create cash/card payment record
             let cashCardPaymentId: string | null = null
             if (cashCardAmount > 0) {
-              const [insertedPayment] = await tx.insert(payments).values({
+              const [insertedPayment] = await tx.insert(payments).values(paymentInsert({
                 tenantId: session.user.tenantId,
                 saleId,
+                branchId: sale.branchId,
                 amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
                 method: method || 'cash',
                 reference: reference || null,
                 receivedBy: userId,
-              }).returning({ id: payments.id })
+              })).returning({ id: payments.id })
               cashCardPaymentId = insertedPayment.id
             }
 
             // Create credit payment record
             if (creditUsed > 0) {
-              await tx.insert(payments).values({
+              await tx.insert(payments).values(paymentInsert({
                 tenantId: session.user.tenantId,
                 saleId,
+                branchId: sale.branchId,
                 amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
                 method: 'credit',
                 reference: null,
                 receivedBy: userId,
-              })
+              }))
             }
 
             let overpaymentCredited = 0
@@ -505,7 +520,7 @@ export async function POST(
 
           return NextResponse.json(result)
 
-        }, { resourceIdFromBody: () => saleId })
+        }, { resourceIdFromBody: () => saleId, operationBranch: () => operationBranchId })
       })
     )
 
@@ -517,6 +532,11 @@ export async function POST(
     // The write was refused on purpose: the transaction is rolled back and the answer
     // of the route is the one the write produced.
     if (error instanceof AbortWrite) return error.response
+
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
 
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {

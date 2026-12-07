@@ -22,6 +22,9 @@ import { addMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import {
+  lockHierarchy,
+} from '@/lib/branches'
+import {
   computeShiftKeptByMethod,
   groupPaymentsBySaleId,
   groupRefundsBySaleId,
@@ -343,9 +346,24 @@ export async function PUT(
     const { notes, status, cancellationReason } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
-      const existing = await db.query.posOpeningEntries.findFirst({
-        where: eq(posOpeningEntries.id, id),
-      })
+      // The hierarchy lock comes first: the branch of the register and of its
+      // stock location are read under it, so a move cannot slip in between
+      // the check and the write.
+      await lockHierarchy(db, session.user.tenantId)
+
+      // Station 1.8, K2: the shift row is locked FOR UPDATE before the sales
+      // of the shift are counted, so a checkout cannot slip in between the
+      // count and the cancellation.
+      const [existing] = await db
+        .select()
+        .from(posOpeningEntries)
+        .where(
+          and(
+            eq(posOpeningEntries.id, id),
+            eq(posOpeningEntries.tenantId, session.user.tenantId)
+          )
+        )
+        .for('update')
 
       if (!existing) {
         return NextResponse.json({ error: 'Opening entry not found' }, { status: 404 })
@@ -383,6 +401,7 @@ export async function PUT(
           .select({ count: sql<number>`count(*)::int` })
           .from(sales)
           .where(and(
+            eq(sales.tenantId, session.user.tenantId),
             eq(sales.posOpeningEntryId, id),
             sql`${sales.status} != 'void'`
           ))
@@ -402,7 +421,12 @@ export async function PUT(
       if (Object.keys(updateData).length > 0) {
         await db.update(posOpeningEntries)
           .set(updateData)
-          .where(eq(posOpeningEntries.id, id))
+          .where(
+            and(
+              eq(posOpeningEntries.id, id),
+              eq(posOpeningEntries.tenantId, session.user.tenantId)
+            )
+          )
       }
 
       const updated = await db.query.posOpeningEntries.findFirst({

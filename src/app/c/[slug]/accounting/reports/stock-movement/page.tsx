@@ -1,6 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { History, Loader2 } from 'lucide-react'
 import { ReportPageLayout } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -37,11 +39,26 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function StockMovementPage() {
+  // The branch the reports are read of (station 1.8): the choice of the
+  // header, remembered for the user.
+  const company = useCompanyOptional()
+  const { branchId } = useSelectedBranch(company?.tenantId)
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [movementType, setMovementType] = useState('')
   const [data, setData] = useState<MovementRow[] | null>(null)
   const [loading, setLoading] = useState(false)
+
+  // Station 1.8 (K1): the report on the screen belongs to the branch of the
+  // header. When the branch changes, the report is generated again, so the
+  // numbers never belong to another branch than the one in the header.
+  const branchIdRef = useRef(branchId)
+  useEffect(() => {
+    if (branchIdRef.current === branchId) return
+    branchIdRef.current = branchId
+    if (data !== null) void handleGenerate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchId])
 
   async function handleGenerate() {
     if (!fromDate || !toDate) { toast.error('Please select both dates'); return }
@@ -49,6 +66,7 @@ export default function StockMovementPage() {
     try {
       const params = new URLSearchParams({ fromDate, toDate })
       if (movementType) params.set('movementType', movementType)
+      if (branchId) params.set('branchId', branchId)
       const res = await fetch(`/api/reports/stock-movement?${params}`)
       if (res.ok) setData(await res.json())
       else toast.error('Failed to generate report')

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { authWithCompany } from '@/lib/auth'
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { heldSales } from '@/lib/db/schema'
@@ -14,6 +14,10 @@ import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/references'
 import { sameHoldRevision } from '@/lib/held-sales/revision'
+import { branchIdOf, lockBoundShift, resolveBranch } from '@/lib/branches/operations'
+import { assertStampsAgree } from '@/lib/branches/writers'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single held sale (for recall)
@@ -74,7 +78,11 @@ export async function PUT(
 
     const parsed = await validateBody(request, createHeldSaleSchema)
     if (!parsed.success) return parsed.response
-    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours, heldSaleRevision } = parsed.data
+    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours, heldSaleRevision, posOpeningEntryId } = parsed.data
+
+    // The actor is the resolved tenant user: the shift of a hold can only be
+    // bound to the shift of the cashier that holds the cart.
+    const userId = await resolveUserIdRequired(session)
 
     // R2: a re-hold says which revision of the hold it updates. Without it the caller
     // cannot prove that it holds the current hold, so the hold is left alone.
@@ -98,9 +106,108 @@ export async function PUT(
       // never released twice (station 1.10, F9).
       type HeldSaleUpdate =
         | { error: null; status: number; row: typeof heldSales.$inferSelect | null }
-        | { error: string; status: number; row: null }
+        | { error: string; status: number; row: null; reason?: string }
 
       const updated = await db.transaction(async (tx): Promise<HeldSaleUpdate> => {
+        // K2: the shift is locked BEFORE the hold. The binding of the hold is
+        // read without a lock first, so the shift that has to be locked is
+        // known before the hold itself is locked.
+        const [snapshot] = await tx
+          .select()
+          .from(heldSales)
+          .where(and(
+            eq(heldSales.id, id),
+            eq(heldSales.tenantId, session.user.tenantId),
+          ))
+
+        if (!snapshot) return { error: null, status: 404, row: null }
+
+        // Station 1.8, K7: the shift of a hold is bound. It can neither be
+        // rebound nor cleared, and an omitted field keeps the stored value.
+        // The stock location of the hold: an omitted field keeps the stored
+        // value, so a re-hold never clears it (K7).
+        if (
+          (posOpeningEntryId === null && snapshot.posOpeningEntryId) ||
+          (posOpeningEntryId &&
+            snapshot.posOpeningEntryId &&
+            posOpeningEntryId !== snapshot.posOpeningEntryId)
+        ) {
+          return {
+            error: 'The held cart is bound to a shift and cannot be moved to another shift.',
+            status: 409,
+            row: null,
+            reason: 'HELD_SHIFT_MISMATCH',
+          }
+        }
+
+        const nextOpeningEntryId =
+          posOpeningEntryId === undefined
+            ? snapshot.posOpeningEntryId
+            : posOpeningEntryId ?? null
+
+        // The stock location of the hold: an omitted field keeps the stored
+        // value, so a re-hold never clears it (K7).
+        const nextWarehouseId =
+          warehouseId === undefined ? snapshot.warehouseId : warehouseId ?? null
+
+        // The shift of this update is locked FOR SHARE before the hold is
+        // locked (K2). A hold that is already bound keeps the shift it was
+        // taken in; a hold that is bound now takes the shift of the cashier
+        // that holds the cart again.
+        let shiftLock: { branchId: string; warehouseId: string } | null = null
+        try {
+          if (nextOpeningEntryId) {
+            if (snapshot.posOpeningEntryId) {
+              shiftLock = await lockBoundShift(
+                tx as unknown as TenantDb,
+                session.user.tenantId,
+                nextOpeningEntryId,
+              )
+              // The stock location of a hold that is bound to a shift is the
+              // stock location of that shift: a request that names another
+              // one is refused, not silently ignored (station 1.8).
+              if (
+                warehouseId !== undefined &&
+                warehouseId !== shiftLock.warehouseId
+              ) {
+                throw new HierarchyConflictError(
+                  'WAREHOUSE_MISMATCH',
+                  'The stock location of the request is not the one of this shift.'
+                )
+              }
+            } else {
+              const shift = await resolveBranch(
+                tx as unknown as TenantDb,
+                session.user.tenantId,
+                {
+                  kind: 'shift',
+                  openingEntryId: nextOpeningEntryId,
+                  actorUserId: userId,
+                  requestedWarehouseId: nextWarehouseId,
+                }
+              )
+              if (shift.kind !== 'shift') {
+                // The resolver answers a shift with a shift.
+                throw new Error('The shift of the hold was not resolved.')
+              }
+              shiftLock = { branchId: shift.branchId, warehouseId: shift.warehouseId }
+            }
+          }
+        } catch (error) {
+          const conflict = hierarchyErrorResponse(error)
+          if (conflict) {
+            const body = (await conflict.json()) as { error?: string; reason?: string }
+            return {
+              error: body.error ?? 'The held cart does not fit this update.',
+              status: conflict.status,
+              row: null,
+              reason: body.reason,
+            }
+          }
+          throw error
+        }
+
+        // The hold is locked FOR UPDATE after its shift (K2).
         const [currentHold] = await tx
           .select()
           .from(heldSales)
@@ -112,12 +219,26 @@ export async function PUT(
 
         if (!currentHold) return { error: null, status: 404, row: null }
 
+        // The binding that was read before the lock is compared again under
+        // it: a hold that another cashier rebound in the meantime is stale.
+        if (
+          currentHold.posOpeningEntryId !== snapshot.posOpeningEntryId ||
+          currentHold.warehouseId !== snapshot.warehouseId ||
+          currentHold.branchId !== snapshot.branchId
+        ) {
+          return { error: 'Held sale was changed by another cashier', status: 409, row: null }
+        }
+
         // R2: the revision of the hold (the moment it expires) is compared under the row
         // lock. Another cashier that re-held the cart in the meantime renewed it: the
         // stale copy must not overwrite the newer hold.
         if (!sameHoldRevision(currentHold.expiresAt, heldSaleRevision)) {
           return { error: 'Held sale was changed by another cashier', status: 409, row: null }
         }
+
+        // A hold that is bound to a shift keeps the stock location of that
+        // shift: it never drifts to another stock location and never to NULL.
+        const effectiveWarehouseId = shiftLock ? shiftLock.warehouseId : nextWarehouseId
 
         // F6: the references of the hold must belong to the tenant. The foreign keys
         // of the table only check that the row exists, so every reference is checked
@@ -126,10 +247,47 @@ export async function PUT(
         const references = await resolveHeldSaleReferences(
           tx as unknown as TenantDb,
           session.user.tenantId,
-          { customerId, vehicleId, warehouseId },
+          { customerId, vehicleId, warehouseId: effectiveWarehouseId },
         )
         if (!references.ok) {
           return { error: references.error, status: 400, row: null }
+        }
+
+        // The branch of the hold after this update.
+        let nextBranchId = currentHold.branchId
+        try {
+          if (shiftLock) {
+            // A hold that belongs to a shift sits on the branch of that shift.
+            nextBranchId = shiftLock.branchId
+          } else if (nextWarehouseId) {
+            const warehouse = await resolveBranch(
+              tx as unknown as TenantDb,
+              session.user.tenantId,
+              { kind: 'warehouse', warehouseId: nextWarehouseId }
+            )
+            nextBranchId = branchIdOf(warehouse)
+          }
+
+          // Station 1.8 (K5): the branch of a hold is never re-stamped. A
+          // hold that would move to another branch is a conflict, not a
+          // silent re-stamp of the hold.
+          assertStampsAgree(
+            currentHold.branchId,
+            nextBranchId,
+            'This held cart belongs to another branch than the one it was taken at.',
+          )
+        } catch (error) {
+          const conflict = hierarchyErrorResponse(error)
+          if (conflict) {
+            const body = (await conflict.json()) as { error?: string; reason?: string }
+            return {
+              error: body.error ?? 'The held cart does not fit this update.',
+              status: conflict.status,
+              row: null,
+              reason: body.reason,
+            }
+          }
+          throw error
         }
 
         // The hold number is kept: the hold of the cashier stays the same hold.
@@ -140,7 +298,11 @@ export async function PUT(
           .set({
             customerId: customerId || null,
             vehicleId: vehicleId || null,
-            warehouseId: warehouseId || null,
+            // Station 1.8: the stock location, the shift and the branch of the
+            // hold are kept when the request does not name them.
+            warehouseId: effectiveWarehouseId,
+            branchId: nextBranchId,
+            posOpeningEntryId: nextOpeningEntryId,
             customerName: customerName || null,
             vehiclePlate: vehiclePlate || null,
             vehicleDescription: vehicleDescription || null,
@@ -161,7 +323,10 @@ export async function PUT(
       // A reference outside the tenant is refused before the hold is written, and a hold
       // that another cashier changed is refused with 409 (station 1.10, R2).
       if (updated.error) {
-        return NextResponse.json({ error: updated.error }, { status: updated.status })
+        return NextResponse.json(
+          { error: updated.error, ...(updated.reason ? { reason: updated.reason } : {}) },
+          { status: updated.status }
+        )
       }
 
       if (!updated.row) {
@@ -175,6 +340,16 @@ export async function PUT(
       return NextResponse.json(updated.row)
     })
   } catch (error) {
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
+    const message = error instanceof Error ? error.message : ''
+    if (message === 'USER_NOT_FOUND') {
+      return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+    }
+
     logError('api/held-sales/[id]', error)
     return NextResponse.json({ error: 'Failed to update held sale' }, { status: 500 })
   }

@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Check, ChevronRight, Home, Plus, RefreshCw, ShieldX } from 'lucide-react'
-import type { HierarchyReason } from '@/lib/branches/errors'
+import type { BranchAccessReason, HierarchyReason } from '@/lib/branches/errors'
 import { isValidTimeZone } from '@/lib/branches/timezone'
 import { cn } from '@/lib/utils'
 
@@ -22,6 +22,7 @@ const KNOWN_HIERARCHY_REASONS: ReadonlySet<string> = new Set<HierarchyReason>([
   'BRANCH_HAS_OPEN_SHIFT',
   'BRANCH_MISMATCH',
   'PROFILE_HAS_OPEN_SHIFT',
+  'WAREHOUSE_HAS_OPEN_SHIFT',
   'PROFILE_NOT_FOUND',
   'PROFILE_MISMATCH',
   'RESOURCE_HAS_HISTORY',
@@ -32,6 +33,19 @@ const KNOWN_HIERARCHY_REASONS: ReadonlySet<string> = new Set<HierarchyReason>([
   'HIERARCHY_NOT_READY',
   'ACTIVITY_NAME_TAKEN',
   'BRANCH_CODE_TAKEN',
+  'SHIFT_NOT_OPEN',
+  'HELD_SHIFT_MISMATCH',
+  'RETURN_OTHER_BRANCH',
+])
+
+/**
+ * The access refusals of the operational resolver (station 1.8). They come
+ * with a 403 and a stable reason, and the user reads why the action was
+ * refused and not only that it was refused.
+ */
+const KNOWN_BRANCH_ACCESS_REASONS: ReadonlySet<string> = new Set<BranchAccessReason>([
+  'CASHIER_NOT_OWNER',
+  'PROFILE_USER_MISSING',
 ])
 
 export type SettingsTranslator = ReturnType<typeof useTranslations<'settings'>>
@@ -66,6 +80,10 @@ export function resolveHierarchyApiError(
   fallback?: string,
 ): string {
   if (status === 403) {
+    const accessReason = typeof payload?.reason === 'string' ? payload.reason : null
+    if (accessReason && KNOWN_BRANCH_ACCESS_REASONS.has(accessReason)) {
+      return t(`reasons.${accessReason}` as Parameters<SettingsTranslator>[0])
+    }
     const serverMessage =
       typeof payload?.error === 'string' && payload.error.trim().length > 0
         ? payload.error.trim()

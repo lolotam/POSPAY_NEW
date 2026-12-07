@@ -8,6 +8,9 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { bulkStockAdjustmentSchema } from '@/lib/validation/schemas/stock'
 import { postStockAdjustmentToGL } from '@/lib/accounting/auto-post'
+import { branchOfWarehouse } from '@/lib/branches/writers'
+import { stockMovementInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST - Apply bulk stock adjustments
 export async function POST(request: NextRequest) {
@@ -22,6 +25,23 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
+    // Station 1.8: every movement of this adjustment comes from the stock
+    // location the request names. The resolver locks that stock location FOR
+    // SHARE, so it cannot move between this decision and the movements
+    // below.
+    let adjustmentBranchId: string | null = null
+    try {
+      adjustmentBranchId = await branchOfWarehouse(
+        tx,
+        session.user.tenantId,
+        body.warehouseId
+      )
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (conflict) return { error: conflict }
+      throw error
+    }
+
     let adjusted = 0
     const errors: string[] = []
 
@@ -32,6 +52,7 @@ export async function POST(request: NextRequest) {
           .from(warehouseStock)
           .where(and(
             eq(warehouseStock.itemId, adj.itemId),
+            eq(warehouseStock.tenantId, session.user.tenantId),
             eq(warehouseStock.warehouseId, body.warehouseId)
           ))
           .for('update')
@@ -54,16 +75,19 @@ export async function POST(request: NextRequest) {
           .where(eq(warehouseStock.id, existingStock.id))
 
         // Create stock movement record
-        const [movement] = await tx.insert(stockMovements).values({
+        const [movement] = await tx.insert(stockMovements).values(stockMovementInsert({
           tenantId: session.user.tenantId,
           warehouseId: body.warehouseId,
           itemId: adj.itemId,
           type: 'adjustment',
           quantity: Math.abs(variance).toString(),
+          // Station 1.8: the movement carries the branch of its own stock
+          // location.
+          branchId: adjustmentBranchId,
           referenceType: 'bulk_adjustment',
           notes: adj.reason || `Bulk adjustment: ${variance > 0 ? '+' : ''}${variance} units`,
           createdBy: session.user.id,
-        }).returning()
+        })).returning()
 
         // Post stock adjustment to GL (only if item has a cost price)
         const [item] = await tx.select({ name: items.name, costPrice: items.costPrice })

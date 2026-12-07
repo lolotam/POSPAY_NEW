@@ -14,6 +14,15 @@ export const optionalUuid = z.union([
   z.string().uuid(),
 ]).nullish()
 
+/**
+ * The optional branch filter of a report route: the id of a branch of the
+ * tenant, or "all" for every branch. An absent parameter means every branch,
+ * so a caller that does not know the branches keeps the behaviour it has.
+ */
+export const branchIdParamSchema = z
+  .union([z.literal('all'), z.literal(''), uuidSchema])
+  .optional()
+
 /** Date string in YYYY-MM-DD format */
 export const dateStringSchema = z.string().regex(
   /^\d{4}-\d{2}-\d{2}$/,

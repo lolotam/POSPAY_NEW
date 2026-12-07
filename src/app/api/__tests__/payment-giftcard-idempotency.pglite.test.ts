@@ -53,6 +53,9 @@ import * as schema from '@/lib/db/schema'
 import { POST as addSalePayment } from '@/app/api/sales/[id]/payments/route'
 import { POST as redeemGiftCard } from '@/app/api/gift-cards/[id]/redeem/route'
 
+// Station 1.8: the branch of the company that the fixtures below use.
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockRequireQuota = requireQuota as jest.Mock
 
@@ -142,6 +145,7 @@ async function seedPendingSale(total = '20.000', invoiceNo = 'INV-000001') {
     .insert(schema.sales)
     .values({
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       invoiceNo,
       customerId: CUSTOMER_ID,
       customerName: 'Walk-in Customer',
@@ -210,6 +214,26 @@ describe('POST /api/sales/[id]/payments and POST /api/gift-cards/[id]/redeem ide
       currency: 'KWD',
       businessType: 'retail',
     })
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of the company first.
+    await db.insert(schema.activities).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await db.insert(schema.branches).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      activityId: BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
 
     await db.insert(schema.users).values({
       id: USER_ID,
@@ -238,6 +262,7 @@ describe('POST /api/sales/[id]/payments and POST /api/gift-cards/[id]/redeem ide
     await db.insert(schema.warehouses).values({
       id: WAREHOUSE_ID,
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       name: 'Main',
       code: 'MAIN',
       isDefault: true,

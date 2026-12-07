@@ -19,6 +19,11 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createWorkOrderInvoiceSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { HierarchyConflictError } from '@/lib/branches/errors'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
 // POST convert work order to invoice
 export async function POST(
@@ -75,7 +80,10 @@ export async function POST(
 
       // Get work order with services and parts (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(
+          eq(workOrders.id, workOrderId),
+          eq(workOrders.tenantId, session.user.tenantId),
+        ),
         with: {
           services: {
             with: {
@@ -129,10 +137,14 @@ export async function POST(
         ? and(
             sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
             eq(workOrders.warehouseId, workOrder.warehouseId),
+            eq(workOrders.tenantId, session.user.tenantId),
+            eq(workOrderParts.tenantId, session.user.tenantId),
             sql`${workOrders.id} != ${workOrderId}`
           )
         : and(
             sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
+            eq(workOrders.tenantId, session.user.tenantId),
+            eq(workOrderParts.tenantId, session.user.tenantId),
             sql`${workOrders.id} != ${workOrderId}`
           )
 
@@ -150,9 +162,13 @@ export async function POST(
       const heldSalesWhere = workOrder.warehouseId
         ? and(
             eq(heldSales.warehouseId, workOrder.warehouseId),
+            eq(heldSales.tenantId, session.user.tenantId),
             sql`${heldSales.expiresAt} > NOW()`
           )
-        : sql`${heldSales.expiresAt} > NOW()`
+        : and(
+            eq(heldSales.tenantId, session.user.tenantId),
+            sql`${heldSales.expiresAt} > NOW()`
+          )
 
       const heldSalesData = await db.query.heldSales.findMany({
         where: heldSalesWhere,
@@ -162,11 +178,15 @@ export async function POST(
         ? and(
             eq(insuranceEstimates.holdStock, true),
             eq(insuranceEstimates.warehouseId, workOrder.warehouseId),
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
+            eq(insuranceEstimateItems.tenantId, session.user.tenantId),
             sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
             sql`${insuranceEstimateItems.itemId} IS NOT NULL`
           )
         : and(
             eq(insuranceEstimates.holdStock, true),
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
+            eq(insuranceEstimateItems.tenantId, session.user.tenantId),
             sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
             sql`${insuranceEstimateItems.itemId} IS NOT NULL`
           )
@@ -217,6 +237,7 @@ export async function POST(
             .where(
               and(
                 eq(warehouseStock.warehouseId, workOrder.warehouseId),
+                eq(warehouseStock.tenantId, session.user.tenantId),
                 sql`${warehouseStock.itemId} IN (${sql.join(partItemIds.map(id => sql`${id}`), sql`, `)})`
               )
             )
@@ -232,7 +253,10 @@ export async function POST(
               totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
             })
             .from(warehouseStock)
-            .where(sql`${warehouseStock.itemId} IN (${sql.join(partItemIds.map(id => sql`${id}`), sql`, `)})`)
+            .where(and(
+              eq(warehouseStock.tenantId, session.user.tenantId),
+              sql`${warehouseStock.itemId} IN (${sql.join(partItemIds.map(id => sql`${id}`), sql`, `)})`
+            ))
             .groupBy(warehouseStock.itemId)
 
           for (const s of stockData) {
@@ -273,9 +297,15 @@ export async function POST(
             total: workOrders.total,
             customerId: workOrders.customerId,
             updatedAt: workOrders.updatedAt,
+            // Station 1.8: the site of the work order and its stock location.
+            branchId: workOrders.branchId,
+            warehouseId: workOrders.warehouseId,
           })
           .from(workOrders)
-          .where(eq(workOrders.id, workOrderId))
+          .where(and(
+            eq(workOrders.id, workOrderId),
+            eq(workOrders.tenantId, session.user.tenantId),
+          ))
           .for('update')
 
         if (!lockedWO) {
@@ -299,6 +329,36 @@ export async function POST(
 
         if (!['draft', 'confirmed', 'in_progress', 'completed'].includes(lockedWO.status)) {
           throw new Error('INVALID_STATUS')
+        }
+
+        // Station 1.8: the branch of this operation.
+        //
+        // The work order is the parent of this invoice: the branch of the
+        // invoice is the branch the work order was taken at. A work order
+        // without a stamp falls back to the branch of its own stock
+        // location, and a work order without a stock location to the default
+        // branch of the company.
+        const saleBranchId = lockedWO.branchId
+        // The parts-issue movements move the goods of the stock location of
+        // the work order, so they carry the branch of THAT stock location.
+        let movementBranchId: string = lockedWO.branchId
+
+        if (lockedWO.warehouseId) {
+          const warehouseBranch = await resolveBranch(
+            tx as unknown as TenantDb,
+            session.user.tenantId,
+            { kind: 'warehouse', warehouseId: lockedWO.warehouseId }
+          )
+          movementBranchId = branchIdOf(warehouseBranch)
+          if (movementBranchId !== saleBranchId) {
+            // The stock location of the parts and the site of the work order
+            // have to agree: another branch is a site conflict, not a silent
+            // re-stamp of the invoice.
+            throw new HierarchyConflictError(
+              'BRANCH_MISMATCH',
+              'The stock location of this work order is on another branch than the work order itself.'
+            )
+          }
         }
 
         // Calculate payment amounts
@@ -347,12 +407,14 @@ export async function POST(
         // number (station 1.10, K8).
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
-        const saleResult = await tx.insert(sales).values({
+        const saleResult = await tx.insert(sales).values(salesInsert({
           tenantId: session.user.tenantId,
           invoiceNo,
           workOrderId,
           customerId,
           warehouseId: workOrder.warehouseId,
+          // Station 1.8: the branch of the operation.
+          branchId: saleBranchId,
           costCenterId: workOrder.costCenterId || null,
           subtotal: toDbAmount(workOrder.subtotal, currency, { integerDigits: 11 }),
           discountAmount: toDbAmount('0', currency, { integerDigits: 11 }),
@@ -362,7 +424,7 @@ export async function POST(
           paymentMethod: (paymentMethod || 'cash') as typeof sales.$inferInsert['paymentMethod'],
           status: saleStatus,
           createdBy: userId,
-        }).returning()
+        })).returning()
         const newSale = (saleResult as typeof sales.$inferSelect[])[0]
 
         // Create sale items from services (labor)
@@ -397,6 +459,7 @@ export async function POST(
                 eq(itemSerialNumbers.itemId, part.itemId),
                 eq(itemSerialNumbers.warehouseId, workOrder.warehouseId),
                 eq(itemSerialNumbers.status, 'available'),
+                eq(itemSerialNumbers.tenantId, session.user.tenantId),
               ))
               .limit(requiredQty)
 
@@ -437,7 +500,8 @@ export async function POST(
               .from(warehouseStock)
               .where(and(
                 eq(warehouseStock.itemId, part.itemId),
-                eq(warehouseStock.warehouseId, workOrder.warehouseId)
+                eq(warehouseStock.warehouseId, workOrder.warehouseId),
+                eq(warehouseStock.tenantId, session.user.tenantId),
               ))
               .for('update')
 
@@ -454,13 +518,19 @@ export async function POST(
                   currentStock: sql`${warehouseStock.currentStock} - ${part.quantity}`,
                   updatedAt: new Date(),
                 })
-                .where(eq(warehouseStock.id, lockedStock.id))
+                .where(and(
+                eq(warehouseStock.id, lockedStock.id),
+                eq(warehouseStock.tenantId, session.user.tenantId),
+              ))
             }
 
             // Create stock movement
-            await tx.insert(stockMovements).values({
+            await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
               warehouseId: workOrder.warehouseId,
+              // Station 1.8: the movement carries the branch of its own
+              // stock location.
+              branchId: movementBranchId,
               itemId: part.itemId,
               type: 'out',
               quantity: part.quantity,
@@ -468,20 +538,22 @@ export async function POST(
               referenceId: workOrderId,
               notes: `Work Order ${workOrder.orderNo}`,
               createdBy: userId,
-            })
+            }))
           }
         }
 
         // Record payment if amount > 0
         if (Number(cashCardAmount) > 0) {
-          await tx.insert(payments).values({
+          await tx.insert(payments).values(paymentInsert({
             tenantId: session.user.tenantId,
             saleId: newSale.id,
+            // Station 1.8: the payment copies the branch of the sale it pays.
+            branchId: newSale.branchId,
             amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
             method: (paymentMethod || 'cash') as typeof payments.$inferInsert['method'],
             reference: reference || null,
             receivedBy: userId,
-          })
+          }))
         }
 
         // Handle customer credit payment
@@ -503,14 +575,16 @@ export async function POST(
             createdBy: userId,
           })
 
-          await tx.insert(payments).values({
+          await tx.insert(payments).values(paymentInsert({
             tenantId: session.user.tenantId,
             saleId: newSale.id,
+            // Station 1.8: the payment copies the branch of the sale it pays.
+            branchId: newSale.branchId,
             amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
             method: 'credit',
             reference: `Credit payment`,
             receivedBy: userId,
-          })
+          }))
         }
 
         // Handle overpayment to credit
@@ -542,7 +616,10 @@ export async function POST(
             saleId: newSale.id,
             updatedAt: new Date(),
           })
-          .where(eq(workOrders.id, workOrderId))
+          .where(and(
+            eq(workOrders.id, workOrderId),
+            eq(workOrders.tenantId, session.user.tenantId),
+          ))
 
         // Mark linked appointment as completed (if any)
         await tx.update(appointments)
@@ -550,7 +627,10 @@ export async function POST(
             status: 'completed',
             updatedAt: new Date(),
           })
-          .where(eq(appointments.workOrderId, workOrderId))
+          .where(and(
+            eq(appointments.workOrderId, workOrderId),
+            eq(appointments.tenantId, session.user.tenantId),
+          ))
 
         // Post sale to GL — INSIDE the transaction so GL and sale are atomic.
         // If GL fails, the entire transaction (sale, stock, payments) rolls back.
@@ -614,6 +694,12 @@ export async function POST(
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
+
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     logError('api/work-orders/[id]/invoice', error)
 
     // An amount that does not fit the money column is a bad request, not a server fault.

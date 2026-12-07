@@ -7,6 +7,9 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { deletePurchaseReceiptSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
+import { stockMovementInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET - Single purchase receipt detail
 export async function GET(
@@ -84,15 +87,63 @@ export async function DELETE(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
-    // Lock the receipt
+    // Lock the receipt (explicit tenant predicate, WSR-012)
     const [receipt] = await tx
       .select()
       .from(purchaseReceipts)
-      .where(eq(purchaseReceipts.id, id))
+      .where(and(
+        eq(purchaseReceipts.id, id),
+        eq(purchaseReceipts.tenantId, session.user.tenantId)
+      ))
       .for('update')
 
     if (!receipt) {
       return { error: NextResponse.json({ error: 'Receipt not found' }, { status: 404 }) }
+    }
+
+    // Station 1.8: this reversal puts the goods back into the stock location
+    // of the receipt, and that stock location has to sit on the branch of
+    // the receipt. When the receipt belongs to a purchase order, the branch
+    // of that order has to agree as well.
+    let reversalBranchId: string | null = null
+    try {
+      if (receipt.warehouseId) {
+        // Station 1.8: a historical receipt is reversed on the branch it
+        // was stamped with. A branch that was deactivated in the meantime
+        // does not stop the reversal (spec section 5).
+        const warehouseBranchId = await currentBranchOfWarehouse(
+          tx,
+          session.user.tenantId,
+          receipt.warehouseId
+        )
+        reversalBranchId = warehouseBranchId
+
+        if (receipt.purchaseOrderId) {
+          const [linkedOrder] = await tx
+            .select({ id: purchaseOrders.id, branchId: purchaseOrders.branchId })
+            .from(purchaseOrders)
+            .where(and(
+              eq(purchaseOrders.id, receipt.purchaseOrderId),
+              eq(purchaseOrders.tenantId, session.user.tenantId)
+            ))
+            .for('share')
+
+          if (!linkedOrder) {
+            return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
+          }
+
+          assertStampsAgree(
+            linkedOrder.branchId,
+            warehouseBranchId,
+            'The stock location of this receipt is on another branch than its purchase order.'
+          )
+          reversalBranchId = linkedOrder.branchId
+        }
+      }
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (conflict) return { error: conflict }
+      throw error
     }
 
     if (receipt.status === 'cancelled') {
@@ -116,11 +167,12 @@ export async function DELETE(
       }
 
       // Reverse stock if warehouse was set
-      if (receipt.warehouseId && item.itemId) {
+      if (receipt.warehouseId && item.itemId && reversalBranchId) {
         const [existingStock] = await tx
           .select()
           .from(warehouseStock)
           .where(and(
+            eq(warehouseStock.tenantId, session.user.tenantId),
             eq(warehouseStock.warehouseId, receipt.warehouseId),
             eq(warehouseStock.itemId, item.itemId)
           ))
@@ -136,17 +188,20 @@ export async function DELETE(
         }
 
         // Create reversal stock movement
-        await tx.insert(stockMovements).values({
+        await tx.insert(stockMovements).values(stockMovementInsert({
           tenantId: session.user.tenantId,
           warehouseId: receipt.warehouseId,
           itemId: item.itemId,
           type: 'out',
           quantity: item.quantityAccepted,
+          // Station 1.8: the movement carries the branch of its own stock
+          // location.
+          branchId: reversalBranchId,
           referenceType: 'purchase_receipt_cancel',
           referenceId: id,
           notes: `Cancelled receipt ${receipt.receiptNo}`,
           createdBy: session.user.id,
-        })
+        }))
       }
     }
 

@@ -17,10 +17,13 @@ import { validateBody, validateSearchParams } from '@/lib/validation'
 import { posOpeningListSchema, createPosOpeningSchema } from '@/lib/validation/schemas/pos'
 import {
   assertShiftBranchReady,
+  branchIdOf,
   hierarchyConflictResponse,
   hierarchyErrorResponse,
   lockHierarchy,
+  resolveBranch,
 } from '@/lib/branches'
+import { posOpeningEntryInsert } from '@/lib/branches/inserts'
 
 // GET list of opening entries (shifts)
 export async function GET(request: NextRequest) {
@@ -181,6 +184,52 @@ export async function POST(request: NextRequest) {
         throw error
       }
 
+      // Station 1.8: the branch of the shift. The register and its stock
+      // location have to sit on the same branch, and the check above already
+      // refused the case where only one of them is linked. When BOTH are
+      // unlinked, the default branch of the company is their common site
+      // (owner decision of 2026-12-06): the two resources are linked to it
+      // and the shift is stamped with it, all in this same transaction.
+      let shiftBranchId: string | null = null
+      try {
+        if (profile.branchId) {
+          shiftBranchId = profile.branchId
+        } else {
+          const defaultBranch = await resolveBranch(
+            db,
+            session.user.tenantId,
+            { kind: 'default' }
+          )
+          shiftBranchId = branchIdOf(defaultBranch)
+
+          if (shiftBranchId) {
+            await db
+              .update(posProfiles)
+              .set({ branchId: shiftBranchId })
+              .where(
+                and(
+                  eq(posProfiles.id, posProfileId),
+                  eq(posProfiles.tenantId, session.user.tenantId)
+                )
+              )
+
+            await db
+              .update(warehouses)
+              .set({ branchId: shiftBranchId })
+              .where(
+                and(
+                  eq(warehouses.id, profile.warehouseId!),
+                  eq(warehouses.tenantId, session.user.tenantId)
+                )
+              )
+          }
+        }
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return conflict
+        throw error
+      }
+
       // Check if user already has an open shift
       const existingShift = await db.query.posOpeningEntries.findFirst({
         where: and(
@@ -218,16 +267,18 @@ export async function POST(request: NextRequest) {
       const entryNumber = `${datePrefix}-${String(Number(todayCount) + 1).padStart(3, '0')}`
 
       // Create opening entry
-      const [openingEntry] = await db.insert(posOpeningEntries).values({
+      const [openingEntry] = await db.insert(posOpeningEntries).values(posOpeningEntryInsert({
         tenantId: session.user.tenantId,
         entryNumber,
         posProfileId,
         userId: session.user.id,
         warehouseId: profile.warehouseId!,
+        // Station 1.8: the branch the shift happens at.
+        branchId: shiftBranchId,
         openingTime: new Date(),
         status: 'open',
         notes: notes || null,
-      }).returning()
+      })).returning()
 
       // Create opening balances
       if (openingBalances.length > 0) {

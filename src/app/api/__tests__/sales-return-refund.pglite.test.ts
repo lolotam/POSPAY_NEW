@@ -96,6 +96,9 @@ jest.mock('@/lib/audit/realtime-hooks', () => ({
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { POST as createSale } from '@/app/api/sales/route'
 
+// Station 1.8: the branch of the company that the fixtures below use.
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
 
@@ -177,6 +180,26 @@ describe('POST /api/sales returns derive refunds from stored amounts (PGlite)', 
       email: 'sales-return@example.com',
       currency: 'SAR',
     })
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of the company first.
+    await testDb.insert(schema.activities).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.branches).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      activityId: BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
     await testDb.insert(schema.users).values({
       id: USER_ID,
       tenantId: TENANT_ID,
@@ -188,6 +211,7 @@ describe('POST /api/sales returns derive refunds from stored amounts (PGlite)', 
     await testDb.insert(schema.warehouses).values({
       id: WAREHOUSE_ID,
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       name: 'Main',
       code: 'MAIN',
       isDefault: true,
@@ -233,6 +257,7 @@ describe('POST /api/sales returns derive refunds from stored amounts (PGlite)', 
       .insert(schema.sales)
       .values({
         tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
         invoiceNo: 'INV-000001',
         customerId: CUSTOMER_ID,
         warehouseId: WAREHOUSE_ID,
@@ -339,6 +364,7 @@ describe('POST /api/sales returns derive refunds from stored amounts (PGlite)', 
       .insert(schema.sales)
       .values({
         tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
         invoiceNo: 'INV-000002',
         customerId: CUSTOMER_ID,
         warehouseId: WAREHOUSE_ID,

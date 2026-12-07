@@ -2,7 +2,7 @@
 // All reports query from sales, sale_items, payments tables
 
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
-import { sales, saleItems, payments, items, glEntries, chartOfAccounts } from '@/lib/db/schema'
+import { sales, saleItems, payments, items, glEntries, chartOfAccounts, paymentEntryReferences } from '@/lib/db/schema'
 import { mulDivMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 
@@ -16,10 +16,16 @@ export async function getSalesSummary(
     fromDate: string
     toDate: string
     groupBy?: 'day' | 'week' | 'month' | 'customer' | 'salesperson' | 'payment_method'
+    /** The branch the sales are filtered on, or null for every branch. */
+    branchId?: string | null
   },
   currency: string
 ) {
   const { fromDate, toDate, groupBy = 'day' } = filters
+
+  // The branch of the sale itself, not the branch of the stock location of
+  // today: a sale keeps the branch it was made at (station 1.8).
+  const branchCondition = filters.branchId ? eq(sales.branchId, filters.branchId) : undefined
 
   // Totals
   const [totals] = await db.select({
@@ -34,6 +40,7 @@ export async function getSalesSummary(
       gte(sales.createdAt, new Date(fromDate)),
       lte(sales.createdAt, new Date(toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,
+      branchCondition,
     ))
 
   // Money: the net sales and the average order value are rounded at the tenant's
@@ -88,6 +95,7 @@ export async function getSalesSummary(
       gte(sales.createdAt, new Date(fromDate)),
       lte(sales.createdAt, new Date(toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,
+      branchCondition,
     ))
     .groupBy(groupExpr)
     .orderBy(groupExpr)
@@ -116,7 +124,7 @@ export async function getSalesSummary(
 export async function getSalesByItem(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; categoryId?: string },
+  filters: { fromDate: string; toDate: string; categoryId?: string; branchId?: string | null },
   currency: string
 ) {
   const conditions = [
@@ -127,6 +135,9 @@ export async function getSalesByItem(
   ]
   if (filters.categoryId) {
     conditions.push(eq(items.categoryId, filters.categoryId))
+  }
+  if (filters.branchId) {
+    conditions.push(eq(sales.branchId, filters.branchId))
   }
 
   const data = await db.select({
@@ -162,7 +173,7 @@ export async function getSalesByItem(
 export async function getSalesByCustomer(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: { fromDate: string; toDate: string; branchId?: string | null },
   currency: string
 ) {
   const data = await db.select({
@@ -179,6 +190,7 @@ export async function getSalesByCustomer(
       gte(sales.createdAt, new Date(filters.fromDate)),
       lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,
+      filters.branchId ? eq(sales.branchId, filters.branchId) : undefined,
     ))
     .groupBy(sales.customerId, sales.customerName)
     .orderBy(sql`SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${sales.total} AS numeric) ELSE 0 END) DESC`)
@@ -197,7 +209,7 @@ export async function getSalesByCustomer(
 export async function getDailySales(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: { fromDate: string; toDate: string; branchId?: string | null },
   currency: string
 ) {
   const data = await db.select({
@@ -213,6 +225,7 @@ export async function getDailySales(
       lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
+      filters.branchId ? eq(sales.branchId, filters.branchId) : undefined,
     ))
     .groupBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`)
     .orderBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`)
@@ -232,6 +245,9 @@ export async function getDailySales(
       sql`${sales.status} != 'void'`,
       sql`${payments.voidedAt} IS NULL`,
       eq(sales.isReturn, false),
+      // The branch the payment was taken at, which is the stamp of the
+      // payment itself (station 1.8).
+      filters.branchId ? eq(payments.branchId, filters.branchId) : undefined,
     ))
     .groupBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`, payments.method)
 
@@ -257,7 +273,7 @@ export async function getDailySales(
 export async function getPaymentCollection(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: { fromDate: string; toDate: string; branchId?: string | null },
   currency: string
 ) {
   // Use GL entries as the single source of truth for payment collections.
@@ -277,6 +293,34 @@ export async function getPaymentCollection(
       sql`${chartOfAccounts.accountType} IN ('cash', 'bank')`,
       sql`CAST(${glEntries.debit} AS numeric) > 0`,
       sql`${glEntries.voucherType} IN ('sale', 'payment_entry')`,
+      // The ledger row itself has no branch, so the branch is taken from the
+      // operation behind it: the sale of the voucher, or the sale a payment
+      // entry settles. A collection that belongs to no sale of the branch
+      // (an advance, a purchase refund) is not part of the branch.
+      filters.branchId ? sql`(
+        (${glEntries.voucherType} = 'sale' AND EXISTS (
+          SELECT 1 FROM ${sales} s
+          WHERE s.id = ${glEntries.voucherId}
+            AND s.tenant_id = ${tenantId}
+            AND (
+              s.branch_id = ${filters.branchId}
+              OR EXISTS (
+                SELECT 1 FROM ${payments} p
+                WHERE p.sale_id = s.id
+                  AND p.tenant_id = ${tenantId}
+                  AND p.branch_id = ${filters.branchId}
+              )
+            )
+        ))
+        OR (${glEntries.voucherType} = 'payment_entry' AND EXISTS (
+          SELECT 1 FROM ${paymentEntryReferences} r
+          JOIN ${sales} s2 ON s2.id = r.reference_id AND s2.tenant_id = ${tenantId}
+          WHERE r.payment_entry_id = ${glEntries.voucherId}
+            AND r.tenant_id = ${tenantId}
+            AND r.reference_type = 'sale'
+            AND s2.branch_id = ${filters.branchId}
+        ))
+      )` : undefined,
     ))
     .groupBy(chartOfAccounts.accountType)
 
@@ -317,7 +361,7 @@ export async function getPaymentCollection(
 export async function getTaxReport(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: { fromDate: string; toDate: string; branchId?: string | null },
   currency: string
 ) {
   // Tax collected on sales
@@ -333,6 +377,7 @@ export async function getTaxReport(
       lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
+      filters.branchId ? eq(sales.branchId, filters.branchId) : undefined,
     ))
     .groupBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM')`)
     .orderBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM')`)
@@ -352,6 +397,7 @@ export async function getTaxReport(
       gte(purchasesTable.createdAt, new Date(filters.fromDate)),
       lte(purchasesTable.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${purchasesTable.status} NOT IN ('cancelled', 'draft')`,
+      filters.branchId ? eq(purchasesTable.branchId, filters.branchId) : undefined,
     ))
     .groupBy(sql`TO_CHAR(${purchasesTable.createdAt}, 'YYYY-MM')`)
 

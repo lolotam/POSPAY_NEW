@@ -130,6 +130,9 @@ import { POST as closePosShift } from '@/app/api/pos-opening-entries/[id]/close/
 import { PUT as updatePosClosingEntry } from '@/app/api/pos-closing-entries/[id]/route'
 import { POST as postCustomerCredit } from '@/app/api/customers/[id]/credit/route'
 
+// Station 1.8: the branch of the company that the fixtures below use.
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
 
@@ -198,6 +201,7 @@ async function seedOpeningEntry(
   await testDb.insert(schema.posOpeningEntries).values({
     id: OPENING_ENTRY_ID,
     tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
     entryNumber: 'OPEN-000001',
     posProfileId: POS_PROFILE_ID,
     userId: USER_ID,
@@ -507,6 +511,26 @@ describe('POS shift expected cash scenario (PGlite)', () => {
       email: 'kwd-pos@example.com',
       currency: 'KWD',
     })
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of the company first.
+    await testDb.insert(schema.activities).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.branches).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      activityId: BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
 
     await testDb.insert(schema.users).values({
       id: USER_ID,
@@ -520,6 +544,7 @@ describe('POS shift expected cash scenario (PGlite)', () => {
     await testDb.insert(schema.warehouses).values({
       id: WAREHOUSE_ID,
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       name: 'Main',
       code: 'MAIN',
       isDefault: true,
@@ -528,8 +553,19 @@ describe('POS shift expected cash scenario (PGlite)', () => {
     await testDb.insert(schema.posProfiles).values({
       id: POS_PROFILE_ID,
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       name: 'Main POS',
       warehouseId: WAREHOUSE_ID,
+    })
+
+    // Station 1.8: the sale of a shift requires the cashier of the shift to be
+    // assigned to the register of the shift (section 3 of the spec). The
+    // fixture of this test opened the shift without that row, so the sale of
+    // the shift was refused with PROFILE_USER_MISSING.
+    await testDb.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: POS_PROFILE_ID,
+      userId: USER_ID,
     })
 
     await testDb.insert(schema.items).values(

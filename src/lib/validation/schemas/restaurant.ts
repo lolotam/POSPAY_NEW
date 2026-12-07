@@ -45,6 +45,10 @@ export const restaurantOrdersListSchema = paginatedSearchSchema.extend({
 export const createRestaurantOrderSchema = z.object({
   tableId: optionalUuid,
   customerId: optionalUuid,
+  // The shift the order is taken in (station 1.8). The server derives the
+  // branch of the order from that shift; the branch itself is never
+  // accepted from the request.
+  posOpeningEntryId: optionalUuid,
   orderType: orderTypeSchema.default('dine_in'),
   customerCount: z.coerce.number().int().min(1).default(1),
   deliveryAddress: z.string().max(500).optional(),

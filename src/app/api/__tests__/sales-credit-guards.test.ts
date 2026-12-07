@@ -3,7 +3,7 @@ import crypto from 'crypto'
 import { NextRequest } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, customers, customerCreditTransactions } from '@/lib/db/schema'
+import { sales, customers, customerCreditTransactions, warehouses, branches, activities } from '@/lib/db/schema'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
@@ -55,6 +55,14 @@ const mockRequireAccountingConfig = requireAccountingConfig as jest.Mock
 const mockRequireQuota = requireQuota as jest.Mock
 const mockRecalculateDocumentTax = recalculateDocumentTax as jest.Mock
 
+/**
+ * The branch and the activity of the company of these tests. Station 1.8
+ * makes the branch of a stock location mandatory, so the mock answers the
+ * branch and the activity queries of the resolver as well.
+ */
+const BRANCH_ID = 'b1000000-0000-4000-8000-000000000001'
+const ACTIVITY_ID = 'a1000000-0000-4000-8000-000000000001'
+
 function buildSession() {
   return {
     user: {
@@ -73,6 +81,33 @@ function buildSession() {
       mode: 'company' as const,
     },
   }
+}
+
+/**
+ * The chain of a select on the mock handle of this file.
+ *
+ * Station 1.8: the routes resolve the branch of the company before they price
+ * a cart, so the mock answers the branch and the stock location queries of the
+ * resolver as well. The branch of the company of these tests is active, so the
+ * stamps of the writes carry it.
+ */
+function makeSelectChain(rowsFor: (table: unknown) => unknown[]) {
+  const build = (table?: unknown) => {
+    const chain: Record<string, unknown> = {}
+    chain.from = jest.fn((nextTable: unknown) => build(nextTable))
+    chain.innerJoin = jest.fn(() => chain)
+    chain.where = jest.fn(() => chain)
+    chain.limit = jest.fn(() => chain)
+    chain.orderBy = jest.fn(() => chain)
+    chain.for = jest.fn(() => chain)
+    chain.groupBy = jest.fn(() => Promise.resolve([]))
+    chain.then = (resolve: (value: unknown[]) => void) => {
+      resolve(rowsFor(table))
+      return chain
+    }
+    return chain
+  }
+  return build()
 }
 
 describe('Sales and payment store-credit guards', () => {
@@ -94,12 +129,14 @@ describe('Sales and payment store-credit guards', () => {
       const transactionSpy = jest.fn()
       const insertSpy = jest.fn()
 
-      const selectChain = {
-        from: jest.fn().mockReturnThis(),
-        innerJoin: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        groupBy: jest.fn().mockResolvedValue([]),
-      }
+      const selectChain = makeSelectChain((table) => {
+        if (table === warehouses) return [{ id: warehouseId, branchId: BRANCH_ID }]
+        if (table === branches) {
+          return [{ id: BRANCH_ID, activityId: ACTIVITY_ID, isActive: true }]
+        }
+        if (table === activities) return [{ isActive: true }]
+        return []
+      })
 
       mockWithTenant.mockImplementation(
         async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
@@ -310,12 +347,14 @@ describe('Sales and payment store-credit guards', () => {
       const customerId = crypto.randomUUID()
       const saleId = crypto.randomUUID()
 
-      const selectChain = {
-        from: jest.fn().mockReturnThis(),
-        innerJoin: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        groupBy: jest.fn().mockResolvedValue([]),
-      }
+      const selectChain = makeSelectChain((table) => {
+        if (table === warehouses) return [{ id: warehouseId, branchId: BRANCH_ID }]
+        if (table === branches) {
+          return [{ id: BRANCH_ID, activityId: ACTIVITY_ID, isActive: true }]
+        }
+        if (table === activities) return [{ isActive: true }]
+        return []
+      })
 
       const txInsertSpy = jest.fn((table: unknown) => ({
         values: jest.fn(() => {

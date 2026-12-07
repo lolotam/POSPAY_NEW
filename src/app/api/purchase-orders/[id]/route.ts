@@ -7,6 +7,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseOrderSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Valid status transitions
 // Note: 'partially_received' and 'fully_received' are set by the /receive endpoint, not direct status changes
@@ -191,6 +193,28 @@ export async function PUT(
     const lockedStatuses = ['confirmed', 'partially_received', 'fully_received', 'invoice_created', 'cancelled']
     if (lockedStatuses.includes(currentOrder.status) && warehouseId !== undefined) {
       return { error: NextResponse.json({ error: 'Warehouse cannot be changed after order is confirmed' }, { status: 400 }) }
+    }
+
+    // Station 1.8: a stock location may only be replaced by one on the branch
+    // of the order itself. A draft cannot be moved to another branch either:
+    // the order keeps the site it was stamped with.
+    if (warehouseId !== undefined && warehouseId !== currentOrder.warehouseId) {
+      try {
+        const warehouseBranchId = await branchOfWarehouse(
+          tx,
+          session.user.tenantId,
+          warehouseId
+        )
+        assertStampsAgree(
+          currentOrder.branchId,
+          warehouseBranchId,
+          'The stock location of this order belongs to another branch than the order itself.'
+        )
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return { error: conflict }
+        throw error
+      }
     }
 
     // Build update data

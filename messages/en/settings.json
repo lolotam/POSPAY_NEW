@@ -64,6 +64,11 @@
     "HIERARCHY_NOT_READY": "The activity and branch setup of this company is not complete yet.",
     "ACTIVITY_NAME_TAKEN": "An activity with this name already exists.",
     "BRANCH_CODE_TAKEN": "A branch with this code already exists.",
+    "SHIFT_NOT_OPEN": "This shift is not open.",
+    "HELD_SHIFT_MISMATCH": "This hold belongs to another branch than the shift it was taken in.",
+    "RETURN_OTHER_BRANCH": "Returns for this invoice are made at the branch where it was sold.",
+    "CASHIER_NOT_OWNER": "This shift was opened by another cashier.",
+    "PROFILE_USER_MISSING": "You are not assigned to the register of this shift.",
     "unknown": "This action conflicts with a hierarchy rule."
   },
   "activities": {

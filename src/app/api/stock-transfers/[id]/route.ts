@@ -13,6 +13,10 @@ import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateStockTransferSchema } from '@/lib/validation/schemas/stock'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
+import { stockMovementInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single stock transfer
 export async function GET(
@@ -202,6 +206,13 @@ export async function PUT(
     if (message.startsWith('VALIDATION:')) {
       return NextResponse.json({ error: message.replace('VALIDATION:', '') }, { status: 400 })
     }
+
+    // Station 1.8: a site conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal is a 403. Every leg of the transfer is
+    // rolled back, because the conflict is thrown inside the transaction.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     logError('api/stock-transfers/[id]', error)
     return NextResponse.json({ error: 'Failed to update stock transfer' }, { status: 500 })
   }
@@ -254,6 +265,50 @@ export async function DELETE(
 
 // Helper functions for status transitions
 
+/**
+ * The branch of one leg of a transfer.
+ *
+ * A transfer has two ends, and each end has its own stamp. The leg that
+ * changes the stock or the reservation of a stock location uses the stamp of
+ * THAT end, and that stamp has to agree with the branch the stock location
+ * sits on today: a stock location that was moved to another branch makes the
+ * leg fail before anything is written (spec section 5).
+ *
+ * The stock location is locked FOR SHARE by the resolver, so it cannot move
+ * between this decision and the movement below.
+ */
+async function resolveLegBranch(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  tx: any,
+  tenantId: string,
+  warehouseId: string,
+  storedStamp: string,
+  label: string,
+  options?: { historical?: boolean }
+): Promise<string> {
+  // Station 1.8: an approval and a shipment move the goods forward, so the
+  // branch of the stock location has to be usable NOW: a branch that was
+  // deactivated refuses the transfer (spec section 5).
+  //
+  // A transfer that is in transit is received or cancelled on the branch it
+  // was stamped with. The stock location only has to sit on that branch NOW:
+  // a branch that was deactivated in the meantime does not stop the transfer
+  // (spec section 2 and section 5).
+  const currentBranchId = options?.historical
+    ? await currentBranchOfWarehouse(
+        tx as unknown as TenantDb,
+        tenantId,
+        warehouseId
+      )
+    : await branchOfWarehouse(tx as unknown as TenantDb, tenantId, warehouseId)
+  assertStampsAgree(
+    storedStamp,
+    currentBranchId,
+    `The ${label} of this transfer is on another branch than the transfer end it belongs to.`
+  )
+  return storedStamp
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function handleSubmitForApproval(db: any, session: any, transfer: any) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -286,6 +341,7 @@ async function handleSubmitForApproval(db: any, session: any, transfer: any) {
         .select()
         .from(warehouseStock)
         .where(and(
+          eq(warehouseStock.tenantId, session.user.tenantId),
           eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
           eq(warehouseStock.itemId, item.itemId)
         ))
@@ -340,6 +396,16 @@ async function handleApprove(db: any, session: any, transfer: any, userId: strin
       throw new Error('VALIDATION:Transfer is no longer pending approval')
     }
 
+    // Station 1.8 (K5): the approval reserves the stock at the SOURCE, so
+    // the source leg is the leg that has to be checked.
+    await resolveLegBranch(
+      tx,
+      session.user.tenantId,
+      lockedTransfer.fromWarehouseId,
+      lockedTransfer.fromBranchId,
+      'source stock location'
+    )
+
     // STW-7: Re-validate warehouses are still active
     const fromWarehouse = await tx.query.warehouses.findFirst({
       where: and(eq(warehouses.id, transfer.fromWarehouseId), eq(warehouses.isActive, true)),
@@ -374,6 +440,7 @@ async function handleApprove(db: any, session: any, transfer: any, userId: strin
           updatedAt: new Date(),
         })
         .where(and(
+          eq(warehouseStock.tenantId, session.user.tenantId),
           eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
           eq(warehouseStock.itemId, item.itemId)
         ))
@@ -453,12 +520,23 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
       throw new Error('VALIDATION:Destination warehouse is no longer active')
     }
 
+    // Station 1.8: the goods leave the SOURCE, so the source leg is the leg
+    // that has to be checked and that stamps the movement.
+    const sourceBranchId = await resolveLegBranch(
+      tx,
+      session.user.tenantId,
+      transfer.fromWarehouseId,
+      transfer.fromBranchId,
+      'source stock location'
+    )
+
     // Deduct stock from source warehouse with FOR UPDATE locks
     for (const item of transfer.items) {
       const [stock] = await tx
         .select()
         .from(warehouseStock)
         .where(and(
+          eq(warehouseStock.tenantId, session.user.tenantId),
           eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
           eq(warehouseStock.itemId, item.itemId)
         ))
@@ -483,17 +561,20 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
       }
 
       // Record stock movement
-      await tx.insert(stockMovements).values({
+      await tx.insert(stockMovements).values(stockMovementInsert({
         tenantId: session.user.tenantId,
         warehouseId: transfer.fromWarehouseId,
         itemId: item.itemId,
         type: 'out',
         quantity: transferQty.toString(),
+        // Station 1.8: the goods leave the SOURCE, so the movement carries
+        // the branch of the source leg.
+        branchId: sourceBranchId,
         referenceType: 'stock_transfer',
         referenceId: transfer.id,
         notes: `Transfer to ${transfer.toWarehouse?.name || 'another warehouse'}`,
         createdBy: userId,
-      })
+      }))
 
       // Serial number tracking: transfer serials from source to destination warehouse
       const itemRecord = await tx.query.items.findFirst({
@@ -589,6 +670,17 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
       throw new Error('VALIDATION:Destination warehouse is no longer active')
     }
 
+    // Station 1.8: the goods arrive at the DESTINATION, so the destination leg
+    // is the leg that has to be checked and that stamps the movement.
+    const destinationBranchId = await resolveLegBranch(
+      tx,
+      session.user.tenantId,
+      transfer.toWarehouseId,
+      transfer.toBranchId,
+      'destination stock location',
+      { historical: true }
+    )
+
     // Process each item
     for (const transferItem of transfer.items) {
       // STW-5: Match by transferItem.id (line-item ID) not itemId (product ID)
@@ -616,6 +708,7 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
         .select()
         .from(warehouseStock)
         .where(and(
+          eq(warehouseStock.tenantId, session.user.tenantId),
           eq(warehouseStock.warehouseId, transfer.toWarehouseId),
           eq(warehouseStock.itemId, transferItem.itemId)
         ))
@@ -641,17 +734,20 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
       }
 
       // Record stock movement
-      await tx.insert(stockMovements).values({
+      await tx.insert(stockMovements).values(stockMovementInsert({
         tenantId: session.user.tenantId,
         warehouseId: transfer.toWarehouseId,
         itemId: transferItem.itemId,
         type: 'in',
         quantity: receivedQty.toString(),
+        // Station 1.8: the goods arrive at the DESTINATION, so the movement
+        // carries the branch of the destination leg.
+        branchId: destinationBranchId,
         referenceType: 'stock_transfer',
         referenceId: transfer.id,
         notes: `Transfer from ${transfer.fromWarehouse?.name || 'another warehouse'}`,
         createdBy: userId,
-      })
+      }))
     }
 
     const [updated] = await tx.update(stockTransfers)
@@ -734,6 +830,43 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
       throw new Error('VALIDATION:Transfer can no longer be cancelled')
     }
 
+    // Station 1.8 (K5): the cancellation touches the legs that actually
+    // change. An approved transfer releases the reservation at the SOURCE; a
+    // transfer in transit reverses the receipt at the DESTINATION and
+    // restores the stock at the SOURCE. Only the legs that are posted are
+    // checked, and every leg of the transfer is rolled back when one of them
+    // conflicts.
+    let sourceBranchId!: string
+    let destinationBranchId!: string
+    if (lockedTransfer.status === 'approved') {
+      sourceBranchId = await resolveLegBranch(
+        tx,
+        session.user.tenantId,
+        lockedTransfer.fromWarehouseId,
+        lockedTransfer.fromBranchId,
+        'source stock location',
+        { historical: true }
+      )
+    }
+    if (lockedTransfer.status === 'in_transit') {
+      destinationBranchId = await resolveLegBranch(
+        tx,
+        session.user.tenantId,
+        lockedTransfer.toWarehouseId,
+        lockedTransfer.toBranchId,
+        'destination stock location',
+        { historical: true }
+      )
+      sourceBranchId = await resolveLegBranch(
+        tx,
+        session.user.tenantId,
+        lockedTransfer.fromWarehouseId,
+        lockedTransfer.fromBranchId,
+        'source stock location',
+        { historical: true }
+      )
+    }
+
     // 8G: If approved (not yet shipped), release reservedStock
     if (lockedTransfer.status === 'approved') {
       for (const item of transfer.items) {
@@ -744,7 +877,8 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
             updatedAt: new Date(),
           })
           .where(and(
-            eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
+            eq(warehouseStock.tenantId, session.user.tenantId),
+          eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
             eq(warehouseStock.itemId, item.itemId)
           ))
       }
@@ -763,7 +897,8 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
             .select()
             .from(warehouseStock)
             .where(and(
-              eq(warehouseStock.warehouseId, transfer.toWarehouseId),
+              eq(warehouseStock.tenantId, session.user.tenantId),
+          eq(warehouseStock.warehouseId, transfer.toWarehouseId),
               eq(warehouseStock.itemId, item.itemId)
             ))
             .for('update')
@@ -777,17 +912,20 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
               .where(eq(warehouseStock.id, destStock.id))
 
             // Record stock movement for destination reversal
-            await tx.insert(stockMovements).values({
+            await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
               warehouseId: transfer.toWarehouseId,
               itemId: item.itemId,
               type: 'out',
               quantity: receivedQty.toString(),
+              // Station 1.8: the goods leave the DESTINATION again, so the
+              // movement carries the branch of the destination leg.
+              branchId: destinationBranchId,
               referenceType: 'stock_transfer_cancelled',
               referenceId: transfer.id,
               notes: `Cancelled transfer - partially received stock reversed`,
               createdBy: userId,
-            })
+            }))
           }
         }
 
@@ -796,7 +934,8 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
           .select()
           .from(warehouseStock)
           .where(and(
-            eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
+            eq(warehouseStock.tenantId, session.user.tenantId),
+          eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
             eq(warehouseStock.itemId, item.itemId)
           ))
           .for('update')
@@ -821,17 +960,20 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
         }
 
         // Record stock movement (reversal)
-        await tx.insert(stockMovements).values({
+        await tx.insert(stockMovements).values(stockMovementInsert({
           tenantId: session.user.tenantId,
           warehouseId: transfer.fromWarehouseId,
           itemId: item.itemId,
           type: 'in',
           quantity: transferQty.toString(),
+          // Station 1.8: the goods come back to the SOURCE, so the movement
+          // carries the branch of the source leg.
+          branchId: sourceBranchId,
           referenceType: 'stock_transfer_cancelled',
           referenceId: transfer.id,
           notes: `Cancelled transfer - stock restored from ${transfer.toWarehouse?.name || 'destination'}`,
           createdBy: userId,
-        })
+        }))
 
         // Serial number tracking: transfer serials back to source warehouse using stored IDs
         const storedSerialIds = item.serialNumberIds as string[] | null

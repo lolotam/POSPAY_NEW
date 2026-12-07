@@ -32,6 +32,8 @@
   "adminNavigation": "قائمة الإدارة",
   "clearSearch": "مسح البحث",
   "theme": "تغيير المظهر",
+  "branchFilter": "الفرع",
+  "allBranches": "كل الفروع",
   "labels": {
     "accounting": "المحاسبة",
     "accountingSettings": "إعدادات المحاسبة",

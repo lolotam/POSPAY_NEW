@@ -16,6 +16,10 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, compareMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
+import { stockMovementInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -307,6 +311,24 @@ export async function PUT(
         if (existingParts.length > 0) {
           throw new Error('WAREHOUSE_CHANGE_NOT_ALLOWED:Cannot change warehouse after parts have been added')
         }
+
+        // Station 1.8: a stock location may only be replaced by one on the
+        // branch of the work order itself. A draft cannot be moved to
+        // another branch either. A work order without a stock location
+        // keeps the branch it was stamped with, so there is nothing to
+        // compare here.
+        if (warehouseId) {
+          const warehouseBranchId = await branchOfWarehouse(
+            tx as unknown as TenantDb,
+            session.user.tenantId,
+            warehouseId
+          )
+          assertStampsAgree(
+            currentWorkOrder.branchId,
+            warehouseBranchId,
+            'The stock location of this work order belongs to another branch than the work order itself.'
+          )
+        }
       }
 
       // Update customer/vehicle snapshots when IDs change
@@ -496,6 +518,28 @@ export async function PUT(
         // Draft work orders only reserve stock (not deducted from currentStock)
         // Stock is only deducted when invoiced, so we only restore when cancelling invoiced orders
         if (currentWorkOrder.status === 'invoiced' && !saleAlreadyVoided) {
+          // Station 1.8: the goods go back into the stock location of the
+          // work order, and that stock location has to sit on the branch of
+          // the work order itself.
+          let reversalBranchId: string | null = currentWorkOrder.branchId
+          if (currentWorkOrder.warehouseId) {
+            // Station 1.8: a historical work order is reversed on the branch
+            // it was stamped with. The stock location only has to sit on
+            // that branch NOW: a branch that was deactivated in the
+            // meantime does not stop the reversal (spec section 5).
+            const warehouseBranchId = await currentBranchOfWarehouse(
+              tx as unknown as TenantDb,
+              session.user.tenantId,
+              currentWorkOrder.warehouseId
+            )
+            assertStampsAgree(
+              currentWorkOrder.branchId,
+              warehouseBranchId,
+              'The stock location of this work order is on another branch than the work order itself.'
+            )
+            reversalBranchId = currentWorkOrder.branchId
+          }
+
           const parts = await tx.query.workOrderParts.findMany({
             where: eq(workOrderParts.workOrderId, id),
             with: {
@@ -537,17 +581,20 @@ export async function PUT(
               }
 
               // Create stock movement record for traceability
-              await tx.insert(stockMovements).values({
+              await tx.insert(stockMovements).values(stockMovementInsert({
                 tenantId: session.user.tenantId,
                 warehouseId: currentWorkOrder.warehouseId,
                 itemId: part.itemId,
                 type: 'in',
                 quantity: part.quantity,
+                // Station 1.8: the movement carries the branch of its own
+                // stock location.
+                branchId: reversalBranchId,
                 referenceType: 'work_order_cancelled',
                 referenceId: id,
                 notes: `Stock restored from cancelled Work Order ${currentWorkOrder.orderNo}`,
                 createdBy: userId,
-              })
+              }))
             }
           }
         }
@@ -748,6 +795,10 @@ export async function PUT(
       return NextResponse.json(result.workOrder)
     })
   } catch (error) {
+    // Station 1.8: a branch conflict is a rule conflict, not a server fault.
+    const conflict = hierarchyErrorResponse(error)
+    if (conflict) return conflict
+
     const message = error instanceof Error ? error.message : ''
     if (error instanceof SpentOverpaymentError) {
       return NextResponse.json({ error: error.message }, { status: 409 })

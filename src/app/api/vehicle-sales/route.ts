@@ -11,6 +11,10 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleSalesListSchema, createVehicleSaleSchema } from '@/lib/validation/schemas/vehicles'
+import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { salesInsert } from '@/lib/branches/inserts'
 
 // GET all vehicle sale details for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -26,8 +30,9 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
-      // Build where clause (tenantId filter handled by RLS)
+      // Build where clause (the tenant is filtered explicitly, WSR-012)
       const conditions = []
+      conditions.push(eq(vehicleSaleDetails.tenantId, session.user.tenantId))
       if (vehicleInventoryId) {
         conditions.push(eq(vehicleSaleDetails.vehicleInventoryId, vehicleInventoryId))
       }
@@ -165,7 +170,10 @@ export async function POST(request: NextRequest) {
           .from(vehicleInventory)
           .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
           .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
-          .where(eq(vehicleInventory.id, vehicleInventoryId))
+          .where(and(
+            eq(vehicleInventory.id, vehicleInventoryId),
+            eq(vehicleInventory.tenantId, session.user.tenantId),
+          ))
           .for('update')
 
         if (!vehicleResult.length) {
@@ -183,7 +191,10 @@ export async function POST(request: NextRequest) {
         // Validate customer if provided
         if (customerId) {
           const customer = await tx.query.customers.findFirst({
-            where: eq(customers.id, customerId),
+            where: and(
+              eq(customers.id, customerId),
+              eq(customers.tenantId, session.user.tenantId),
+            ),
           })
           if (!customer) {
             throw new Error('CUSTOMER_NOT_FOUND')
@@ -193,11 +204,39 @@ export async function POST(request: NextRequest) {
         // Validate financing option if provided
         if (financingOptionId) {
           const option = await tx.query.financingOptions.findFirst({
-            where: eq(financingOptions.id, financingOptionId),
+            where: and(
+              eq(financingOptions.id, financingOptionId),
+              eq(financingOptions.tenantId, session.user.tenantId),
+            ),
           })
           if (!option) {
             throw new Error('FINANCING_OPTION_NOT_FOUND')
           }
+        }
+
+        // Station 1.8: the branch of this operation.
+        //
+        // The sale copies the stock location of the LOCKED vehicle inventory
+        // row, and its branch is the branch of that stock location. A vehicle
+        // without a stock location has no site of its own: the sale keeps an
+        // empty stock location and takes the default branch of the company.
+        let saleBranchId: string | null = null
+        let saleWarehouseId: string | null = null
+        if (vehicle.warehouseId) {
+          const warehouseBranch = await resolveBranch(
+            tx as unknown as TenantDb,
+            session.user.tenantId,
+            { kind: 'warehouse', warehouseId: vehicle.warehouseId }
+          )
+          saleBranchId = branchIdOf(warehouseBranch)
+          saleWarehouseId = vehicle.warehouseId
+        } else {
+          const defaultBranch = await resolveBranch(
+            tx as unknown as TenantDb,
+            session.user.tenantId,
+            { kind: 'default' }
+          )
+          saleBranchId = branchIdOf(defaultBranch)
         }
 
         // Calculate total (Zod already provides numbers)
@@ -206,11 +245,15 @@ export async function POST(request: NextRequest) {
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'VS')
 
         // Create the sale record
-        const [newSale] = await tx.insert(sales).values({
+        const [newSale] = await tx.insert(sales).values(salesInsert({
           tenantId: session.user.tenantId,
           invoiceNo,
           customerId: customerId || null,
           customerName: null,
+          // Station 1.8: the sale takes the stock location of the locked
+          // vehicle inventory row and the branch of that stock location.
+          warehouseId: saleWarehouseId,
+          branchId: saleBranchId,
           vehicleDescription: `${vehicle.year} ${makeName || ''} ${modelName || ''}${vehicle.trim ? ' ' + vehicle.trim : ''}`.trim(),
           subtotal: String(askingPrice),
           discountAmount: String(tradeInAllowance),
@@ -223,7 +266,7 @@ export async function POST(request: NextRequest) {
           status: 'completed',
           notes: notes || null,
           createdBy: session.user.id,
-        }).returning()
+        })).returning()
 
         // Create vehicle sale details
         const [newVehicleSale] = await tx.insert(vehicleSaleDetails).values({
@@ -256,7 +299,10 @@ export async function POST(request: NextRequest) {
             saleId: newSale.id,
             updatedAt: new Date(),
           })
-          .where(eq(vehicleInventory.id, vehicleInventoryId))
+          .where(and(
+            eq(vehicleInventory.id, vehicleInventoryId),
+            eq(vehicleInventory.tenantId, session.user.tenantId),
+          ))
 
         return {
           sale: newSale,
@@ -274,6 +320,11 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     logError('api/vehicle-sales', error)
     const message = error instanceof Error ? error.message : ''
+
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
 
     if (message === 'VEHICLE_NOT_FOUND') {
       return NextResponse.json({ error: 'Vehicle not found' }, { status: 400 })

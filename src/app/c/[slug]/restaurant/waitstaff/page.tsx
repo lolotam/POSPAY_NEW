@@ -153,6 +153,12 @@ export default function WaitstaffPage() {
     if (!selectedTable) return
     setCreatingOrder(true)
     try {
+      // Station 1.8: the id of the open shift of the waiter is NOT sent with
+      // the order. The screen fetched it once when it opened, so a shift that
+      // was closed in the meantime was sent again and every new order was
+      // refused with SHIFT_NOT_OPEN. The server looks the open shift of the
+      // actor up on every request, so the order always follows the shift that
+      // is open NOW.
       const res = await fetch('/api/restaurant-orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

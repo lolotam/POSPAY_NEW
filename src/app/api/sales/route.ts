@@ -4,7 +4,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { sales, saleItems, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
-import { eq, and, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
+import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { generateActivityDescription, logActivityTx } from '@/lib/utils/activity-log'
 import { requirePermission } from '@/lib/auth/roles'
@@ -27,7 +27,10 @@ import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem, toTaxBreakdown
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
+import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branches/operations'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
+import { paymentInsert, refundInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
 const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
 
@@ -372,7 +375,107 @@ export async function POST(request: NextRequest) {
             }
           : null
 
+        // Station 1.8: the branch of the operation. It is written on the sale,
+        // on its payments, on its refunds and on its stock movements, and it is
+        // stored on the idempotency key row (K6). It is never taken from the
+        // request: it is resolved by the server from the shift, the linked
+        // document or the default branch of the company.
+        let operationBranchId!: string
+
         return runIdempotentWrite(db, reservation, async () => {
+          // The currency of the tenant decides the number of decimals of every
+          // amount in this request. The lookup is one query; when the database
+          // cannot answer it the request continues with the default currency
+          // and the write checks the amount against the column again.
+          const currency = await getTenantCurrency(db, session.user.tenantId).catch(() => DEFAULT_CURRENCY_CODE)
+
+          // A walk-in cannot use store credit. The check runs before the shift
+          // and the stock of this write are read, so a request that is already
+          // invalid is refused without touching the database (station 1.10,
+          // E-2). The totals of the request are only trusted when the cart of
+          // the request adds up to the subtotal of the request; otherwise the
+          // authoritative check after the cart expansion answers.
+          if (!isReturn && !customerId) {
+            const requestCartTotal = moneyNumber(
+              sumMoney(
+                (cartItems ?? []).map((item) => mulMoney(item.unitPrice, item.quantity, currency)),
+                currency
+              ),
+              currency
+            )
+            const requestIsConsistent =
+              compareMoney(requestCartTotal, moneyNumber(subtotal, currency), currency) === 0
+            const requestOverpayment =
+              compareMoney(amountPaid ?? 0, moneyNumber(total, currency), currency) > 0
+            if (
+              moneyNumber(creditAmount, currency) > 0 ||
+              (addOverpaymentToCredit && requestOverpayment && requestIsConsistent)
+            ) {
+              return NextResponse.json(
+                { error: 'A customer is required to use or add store credit' },
+                { status: 400 }
+              )
+            }
+          }
+
+          // Station 1.8, K2: the shift is the FIRST lock of this write. The
+          // resolver locks the shift row, the assignment of the cashier and
+          // the stock location of the shift FOR SHARE, and it checks the
+          // tenant, the cashier, the open state, the register and the stock
+          // location BEFORE this route prices the cart or looks at the
+          // stock. A request that names another stock location than the one of
+          // the shift is refused, even inside the same branch.
+          let shiftBranchId: string | null = null
+          let shiftWarehouseId: string | null = null
+
+          if (posOpeningEntryId) {
+            const shift = await resolveBranch(
+              db,
+              session.user.tenantId,
+              {
+                kind: 'shift',
+                openingEntryId: posOpeningEntryId,
+                actorUserId: userId,
+                requestedWarehouseId: providedWarehouseId ?? null,
+              }
+            )
+
+            if (shift.kind !== 'shift') {
+              throw new Error('BRANCH_SOURCE_MISMATCH')
+            }
+
+            shiftBranchId = shift.branchId
+            shiftWarehouseId = shift.warehouseId
+          } else {
+            // The POS path needs the explicit id of the shift it works in: a
+            // request that names no shift while the cashier has one open is
+            // refused, instead of the branch being taken from a shift that
+            // was found by a search (K2).
+            const openShift = await findOpenShiftOfCashier(
+              db,
+              session.user.tenantId,
+              userId
+            )
+
+            if (openShift) {
+              return NextResponse.json(
+                {
+                  error:
+                    'This request names no shift while a shift of yours is open. Send the id of that shift.',
+                  reason: 'SHIFT_NOT_OPEN',
+                },
+                { status: 409 }
+              )
+            }
+          }
+
+          // The hold of this checkout carries its own branch, its own shift and
+          // its own stock location (K7). They are read under the row lock
+          // below and they have to agree with the branch of this sale.
+          let holdBranchId: string | null = null
+          let holdWarehouseId: string | null = null
+          let holdOpeningEntryId: string | null = null
+
           // K4: the hold this sale consumes is locked (tenant + id) before the stock
           // checks, so a hold that is gone or expired refuses the sale with 409 and the
           // whole write (the key row included) rolls back.
@@ -382,6 +485,9 @@ export async function POST(request: NextRequest) {
                 id: heldSales.id,
                 expiresAt: heldSales.expiresAt,
                 isExpired: sql<boolean>`${heldSales.expiresAt} <= NOW()`,
+                branchId: heldSales.branchId,
+                posOpeningEntryId: heldSales.posOpeningEntryId,
+                warehouseId: heldSales.warehouseId,
               })
               .from(heldSales)
               .where(and(
@@ -406,6 +512,10 @@ export async function POST(request: NextRequest) {
                 { status: 409 },
               )
             }
+
+            holdBranchId = heldSale.branchId
+            holdWarehouseId = heldSale.warehouseId
+            holdOpeningEntryId = heldSale.posOpeningEntryId
           }
 
           // K6: the quota and the accounting configuration are mutable rows, so they are
@@ -416,12 +526,6 @@ export async function POST(request: NextRequest) {
 
           const acctError = await requireAccountingConfig(db, session.user.tenantId, 'sale', { readThroughHandle: true })
           if (acctError) return acctError
-
-          // The currency of the tenant decides the number of decimals of every amount in
-          // this request. The lookup is one query; when the database cannot answer it the
-          // request continues with the default currency and the write checks the amount
-          // against the column again.
-          const currency = await getTenantCurrency(db, session.user.tenantId).catch(() => DEFAULT_CURRENCY_CODE)
 
           // A money amount must fit the decimals of the currency of the tenant.
           const moneyInputs: Array<[string, number | string]> = [
@@ -465,7 +569,60 @@ export async function POST(request: NextRequest) {
             }
           }
 
-          // Get warehouse ID - use provided or default warehouse (RLS scopes the query)
+          // Station 1.8, section 3: the branch of the operation.
+          //
+          // The sources, in order: the shift (resolved above), the linked
+          // document or the consumed hold, the validated requested stock
+          // location, and finally the default branch of the company. Every
+          // linked document and the consumed hold have to agree with the
+          // answer, otherwise the sale is refused.
+          const branchCandidates: { source: string; branchId: string }[] = []
+          if (shiftBranchId) {
+            branchCandidates.push({ source: 'shift', branchId: shiftBranchId })
+          }
+
+          // The linked documents are read here to decide the branch before the
+          // pricing of the cart; their locks are taken inside the
+          // transaction below and their stamps are checked again there.
+          let workOrderBranchId: string | null = null
+          let workOrderWarehouseId: string | null = null
+          if (workOrderId && !isReturn) {
+            const [linkedWorkOrder] = await db
+              .select({ branchId: workOrders.branchId, warehouseId: workOrders.warehouseId })
+              .from(workOrders)
+              .where(and(
+                eq(workOrders.id, workOrderId),
+                eq(workOrders.tenantId, session.user.tenantId),
+              ))
+              .limit(1)
+            workOrderBranchId = linkedWorkOrder?.branchId ?? null
+            workOrderWarehouseId = linkedWorkOrder?.warehouseId ?? null
+            if (workOrderBranchId) {
+              branchCandidates.push({ source: 'work order', branchId: workOrderBranchId })
+            }
+          }
+
+          let orderBranchId: string | null = null
+          if (restaurantOrderId) {
+            const [linkedOrder] = await db
+              .select({ branchId: restaurantOrders.branchId })
+              .from(restaurantOrders)
+              .where(and(
+                eq(restaurantOrders.id, restaurantOrderId),
+                eq(restaurantOrders.tenantId, session.user.tenantId),
+              ))
+              .limit(1)
+            orderBranchId = linkedOrder?.branchId ?? null
+            if (orderBranchId) {
+              branchCandidates.push({ source: 'restaurant order', branchId: orderBranchId })
+            }
+          }
+
+          if (holdBranchId) {
+            branchCandidates.push({ source: 'hold', branchId: holdBranchId })
+          }
+
+          // The stock location of the request.
           let warehouseId = providedWarehouseId
 
           // Validate provided warehouse exists and is active
@@ -473,6 +630,7 @@ export async function POST(request: NextRequest) {
             const warehouse = await db.query.warehouses.findFirst({
               where: and(
                 eq(warehouses.id, warehouseId),
+                eq(warehouses.tenantId, session.user.tenantId),
                 eq(warehouses.isActive, true),
               ),
             })
@@ -481,28 +639,173 @@ export async function POST(request: NextRequest) {
             }
           }
 
-          if (!warehouseId) {
-            const defaultWarehouse = await db.query.warehouses.findFirst({
-              where: and(
-                eq(warehouses.isDefault, true),
-                eq(warehouses.isActive, true)
-              ),
-            })
-            if (defaultWarehouse) {
-              warehouseId = defaultWarehouse.id
-            } else {
-              // Fallback: get any active warehouse
-              const anyWarehouse = await db.query.warehouses.findFirst({
-                where: eq(warehouses.isActive, true),
-              })
-              if (anyWarehouse) {
-                warehouseId = anyWarehouse.id
+          // The branch of the requested stock location.
+          let requestedWarehouseBranchId: string | null = null
+          if (warehouseId) {
+            const requested = await resolveBranch(
+              db,
+              session.user.tenantId,
+              { kind: 'warehouse', warehouseId }
+            )
+            requestedWarehouseBranchId = branchIdOf(requested)
+          }
+
+          // The answer: the first candidate wins, and every other candidate
+          // has to agree with it.
+          let resolvedBranchId: string
+          if (branchCandidates.length > 0) {
+            resolvedBranchId = branchCandidates[0].branchId
+            for (const candidate of branchCandidates) {
+              if (candidate.branchId !== resolvedBranchId) {
+                return NextResponse.json(
+                  {
+                    error: `The ${candidate.source} of this sale belongs to another branch.`,
+                    reason: 'BRANCH_MISMATCH',
+                  },
+                  { status: 409 }
+                )
               }
             }
+          } else if (requestedWarehouseBranchId) {
+            resolvedBranchId = requestedWarehouseBranchId
+          } else {
+            const defaultBranch = await resolveBranch(
+              db,
+              session.user.tenantId,
+              { kind: 'default' }
+            )
+            resolvedBranchId = branchIdOf(defaultBranch)
+          }
+
+          // A stock location of another branch does not belong to this sale.
+          if (
+            requestedWarehouseBranchId &&
+            requestedWarehouseBranchId !== resolvedBranchId
+          ) {
+            return NextResponse.json(
+              {
+                error: 'The selected stock location belongs to another branch.',
+                reason: 'BRANCH_MISMATCH',
+              },
+              { status: 409 }
+            )
+          }
+
+          operationBranchId = resolvedBranchId
+
+          // The stock location of the sale: the one of the shift, else the one
+          // of the hold, else the one of the work order, else the requested
+          // one, else an active stock location of the branch of this sale.
+          if (shiftWarehouseId) {
+            // The shift has the stock location of its register; the resolver
+            // already refused another one.
+            warehouseId = shiftWarehouseId
+          } else if (holdWarehouseId) {
+            // A hold that is bound to a stock location is paid at that stock
+            // location and nowhere else (K7).
+            if (warehouseId && warehouseId !== holdWarehouseId) {
+              return NextResponse.json(
+                {
+                  error: 'The held cart belongs to another stock location.',
+                  reason: 'WAREHOUSE_MISMATCH',
+                },
+                { status: 409 }
+              )
+            }
+            warehouseId = holdWarehouseId
+          } else if (workOrderWarehouseId) {
+            if (warehouseId && warehouseId !== workOrderWarehouseId) {
+              return NextResponse.json(
+                {
+                  error: 'The work order of this sale has another stock location.',
+                  reason: 'WAREHOUSE_MISMATCH',
+                },
+                { status: 409 }
+              )
+            }
+            warehouseId = workOrderWarehouseId
           }
 
           if (!warehouseId) {
-            return NextResponse.json({ error: 'No warehouse configured. Please set up a warehouse first.' }, { status: 400 })
+            // An active stock location of the branch of this operation: the
+            // default one first, then the lowest id.
+            const branchWarehouses = await db
+              .select({ id: warehouses.id })
+              .from(warehouses)
+              .where(and(
+                eq(warehouses.tenantId, session.user.tenantId),
+                eq(warehouses.isActive, true),
+                eq(warehouses.branchId, resolvedBranchId),
+              ))
+              .orderBy(desc(warehouses.isDefault), asc(warehouses.id))
+              .limit(1)
+
+            warehouseId = branchWarehouses[0]?.id ?? null
+
+            if (!warehouseId) {
+              return NextResponse.json(
+                {
+                  error: 'This company has no active stock location on the branch of this operation.',
+                  reason: 'HIERARCHY_NOT_READY',
+                },
+                { status: 409 }
+              )
+            }
+          }
+
+          // The branch of the stock location of this sale: every movement of
+          // the sale carries the branch of its own stock location, so it has
+          // to be the branch of the sale.
+          const saleWarehouse = await resolveBranch(
+            db,
+            session.user.tenantId,
+            { kind: 'warehouse', warehouseId }
+          )
+          const warehouseBranchId = branchIdOf(saleWarehouse)
+
+          if (warehouseBranchId !== resolvedBranchId) {
+            return NextResponse.json(
+              {
+                error: 'The stock location of this sale belongs to another branch.',
+                reason: 'BRANCH_MISMATCH',
+              },
+              { status: 409 }
+            )
+          }
+
+          // The consumed hold has to agree with this sale: its branch, its
+          // shift and its stock location (K7).
+          if (heldSaleId) {
+            if ((holdBranchId ?? null) !== resolvedBranchId) {
+              return NextResponse.json(
+                {
+                  error: 'The held cart belongs to another branch.',
+                  reason: 'BRANCH_MISMATCH',
+                },
+                { status: 409 }
+              )
+            }
+            if (holdWarehouseId && holdWarehouseId !== warehouseId) {
+              return NextResponse.json(
+                {
+                  error: 'The held cart belongs to another stock location.',
+                  reason: 'WAREHOUSE_MISMATCH',
+                },
+                { status: 409 }
+              )
+            }
+            // A hold that is bound to a shift is paid in that exact shift
+            // (K7). A request without a shift never consumes a hold of a
+            // shift: the two ids have to be the same one.
+            if (holdOpeningEntryId && holdOpeningEntryId !== (posOpeningEntryId ?? null)) {
+              return NextResponse.json(
+                {
+                  error: 'The held cart belongs to another shift.',
+                  reason: 'HELD_SHIFT_MISMATCH',
+                },
+                { status: 409 }
+              )
+            }
           }
 
           // Resolve denormalized names
@@ -939,7 +1242,11 @@ export async function POST(request: NextRequest) {
             // must not burn a number.
             if (workOrderId && !isReturn) {
               const [lockedWorkOrder] = await tx
-                .select({ saleId: workOrders.saleId, status: workOrders.status })
+                .select({
+                  saleId: workOrders.saleId,
+                  status: workOrders.status,
+                  branchId: workOrders.branchId,
+                })
                 .from(workOrders)
                 .where(and(
                   eq(workOrders.id, workOrderId),
@@ -955,6 +1262,22 @@ export async function POST(request: NextRequest) {
               if (!invoiceable) {
                 return { errorResponse: NextResponse.json({ error: 'Work order already invoiced' }, { status: 409 }) }
               }
+
+              // Station 1.8: the work order and this sale have to sit on the
+              // same branch. The stamp is read under the lock of the work
+              // order, so it cannot change between the decision and the
+              // write.
+              if ((lockedWorkOrder.branchId ?? null) !== (workOrderBranchId ?? null)) {
+                return {
+                  errorResponse: NextResponse.json(
+                    {
+                      error: 'The work order of this sale belongs to another branch.',
+                      reason: 'BRANCH_MISMATCH',
+                    },
+                    { status: 409 }
+                  )
+                }
+              }
             }
 
             // F3: the restaurant order is linked inside the sale transaction. The order is
@@ -968,6 +1291,7 @@ export async function POST(request: NextRequest) {
                   id: restaurantOrders.id,
                   saleId: restaurantOrders.saleId,
                   status: restaurantOrders.status,
+                  branchId: restaurantOrders.branchId,
                 })
                 .from(restaurantOrders)
                 .where(and(
@@ -988,6 +1312,21 @@ export async function POST(request: NextRequest) {
               // a terminal order is refused here, before any money is written.
               if (!INVOICEABLE_RESTAURANT_ORDER_STATUSES.includes(lockedOrder.status)) {
                 return { errorResponse: NextResponse.json({ error: 'Restaurant order cannot be invoiced' }, { status: 409 }) }
+              }
+
+              // Station 1.8: the restaurant order and this sale have to sit on
+              // the same branch, and the stamp of the order is read under its
+              // lock.
+              if ((lockedOrder.branchId ?? null) !== (orderBranchId ?? null)) {
+                return {
+                  errorResponse: NextResponse.json(
+                    {
+                      error: 'The restaurant order of this sale belongs to another branch.',
+                      reason: 'BRANCH_MISMATCH',
+                    },
+                    { status: 409 }
+                  )
+                }
               }
 
               const [existingOrderSale] = await tx
@@ -1104,6 +1443,8 @@ export async function POST(request: NextRequest) {
             let txCartItems: ExpandedCartItem[] = expandedCartItems
             let txOriginalSaleTotal = finalTotal
 
+            let originalSaleBranchId: string | null = null
+
             if (isReturn && returnAgainst) {
               // F7: the original sale is locked before the customer row, the same order
               // the payment route (sale then customer) and the void route use.
@@ -1124,6 +1465,24 @@ export async function POST(request: NextRequest) {
               }
               if (originalSale.status === 'void') {
                 return { errorResponse: NextResponse.json({ error: 'Cannot process return against a voided sale' }, { status: 400 }) }
+              }
+
+              // Station 1.8, K9: a return is posted only in the branch of the
+              // original sale. The original sale is locked above, so the
+              // branch it carries cannot change between this check and the
+              // write; the refusal happens before any refund and before any
+              // stock change.
+              originalSaleBranchId = originalSale.branchId
+              if (originalSale.branchId !== operationBranchId) {
+                return {
+                  errorResponse: NextResponse.json(
+                    {
+                      error: 'Returns for this invoice are made at the branch where it was sold.',
+                      reason: 'RETURN_OTHER_BRANCH',
+                    },
+                    { status: 409 }
+                  )
+                }
               }
               // Prevent crediting or reversing loyalty on a different or missing customer than the original sale.
               if (originalSale.customerId && originalSale.customerId !== customerId) {
@@ -1476,13 +1835,17 @@ export async function POST(request: NextRequest) {
             const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
 
             // Create sale
-            const saleResult = await tx.insert(sales).values({
+            const saleResult = await tx.insert(sales).values(salesInsert({
               tenantId: session.user.tenantId,
               createdBy: userId,
               customerId: customerId || null,
               vehicleId: vehicleId || null,
               warehouseId: warehouseId,
               posOpeningEntryId: posOpeningEntryId || null,
+              // Station 1.8: the branch of the operation, and the branch of
+              // the invoice a return answers to.
+              branchId: operationBranchId,
+              originalBranchId: originalSaleBranchId,
               // Denormalized fields for historical accuracy
               customerName: resolvedCustomerName || null,
               vehiclePlate: resolvedVehiclePlate || null,
@@ -1504,7 +1867,7 @@ export async function POST(request: NextRequest) {
               costCenterId: costCenterId || null,
               workOrderId: workOrderId || null,
               restaurantOrderId: restaurantOrderId || null,
-            }).returning()
+            })).returning()
             const newSale = (saleResult as typeof sales.$inferSelect[])[0]
 
             // K4 / F5: the hold this sale consumes is deleted here, after the invoice
@@ -1589,24 +1952,26 @@ export async function POST(request: NextRequest) {
 
           // Create payment record for cash/card payment
           if (cashCardAmount > 0) {
-            await tx.insert(payments).values({
+            await tx.insert(payments).values(paymentInsert({
               tenantId: session.user.tenantId,
               saleId: newSale.id,
+              branchId: newSale.branchId,
               amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
               method: paymentMethod || 'cash',
               receivedBy: userId,
-            })
+            }))
           }
 
           // Create payment record for credit used
           if (creditUsed > 0) {
-            await tx.insert(payments).values({
+            await tx.insert(payments).values(paymentInsert({
               tenantId: session.user.tenantId,
               saleId: newSale.id,
+              branchId: newSale.branchId,
               amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
               method: 'credit',
               receivedBy: userId,
-            })
+            }))
           }
 
           // Gift card redemption: atomically deduct from card within same transaction
@@ -1897,15 +2262,18 @@ export async function POST(request: NextRequest) {
 
               // Create stock movement
               // For returns: quantity is negative, stock movement shows items coming back in
-              await tx.insert(stockMovements).values({
+              await tx.insert(stockMovements).values(stockMovementInsert({
                 tenantId: session.user.tenantId,
                 warehouseId: warehouseId,
+                // Station 1.8: the movement carries the branch of the stock
+                // location it moved, which is the branch of this sale.
+                branchId: warehouseBranchId,
                 itemId: cartItem.itemId,
                 type: isReturn ? 'in' : 'out',
                 quantity: String(Math.abs(cartItem.quantity)), // Always positive in stock movement
                 referenceType: isReturn ? 'return' : 'sale',
                 referenceId: newSale.id,
-              })
+              }))
             }
           }
 
@@ -1975,26 +2343,28 @@ export async function POST(request: NextRequest) {
               }
             } else if (effectiveRefundMethod === 'cash' || effectiveRefundMethod === 'card') {
               // Issue 7: Create payment record for cash/card refunds (negative amount for audit trail)
-              await tx.insert(payments).values({
+              await tx.insert(payments).values(paymentInsert({
                 tenantId: session.user.tenantId,
                 saleId: newSale.id,
+                branchId: newSale.branchId,
                 // Negative to indicate money out
                 amount: toDbAmount(subMoney('0', txRefundAmountText, currency), currency, { integerDigits: 11 }),
                 method: effectiveRefundMethod,
                 receivedBy: userId,
-              })
+              }))
             }
 
               // 8K: Insert refund audit record
-              await tx.insert(refunds).values({
+              await tx.insert(refunds).values(refundInsert({
                 tenantId: session.user.tenantId,
                 saleId: newSale.id,
+                branchId: newSale.branchId,
                 originalSaleId: returnAgainst || null,
                 amount: toDbAmount(txRefundAmountText, currency, { integerDigits: 11 }),
                 method: effectiveRefundMethod,
                 processedBy: userId,
                 reason: `Return ${newSale.invoiceNo}${returnAgainst ? ' against original sale' : ''}`,
-              })
+              }))
           }
 
             // === LOYALTY PROGRAM INTEGRATION ===
@@ -2330,7 +2700,7 @@ export async function POST(request: NextRequest) {
 
           }
           return NextResponse.json(result)
-        })
+        }, { operationBranch: () => operationBranchId })
       })
     )
 
@@ -2343,6 +2713,11 @@ export async function POST(request: NextRequest) {
     // The write was refused on purpose: the transaction is rolled back and the answer
     // of the route is the one the write produced.
     if (error instanceof AbortWrite) return error.response
+
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
 
     logError('api/sales', error, { method: 'POST', path: '/api/sales' })
     const message = error instanceof Error ? error.message : ''

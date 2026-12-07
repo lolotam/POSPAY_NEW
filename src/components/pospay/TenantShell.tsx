@@ -63,6 +63,7 @@ import { getTerms } from '@/lib/terminology'
 import { broadcastAuthEvent } from '@/lib/auth/events'
 import { GlobalSearch } from '@/components/layout/GlobalSearch'
 import { CompanySwitcher } from '@/components/layout/CompanySwitcher'
+import { BranchSwitcher } from '@/components/layout/BranchSwitcher'
 import { AlertBell } from '@/components/layout/AlertBell'
 import { ConnectionDot } from '@/components/ui/connection-status'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
@@ -743,6 +744,10 @@ export function TenantShell({
 
   const actionsSlot = (
     <>
+      {/* The branch switcher of the reports (station 1.8). The register screen
+          keeps the whole width for the till, so it has no switcher. */}
+      {!isFocusMode ? <BranchSwitcher /> : null}
+
       {/* The phone keeps the secondary actions in one overflow menu. */}
       <div className="flex items-center gap-[4px] md:hidden">
         <Button

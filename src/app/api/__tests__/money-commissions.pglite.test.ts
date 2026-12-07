@@ -98,6 +98,10 @@ import { POST as calculateCommission } from '@/app/api/commissions/calculate/rou
 import { GET as listCommissions } from '@/app/api/commissions/route'
 import { POST as createCommissionRate } from '@/app/api/commission-rates/route'
 
+// Station 1.8: the branch of the company that the fixtures below use.
+const KWD_BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+const SAR_BRANCH_ID = 'b0000000-0000-4000-8000-000000000002'
+
 const mockAuthWithCompany = authWithCompany as jest.Mock
 
 function buildSession(tenantId: string) {
@@ -130,6 +134,11 @@ function postRequest(url: string, body: Record<string, unknown>): NextRequest {
 
 type SaleLine = { itemId: string; itemName: string; unitPrice: string; total: string }
 
+/** The branch of the company of a tenant (station 1.8: every sale is stamped). */
+function branchOf(tenantId: string): string {
+  return tenantId === SAR_TENANT_ID ? SAR_BRANCH_ID : KWD_BRANCH_ID
+}
+
 /** A sale with its stored lines; the total of the sale is the sum of the lines. */
 async function seedSale(
   tenantId: string,
@@ -146,6 +155,8 @@ async function seedSale(
     .insert(schema.sales)
     .values({
       tenantId,
+      // Station 1.8: the sale carries the branch of its company.
+      branchId: branchOf(tenantId),
       invoiceNo,
       subtotal: saleTotal,
       total: saleTotal,
@@ -247,6 +258,46 @@ describe('a commission keeps every fil of the line it is calculated on (PGlite)'
         currency: 'SAR',
       },
     ])
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of the company first.
+    await testDb.insert(schema.activities).values({
+      id: KWD_BRANCH_ID,
+      tenantId: KWD_TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.branches).values({
+      id: KWD_BRANCH_ID,
+      tenantId: KWD_TENANT_ID,
+      activityId: KWD_BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of the company first.
+    await testDb.insert(schema.activities).values({
+      id: SAR_BRANCH_ID,
+      tenantId: SAR_TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.branches).values({
+      id: SAR_BRANCH_ID,
+      tenantId: SAR_TENANT_ID,
+      activityId: SAR_BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
 
     await testDb.insert(schema.users).values([
       {

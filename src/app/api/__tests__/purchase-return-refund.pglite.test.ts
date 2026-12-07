@@ -19,6 +19,9 @@ import * as schema from '@/lib/db/schema'
 import { addMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { proratedRefund } from '@/lib/utils/money-values'
 
+// Station 1.8: the branch of the company that the fixtures below use.
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+
 const { PGlite } = (
   Module as unknown as {
     _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
@@ -94,6 +97,26 @@ describe('a partial-quantity refund (PGlite)', () => {
       email: 'refund@example.com',
       currency: CURRENCY,
     })
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of the company first.
+    await testDb.insert(schema.activities).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.branches).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      activityId: BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
     await testDb.insert(schema.suppliers).values({
       id: SUPPLIER_ID,
       tenantId: TENANT_ID,
@@ -112,6 +135,7 @@ describe('a partial-quantity refund (PGlite)', () => {
       .insert(schema.purchases)
       .values({
         tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
         purchaseNo: 'PO-0001',
         supplierId: SUPPLIER_ID,
         subtotal: '3.000',
@@ -155,6 +179,7 @@ describe('a partial-quantity refund (PGlite)', () => {
         .insert(schema.purchases)
         .values({
           tenantId: TENANT_ID,
+          branchId: BRANCH_ID,
           purchaseNo: `PR-000${index + 1}`,
           supplierId: SUPPLIER_ID,
           subtotal: toDbAmount(refund, CURRENCY, { integerDigits: 11 }),

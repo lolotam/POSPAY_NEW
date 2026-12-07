@@ -34,6 +34,11 @@ const CUSTOMER_ID = '44444444-4444-4444-8444-444444444444'
 const SECOND_CUSTOMER_ID = '44444444-4444-4444-8444-444444444445'
 const ITEM_ID = '55555555-5555-4555-8555-555555555555'
 
+// Station 1.8: the branch of the company that the fixtures below use. Every
+// operational row carries a branch stamp, so the fixture seeds the default
+// hierarchy of the company first.
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+
 interface StoreFixture {
   tenantId: string
   userId: string
@@ -41,10 +46,12 @@ interface StoreFixture {
   customerId: string
   itemId: string
   currency: 'KWD'
+  branchId: string
 }
 
 const KWD_STORE: StoreFixture = {
   tenantId: TENANT_ID,
+  branchId: BRANCH_ID,
   userId: USER_ID,
   warehouseId: WAREHOUSE_ID,
   customerId: CUSTOMER_ID,
@@ -214,6 +221,7 @@ async function createOriginalSale(store: StoreFixture) {
     .insert(schema.sales)
     .values({
       tenantId: store.tenantId,
+      branchId: store.branchId,
       invoiceNo: 'INV-000001',
       customerId: store.customerId,
       warehouseId: store.warehouseId,
@@ -244,6 +252,7 @@ async function createOriginalSale(store: StoreFixture) {
 
   await testDb.insert(schema.payments).values({
     tenantId: store.tenantId,
+    branchId: store.branchId,
     saleId: sale.id,
     amount: '2.470',
     method: 'cash',
@@ -371,6 +380,26 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       email: 'return-store@example.com',
       currency: 'KWD',
     })
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of the company first.
+    await testDb.insert(schema.activities).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.branches).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      activityId: BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
 
     await testDb.insert(schema.users).values({
       id: USER_ID,
@@ -384,6 +413,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     await testDb.insert(schema.warehouses).values({
       id: WAREHOUSE_ID,
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       name: 'Main',
       code: 'MAIN',
       isDefault: true,
@@ -997,6 +1027,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       .insert(schema.sales)
       .values({
         tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
         invoiceNo: 'INV-000002',
         customerId: null,
         warehouseId: WAREHOUSE_ID,
@@ -1247,6 +1278,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     expect(stockBefore.currentStock).toBe('0.000')
     await testDb.insert(schema.heldSales).values({
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       holdNumber: 'HOLD-001',
       warehouseId: WAREHOUSE_ID,
       cartItems: [
@@ -1396,6 +1428,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       .insert(schema.sales)
       .values({
         tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
         invoiceNo: 'INV-000003',
         customerId: null,
         warehouseId: WAREHOUSE_ID,
@@ -1585,6 +1618,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       .insert(schema.sales)
       .values({
         tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
         invoiceNo: 'INV-000004',
         customerId: CUSTOMER_ID,
         warehouseId: WAREHOUSE_ID,
@@ -1729,6 +1763,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       .insert(schema.sales)
       .values({
         tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
         invoiceNo: 'INV-000005',
         customerId: null,
         warehouseId: WAREHOUSE_ID,

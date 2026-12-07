@@ -30,7 +30,10 @@ export async function GET(
     return await withTenant(session.user.tenantId, async (db) => {
       // Verify profile exists
       const profile = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, id),
+        where: and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ),
       })
 
       if (!profile) {
@@ -38,7 +41,10 @@ export async function GET(
       }
 
       const users = await db.query.posProfileUsers.findMany({
-        where: eq(posProfileUsers.posProfileId, id),
+        where: and(
+          eq(posProfileUsers.posProfileId, id),
+          eq(posProfileUsers.tenantId, session.user.tenantId),
+        ),
         with: {
           user: { columns: { id: true, fullName: true, email: true, role: true } },
         },
@@ -77,9 +83,12 @@ export async function POST(
     const { userIds, defaultUserId } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
-      // Verify profile exists
+      // Verify profile exists (WSR-012: the tenant is filtered explicitly)
       const profile = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, id),
+        where: and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ),
       })
 
       if (!profile) {
@@ -87,8 +96,24 @@ export async function POST(
       }
 
       // withTenant already wraps in a transaction — no nested db.transaction() which resets SET LOCAL RLS context.
+      //
+      // Station 1.8, K2: the assignments that are removed are locked FOR
+      // UPDATE before they are deleted, so a removal serializes with a
+      // checkout that locks the same assignment row.
+      await db
+        .select({ id: posProfileUsers.id })
+        .from(posProfileUsers)
+        .where(and(
+          eq(posProfileUsers.posProfileId, id),
+          eq(posProfileUsers.tenantId, session.user.tenantId),
+        ))
+        .for('update')
+
       await db.delete(posProfileUsers)
-        .where(eq(posProfileUsers.posProfileId, id))
+        .where(and(
+          eq(posProfileUsers.posProfileId, id),
+          eq(posProfileUsers.tenantId, session.user.tenantId),
+        ))
 
       if (userIds.length > 0) {
         const userValues = userIds.map((userId: string, index: number) => ({
@@ -102,7 +127,10 @@ export async function POST(
 
       // Fetch updated
       const updated = await db.query.posProfileUsers.findMany({
-        where: eq(posProfileUsers.posProfileId, id),
+        where: and(
+          eq(posProfileUsers.posProfileId, id),
+          eq(posProfileUsers.tenantId, session.user.tenantId),
+        ),
         with: {
           user: { columns: { id: true, fullName: true, email: true, role: true } },
         },
@@ -140,9 +168,12 @@ export async function PUT(
     const { userId, isDefault } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
-      // Verify profile exists
+      // Verify profile exists (WSR-012: the tenant is filtered explicitly)
       const profile = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, id),
+        where: and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ),
       })
 
       if (!profile) {
@@ -153,7 +184,8 @@ export async function PUT(
       const existing = await db.query.posProfileUsers.findFirst({
         where: and(
           eq(posProfileUsers.posProfileId, id),
-          eq(posProfileUsers.userId, userId)
+          eq(posProfileUsers.userId, userId),
+          eq(posProfileUsers.tenantId, session.user.tenantId),
         ),
       })
 
@@ -164,11 +196,17 @@ export async function PUT(
             // Unset other defaults
             await db.update(posProfileUsers)
               .set({ isDefault: false })
-              .where(eq(posProfileUsers.posProfileId, id))
+              .where(and(
+                eq(posProfileUsers.posProfileId, id),
+                eq(posProfileUsers.tenantId, session.user.tenantId),
+              ))
           }
           await db.update(posProfileUsers)
             .set({ isDefault })
-            .where(eq(posProfileUsers.id, existing.id))
+            .where(and(
+              eq(posProfileUsers.id, existing.id),
+              eq(posProfileUsers.tenantId, session.user.tenantId),
+            ))
         }
         return NextResponse.json({ message: 'User already assigned', updated: true })
       }
@@ -177,7 +215,10 @@ export async function PUT(
       if (isDefault) {
         await db.update(posProfileUsers)
           .set({ isDefault: false })
-          .where(eq(posProfileUsers.posProfileId, id))
+          .where(and(
+            eq(posProfileUsers.posProfileId, id),
+            eq(posProfileUsers.tenantId, session.user.tenantId),
+          ))
       }
 
       // Add user
@@ -223,10 +264,24 @@ export async function DELETE(
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      // Station 1.8, K2: the assignment that is removed is locked FOR
+      // UPDATE before it is deleted, so a removal serializes with a
+      // checkout that locks the same assignment row.
+      await db
+        .select({ id: posProfileUsers.id })
+        .from(posProfileUsers)
+        .where(and(
+          eq(posProfileUsers.posProfileId, id),
+          eq(posProfileUsers.userId, userId),
+          eq(posProfileUsers.tenantId, session.user.tenantId),
+        ))
+        .for('update')
+
       await db.delete(posProfileUsers)
         .where(and(
           eq(posProfileUsers.posProfileId, id),
-          eq(posProfileUsers.userId, userId)
+          eq(posProfileUsers.userId, userId),
+          eq(posProfileUsers.tenantId, session.user.tenantId),
         ))
 
       logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id)

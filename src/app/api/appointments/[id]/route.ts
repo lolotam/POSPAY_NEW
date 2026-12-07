@@ -12,6 +12,9 @@ import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateAppointmentSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchOfWarehouse, branchOfDefault, assertStampsAgree } from '@/lib/branches/writers'
+import { workOrderInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // A-C6: Helper to validate date/time is not in the past
 // 8L: Uses configurable tenant timezone instead of hardcoded offset
@@ -126,25 +129,59 @@ export async function PUT(
         return { error: NextResponse.json({ error: 'Work order already exists for this appointment' }, { status: 400 }) }
       }
 
-      // AEW-1: Validate warehouse - use provided or fall back to default active warehouse
-      let effectiveWarehouseId = warehouseId
-      if (!effectiveWarehouseId) {
-        // Issue #22: Fall back to first active warehouse for the tenant
-        const defaultWarehouse = await tx.query.warehouses.findFirst({
-          where: eq(warehouses.isActive, true),
-          orderBy: (warehouses, { asc }) => [asc(warehouses.createdAt)],
-        })
-        if (!defaultWarehouse) {
-          return { error: NextResponse.json({ error: 'No active warehouses found. Please create a warehouse first.' }, { status: 400 }) }
+      // Station 1.8 (K5): the work order of this appointment belongs to the
+      // branch of the appointment itself, and the stock location it uses has
+      // to sit on that branch too. The appointment keeps the site it was
+      // stamped with.
+      let appointmentBranchId: string | null = lockedAppointment.branchId
+      // AEW-1: the stock location of the new work order.
+      let effectiveWarehouseId: string | null = warehouseId ?? null
+      try {
+        if (!appointmentBranchId) {
+          appointmentBranchId = await branchOfDefault(tx, session.user.tenantId)
         }
-        effectiveWarehouseId = defaultWarehouse.id
-      } else {
-        const warehouse = await tx.query.warehouses.findFirst({
-          where: and(eq(warehouses.id, effectiveWarehouseId), eq(warehouses.isActive, true)),
-        })
-        if (!warehouse) {
-          return { error: NextResponse.json({ error: 'Invalid or inactive warehouse' }, { status: 400 }) }
+
+        // AEW-1: Validate warehouse - use provided or fall back to an active
+        // stock location of the branch of this appointment.
+        if (!effectiveWarehouseId) {
+          // Issue #22: Fall back to the first active warehouse of the branch
+          // of this appointment, not of the whole company.
+          const defaultWarehouse = await tx.query.warehouses.findFirst({
+            where: and(
+              eq(warehouses.isActive, true),
+              appointmentBranchId ? eq(warehouses.branchId, appointmentBranchId) : undefined
+            ),
+            orderBy: (warehouses, { asc }) => [asc(warehouses.createdAt)],
+          })
+          if (!defaultWarehouse) {
+            return { error: NextResponse.json({ error: 'No active warehouses found. Please create a warehouse first.' }, { status: 400 }) }
+          }
+          effectiveWarehouseId = defaultWarehouse.id
+        } else {
+          const warehouse = await tx.query.warehouses.findFirst({
+            where: and(eq(warehouses.id, effectiveWarehouseId), eq(warehouses.isActive, true)),
+          })
+          if (!warehouse) {
+            return { error: NextResponse.json({ error: 'Invalid or inactive warehouse' }, { status: 400 }) }
+          }
+
+          // The stock location of the new work order has to sit on the
+          // branch of this appointment.
+          const warehouseBranchId = await branchOfWarehouse(
+            tx,
+            session.user.tenantId,
+            effectiveWarehouseId
+          )
+          assertStampsAgree(
+            appointmentBranchId,
+            warehouseBranchId,
+            'The stock location of this work order belongs to another branch than the appointment it comes from.'
+          )
         }
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return { error: conflict }
+        throw error
       }
 
       // AEW-2: Validate customer exists if specified
@@ -189,12 +226,15 @@ export async function PUT(
       const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.workOrder)
 
       // Create work order (AEW-1: now includes warehouseId)
-      const [newWorkOrder] = await tx.insert(workOrders).values({
+      const [newWorkOrder] = await tx.insert(workOrders).values(workOrderInsert({
         tenantId: session.user.tenantId,
         orderNo,
         customerId: lockedAppointment.customerId,
         vehicleId: lockedAppointment.vehicleId,
         warehouseId: effectiveWarehouseId, // AEW-1: Required for inventory tracking
+        // Station 1.8: the work order belongs to the branch of the
+        // appointment it was converted from.
+        branchId: appointmentBranchId,
         status: 'draft',
         priority: 'normal',
         createdBy: userId,
@@ -202,7 +242,7 @@ export async function PUT(
         subtotal: String(initialAmount),
         taxAmount: '0',
         total: String(initialAmount),
-      }).returning()
+      })).returning()
 
       if (serviceToAdd && defaultRate > 0) {
         await tx.insert(workOrderServices).values({
@@ -345,16 +385,57 @@ export async function PUT(
       if (!serviceType) return { error: NextResponse.json({ error: 'Invalid service type' }, { status: 400 }) }
     }
 
-    // Handle linking to existing work order
+    // Handle linking to existing work order.
+    //
+    // Station 1.8 (K5): a work order id that is sent is ALWAYS validated
+    // before it is written. The link is written only for an appointment that
+    // has no work order yet and only in a status that allows the link; every
+    // other case is refused instead of writing a link of another tenant or
+    // of another branch.
     let autoStatus: string | undefined
-    if (workOrderId && !currentAppointment.workOrderId && ['scheduled', 'confirmed'].includes(currentAppointment.status)) {
+    let linkedWorkOrderId: string | undefined
+    if (workOrderId !== undefined && workOrderId !== null) {
+      if (currentAppointment.workOrderId) {
+        return { error: NextResponse.json({
+          error: 'This appointment is already linked to a work order. The link cannot be changed.',
+        }, { status: 409 }) }
+      }
+      if (!['scheduled', 'confirmed'].includes(currentAppointment.status)) {
+        return { error: NextResponse.json({
+          error: `Cannot link a work order to an appointment with status '${currentAppointment.status}'.`,
+        }, { status: 409 }) }
+      }
+
       const linkedWorkOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(
+          eq(workOrders.id, workOrderId),
+          eq(workOrders.tenantId, session.user.tenantId)
+        ),
       })
       if (!linkedWorkOrder) {
-        return { error: NextResponse.json({ error: 'Invalid work order' }, { status: 400 }) }
+        // A work order of another tenant does not exist for this company:
+        // the resource is not exposed (404), the same answer as a work order
+        // that does not exist at all.
+        return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
       }
+
+      // Station 1.8 (K5): the work order and the appointment have to belong
+      // to the same branch. Two different branches are a conflict, not a
+      // silent re-stamp of one of them.
+      try {
+        assertStampsAgree(
+          currentAppointment.branchId,
+          linkedWorkOrder.branchId,
+          'This work order belongs to another branch than the appointment it is linked to.'
+        )
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return { error: conflict }
+        throw error
+      }
+
       autoStatus = 'arrived'
+      linkedWorkOrderId = workOrderId
 
       if (currentAppointment.notes) {
         let newComplaint = currentAppointment.notes
@@ -363,7 +444,10 @@ export async function PUT(
         }
         await db.update(workOrders)
           .set({ customerComplaint: newComplaint, updatedAt: new Date() })
-          .where(eq(workOrders.id, workOrderId))
+          .where(and(
+            eq(workOrders.id, workOrderId),
+            eq(workOrders.tenantId, session.user.tenantId)
+          ))
       }
     }
 
@@ -376,7 +460,9 @@ export async function PUT(
       durationMinutes: durationMinutes !== undefined ? durationMinutes : undefined,
       status: status || autoStatus || undefined,
       notes: notes !== undefined ? (notes || null) : undefined,
-      workOrderId: workOrderId !== undefined ? workOrderId : undefined,
+      // The link is written only through the validated path above; a
+      // refused link never reaches the update.
+      workOrderId: linkedWorkOrderId,
       updatedAt: new Date(),
     }
 
@@ -387,7 +473,10 @@ export async function PUT(
 
     const [updated] = await db.update(appointments)
       .set(updateData)
-      .where(eq(appointments.id, id))
+      .where(and(
+        eq(appointments.id, id),
+        eq(appointments.tenantId, session.user.tenantId)
+      ))
       .returning()
 
     if (!updated) {

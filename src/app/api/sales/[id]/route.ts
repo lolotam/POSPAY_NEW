@@ -14,6 +14,11 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { voidSaleSchema } from '@/lib/validation/schemas/sales'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { HierarchyConflictError } from '@/lib/branches/errors'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { stockMovementInsert } from '@/lib/branches/inserts'
+import { currentBranchOfWarehouse } from '@/lib/branches/writers'
 
 // GET single sale
 export async function GET(
@@ -105,12 +110,19 @@ export async function PUT(
         const [sale] = await tx
           .select()
           .from(sales)
-          .where(eq(sales.id, id))
+          .where(and(
+            eq(sales.id, id),
+            eq(sales.tenantId, session.user.tenantId),
+          ))
           .for('update')
 
         if (!sale) {
           throw new Error('NOT_FOUND')
         }
+
+        // Station 1.8: the movements of the void carry the branch of the
+        // invoice they undo. Every invoice carries that branch after the
+        // contract step of station 1.8.
 
         // Can't void an already voided sale
         if (sale.status === 'void') {
@@ -120,6 +132,26 @@ export async function PUT(
         // Can't void return sales - they need to be handled differently
         if (sale.isReturn) {
           throw new Error('CANNOT_VOID_RETURN')
+        }
+
+        // Station 1.8 (spec section 5): the void puts the goods back into the
+        // stock location of the invoice, so that stock location has to sit on
+        // the branch of the invoice. A stock location that was moved to
+        // another branch makes the void fail BEFORE anything is written: the
+        // whole transaction rolls back, so no stock, no money and no document
+        // moves.
+        if (sale.warehouseId) {
+          const warehouseBranchId = await currentBranchOfWarehouse(
+            tx as unknown as TenantDb,
+            session.user.tenantId,
+            sale.warehouseId
+          )
+          if (warehouseBranchId !== sale.branchId) {
+            throw new HierarchyConflictError(
+              'BRANCH_MISMATCH',
+              'The stock location of this invoice is on another branch than the invoice itself.'
+            )
+          }
         }
 
         const { customer, creditReversal } = await prepareSaleVoid(tx, sale, currency)
@@ -196,9 +228,12 @@ export async function PUT(
             }
 
             // Create stock movement record
-            await tx.insert(stockMovements).values({
+            await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
               warehouseId: sale.warehouseId,
+              // Station 1.8: the movement carries the branch of the invoice it
+              // undoes.
+              branchId: sale.branchId,
               itemId: saleItem.itemId!,
               type: 'in',
               quantity: String(qty),
@@ -206,7 +241,7 @@ export async function PUT(
               referenceId: id,
               notes: `Stock restored from voided sale ${sale.invoiceNo}`,
               createdBy: userId,
-            })
+            }))
           }
 
           // Restore serial numbers to 'available' status
@@ -453,6 +488,12 @@ export async function PUT(
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
+
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     if (error instanceof SpentOverpaymentError) {
       return NextResponse.json({ error: error.message }, { status: 409 })
     }

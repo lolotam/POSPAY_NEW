@@ -902,8 +902,8 @@ export const warehouses = pgTable('warehouses', {
   email: varchar('email', { length: 255 }),
   isDefault: boolean('is_default').notNull().default(false), // Default warehouse for new inventory
   isActive: boolean('is_active').notNull().default(true),
-  // The branch this stock location belongs to (station 1.7); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this stock location belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
@@ -950,6 +950,9 @@ export const stockTransfers = pgTable('stock_transfers', {
   transferNo: varchar('transfer_no', { length: 50 }).notNull(),
   fromWarehouseId: uuid('from_warehouse_id').notNull().references(() => warehouses.id),
   toWarehouseId: uuid('to_warehouse_id').notNull().references(() => warehouses.id),
+  // The branch of each end of the transfer (station 1.8): required after the contract step.
+  fromBranchId: uuid('from_branch_id').notNull(),
+  toBranchId: uuid('to_branch_id').notNull(),
   status: stockTransferStatusEnum('status').notNull().default('draft'),
   notes: text('notes'),
   requestedBy: uuid('requested_by').references(() => users.id),
@@ -971,6 +974,18 @@ export const stockTransfers = pgTable('stock_transfers', {
 }, (table) => [
   index('idx_stock_transfers_rejected_at').on(table.rejectedAt).where(sql`${table.rejectedAt} IS NOT NULL`),
   index('idx_stock_transfers_status').on(table.status),
+  foreignKey({
+    name: 'stock_transfers_from_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.fromBranchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  foreignKey({
+    name: 'stock_transfers_to_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.toBranchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  index('idx_stock_transfers_tenant_from_branch_created').on(table.tenantId, table.fromBranchId, table.createdAt),
+  index('idx_stock_transfers_tenant_to_branch_created').on(table.tenantId, table.toBranchId, table.createdAt),
 ])
 
 // Items in a stock transfer
@@ -1008,8 +1023,8 @@ export const posProfiles = pgTable('pos_profiles', {
 
   // Core Settings
   warehouseId: uuid('warehouse_id').references(() => warehouses.id),
-  // The branch this register belongs to (station 1.7); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this register belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   defaultCustomerId: uuid('default_customer_id').references(() => customers.id),
 
   // Tax moved to tenant-level settings (tenants.tax_rate, tenants.tax_inclusive)
@@ -1103,6 +1118,8 @@ export const posOpeningEntries = pgTable('pos_opening_entries', {
   posProfileId: uuid('pos_profile_id').notNull().references(() => posProfiles.id),
   userId: uuid('user_id').notNull().references(() => users.id),
   warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
+  // The branch this shift was opened at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
 
   openingTime: timestamp('opening_time').defaultNow().notNull(),
   status: posShiftStatusEnum('status').notNull().default('open'),
@@ -1123,6 +1140,13 @@ export const posOpeningEntries = pgTable('pos_opening_entries', {
   index('idx_pos_opening_entries_tenant').on(table.tenantId),
   index('idx_pos_opening_entries_tenant_id').on(table.tenantId),
   index('idx_pos_opening_entries_user').on(table.userId),
+  // The branch key of the shift stamp (station 1.8): the tenant is on both sides.
+  unique('pos_opening_entries_tenant_id_branch_id_id_key').on(table.tenantId, table.branchId, table.id),
+  foreignKey({
+    name: 'pos_opening_entries_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
 ])
 
 // Opening Entry Payment Balances (cash in drawer at start)
@@ -1145,6 +1169,8 @@ export const posClosingEntries = pgTable('pos_closing_entries', {
   openingEntryId: uuid('opening_entry_id').notNull().references(() => posOpeningEntries.id),
   posProfileId: uuid('pos_profile_id').notNull().references(() => posProfiles.id),
   userId: uuid('user_id').notNull().references(() => users.id),
+  // The branch this shift was closed at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
 
   openingTime: timestamp('opening_time').notNull(),
   closingTime: timestamp('closing_time').defaultNow().notNull(),
@@ -1173,6 +1199,17 @@ export const posClosingEntries = pgTable('pos_closing_entries', {
   index('idx_pos_closing_entries_opening').on(table.openingEntryId),
   index('idx_pos_closing_entries_tenant').on(table.tenantId),
   index('idx_pos_closing_entries_tenant_id').on(table.tenantId),
+  foreignKey({
+    name: 'pos_closing_entries_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  // The closing sits on the branch of the shift it closes.
+  foreignKey({
+    name: 'pos_closing_entries_tenant_id_branch_id_opening_entry_id_fkey',
+    columns: [table.tenantId, table.branchId, table.openingEntryId],
+    foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.branchId, posOpeningEntries.id],
+  }),
 ])
 
 // Closing Entry Payment Reconciliation
@@ -1889,6 +1926,8 @@ export const stockMovements = pgTable('stock_movements', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Nullable for migration
+  // The branch this movement happened at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   itemId: uuid('item_id').notNull().references(() => items.id),
   type: stockMovementTypeEnum('type').notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
@@ -1900,6 +1939,12 @@ export const stockMovements = pgTable('stock_movements', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
   index('idx_stock_movements_cost_center_id').on(table.costCenterId),
+  foreignKey({
+    name: 'stock_movements_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  index('idx_stock_movements_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
 ])
 
 export const partCompatibility = pgTable('part_compatibility', {
@@ -1958,6 +2003,8 @@ export const workOrders = pgTable('work_orders', {
   customerId: uuid('customer_id').references(() => customers.id),
   vehicleId: uuid('vehicle_id').references(() => vehicles.id),
   warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Inventory warehouse
+  // The branch this order belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   // Denormalized fields for historical accuracy
   customerName: varchar('customer_name', { length: 255 }), // Snapshot at time of creation
   vehiclePlate: varchar('vehicle_plate', { length: 20 }), // Snapshot at time of creation
@@ -1986,6 +2033,11 @@ export const workOrders = pgTable('work_orders', {
   index('idx_work_orders_status').on(table.status),
   index('idx_work_orders_tenant_id').on(table.tenantId),
   index('idx_work_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
+  foreignKey({
+    name: 'work_orders_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
 ])
 
 export const workOrderServices = pgTable('work_order_services', {
@@ -2167,6 +2219,8 @@ export const appointments = pgTable('appointments', {
   status: appointmentStatusEnum('status').notNull().default('scheduled'),
   notes: text('notes'),
   workOrderId: uuid('work_order_id').references(() => workOrders.id),
+  // The branch this appointment belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   cancellationReason: text('cancellation_reason'),
   cancelledAt: timestamp('cancelled_at'),
   // A17: Recurring appointment fields
@@ -2179,6 +2233,11 @@ export const appointments = pgTable('appointments', {
   index('idx_appointments_status').on(table.status),
   index('idx_appointments_tenant_date').on(table.tenantId, table.scheduledDate),
   index('idx_appointments_tenant_id').on(table.tenantId),
+  foreignKey({
+    name: 'appointments_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
 ])
 
 // ==================== INSURANCE ESTIMATES (Auto Service) ====================
@@ -2385,6 +2444,10 @@ export const sales = pgTable('sales', {
   customerId: uuid('customer_id').references(() => customers.id),
   vehicleId: uuid('vehicle_id').references(() => vehicles.id), // Track which vehicle the sale is for
   warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Inventory warehouse
+  // The branch this sale happened at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
+  // The branch of the invoice a return was made against (station 1.8).
+  originalBranchId: uuid('original_branch_id'),
   // POS Shift link
   posOpeningEntryId: uuid('pos_opening_entry_id').references(() => posOpeningEntries.id),
   // Denormalized fields for historical accuracy
@@ -2429,6 +2492,42 @@ export const sales = pgTable('sales', {
   index('idx_sales_tenant_status_created').on(table.tenantId, table.status, table.createdAt),
   // One invoice number per tenant (station 1.10): the counter allocates it, the index enforces it.
   uniqueIndex('sales_tenant_invoice_no_uidx').on(table.tenantId, table.invoiceNo),
+  // The branch stamp of the sale (station 1.8): the tenant is on both sides.
+  unique('sales_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('sales_tenant_id_branch_id_id_key').on(table.tenantId, table.branchId, table.id),
+  foreignKey({
+    name: 'sales_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  foreignKey({
+    name: 'sales_original_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.originalBranchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  // The sale sits on the branch of the shift it was posted in.
+  foreignKey({
+    name: 'sales_tenant_id_branch_id_pos_opening_entry_id_fkey',
+    columns: [table.tenantId, table.branchId, table.posOpeningEntryId],
+    foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.branchId, posOpeningEntries.id],
+  }),
+  // The origin branch of a return names the branch of the invoice it was made against.
+  foreignKey({
+    name: 'sales_tenant_id_original_branch_id_return_against_fkey',
+    columns: [table.tenantId, table.originalBranchId, table.returnAgainst],
+    foreignColumns: [table.tenantId, table.branchId, table.id],
+  }),
+  foreignKey({
+    name: 'sales_tenant_id_return_against_fkey',
+    columns: [table.tenantId, table.returnAgainst],
+    foreignColumns: [table.tenantId, table.id],
+  }),
+  // The origin branch and the origin invoice belong together.
+  check(
+    'sales_origin_branch_and_return_together_check',
+    sql`(${table.originalBranchId} IS NULL) = (${table.returnAgainst} IS NULL)`
+  ),
+  index('idx_sales_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
 ])
 
 export const saleItems = pgTable('sale_items', {
@@ -2454,6 +2553,8 @@ export const payments = pgTable('payments', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   saleId: uuid('sale_id').notNull().references(() => sales.id),
+  // The branch this payment was taken at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   method: paymentMethodEnum('method').notNull(),
   reference: varchar('reference', { length: 255 }),
@@ -2463,7 +2564,20 @@ export const payments = pgTable('payments', {
   voidedAt: timestamp('voided_at'),
   voidedBy: uuid('voided_by').references(() => users.id),
   voidReason: text('void_reason'),
-})
+}, (table) => [
+  foreignKey({
+    name: 'payments_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  // The payment sits on the branch of the invoice it was paid against.
+  foreignKey({
+    name: 'payments_tenant_id_branch_id_sale_id_fkey',
+    columns: [table.tenantId, table.branchId, table.saleId],
+    foreignColumns: [sales.tenantId, sales.branchId, sales.id],
+  }),
+  index('idx_payments_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
+])
 
 // Refund audit trail (8K)
 export const refunds = pgTable('refunds', {
@@ -2471,6 +2585,8 @@ export const refunds = pgTable('refunds', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   saleId: uuid('sale_id').notNull().references(() => sales.id),
   originalSaleId: uuid('original_sale_id').references(() => sales.id),
+  // The branch this refund was paid at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   method: varchar('method', { length: 50 }).notNull(),
   processedBy: uuid('processed_by').references(() => users.id),
@@ -2482,6 +2598,23 @@ export const refunds = pgTable('refunds', {
   index('idx_refunds_sale').on(table.saleId),
   index('idx_refunds_tenant').on(table.tenantId),
   index('idx_refunds_tenant_id').on(table.tenantId),
+  foreignKey({
+    name: 'refunds_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  // The refund sits on the branch of the return invoice it was paid against.
+  foreignKey({
+    name: 'refunds_tenant_id_branch_id_sale_id_fkey',
+    columns: [table.tenantId, table.branchId, table.saleId],
+    foreignColumns: [sales.tenantId, sales.branchId, sales.id],
+  }),
+  // The audit link of a refund is a sale of the same tenant.
+  foreignKey({
+    name: 'refunds_tenant_id_original_sale_id_fkey',
+    columns: [table.tenantId, table.originalSaleId],
+    foreignColumns: [sales.tenantId, sales.id],
+  }),
 ])
 
 // Held/Parked Sales for POS
@@ -2492,6 +2625,10 @@ export const heldSales = pgTable('held_sales', {
   customerId: uuid('customer_id').references(() => customers.id),
   vehicleId: uuid('vehicle_id').references(() => vehicles.id),
   warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Inventory warehouse
+  // The branch this hold was taken at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
+  // The shift that owns this hold (station 1.8); NULL for a hold without a shift.
+  posOpeningEntryId: uuid('pos_opening_entry_id'),
   // Denormalized fields for display
   customerName: varchar('customer_name', { length: 255 }),
   vehiclePlate: varchar('vehicle_plate', { length: 20 }),
@@ -2505,6 +2642,17 @@ export const heldSales = pgTable('held_sales', {
 }, (table) => [
   index('idx_held_sales_expires_at').on(table.expiresAt),
   index('idx_held_sales_tenant_expires').on(table.tenantId, table.expiresAt),
+  foreignKey({
+    name: 'held_sales_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  // A hold that names a shift sits on the branch of that shift.
+  foreignKey({
+    name: 'held_sales_tenant_id_branch_id_pos_opening_entry_id_fkey',
+    columns: [table.tenantId, table.branchId, table.posOpeningEntryId],
+    foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.branchId, posOpeningEntries.id],
+  }),
 ])
 
 // ==================== RESTAURANT ====================
@@ -2620,6 +2768,8 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   orderNo: varchar('order_no', { length: 50 }).notNull(),
   tableId: uuid('table_id').references((): AnyPgColumn => restaurantTables.id),
   customerId: uuid('customer_id').references(() => customers.id),
+  // The branch this order was taken at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   orderType: orderTypeEnum('order_type').notNull().default('dine_in'),
   status: varchar('status', { length: 50 }).notNull().default('open'),
   customerCount: integer('customer_count').default(1),
@@ -2648,6 +2798,11 @@ export const restaurantOrders = pgTable('restaurant_orders', {
 }, (table) => [
   index('idx_restaurant_orders_status').on(table.status),
   index('idx_restaurant_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
+  foreignKey({
+    name: 'restaurant_orders_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
 ])
 
 export const restaurantOrderItems = pgTable('restaurant_order_items', {
@@ -3275,6 +3430,8 @@ export const dayEndSessions = pgTable('day_end_sessions', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   sessionDate: date('session_date').notNull(),
+  // The branch this session belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   openingCash: decimal('opening_cash', { precision: 14, scale: 3 }).notNull().default('0'),
   closingCash: decimal('closing_cash', { precision: 14, scale: 3 }),
   expectedCash: decimal('expected_cash', { precision: 14, scale: 3 }),
@@ -3287,7 +3444,13 @@ export const dayEndSessions = pgTable('day_end_sessions', {
   openedAt: timestamp('opened_at').defaultNow().notNull(),
   closedAt: timestamp('closed_at'),
   notes: text('notes'),
-})
+}, (table) => [
+  foreignKey({
+    name: 'day_end_sessions_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+])
 
 // ==================== SUPPLIERS & PURCHASES ====================
 
@@ -3317,6 +3480,8 @@ export const purchases = pgTable('purchases', {
   purchaseOrderId: uuid('purchase_order_id'), // Link to purchase order (if converted from PO)
   supplierId: uuid('supplier_id').references(() => suppliers.id),
   warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Receiving warehouse
+  // The branch this invoice belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   // Supplier invoice details (moved from purchase orders)
   supplierInvoiceNo: varchar('supplier_invoice_no', { length: 100 }),
   supplierBillDate: date('supplier_bill_date'),
@@ -3348,6 +3513,11 @@ export const purchases = pgTable('purchases', {
   index('idx_purchases_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
   index('idx_purchases_tenant_id').on(table.tenantId),
   index('idx_purchases_tenant_status').on(table.tenantId, table.status, table.createdAt),
+  foreignKey({
+    name: 'purchases_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
 ])
 
 export const purchaseItems = pgTable('purchase_items', {
@@ -3374,6 +3544,8 @@ export const purchaseOrders = pgTable('purchase_orders', {
   orderNo: varchar('order_no', { length: 50 }).notNull(),
   supplierId: uuid('supplier_id').notNull().references(() => suppliers.id),
   warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
+  // The branch this order belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   expectedDeliveryDate: date('expected_delivery_date'),
   // Note: supplierInvoiceNo and supplierBillDate are now on purchases table
   subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
@@ -3397,6 +3569,11 @@ export const purchaseOrders = pgTable('purchase_orders', {
   index('idx_purchase_orders_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
   index('idx_purchase_orders_tenant_id').on(table.tenantId),
   index('idx_purchase_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
+  foreignKey({
+    name: 'purchase_orders_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
 ])
 
 export const purchaseOrderItems = pgTable('purchase_order_items', {
@@ -4336,6 +4513,10 @@ export const posOpeningEntriesRelations = relations(posOpeningEntries, ({ one, m
   user: one(users, { fields: [posOpeningEntries.userId], references: [users.id], relationName: 'posOpeningUser' }),
   cancelledByUser: one(users, { fields: [posOpeningEntries.cancelledBy], references: [users.id], relationName: 'posOpeningCancelledBy' }),
   warehouse: one(warehouses, { fields: [posOpeningEntries.warehouseId], references: [warehouses.id] }),
+  branch: one(branches, {
+    fields: [posOpeningEntries.tenantId, posOpeningEntries.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
   balances: many(posOpeningBalances),
   closingEntry: one(posClosingEntries),
   sales: many(sales),
@@ -4355,6 +4536,10 @@ export const posClosingEntriesRelations = relations(posClosingEntries, ({ one, m
   user: one(users, { fields: [posClosingEntries.userId], references: [users.id], relationName: 'posClosingUser' }),
   submittedByUser: one(users, { fields: [posClosingEntries.submittedBy], references: [users.id], relationName: 'posClosingSubmittedBy' }),
   cancelledByUser: one(users, { fields: [posClosingEntries.cancelledBy], references: [users.id], relationName: 'posClosingCancelledBy' }),
+  branch: one(branches, {
+    fields: [posClosingEntries.tenantId, posClosingEntries.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
   reconciliation: many(posClosingReconciliation),
 }))
 
@@ -4476,6 +4661,10 @@ export const workOrdersRelations = relations(workOrders, ({ one, many }) => ({
   customer: one(customers, { fields: [workOrders.customerId], references: [customers.id] }),
   vehicle: one(vehicles, { fields: [workOrders.vehicleId], references: [vehicles.id] }),
   warehouse: one(warehouses, { fields: [workOrders.warehouseId], references: [warehouses.id] }),
+  branch: one(branches, {
+    fields: [workOrders.tenantId, workOrders.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
   assignedUser: one(users, { fields: [workOrders.assignedTo], references: [users.id] }),
   createdByUser: one(users, { fields: [workOrders.createdBy], references: [users.id] }),
   services: many(workOrderServices),
@@ -4518,6 +4707,10 @@ export const appointmentsRelations = relations(appointments, ({ one }) => ({
   vehicle: one(vehicles, { fields: [appointments.vehicleId], references: [vehicles.id] }),
   serviceType: one(serviceTypes, { fields: [appointments.serviceTypeId], references: [serviceTypes.id] }),
   workOrder: one(workOrders, { fields: [appointments.workOrderId], references: [workOrders.id] }),
+  branch: one(branches, {
+    fields: [appointments.tenantId, appointments.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
 }))
 
 // Insurance Company relations
@@ -4595,6 +4788,16 @@ export const salesRelations = relations(sales, ({ one, many }) => ({
   customer: one(customers, { fields: [sales.customerId], references: [customers.id] }),
   vehicle: one(vehicles, { fields: [sales.vehicleId], references: [vehicles.id] }),
   warehouse: one(warehouses, { fields: [sales.warehouseId], references: [warehouses.id] }),
+  branch: one(branches, {
+    fields: [sales.tenantId, sales.branchId],
+    references: [branches.tenantId, branches.id],
+    relationName: 'saleBranch',
+  }),
+  originalBranch: one(branches, {
+    fields: [sales.tenantId, sales.originalBranchId],
+    references: [branches.tenantId, branches.id],
+    relationName: 'saleOriginalBranch',
+  }),
   posOpeningEntry: one(posOpeningEntries, { fields: [sales.posOpeningEntryId], references: [posOpeningEntries.id] }),
   user: one(users, { fields: [sales.createdBy], references: [users.id] }),
   workOrder: one(workOrders, { fields: [sales.workOrderId], references: [workOrders.id] }),
@@ -4619,6 +4822,10 @@ export const saleItemsRelations = relations(saleItems, ({ one }) => ({
 export const paymentsRelations = relations(payments, ({ one }) => ({
   tenant: one(tenants, { fields: [payments.tenantId], references: [tenants.id] }),
   sale: one(sales, { fields: [payments.saleId], references: [sales.id] }),
+  branch: one(branches, {
+    fields: [payments.tenantId, payments.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
   receivedByUser: one(users, { fields: [payments.receivedBy], references: [users.id] }),
 }))
 
@@ -4627,6 +4834,10 @@ export const refundsRelations = relations(refunds, ({ one }) => ({
   tenant: one(tenants, { fields: [refunds.tenantId], references: [tenants.id] }),
   sale: one(sales, { fields: [refunds.saleId], references: [sales.id], relationName: 'refundSale' }),
   originalSale: one(sales, { fields: [refunds.originalSaleId], references: [sales.id], relationName: 'refundOriginalSale' }),
+  branch: one(branches, {
+    fields: [refunds.tenantId, refunds.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
   processedByUser: one(users, { fields: [refunds.processedBy], references: [users.id] }),
 }))
 
@@ -4636,6 +4847,11 @@ export const heldSalesRelations = relations(heldSales, ({ one }) => ({
   customer: one(customers, { fields: [heldSales.customerId], references: [customers.id] }),
   vehicle: one(vehicles, { fields: [heldSales.vehicleId], references: [vehicles.id] }),
   warehouse: one(warehouses, { fields: [heldSales.warehouseId], references: [warehouses.id] }),
+  branch: one(branches, {
+    fields: [heldSales.tenantId, heldSales.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
+  posOpeningEntry: one(posOpeningEntries, { fields: [heldSales.posOpeningEntryId], references: [posOpeningEntries.id] }),
   heldByUser: one(users, { fields: [heldSales.heldBy], references: [users.id] }),
 }))
 
@@ -4643,8 +4859,21 @@ export const heldSalesRelations = relations(heldSales, ({ one }) => ({
 export const stockMovementsRelations = relations(stockMovements, ({ one }) => ({
   tenant: one(tenants, { fields: [stockMovements.tenantId], references: [tenants.id] }),
   warehouse: one(warehouses, { fields: [stockMovements.warehouseId], references: [warehouses.id] }),
+  branch: one(branches, {
+    fields: [stockMovements.tenantId, stockMovements.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
   item: one(items, { fields: [stockMovements.itemId], references: [items.id] }),
   createdByUser: one(users, { fields: [stockMovements.createdBy], references: [users.id] }),
+}))
+
+// Day end session relations
+export const dayEndSessionsRelations = relations(dayEndSessions, ({ one }) => ({
+  tenant: one(tenants, { fields: [dayEndSessions.tenantId], references: [tenants.id] }),
+  branch: one(branches, {
+    fields: [dayEndSessions.tenantId, dayEndSessions.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
 }))
 
 // ==================== PURCHASING RELATIONS ====================
@@ -4665,6 +4894,10 @@ export const purchasesRelations = relations(purchases, ({ one, many }) => ({
   purchaseOrder: one(purchaseOrders, { fields: [purchases.purchaseOrderId], references: [purchaseOrders.id] }),
   supplier: one(suppliers, { fields: [purchases.supplierId], references: [suppliers.id] }),
   warehouse: one(warehouses, { fields: [purchases.warehouseId], references: [warehouses.id] }),
+  branch: one(branches, {
+    fields: [purchases.tenantId, purchases.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
   createdByUser: one(users, { fields: [purchases.createdBy], references: [users.id] }),
   items: many(purchaseItems),
   payments: many(purchasePayments),
@@ -4682,6 +4915,10 @@ export const purchaseOrdersRelations = relations(purchaseOrders, ({ one, many })
   tenant: one(tenants, { fields: [purchaseOrders.tenantId], references: [tenants.id] }),
   supplier: one(suppliers, { fields: [purchaseOrders.supplierId], references: [suppliers.id] }),
   warehouse: one(warehouses, { fields: [purchaseOrders.warehouseId], references: [warehouses.id] }),
+  branch: one(branches, {
+    fields: [purchaseOrders.tenantId, purchaseOrders.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
   createdByUser: one(users, { fields: [purchaseOrders.createdBy], references: [users.id] }),
   approvedByUser: one(users, { fields: [purchaseOrders.approvedBy], references: [users.id] }),
   items: many(purchaseOrderItems),
@@ -4978,6 +5215,10 @@ export const restaurantOrdersRelations = relations(restaurantOrders, ({ one, man
   tenant: one(tenants, { fields: [restaurantOrders.tenantId], references: [tenants.id] }),
   table: one(restaurantTables, { fields: [restaurantOrders.tableId], references: [restaurantTables.id] }),
   customer: one(customers, { fields: [restaurantOrders.customerId], references: [customers.id] }),
+  branch: one(branches, {
+    fields: [restaurantOrders.tenantId, restaurantOrders.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
   createdByUser: one(users, { fields: [restaurantOrders.createdBy], references: [users.id] }),
   sale: one(sales, { fields: [restaurantOrders.saleId], references: [sales.id] }),
   items: many(restaurantOrderItems),

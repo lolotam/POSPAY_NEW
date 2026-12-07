@@ -51,6 +51,10 @@ import * as schema from '@/lib/db/schema'
 import { GET as listHeldSales, POST as createHeldSale } from '@/app/api/held-sales/route'
 import { PUT as updateHeldSale } from '@/app/api/held-sales/[id]/route'
 
+// Station 1.8: the branch of the company that the fixtures below use.
+const BRANCH_A = 'b0000000-0000-4000-8000-000000000001'
+const BRANCH_B = 'b0000000-0000-4000-8000-000000000002'
+
 const mockAuthWithCompany = authWithCompany as jest.Mock
 
 interface TenantFixture {
@@ -64,10 +68,12 @@ interface TenantFixture {
   vehicleId: string
   itemId: string
   plate: string
+  branchId: string
 }
 
 const TENANT_A: TenantFixture = {
   tenantId: '11111111-1111-4111-8111-111111111111',
+  branchId: BRANCH_A,
   slug: 'hold-ref-a',
   name: 'Hold Ref A',
   email: 'owner-a@example.com',
@@ -81,6 +87,7 @@ const TENANT_A: TenantFixture = {
 
 const TENANT_B: TenantFixture = {
   tenantId: '11111111-1111-4111-8111-111111111112',
+  branchId: BRANCH_B,
   slug: 'hold-ref-b',
   name: 'Hold Ref B',
   email: 'owner-b@example.com',
@@ -121,6 +128,26 @@ async function seedTenant(tenant: TenantFixture) {
     currency: 'KWD',
     businessType: 'auto_service',
   })
+  // Station 1.8: every operational row carries a branch stamp, so the
+  // fixture seeds the default hierarchy of the company first.
+  await db.insert(schema.activities).values({
+    id: tenant.branchId,
+    tenantId: tenant.tenantId,
+    name: 'retail',
+    businessType: 'retail',
+    isDefault: true,
+    isActive: true,
+  })
+  await db.insert(schema.branches).values({
+    id: tenant.branchId,
+    tenantId: tenant.tenantId,
+    activityId: tenant.branchId,
+    name: 'Main',
+    code: 'MAIN',
+    isDefault: true,
+    isActive: true,
+  })
+
 
   await db.insert(schema.users).values({
     id: tenant.userId,
@@ -134,6 +161,7 @@ async function seedTenant(tenant: TenantFixture) {
   await db.insert(schema.warehouses).values({
     id: tenant.warehouseId,
     tenantId: tenant.tenantId,
+    branchId: tenant.branchId,
     name: 'Main',
     code: `MAIN-${tenant.slug}`,
     isDefault: true,
@@ -242,6 +270,7 @@ describe('held-sales tenant references and expiry renewal (F6, F7, PGlite)', () 
         .insert(schema.heldSales)
         .values({
           tenantId: TENANT_A.tenantId,
+          branchId: TENANT_A.branchId,
           holdNumber: 'HOLD-0001',
           customerId: TENANT_A.customerId,
           vehicleId: TENANT_A.vehicleId,
@@ -344,6 +373,7 @@ describe('held-sales tenant references and expiry renewal (F6, F7, PGlite)', () 
         .insert(schema.heldSales)
         .values({
           tenantId: TENANT_A.tenantId,
+          branchId: TENANT_A.branchId,
           holdNumber: 'HOLD-0001',
           customerId: TENANT_A.customerId,
           warehouseId: TENANT_A.warehouseId,

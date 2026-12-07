@@ -14,6 +14,7 @@ import {
   lockHierarchy,
   resolveBranchForNewProfile,
 } from '@/lib/branches'
+import { posProfileInsert } from '@/lib/branches/inserts'
 
 // GET current user's POS profiles (profiles they have access to)
 export async function GET(request: NextRequest) {
@@ -183,7 +184,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Create the profile
-      const [profile] = await db.insert(posProfiles).values({
+      const [profile] = await db.insert(posProfiles).values(posProfileInsert({
         tenantId: session.user.tenantId,
         name: name.trim(),
         code: code?.trim() || null,
@@ -208,7 +209,7 @@ export async function POST(request: NextRequest) {
         defaultPaymentMethod,
         allowCreditSale,
         status: 'active',
-      }).returning()
+      })).returning()
 
       // Add payment methods
       if (paymentMethods && paymentMethods.length > 0) {

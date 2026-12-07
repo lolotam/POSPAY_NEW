@@ -10,6 +10,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { branchOfWarehouse } from '@/lib/branches/writers'
+import { stockMovementInsert } from '@/lib/branches/inserts'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST - Complete stock take: apply variance adjustments to stock
 export async function POST(
@@ -33,6 +36,23 @@ export async function POST(
       .for('update')
 
     if (!stockTake) return { error: NextResponse.json({ error: 'Stock take not found' }, { status: 404 }) }
+
+    // Station 1.8: the movements of this stock take come from the stock
+    // location the count was taken in. The resolver locks that stock
+    // location FOR SHARE, so it cannot move between this decision and the
+    // movements below.
+    let stockTakeBranchId: string | null = null
+    try {
+      stockTakeBranchId = await branchOfWarehouse(
+        tx,
+        session.user.tenantId,
+        stockTake.warehouseId
+      )
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (conflict) return { error: conflict }
+      throw error
+    }
 
     if (!['in_progress', 'pending_review'].includes(stockTake.status)) {
       return { error: NextResponse.json({
@@ -71,6 +91,7 @@ export async function POST(
       const [existingStock] = await tx.select()
         .from(warehouseStock)
         .where(and(
+          eq(warehouseStock.tenantId, session.user.tenantId),
           eq(warehouseStock.warehouseId, stockTake.warehouseId),
           eq(warehouseStock.itemId, item.itemId)
         ))
@@ -86,17 +107,20 @@ export async function POST(
       }
 
       // Create stock movement record
-      const [movement] = await tx.insert(stockMovements).values({
+      const [movement] = await tx.insert(stockMovements).values(stockMovementInsert({
         tenantId: session.user.tenantId,
         warehouseId: stockTake.warehouseId,
         itemId: item.itemId,
         type: 'adjustment',
         quantity: Math.abs(variance).toString(),
+        // Station 1.8: the movement carries the branch of its own stock
+        // location.
+        branchId: stockTakeBranchId,
         referenceType: 'stock_take',
         referenceId: id,
         notes: `Stock take ${stockTake.countNo}: ${variance > 0 ? 'surplus' : 'shortage'} of ${Math.abs(variance)} units`,
         createdBy: session.user.id,
-      }).returning()
+      })).returning()
 
       // Post stock adjustment to GL (if item has cost price)
       const costPrice = parseFloat(item.costPrice || '0')
