@@ -226,8 +226,7 @@ export async function POST(request: NextRequest) {
           const warehouseBranch = await resolveBranch(
             tx as unknown as TenantDb,
             session.user.tenantId,
-            { kind: 'warehouse', warehouseId: vehicle.warehouseId },
-            { allowLegacyCompany: true }
+            { kind: 'warehouse', warehouseId: vehicle.warehouseId }
           )
           saleBranchId = branchIdOf(warehouseBranch)
           saleWarehouseId = vehicle.warehouseId
@@ -235,8 +234,7 @@ export async function POST(request: NextRequest) {
           const defaultBranch = await resolveBranch(
             tx as unknown as TenantDb,
             session.user.tenantId,
-            { kind: 'default' },
-            { allowLegacyCompany: true }
+            { kind: 'default' }
           )
           saleBranchId = branchIdOf(defaultBranch)
         }

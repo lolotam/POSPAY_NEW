@@ -17,7 +17,6 @@ import {
   branches,
   posOpeningEntries,
   posProfiles,
-  stockMovements,
   tenants,
   warehouses,
 } from '@/lib/db/schema'
@@ -169,8 +168,8 @@ export async function getDefaultBranch(
 }
 
 /**
- * The branch a stock location belongs to: its own branch, or the tenant
- * default when it has none yet.
+ * The branch a stock location belongs to. The branch of a stock location
+ * exists after the contract step, so there is no fallback any more.
  */
 export async function resolveBranchForWarehouse(
   tx: TenantDb,
@@ -184,9 +183,7 @@ export async function resolveBranchForWarehouse(
     .limit(1)
   const warehouse = rows[0]
   if (!warehouse) return null
-  if (warehouse.branchId) return warehouse.branchId
-  const fallback = await getDefaultBranch(tx, tenantId)
-  return fallback?.id ?? null
+  return warehouse.branchId
 }
 
 /**
@@ -213,9 +210,7 @@ export async function resolveBranchForProfile(
       .limit(1)
     if (warehouseRows[0]?.branchId) return warehouseRows[0].branchId
   }
-  if (profile.branchId) return profile.branchId
-  const fallback = await getDefaultBranch(tx, tenantId)
-  return fallback?.id ?? null
+  return profile.branchId
 }
 
 /**
@@ -231,7 +226,7 @@ export async function resolveBranchForNewProfile(
   tx: TenantDb,
   tenantId: string,
   warehouseId: string | null
-): Promise<string | null> {
+): Promise<string> {
   if (warehouseId) {
     const rows = await tx
       .select({ branchId: warehouses.branchId })
@@ -284,28 +279,15 @@ export async function resolveBranchForNewProfile(
 }
 
 /**
- * The branch a register sits on today: its own branch, the branch of its
- * stock location, or the tenant default when it has neither.
- *
- * A register whose branch is still NULL (pre-backfill data) therefore has an
- * effective branch, and a change of that branch is a move.
+ * The branch a register sits on today. The branch of a register exists after
+ * the contract step, so it is the branch of the register itself.
  */
 export async function resolveEffectiveProfileBranch(
   tx: TenantDb,
   tenantId: string,
-  profile: { branchId: string | null; warehouseId: string | null }
-): Promise<string | null> {
-  if (profile.branchId) return profile.branchId
-  if (profile.warehouseId) {
-    const rows = await tx
-      .select({ branchId: warehouses.branchId })
-      .from(warehouses)
-      .where(and(eq(warehouses.tenantId, tenantId), eq(warehouses.id, profile.warehouseId)))
-      .limit(1)
-    if (rows[0]?.branchId) return rows[0].branchId
-  }
-  const fallback = await getDefaultBranch(tx, tenantId)
-  return fallback?.id ?? null
+  profile: { branchId: string; warehouseId: string | null }
+): Promise<string> {
+  return profile.branchId
 }
 
 /**
@@ -537,14 +519,18 @@ export async function branchHasOpenShift(
 }
 
 /**
- * K2: 1.7 has no history column, so a register or a stock location that
- * already carries operations cannot be moved to another branch.
+ * Station 1.8 (K8): the rule of 1.7 that a register or a stock location that
+ * already carries operations cannot be moved is lifted in this release. The
+ * history keeps the stamps it was written with, so a move never rewrites it.
  *
- * The rows that are about to be moved are locked FOR UPDATE before their
- * history is read. The writers of that history (stock_movements.warehouse_id
- * and pos_opening_entries.pos_profile_id) take a key-share lock on the parent
- * row when they insert, so they serialize against this lock: the first
- * movement or the first shift cannot slip in between the check and the move.
+ * What stays:
+ *
+ *   - the rows that are about to be moved are locked FOR UPDATE NOWAIT, so a
+ *     busy row is a retryable conflict (RESOURCE_BUSY) and never a deadlock;
+ *   - a resource with an OPEN shift stays where it is: the shift of a
+ *     cashier cannot change its site under them;
+ *   - the caller checks that the branch of the destination is active and that
+ *     a register and its stock location agree after the whole assignment.
  */
 export async function assertResourcesMovable(
   tx: TenantDb,
@@ -586,6 +572,8 @@ export async function assertResourcesMovable(
     throw error
   }
 
+  // A register with an open shift stays where it is: the shift of a cashier
+  // cannot change its site under them.
   if (posProfileIds.length > 0) {
     const rows = await tx
       .select({ id: posOpeningEntries.id })
@@ -593,73 +581,39 @@ export async function assertResourcesMovable(
       .where(
         and(
           eq(posOpeningEntries.tenantId, tenantId),
+          eq(posOpeningEntries.status, 'open'),
           inArray(posOpeningEntries.posProfileId, posProfileIds)
         )
       )
       .limit(1)
     if (rows.length > 0) {
       throw new HierarchyConflictError(
-        'RESOURCE_HAS_HISTORY',
-        'This register already has shifts and cannot be moved yet.'
+        'PROFILE_HAS_OPEN_SHIFT',
+        'This register has an open shift and cannot be moved yet.'
       )
     }
   }
 
-  if (warehouseIds.length === 0) return
-
-  const movements = await tx
-    .select({ id: stockMovements.id })
-    .from(stockMovements)
-    .where(and(eq(stockMovements.tenantId, tenantId), inArray(stockMovements.warehouseId, warehouseIds)))
-    .limit(1)
-  if (movements.length > 0) {
-    throw new HierarchyConflictError(
-      'RESOURCE_HAS_HISTORY',
-      'This stock location already has stock movements and cannot be moved yet.'
-    )
-  }
-
-  // A shift that names the stock location is history of that stock location,
-  // even when the register of that shift has since been moved elsewhere.
-  const warehouseOpenings = await tx
-    .select({ id: posOpeningEntries.id })
-    .from(posOpeningEntries)
-    .where(
-      and(
-        eq(posOpeningEntries.tenantId, tenantId),
-        inArray(posOpeningEntries.warehouseId, warehouseIds)
+  // The same holds for a stock location with an open shift, even when the
+  // register of that shift has since been moved elsewhere.
+  if (warehouseIds.length > 0) {
+    const rows = await tx
+      .select({ id: posOpeningEntries.id })
+      .from(posOpeningEntries)
+      .where(
+        and(
+          eq(posOpeningEntries.tenantId, tenantId),
+          eq(posOpeningEntries.status, 'open'),
+          inArray(posOpeningEntries.warehouseId, warehouseIds)
+        )
       )
-    )
-    .limit(1)
-  if (warehouseOpenings.length > 0) {
-    throw new HierarchyConflictError(
-      'RESOURCE_HAS_HISTORY',
-      'A shift of this stock location already exists, so it cannot be moved yet.'
-    )
-  }
-
-  const linkedProfiles = await tx
-    .select({ id: posProfiles.id })
-    .from(posProfiles)
-    .where(and(eq(posProfiles.tenantId, tenantId), inArray(posProfiles.warehouseId, warehouseIds)))
-  const linkedIds = linkedProfiles.map((row) => row.id)
-  if (linkedIds.length === 0) return
-
-  const openings = await tx
-    .select({ id: posOpeningEntries.id })
-    .from(posOpeningEntries)
-    .where(
-      and(
-        eq(posOpeningEntries.tenantId, tenantId),
-        inArray(posOpeningEntries.posProfileId, linkedIds)
+      .limit(1)
+    if (rows.length > 0) {
+      throw new HierarchyConflictError(
+        'WAREHOUSE_HAS_OPEN_SHIFT',
+        'This stock location has an open shift and cannot be moved yet.'
       )
-    )
-    .limit(1)
-  if (openings.length > 0) {
-    throw new HierarchyConflictError(
-      'RESOURCE_HAS_HISTORY',
-      'A register of this stock location already has shifts, so it cannot be moved yet.'
-    )
+    }
   }
 }
 
@@ -782,7 +736,7 @@ async function loadOpeningEntry(
   tx: TenantDb,
   tenantId: string,
   openingEntryId: string
-): Promise<{ warehouseId: string | null; posProfileId: string; branchId: string | null }> {
+): Promise<{ warehouseId: string | null; posProfileId: string; branchId: string }> {
   const openingRows = await tx
     .select({
       warehouseId: posOpeningEntries.warehouseId,
@@ -868,14 +822,22 @@ export async function assertReopenReady(
 
   await assertShiftBranchReady(tx, tenantId, profile, warehouse)
 
-  // Station 1.8: the shift reopens at the branch it was opened at. A register
-  // and a stock location that were moved to another branch cannot reopen it,
-  // even when the id of the stock location did not change (section 5).
-  const reopeningBranchId = profile.branchId ?? warehouse?.branchId ?? null
-  if ((opening.branchId ?? null) !== reopeningBranchId) {
+  // Station 1.8: the shift reopens at the branch it was opened at, and at the
+  // stock location it was opened at. A register or a stock location that was
+  // moved to another branch cannot reopen it, even when the id of the stock
+  // location did not change (section 5). Both sides are checked: a register
+  // that stayed behind while its stock location moved cannot reopen the shift
+  // either.
+  if (opening.branchId !== profile.branchId) {
     throw new HierarchyConflictError(
       'BRANCH_MISMATCH',
-      'This shift cannot be reopened: its register or its stock location was moved to another branch.'
+      'This shift cannot be reopened: its register was moved to another branch.'
+    )
+  }
+  if (warehouse && warehouse.branchId !== opening.branchId) {
+    throw new HierarchyConflictError(
+      'BRANCH_MISMATCH',
+      'This shift cannot be reopened: its stock location was moved to another branch.'
     )
   }
 }

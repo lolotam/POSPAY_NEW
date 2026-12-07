@@ -816,6 +816,7 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       await withoutTenant(async (tx) => {
         await tx.insert(schema.posOpeningEntries).values({
           tenantId: TENANT_A,
+          branchId: BRANCH_A_DEFAULT,
           entryNumber: 'OPEN-IDEMP-1',
           posProfileId: profile.id,
           userId: USER_A,
@@ -824,6 +825,7 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
         })
         await tx.insert(schema.stockMovements).values({
           tenantId: TENANT_A,
+          branchId: BRANCH_A_DEFAULT,
           warehouseId: wh.id,
           itemId: ITEM_A,
           type: 'in',
@@ -842,15 +844,18 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
     })
 
-    it('rejects moving a profile with any opening entry (even closed) and rolls back mixed batch', async () => {
+    it('moves a register and a stock location with a closed shift, and refuses the batch when another register has an open shift', async () => {
       const b2 = await createExtraBranch(ACT_A_DEFAULT, 'Branch Two', 'BR2')
       const whUsed = await createWarehouseViaApi('WH Used', 'WHU')
       const profClosed = await createProfileViaApi('Reg Closed', whUsed.id)
       const whUnused = await createWarehouseViaApi('WH Unused', 'WHN')
+      const whOpen = await createWarehouseViaApi('WH Open', 'WHO')
+      const profOpen = await createProfileViaApi('Reg Open', whOpen.id)
 
       await withoutTenant((tx) =>
         tx.insert(schema.posOpeningEntries).values({
           tenantId: TENANT_A,
+          branchId: BRANCH_A_DEFAULT,
           entryNumber: 'OPEN-HIST-1',
           posProfileId: profClosed.id,
           userId: USER_A,
@@ -858,7 +863,21 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
           status: 'closed',
         })
       )
+      await withoutTenant((tx) =>
+        tx.insert(schema.posOpeningEntries).values({
+          tenantId: TENANT_A,
+          branchId: BRANCH_A_DEFAULT,
+          entryNumber: 'OPEN-HIST-2',
+          posProfileId: profOpen.id,
+          userId: USER_A,
+          warehouseId: whOpen.id,
+          status: 'open',
+        })
+      )
 
+      // Station 1.8 (K8): the rule of 1.7 that a register with history cannot
+      // be moved is lifted. A closed shift does not block the move: the shift
+      // keeps the branch it was written with.
       mockLogAndBroadcast.mockClear()
       const mixedRes = await patchBranchAssignments(
         makeRequest(`http://localhost/api/branches/${b2.id}/assignments`, 'PATCH', {
@@ -867,18 +886,34 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
         }),
         idParams(b2.id)
       )
-      expect(mixedRes.status).toBe(409)
-      expect(await mixedRes.json()).toMatchObject({ reason: 'RESOURCE_HAS_HISTORY' })
+      expect(mixedRes.status).toBe(200)
+
+      const [whUsedRow] = await withoutTenant((tx) =>
+        tx.select().from(schema.warehouses).where(eq(schema.warehouses.id, whUsed.id))
+      )
+      expect(whUsedRow.branchId).toBe(b2.id)
+
+      // An open shift still blocks the move: the shift of a cashier cannot
+      // change its site under them.
+      mockLogAndBroadcast.mockClear()
+      const refusedRes = await patchBranchAssignments(
+        makeRequest(`http://localhost/api/branches/${b2.id}/assignments`, 'PATCH', {
+          warehouseIds: [whOpen.id],
+          posProfileIds: [profOpen.id],
+        }),
+        idParams(b2.id)
+      )
+      expect(refusedRes.status).toBe(409)
+      expect(await refusedRes.json()).toMatchObject({ reason: 'PROFILE_HAS_OPEN_SHIFT' })
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
 
-      // Nothing moved — unused warehouse remains on default branch
-      const [whUnusedRow] = await withoutTenant((tx) =>
-        tx.select().from(schema.warehouses).where(eq(schema.warehouses.id, whUnused.id))
+      const [whOpenRow] = await withoutTenant((tx) =>
+        tx.select().from(schema.warehouses).where(eq(schema.warehouses.id, whOpen.id))
       )
-      expect(whUnusedRow.branchId).toBe(BRANCH_A_DEFAULT)
+      expect(whOpenRow.branchId).toBe(BRANCH_A_DEFAULT)
     })
 
-    it('rejects moving a warehouse with stock movements and rolls back mixed batch', async () => {
+    it('moves a stock location with stock movements: the history keeps the stamp it was written with', async () => {
       const b2 = await createExtraBranch(ACT_A_DEFAULT, 'Branch Two', 'BR2')
       const whMoved = await createWarehouseViaApi('WH With Stock', 'WHSTK')
       const whClean = await createWarehouseViaApi('WH Clean', 'WHCLN')
@@ -886,6 +921,7 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       await withoutTenant((tx) =>
         tx.insert(schema.stockMovements).values({
           tenantId: TENANT_A,
+          branchId: BRANCH_A_DEFAULT,
           warehouseId: whMoved.id,
           itemId: ITEM_A,
           type: 'in',
@@ -893,6 +929,8 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
         })
       )
 
+      // Station 1.8 (K8): the rule of 1.7 that a stock location with history
+      // cannot be moved is lifted.
       const mixedRes = await patchBranchAssignments(
         makeRequest(`http://localhost/api/branches/${b2.id}/assignments`, 'PATCH', {
           warehouseIds: [whClean.id, whMoved.id],
@@ -900,13 +938,21 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
         }),
         idParams(b2.id)
       )
-      expect(mixedRes.status).toBe(409)
-      expect(await mixedRes.json()).toMatchObject({ reason: 'RESOURCE_HAS_HISTORY' })
+      expect(mixedRes.status).toBe(200)
 
-      const [whCleanRow] = await withoutTenant((tx) =>
-        tx.select().from(schema.warehouses).where(eq(schema.warehouses.id, whClean.id))
+      const [whMovedRow] = await withoutTenant((tx) =>
+        tx.select().from(schema.warehouses).where(eq(schema.warehouses.id, whMoved.id))
       )
-      expect(whCleanRow.branchId).toBe(BRANCH_A_DEFAULT)
+      expect(whMovedRow.branchId).toBe(b2.id)
+
+      // The movement keeps the branch it was written with.
+      const [movRow] = await withoutTenant((tx) =>
+        tx
+          .select()
+          .from(schema.stockMovements)
+          .where(eq(schema.stockMovements.warehouseId, whMoved.id))
+      )
+      expect(movRow.branchId).toBe(BRANCH_A_DEFAULT)
     })
 
     it('refuses splitting a profile and its warehouse across different branches', async () => {
@@ -940,7 +986,7 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       expect(whStillDefault.branchId).toBe(BRANCH_A_DEFAULT)
     })
 
-    it('rejects moving a warehouse referenced by pos_opening_entries even after its profile moves to another warehouse', async () => {
+    it('moves a stock location whose shift is closed even after its register moves to another stock location', async () => {
       const b2 = await createExtraBranch(ACT_A_DEFAULT, 'Branch Two', 'BR2')
       const whOld = await createWarehouseViaApi('WH Shift Hist', 'WHSH')
       const whNew = await createWarehouseViaApi('WH Replacement', 'WHRP')
@@ -949,6 +995,7 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       await withoutTenant((tx) =>
         tx.insert(schema.posOpeningEntries).values({
           tenantId: TENANT_A,
+          branchId: BRANCH_A_DEFAULT,
           entryNumber: 'OPEN-WH-HIST-1',
           posProfileId: profile.id,
           userId: USER_A,
@@ -974,14 +1021,22 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
         }),
         idParams(b2.id)
       )
-      expect(moveWhOld.status).toBe(409)
-      expect(await moveWhOld.json()).toMatchObject({ reason: 'RESOURCE_HAS_HISTORY' })
-      expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+      // Station 1.8 (K8): a closed shift does not block the move any more.
+      expect(moveWhOld.status).toBe(200)
 
       const [whOldRow] = await withoutTenant((tx) =>
         tx.select().from(schema.warehouses).where(eq(schema.warehouses.id, whOld.id))
       )
-      expect(whOldRow.branchId).toBe(BRANCH_A_DEFAULT)
+      expect(whOldRow.branchId).toBe(b2.id)
+
+      // The shift keeps the branch it was written with.
+      const [openRow] = await withoutTenant((tx) =>
+        tx
+          .select()
+          .from(schema.posOpeningEntries)
+          .where(eq(schema.posOpeningEntries.entryNumber, 'OPEN-WH-HIST-1'))
+      )
+      expect(openRow.branchId).toBe(BRANCH_A_DEFAULT)
     })
 
     it('rejects inactive destination branch (409) and foreign-tenant resource/branch IDs (404)', async () => {
@@ -1058,33 +1113,23 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       const profileOnB2 = await createProfileViaApi('Reg B2', whBranch2.id)
       expect(profileOnB2.branchId).toBe(b2.id)
 
-      // A stock location without a branch cannot take a register: the register
-      // follows its stock location and never falls back to the default branch.
-      const [legacyWh] = await withoutTenant((tx) =>
-        tx
-          .insert(schema.warehouses)
-          .values({
-            tenantId: TENANT_A,
-            name: 'Legacy WH',
-            code: 'LEGWH',
-            branchId: null,
-            isActive: true,
-          })
-          .returning()
+      // Station 1.8: a register always sits on the branch of its own stock
+      // location, and a stock location always carries a branch, so a register
+      // can never fall back to the default branch of the company. The
+      // register of the stock location of the other branch takes THAT branch.
+      const whOnB2 = await createWarehouseViaApi('Branch2 WH 2', 'B2WH2')
+      await patchBranchAssignments(
+        makeRequest('http://localhost/api/branches/' + b2.id + '/assignments', 'PATCH', {
+          warehouseIds: [whOnB2.id],
+          posProfileIds: [],
+        }),
+        idParams(b2.id)
       )
-      const legacyRes = await createPosProfile(
-        makeRequest('http://localhost/api/pos-profiles', 'POST', {
-          name: 'Reg Legacy',
-          warehouseId: legacyWh.id,
-          costCenterId: COST_CENTER_A,
-          userIds: [USER_A],
-        })
-      )
-      expect(legacyRes.status).toBe(409)
-      expect(await legacyRes.json()).toMatchObject({ reason: 'HIERARCHY_NOT_READY' })
+      const profileOnB2Second = await createProfileViaApi('Reg B2 Second', whOnB2.id)
+      expect(profileOnB2Second.branchId).toBe(b2.id)
     })
 
-    it('moves a register to a stock location on another branch when it has no history, and refuses it with K2 when it has one', async () => {
+    it('moves a register to a stock location on another branch, and refuses it while the register has an open shift', async () => {
       const b2 = await createExtraBranch(ACT_A_DEFAULT, 'Branch Two', 'BR2')
       const wh1 = await createWarehouseViaApi('WH One', 'WH1')
       const wh2 = await createWarehouseViaApi('WH Two', 'WH2')
@@ -1115,16 +1160,17 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       expect(profRow.branchId).toBe(b2.id)
       expect(profRow.warehouseId).toBe(wh2.id)
 
-      // With a shift in its history the register cannot change its branch
-      // (K2): the move is refused and nothing is written.
+      // An open shift still blocks the move: the shift of a cashier cannot
+      // change its site under them (PROFILE_HAS_OPEN_SHIFT).
       await withoutTenant((tx) =>
         tx.insert(schema.posOpeningEntries).values({
           tenantId: TENANT_A,
+          branchId: b2.id,
           entryNumber: 'OPEN-HIST-BRANCH',
           posProfileId: profile.id,
           userId: USER_A,
           warehouseId: wh2.id,
-          status: 'closed',
+          status: 'open',
         })
       )
 
@@ -1136,7 +1182,7 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
         idParams(profile.id)
       )
       expect(refusedRes.status).toBe(409)
-      expect(await refusedRes.json()).toMatchObject({ reason: 'RESOURCE_HAS_HISTORY' })
+      expect(await refusedRes.json()).toMatchObject({ reason: 'PROFILE_HAS_OPEN_SHIFT' })
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
 
       const [profStillOnB2] = await withoutTenant((tx) =>

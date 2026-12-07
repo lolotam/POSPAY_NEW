@@ -7,7 +7,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { deletePurchaseReceiptSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { branchOfWarehouse, assertStampsAgree, stampFor } from '@/lib/branches/writers'
+import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -134,7 +134,7 @@ export async function DELETE(
             warehouseBranchId,
             'The stock location of this receipt is on another branch than its purchase order.'
           )
-          reversalBranchId = stampFor(linkedOrder.branchId, warehouseBranchId)
+          reversalBranchId = linkedOrder.branchId
         }
       }
     } catch (error) {
@@ -164,7 +164,7 @@ export async function DELETE(
       }
 
       // Reverse stock if warehouse was set
-      if (receipt.warehouseId && item.itemId) {
+      if (receipt.warehouseId && item.itemId && reversalBranchId) {
         const [existingStock] = await tx
           .select()
           .from(warehouseStock)

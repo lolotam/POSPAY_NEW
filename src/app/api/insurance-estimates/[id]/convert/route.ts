@@ -21,6 +21,27 @@ import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
+/**
+ * A conflict of the hierarchy resolver that happened INSIDE the transaction
+ * of the conversion.
+ *
+ * The response of a conflict cannot be thrown as it is: a thrown NextResponse
+ * is not an Error, so the route would answer 500 instead of the 409 the
+ * resolver decided on. This wrapper carries the original error out of the
+ * transaction (which rolls back) and the route turns it into its response
+ * outside.
+ */
+class ConversionConflictError extends Error {
+  /** The error of the resolver, to be turned into its response outside. */
+  readonly conflict: unknown
+
+  constructor(conflict: unknown) {
+    super('The hierarchy refused this conversion.')
+    this.name = 'ConversionConflictError'
+    this.conflict = conflict
+  }
+}
+
 // POST convert approved estimate to work order (supports partial conversion)
 export async function POST(
   request: NextRequest,
@@ -380,7 +401,7 @@ export async function POST(
         // branch of the company when the estimate has no stock location.
         // The resolver locks the stock location FOR SHARE, so it cannot move
         // between this decision and the insert below.
-        let workOrderBranchId: string | null = null
+        let workOrderBranchId: string
         try {
           if (estimate.warehouseId) {
             workOrderBranchId = await branchOfWarehouse(
@@ -395,9 +416,10 @@ export async function POST(
             )
           }
         } catch (error) {
-          const conflict = hierarchyErrorResponse(error)
-          if (conflict) throw conflict
-          throw error
+          // A conflict of the resolver leaves the transaction here: the
+          // transaction is rolled back and the response of the conflict is
+          // carried OUT of it, so the caller gets the 409 and not a 500.
+          throw new ConversionConflictError(error)
         }
 
         const [newWorkOrder] = await tx.insert(workOrders).values(workOrderInsert({
@@ -702,6 +724,12 @@ export async function POST(
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+    }
+    // A conflict of the hierarchy that happened inside the transaction comes
+    // back as its own 409 (or 403), never as a 500.
+    if (error instanceof ConversionConflictError) {
+      const conflict = hierarchyErrorResponse(error.conflict)
+      if (conflict) return conflict
     }
     logError('api/insurance-estimates/[id]/convert', error)
     // An amount that does not fit the money column is a bad request, not a server fault.

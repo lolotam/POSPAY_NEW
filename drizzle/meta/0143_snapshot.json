@@ -2687,7 +2687,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {
@@ -5974,7 +5974,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {},
@@ -10526,7 +10526,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "pos_opening_entry_id": {
           "name": "pos_opening_entry_id",
@@ -10649,6 +10649,23 @@
           ],
           "columnsTo": [
             "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "held_sales_tenant_id_branch_id_pos_opening_entry_id_fkey": {
+          "name": "held_sales_tenant_id_branch_id_pos_opening_entry_id_fkey",
+          "tableFrom": "held_sales",
+          "tableTo": "pos_opening_entries",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "pos_opening_entry_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
             "id"
           ],
           "onDelete": "no action",
@@ -19554,7 +19571,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {
@@ -19649,6 +19666,23 @@
           ],
           "columnsTo": [
             "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "payments_tenant_id_branch_id_sale_id_fkey": {
+          "name": "payments_tenant_id_branch_id_sale_id_fkey",
+          "tableFrom": "payments",
+          "tableTo": "sales",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "sale_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
             "id"
           ],
           "onDelete": "no action",
@@ -20431,7 +20465,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {
@@ -20570,6 +20604,23 @@
           ],
           "columnsTo": [
             "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "pos_closing_entries_tenant_id_branch_id_opening_entry_id_fkey": {
+          "name": "pos_closing_entries_tenant_id_branch_id_opening_entry_id_fkey",
+          "tableFrom": "pos_closing_entries",
+          "tableTo": "pos_opening_entries",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "opening_entry_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
             "id"
           ],
           "onDelete": "no action",
@@ -20873,7 +20924,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {
@@ -21489,7 +21540,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "default_customer_id": {
           "name": "default_customer_id",
@@ -22442,7 +22493,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {
@@ -23659,7 +23710,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {
@@ -24454,7 +24505,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {
@@ -24594,6 +24645,38 @@
           "columnsFrom": [
             "tenant_id",
             "branch_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "refunds_tenant_id_branch_id_sale_id_fkey": {
+          "name": "refunds_tenant_id_branch_id_sale_id_fkey",
+          "tableFrom": "refunds",
+          "tableTo": "sales",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "sale_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "refunds_tenant_id_original_sale_id_fkey": {
+          "name": "refunds_tenant_id_original_sale_id_fkey",
+          "tableFrom": "refunds",
+          "tableTo": "sales",
+          "columnsFrom": [
+            "tenant_id",
+            "original_sale_id"
           ],
           "columnsTo": [
             "tenant_id",
@@ -25223,7 +25306,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {
@@ -27023,7 +27106,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "original_branch_id": {
           "name": "original_branch_id",
@@ -27388,6 +27471,55 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "sales_tenant_id_branch_id_pos_opening_entry_id_fkey": {
+          "name": "sales_tenant_id_branch_id_pos_opening_entry_id_fkey",
+          "tableFrom": "sales",
+          "tableTo": "pos_opening_entries",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "pos_opening_entry_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "sales_tenant_id_original_branch_id_return_against_fkey": {
+          "name": "sales_tenant_id_original_branch_id_return_against_fkey",
+          "tableFrom": "sales",
+          "tableTo": "sales",
+          "columnsFrom": [
+            "tenant_id",
+            "original_branch_id",
+            "return_against"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "sales_tenant_id_return_against_fkey": {
+          "name": "sales_tenant_id_return_against_fkey",
+          "tableFrom": "sales",
+          "tableTo": "sales",
+          "columnsFrom": [
+            "tenant_id",
+            "return_against"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -27411,7 +27543,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "sales_origin_branch_and_return_together_check": {
+          "name": "sales_origin_branch_and_return_together_check",
+          "value": "(\"sales\".\"original_branch_id\" IS NULL) = (\"sales\".\"return_against\" IS NULL)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.sales_order_items": {
@@ -29577,7 +29714,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {
@@ -30362,13 +30499,13 @@
           "name": "from_branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "to_branch_id": {
           "name": "to_branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {
@@ -36578,7 +36715,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "created_at": {
           "name": "created_at",
@@ -37381,7 +37518,7 @@
           "name": "branch_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {

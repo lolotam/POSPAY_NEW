@@ -176,8 +176,7 @@ export async function PUT(
               const parent = await resolveBranch(
                 tx as unknown as TenantDb,
                 session.user.tenantId,
-                { kind: 'parent', table: 'held_sales', id },
-                { allowLegacyCompany: true }
+                { kind: 'parent', table: 'held_sales', id }
               )
               nextBranchId = branchIdOf(parent)
             } else {
@@ -191,8 +190,7 @@ export async function PUT(
                   openingEntryId: nextOpeningEntryId,
                   actorUserId: userId,
                   requestedWarehouseId: nextWarehouseId,
-                },
-                { allowLegacyCompany: true }
+                }
               )
               nextBranchId = branchIdOf(shift)
             }
@@ -200,8 +198,7 @@ export async function PUT(
             const warehouse = await resolveBranch(
               tx as unknown as TenantDb,
               session.user.tenantId,
-              { kind: 'warehouse', warehouseId: nextWarehouseId },
-              { allowLegacyCompany: true }
+              { kind: 'warehouse', warehouseId: nextWarehouseId }
             )
             nextBranchId = branchIdOf(warehouse)
           }

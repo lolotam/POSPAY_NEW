@@ -16,7 +16,7 @@ import { postPurchaseToGL } from '@/lib/accounting/auto-post'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createPurchaseInvoiceSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { branchOfWarehouse, assertStampsAgree, stampFor } from '@/lib/branches/writers'
+import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -73,7 +73,7 @@ export async function POST(
         warehouseBranchId,
         'The stock location of this order is on another branch than the order itself.'
       )
-      invoiceBranchId = stampFor(order.branchId, warehouseBranchId)
+      invoiceBranchId = order.branchId
     } catch (error) {
       const conflict = hierarchyErrorResponse(error)
       if (conflict) return { error: conflict }

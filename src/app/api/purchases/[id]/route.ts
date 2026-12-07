@@ -16,7 +16,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { branchOfWarehouse, assertStampsAgree, stampFor } from '@/lib/branches/writers'
+import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -199,7 +199,7 @@ export async function PUT(
             warehouseBranchId,
             'The stock location of this invoice is on another branch than the invoice itself.'
           )
-          cancellationBranchId = stampFor(currentPurchase.branchId, warehouseBranchId)
+          cancellationBranchId = currentPurchase.branchId
         }
       } catch (error) {
         const conflict = hierarchyErrorResponse(error)
@@ -533,7 +533,7 @@ export async function PUT(
             warehouseBranchId,
             'The stock location of this invoice is on another branch than the invoice itself.'
           )
-          submissionBranchId = stampFor(currentPurchase.branchId, warehouseBranchId)
+          submissionBranchId = currentPurchase.branchId
         }
       } catch (error) {
         const conflict = hierarchyErrorResponse(error)
@@ -1049,7 +1049,7 @@ export async function DELETE(
           warehouseBranchId,
           'The stock location of this invoice is on another branch than the invoice itself.'
         )
-        deletionBranchId = stampFor(currentPurchase.branchId, warehouseBranchId)
+        deletionBranchId = currentPurchase.branchId
       }
     } catch (error) {
       const conflict = hierarchyErrorResponse(error)

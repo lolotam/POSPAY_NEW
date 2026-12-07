@@ -1,9 +1,9 @@
 // The type-level ratchet of station 1.8 (spec K4).
 //
 // Every table that carries a branch stamp has to name that stamp in the
-// payload of its insert, even while the column is still nullable during the
-// expansion release. The helpers below make the stamp a REQUIRED key of the
-// payload: a writer that forgets it does not compile.
+// payload of its insert. After the contract step of station 1.8 the column
+// is NOT NULL, so the payload type carries the stamp as a REQUIRED key: a
+// writer that forgets it does not compile.
 //
 // The helpers do not change the values at runtime. They check the shape of
 // the object and hand it back unchanged, so the insert stays exactly the
@@ -30,13 +30,13 @@ import {
   workOrders,
 } from '@/lib/db/schema'
 
-/** A payload whose branch stamp has to be named, even when it is NULL. */
-export type BranchStamp<T> = Omit<T, 'branchId'> & { branchId: string | null }
+/** A payload whose branch stamp has to be named. */
+export type BranchStamp<T> = Omit<T, 'branchId'> & { branchId: string }
 
 /** A transfer payload that has to name BOTH of its ends. */
 export type TransferStamp<T> = Omit<T, 'fromBranchId' | 'toBranchId'> & {
-  fromBranchId: string | null
-  toBranchId: string | null
+  fromBranchId: string
+  toBranchId: string
 }
 
 // ==================== SALES, HOLDS, PAYMENTS ====================

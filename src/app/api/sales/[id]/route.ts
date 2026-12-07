@@ -16,9 +16,9 @@ import { voidSaleSchema } from '@/lib/validation/schemas/sales'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { isLegacyCompany } from '@/lib/branches/operations'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { stockMovementInsert } from '@/lib/branches/inserts'
+import { currentBranchOfWarehouse } from '@/lib/branches/writers'
 
 // GET single sale
 export async function GET(
@@ -121,22 +121,8 @@ export async function PUT(
         }
 
         // Station 1.8: the movements of the void carry the branch of the
-        // invoice they undo. An invoice without a stamp is a legacy row: the
-        // backfill of the expansion release fills it, and until then the
-        // invoice cannot be voided. A company without any branch has no
-        // hierarchy yet: its stamps stay NULL until the backfill runs.
-        if (!sale.branchId) {
-          const legacyCompany = await isLegacyCompany(
-            tx as unknown as TenantDb,
-            session.user.tenantId
-          )
-          if (!legacyCompany) {
-            throw new HierarchyConflictError(
-              'HIERARCHY_NOT_READY',
-              'This invoice has no branch yet: the branch history of the company is not complete.'
-            )
-          }
-        }
+        // invoice they undo. Every invoice carries that branch after the
+        // contract step of station 1.8.
 
         // Can't void an already voided sale
         if (sale.status === 'void') {
@@ -146,6 +132,26 @@ export async function PUT(
         // Can't void return sales - they need to be handled differently
         if (sale.isReturn) {
           throw new Error('CANNOT_VOID_RETURN')
+        }
+
+        // Station 1.8 (spec section 5): the void puts the goods back into the
+        // stock location of the invoice, so that stock location has to sit on
+        // the branch of the invoice. A stock location that was moved to
+        // another branch makes the void fail BEFORE anything is written: the
+        // whole transaction rolls back, so no stock, no money and no document
+        // moves.
+        if (sale.warehouseId) {
+          const warehouseBranchId = await currentBranchOfWarehouse(
+            tx as unknown as TenantDb,
+            session.user.tenantId,
+            sale.warehouseId
+          )
+          if (warehouseBranchId !== sale.branchId) {
+            throw new HierarchyConflictError(
+              'BRANCH_MISMATCH',
+              'The stock location of this invoice is on another branch than the invoice itself.'
+            )
+          }
         }
 
         const { customer, creditReversal } = await prepareSaleVoid(tx, sale, currency)

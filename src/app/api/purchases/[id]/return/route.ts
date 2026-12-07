@@ -26,7 +26,7 @@ import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createPurchaseReturnSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { branchOfWarehouse, assertStampsAgree, stampFor } from '@/lib/branches/writers'
+import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -89,7 +89,7 @@ export async function POST(
             warehouseBranchId,
             'The stock location of this invoice is on another branch than the invoice itself.'
           )
-          returnMovementBranchId = stampFor(originalPurchase.branchId, warehouseBranchId)
+          returnMovementBranchId = originalPurchase.branchId
           returnBranchId = returnMovementBranchId
         }
       } catch (error) {
@@ -374,7 +374,7 @@ export async function POST(
       // Reverse stock for returned items
       if (originalPurchase.warehouseId) {
         for (const { item, returnQty } of validatedItems) {
-          if (item.itemId) {
+          if (item.itemId && returnMovementBranchId) {
             const [existingStock] = await tx
               .select()
               .from(warehouseStock)

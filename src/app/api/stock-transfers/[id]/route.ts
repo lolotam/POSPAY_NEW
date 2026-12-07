@@ -13,7 +13,7 @@ import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateStockTransferSchema } from '@/lib/validation/schemas/stock'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { branchOfWarehouse, assertStampsAgree, stampFor } from '@/lib/branches/writers'
+import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -282,9 +282,9 @@ async function resolveLegBranch(
   tx: any,
   tenantId: string,
   warehouseId: string,
-  storedStamp: string | null,
+  storedStamp: string,
   label: string
-): Promise<string | null> {
+): Promise<string> {
   const currentBranchId = await branchOfWarehouse(
     tx as unknown as TenantDb,
     tenantId,
@@ -295,7 +295,7 @@ async function resolveLegBranch(
     currentBranchId,
     `The ${label} of this transfer is on another branch than the transfer end it belongs to.`
   )
-  return stampFor(storedStamp, currentBranchId)
+  return storedStamp
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -824,8 +824,8 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
     // restores the stock at the SOURCE. Only the legs that are posted are
     // checked, and every leg of the transfer is rolled back when one of them
     // conflicts.
-    let sourceBranchId: string | null = null
-    let destinationBranchId: string | null = null
+    let sourceBranchId!: string
+    let destinationBranchId!: string
     if (lockedTransfer.status === 'approved') {
       sourceBranchId = await resolveLegBranch(
         tx,

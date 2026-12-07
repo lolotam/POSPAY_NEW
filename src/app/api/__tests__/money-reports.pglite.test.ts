@@ -120,6 +120,10 @@ import { GET as getClosingEntries } from '@/app/api/pos-closing-entries/route'
 import { GET as getClosingEntry } from '@/app/api/pos-closing-entries/[id]/route'
 import { GET as getDailySummary } from '@/app/api/pos-daily-summary/route'
 
+// Station 1.8: the branch of the company that the fixtures below use.
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+const BRANCH_ID_2 = 'b0000000-0000-4000-8000-000000000002'
+
 const mockAuthWithCompany = authWithCompany as jest.Mock
 
 function buildSession() {
@@ -173,6 +177,7 @@ async function seedOpeningEntry(options: {
   await testDb.insert(schema.posOpeningEntries).values({
     id: options.id,
     tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
     entryNumber: options.entryNumber,
     posProfileId: POS_PROFILE_ID,
     userId: USER_ID,
@@ -202,6 +207,7 @@ async function seedShiftSale(options: {
   const isReturn = options.isReturn ?? false
   const [sale] = await testDb.insert(schema.sales).values({
     tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
     invoiceNo: options.invoiceNo,
     warehouseId: WAREHOUSE_ID,
     posOpeningEntryId: options.openingEntryId,
@@ -221,6 +227,7 @@ async function seedShiftSale(options: {
   if (isReturn && (options.paymentMethod === 'cash' || options.paymentMethod === 'card')) {
     await testDb.insert(schema.payments).values({
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       saleId: sale.id,
       amount: `-${options.total}`,
       method: options.paymentMethod,
@@ -314,6 +321,46 @@ describe('the ledger and the reports (PGlite)', () => {
         currency: 'SAR',
       },
     ])
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of the company first.
+    await testDb.insert(schema.activities).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.branches).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      activityId: BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of the company first.
+    await testDb.insert(schema.activities).values({
+      id: BRANCH_ID_2,
+      tenantId: SAR_TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.branches).values({
+      id: BRANCH_ID_2,
+      tenantId: SAR_TENANT_ID,
+      activityId: BRANCH_ID_2,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
 
     await testDb.insert(schema.users).values([
       {
@@ -337,6 +384,7 @@ describe('the ledger and the reports (PGlite)', () => {
     await testDb.insert(schema.warehouses).values({
       id: WAREHOUSE_ID,
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       name: 'Main',
       code: 'MAIN',
       isDefault: true,
@@ -402,6 +450,7 @@ describe('the ledger and the reports (PGlite)', () => {
     await testDb.insert(schema.posProfiles).values({
       id: POS_PROFILE_ID,
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       name: 'Main profile',
       warehouseId: WAREHOUSE_ID,
     })
@@ -807,6 +856,7 @@ describe('the ledger and the reports (PGlite)', () => {
     await testDb.insert(schema.posClosingEntries).values({
       id: closingEntryId,
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       entryNumber: 'CLOSE-WIDE-000001',
       openingEntryId: OPENING_ENTRY_ID,
       posProfileId: POS_PROFILE_ID,

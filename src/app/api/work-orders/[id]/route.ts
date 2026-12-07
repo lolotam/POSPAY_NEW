@@ -17,7 +17,7 @@ import { MoneyRangeError, MoneyScaleError, compareMoney, toDbAmount } from '@/li
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { branchOfWarehouse, assertStampsAgree, stampFor } from '@/lib/branches/writers'
+import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -529,7 +529,7 @@ export async function PUT(
               warehouseBranchId,
               'The stock location of this work order is on another branch than the work order itself.'
             )
-            reversalBranchId = stampFor(currentWorkOrder.branchId, warehouseBranchId)
+            reversalBranchId = currentWorkOrder.branchId
           }
 
           const parts = await tx.query.workOrderParts.findMany({

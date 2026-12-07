@@ -7,6 +7,10 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from '@/lib/db/schema'
 import { DOCUMENT_SERIES, nextCounterNumber, nextDocumentNumber } from '@/lib/db/document-number'
 
+// Station 1.8: the branch of the company that the fixtures below use.
+const BRANCH_A_ID = 'b0000000-0000-4000-8000-000000000001'
+const BRANCH_B_ID = 'b0000000-0000-4000-8000-000000000002'
+
 const { PGlite } = (
   Module as unknown as {
     _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
@@ -87,6 +91,46 @@ beforeAll(async () => {
       email: 'b@example.com',
     },
   ])
+  // Station 1.8: every operational row carries a branch stamp, so the
+  // fixture seeds the default hierarchy of the company first.
+  await testDb.insert(schema.activities).values({
+    id: BRANCH_A_ID,
+    tenantId: TENANT_A_ID,
+    name: 'retail',
+    businessType: 'retail',
+    isDefault: true,
+    isActive: true,
+  })
+  await testDb.insert(schema.branches).values({
+    id: BRANCH_A_ID,
+    tenantId: TENANT_A_ID,
+    activityId: BRANCH_A_ID,
+    name: 'Main',
+    code: 'MAIN',
+    isDefault: true,
+    isActive: true,
+  })
+
+  // Station 1.8: every operational row carries a branch stamp, so the
+  // fixture seeds the default hierarchy of the company first.
+  await testDb.insert(schema.activities).values({
+    id: BRANCH_B_ID,
+    tenantId: TENANT_B_ID,
+    name: 'retail',
+    businessType: 'retail',
+    isDefault: true,
+    isActive: true,
+  })
+  await testDb.insert(schema.branches).values({
+    id: BRANCH_B_ID,
+    tenantId: TENANT_B_ID,
+    activityId: BRANCH_B_ID,
+    name: 'Main',
+    code: 'MAIN',
+    isDefault: true,
+    isActive: true,
+  })
+
 }, 240_000)
 
 afterAll(async () => {
@@ -179,6 +223,7 @@ describe('nextDocumentNumber (PGlite)', () => {
   it('series with built-in prefix works when prefix argument is omitted', async () => {
     await testDb.insert(schema.workOrders).values({
       tenantId: TENANT_A_ID,
+      branchId: BRANCH_A_ID,
       orderNo: 'WO-000001',
     })
 

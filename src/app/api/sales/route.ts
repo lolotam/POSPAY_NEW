@@ -27,7 +27,7 @@ import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem, toTaxBreakdown
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
-import { branchIdOf, findOpenShiftOfCashier, isLegacyCompany, resolveBranch } from '@/lib/branches/operations'
+import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { paymentInsert, refundInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
@@ -380,7 +380,7 @@ export async function POST(request: NextRequest) {
         // stored on the idempotency key row (K6). It is never taken from the
         // request: it is resolved by the server from the shift, the linked
         // document or the default branch of the company.
-        let operationBranchId: string | null = null
+        let operationBranchId!: string
 
         return runIdempotentWrite(db, reservation, async () => {
           // The currency of the tenant decides the number of decimals of every
@@ -418,11 +418,6 @@ export async function POST(request: NextRequest) {
             }
           }
 
-          // A company without any branch has no hierarchy yet (a legacy
-          // company): its stamps stay NULL until the backfill of the
-          // expansion release runs.
-          const legacyCompany = await isLegacyCompany(db, session.user.tenantId)
-
           // Station 1.8, K2: the shift is the FIRST lock of this write. The
           // resolver locks the shift row, the assignment of the cashier and
           // the stock location of the shift FOR SHARE, and it checks the
@@ -442,8 +437,7 @@ export async function POST(request: NextRequest) {
                 openingEntryId: posOpeningEntryId,
                 actorUserId: userId,
                 requestedWarehouseId: providedWarehouseId ?? null,
-              },
-              { allowLegacyCompany: true }
+              }
             )
 
             if (shift.kind !== 'shift') {
@@ -651,15 +645,14 @@ export async function POST(request: NextRequest) {
             const requested = await resolveBranch(
               db,
               session.user.tenantId,
-              { kind: 'warehouse', warehouseId },
-              { allowLegacyCompany: true }
+              { kind: 'warehouse', warehouseId }
             )
             requestedWarehouseBranchId = branchIdOf(requested)
           }
 
           // The answer: the first candidate wins, and every other candidate
           // has to agree with it.
-          let resolvedBranchId: string | null = null
+          let resolvedBranchId: string
           if (branchCandidates.length > 0) {
             resolvedBranchId = branchCandidates[0].branchId
             for (const candidate of branchCandidates) {
@@ -679,8 +672,7 @@ export async function POST(request: NextRequest) {
             const defaultBranch = await resolveBranch(
               db,
               session.user.tenantId,
-              { kind: 'default' },
-              { allowLegacyCompany: true }
+              { kind: 'default' }
             )
             resolvedBranchId = branchIdOf(defaultBranch)
           }
@@ -688,7 +680,6 @@ export async function POST(request: NextRequest) {
           // A stock location of another branch does not belong to this sale.
           if (
             requestedWarehouseBranchId &&
-            resolvedBranchId &&
             requestedWarehouseBranchId !== resolvedBranchId
           ) {
             return NextResponse.json(
@@ -735,7 +726,7 @@ export async function POST(request: NextRequest) {
             warehouseId = workOrderWarehouseId
           }
 
-          if (!warehouseId && resolvedBranchId) {
+          if (!warehouseId) {
             // An active stock location of the branch of this operation: the
             // default one first, then the lowest id.
             const branchWarehouses = await db
@@ -792,12 +783,11 @@ export async function POST(request: NextRequest) {
           const saleWarehouse = await resolveBranch(
             db,
             session.user.tenantId,
-            { kind: 'warehouse', warehouseId },
-            { allowLegacyCompany: true }
+            { kind: 'warehouse', warehouseId }
           )
           const warehouseBranchId = branchIdOf(saleWarehouse)
 
-          if ((warehouseBranchId ?? null) !== (resolvedBranchId ?? null)) {
+          if (warehouseBranchId !== resolvedBranchId) {
             return NextResponse.json(
               {
                 error: 'The stock location of this sale belongs to another branch.',
@@ -810,7 +800,7 @@ export async function POST(request: NextRequest) {
           // The consumed hold has to agree with this sale: its branch, its
           // shift and its stock location (K7).
           if (heldSaleId) {
-            if ((holdBranchId ?? null) !== (resolvedBranchId ?? null)) {
+            if ((holdBranchId ?? null) !== resolvedBranchId) {
               return NextResponse.json(
                 {
                   error: 'The held cart belongs to another branch.',
@@ -1298,17 +1288,6 @@ export async function POST(request: NextRequest) {
               // same branch. The stamp is read under the lock of the work
               // order, so it cannot change between the decision and the
               // write.
-              if (!lockedWorkOrder.branchId && !legacyCompany) {
-                return {
-                  errorResponse: NextResponse.json(
-                    {
-                      error: 'This work order has no branch yet: the branch history of the company is not complete.',
-                      reason: 'HIERARCHY_NOT_READY',
-                    },
-                    { status: 409 }
-                  )
-                }
-              }
               if ((lockedWorkOrder.branchId ?? null) !== (workOrderBranchId ?? null)) {
                 return {
                   errorResponse: NextResponse.json(
@@ -1359,17 +1338,6 @@ export async function POST(request: NextRequest) {
               // Station 1.8: the restaurant order and this sale have to sit on
               // the same branch, and the stamp of the order is read under its
               // lock.
-              if (!lockedOrder.branchId && !legacyCompany) {
-                return {
-                  errorResponse: NextResponse.json(
-                    {
-                      error: 'This restaurant order has no branch yet: the branch history of the company is not complete.',
-                      reason: 'HIERARCHY_NOT_READY',
-                    },
-                    { status: 409 }
-                  )
-                }
-              }
               if ((lockedOrder.branchId ?? null) !== (orderBranchId ?? null)) {
                 return {
                   errorResponse: NextResponse.json(
@@ -1526,18 +1494,7 @@ export async function POST(request: NextRequest) {
               // write; the refusal happens before any refund and before any
               // stock change.
               originalSaleBranchId = originalSale.branchId
-              if ((originalSale.branchId ?? null) !== (operationBranchId ?? null)) {
-                if (originalSale.branchId === null || operationBranchId === null) {
-                  return {
-                    errorResponse: NextResponse.json(
-                      {
-                        error: 'The original invoice has no branch yet: the branch history of the company is not complete.',
-                        reason: 'HIERARCHY_NOT_READY',
-                      },
-                      { status: 409 }
-                    )
-                  }
-                }
+              if (originalSale.branchId !== operationBranchId) {
                 return {
                   errorResponse: NextResponse.json(
                     {

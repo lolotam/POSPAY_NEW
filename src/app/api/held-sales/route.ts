@@ -124,8 +124,7 @@ export async function POST(request: NextRequest) {
               openingEntryId: posOpeningEntryId,
               actorUserId: userId,
               requestedWarehouseId: holdWarehouseId,
-            },
-            { allowLegacyCompany: true }
+            }
           )
           if (shift.kind !== 'shift') {
             throw new Error('BRANCH_SOURCE_MISMATCH')
@@ -136,16 +135,14 @@ export async function POST(request: NextRequest) {
           const warehouse = await resolveBranch(
             db,
             session.user.tenantId,
-            { kind: 'warehouse', warehouseId: holdWarehouseId },
-            { allowLegacyCompany: true }
+            { kind: 'warehouse', warehouseId: holdWarehouseId }
           )
           holdBranchId = branchIdOf(warehouse)
         } else {
           const defaultBranch = await resolveBranch(
             db,
             session.user.tenantId,
-            { kind: 'default' },
-            { allowLegacyCompany: true }
+            { kind: 'default' }
           )
           holdBranchId = branchIdOf(defaultBranch)
         }

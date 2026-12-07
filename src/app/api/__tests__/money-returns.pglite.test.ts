@@ -43,6 +43,12 @@ const SAR_WAREHOUSE_ID = '88888888-8888-4888-8888-888888888888'
 const SAR_CUSTOMER_ID = '99999999-9999-4999-8999-999999999999'
 const SAR_ITEM_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 
+// Station 1.8: the branch of the company that the fixtures below use. Every
+// operational row carries a branch stamp, so the fixture seeds the default
+// hierarchy of the company first.
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+const BRANCH_ID_2 = 'b0000000-0000-4000-8000-000000000002'
+
 /** A store of the suite: the currency of the tenant decides the decimals. */
 interface StoreFixture {
   tenantId: string
@@ -51,10 +57,12 @@ interface StoreFixture {
   customerId: string
   itemId: string
   currency: 'KWD' | 'SAR'
+  branchId: string
 }
 
 const KWD_STORE: StoreFixture = {
   tenantId: TENANT_ID,
+  branchId: BRANCH_ID,
   userId: USER_ID,
   warehouseId: WAREHOUSE_ID,
   customerId: CUSTOMER_ID,
@@ -64,6 +72,7 @@ const KWD_STORE: StoreFixture = {
 
 const SAR_STORE: StoreFixture = {
   tenantId: SAR_TENANT_ID,
+  branchId: BRANCH_ID_2,
   userId: SAR_USER_ID,
   warehouseId: SAR_WAREHOUSE_ID,
   customerId: SAR_CUSTOMER_ID,
@@ -218,6 +227,7 @@ async function seedSale(
     .insert(schema.sales)
     .values({
       tenantId: store.tenantId,
+      branchId: store.branchId,
       invoiceNo: options.invoiceNo,
       customerId: store.customerId,
       warehouseId: store.warehouseId,
@@ -248,6 +258,7 @@ async function seedSale(
 
   await testDb.insert(schema.payments).values({
     tenantId: store.tenantId,
+    branchId: store.branchId,
     saleId: sale.id,
     amount: options.total,
     method: 'cash',
@@ -422,6 +433,47 @@ describe('a return of a stored line (PGlite)', () => {
         currency: 'SAR',
       },
     ])
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of every company first.
+    await testDb.insert(schema.activities).values([
+      {
+        id: BRANCH_ID,
+        tenantId: TENANT_ID,
+        name: 'retail',
+        businessType: 'retail',
+        isDefault: true,
+        isActive: true,
+      },
+      {
+        id: BRANCH_ID_2,
+        tenantId: SAR_TENANT_ID,
+        name: 'retail',
+        businessType: 'retail',
+        isDefault: true,
+        isActive: true,
+      },
+    ])
+    await testDb.insert(schema.branches).values([
+      {
+        id: BRANCH_ID,
+        tenantId: TENANT_ID,
+        activityId: BRANCH_ID,
+        name: 'Main',
+        code: 'MAIN',
+        isDefault: true,
+        isActive: true,
+      },
+      {
+        id: BRANCH_ID_2,
+        tenantId: SAR_TENANT_ID,
+        activityId: BRANCH_ID_2,
+        name: 'Main',
+        code: 'MAIN',
+        isDefault: true,
+        isActive: true,
+      },
+    ])
+
 
     await testDb.insert(schema.users).values([
       {
@@ -446,6 +498,7 @@ describe('a return of a stored line (PGlite)', () => {
       {
         id: WAREHOUSE_ID,
         tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
         name: 'Main',
         code: 'MAIN',
         isDefault: true,
@@ -453,6 +506,7 @@ describe('a return of a stored line (PGlite)', () => {
       {
         id: SAR_WAREHOUSE_ID,
         tenantId: SAR_TENANT_ID,
+        branchId: BRANCH_ID_2,
         name: 'Main SAR',
         code: 'MAIN-SAR',
         isDefault: true,
@@ -560,6 +614,7 @@ describe('a return of a stored line (PGlite)', () => {
       .insert(schema.sales)
       .values({
         tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
         invoiceNo: 'INV-TAX-NEG',
         customerId: CUSTOMER_ID,
         warehouseId: WAREHOUSE_ID,

@@ -7,10 +7,17 @@
 // all need: two stamps that disagree are a conflict, never a silent
 // re-stamp.
 //
+// After the contract step of station 1.8 (the NOT NULL migration) every
+// stamp exists, so none of these helpers has a fallback for a missing stamp
+// any more: a missing stamp is a broken row, not a state the writers have to
+// survive.
+//
 // The resolver locks the rows its answer depends on FOR SHARE, so a stock
 // location cannot be moved while the writer decides and writes. No writer
 // takes the tenant wide hierarchy lock (spec K2).
 
+import { and, eq } from 'drizzle-orm'
+import { warehouses } from '@/lib/db/schema'
 import { branchIdOf, resolveBranch } from './operations'
 import { HierarchyConflictError } from './errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -25,14 +32,47 @@ export async function branchOfWarehouse(
   tx: TenantDb,
   tenantId: string,
   warehouseId: string
-): Promise<string | null> {
+): Promise<string> {
   const resolved = await resolveBranch(
     tx,
     tenantId,
-    { kind: 'warehouse', warehouseId },
-    { allowLegacyCompany: true }
+    { kind: 'warehouse', warehouseId }
   )
   return branchIdOf(resolved)
+}
+
+/**
+ * The branch a stock location sits on RIGHT NOW, without the usability check.
+ *
+ * The resolver answers the branch of a stock location for a NEW operation,
+ * and it refuses a branch that is not active any more. A historical document
+ * that is being closed, cancelled or reversed needs a different answer: the
+ * branch it was stamped with stays valid even when the branch was
+ * deactivated in the meantime (section 2 of the spec), so this helper only
+ * reads the stamp and compares it.
+ *
+ * The stock location is locked FOR SHARE, so it cannot move between the
+ * read and the write of the caller.
+ */
+export async function currentBranchOfWarehouse(
+  tx: TenantDb,
+  tenantId: string,
+  warehouseId: string
+): Promise<string> {
+  const rows = await tx
+    .select({ id: warehouses.id, branchId: warehouses.branchId })
+    .from(warehouses)
+    .where(and(eq(warehouses.tenantId, tenantId), eq(warehouses.id, warehouseId)))
+    .limit(1)
+    .for('share')
+  const warehouse = rows[0]
+  if (!warehouse) {
+    throw new HierarchyConflictError(
+      'WAREHOUSE_NOT_FOUND',
+      'This stock location does not belong to this company.'
+    )
+  }
+  return warehouse.branchId
 }
 
 /**
@@ -43,41 +83,24 @@ export async function branchOfWarehouse(
 export async function branchOfDefault(
   tx: TenantDb,
   tenantId: string
-): Promise<string | null> {
-  const resolved = await resolveBranch(
-    tx,
-    tenantId,
-    { kind: 'default' },
-    { allowLegacyCompany: true }
-  )
+): Promise<string> {
+  const resolved = await resolveBranch(tx, tenantId, { kind: 'default' })
   return branchIdOf(resolved)
 }
 
 /**
  * Two stamps have to agree.
  *
- * A missing stamp is not a contradiction: it is a row of a company whose
- * branch history is not complete yet, and the backfill of the expansion
- * release fills it. Two DIFFERENT stamps are a contradiction, and that is
- * reported as a conflict before anything is written.
+ * Every stamp exists after the contract step, so two different stamps are a
+ * contradiction, and that is reported as a conflict before anything is
+ * written. There is no missing stamp any more that could be tolerated.
  */
 export function assertStampsAgree(
-  first: string | null,
-  second: string | null,
+  first: string,
+  second: string,
   message: string
 ): void {
-  if (first !== null && second !== null && first !== second) {
+  if (first !== second) {
     throw new HierarchyConflictError('BRANCH_MISMATCH', message)
   }
-}
-
-/**
- * The stamp to write: the stamp of the document when it has one, otherwise
- * the stamp of the row the operation really happens on.
- */
-export function stampFor(
-  documentStamp: string | null,
-  operationStamp: string | null
-): string | null {
-  return documentStamp ?? operationStamp
 }

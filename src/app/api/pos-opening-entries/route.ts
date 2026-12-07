@@ -198,8 +198,7 @@ export async function POST(request: NextRequest) {
           const defaultBranch = await resolveBranch(
             db,
             session.user.tenantId,
-            { kind: 'default' },
-            { allowLegacyCompany: true }
+            { kind: 'default' }
           )
           shiftBranchId = branchIdOf(defaultBranch)
 

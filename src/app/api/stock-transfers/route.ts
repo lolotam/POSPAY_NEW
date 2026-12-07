@@ -151,8 +151,7 @@ export async function POST(request: NextRequest) {
             kind: 'transfer',
             fromWarehouseId,
             toWarehouseId,
-          },
-          { allowLegacyCompany: true }
+          }
         )
       } catch (error) {
         const conflict = hierarchyErrorResponse(error)

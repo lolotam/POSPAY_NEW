@@ -190,6 +190,9 @@ import { POST as previewImport } from '@/app/api/import/preview/route'
 import { POST as parseImportHeaders } from '@/app/api/import/parse-headers/route'
 import { POST as executeImport } from '@/app/api/import/execute/route'
 
+// Station 1.8: the branch of the company that the fixtures below use.
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+
 const mockUploadToR2 = uploadToR2 as jest.Mock
 
 const PNG_BYTES = pngBytes()
@@ -430,6 +433,8 @@ describe('the upload routes detect the real file type from the magic bytes (B3, 
       DELETE FROM files;
       DELETE FROM items;
       DELETE FROM users;
+      DELETE FROM branches;
+      DELETE FROM activities;
       DELETE FROM tenants;
       DELETE FROM accounts;
       DELETE FROM purchases;
@@ -448,6 +453,26 @@ describe('the upload routes detect the real file type from the magic bytes (B3, 
       email: 'signature@example.com',
       primaryOwnerId: USER_ID,
     })
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of the company first.
+    await testDb.insert(schema.activities).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.branches).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      activityId: BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
     await testDb.insert(schema.users).values({
       id: USER_ID,
       tenantId: TENANT_ID,
@@ -472,6 +497,7 @@ describe('the upload routes detect the real file type from the magic bytes (B3, 
     await testDb.insert(schema.purchases).values({
       id: PURCHASE_ID,
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       purchaseNo: 'PO-1',
     })
     await testDb.insert(schema.vehicleTypes).values({
@@ -489,6 +515,7 @@ describe('the upload routes detect the real file type from the magic bytes (B3, 
     await testDb.insert(schema.workOrders).values({
       id: WORK_ORDER_ID,
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       orderNo: 'WO-1',
     })
     await testDb.insert(schema.vehicleInspections).values({

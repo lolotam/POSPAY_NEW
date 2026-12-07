@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import type { Pool } from 'pg'
 import * as schema from '@/lib/db/schema'
@@ -34,18 +34,15 @@ const USER_B1 = 'b2000000-0000-4000-8000-000000000001'
 const WH_A_DEF_1 = 'a3000000-0000-4000-8000-000000000001'
 const WH_A_DEF_2 = 'a3000000-0000-4000-8000-000000000002'
 const WH_A_SECOND = 'a3000000-0000-4000-8000-000000000003'
-const WH_A_NULL = 'a3000000-0000-4000-8000-000000000004'
 const WH_A_INACTIVE_BR = 'a3000000-0000-4000-8000-000000000005'
 const WH_A_INACTIVE_ACT = 'a3000000-0000-4000-8000-000000000006'
 const WH_B_DEF = 'b3000000-0000-4000-8000-000000000001'
 
 const PROF_A_DEF = 'a4000000-0000-4000-8000-000000000001'
-const PROF_A_NULL = 'a4000000-0000-4000-8000-000000000002'
 const PROF_B_DEF = 'b4000000-0000-4000-8000-000000000001'
 
 const OPEN_A_OPEN = 'a5000000-0000-4000-8000-000000000001'
 const OPEN_A_CLOSED = 'a5000000-0000-4000-8000-000000000002'
-const OPEN_A_DOUBLE_NULL = 'a5000000-0000-4000-8000-000000000003'
 const OPEN_A_SECOND = 'a5000000-0000-4000-8000-000000000004'
 const OPEN_B_OPEN = 'b5000000-0000-4000-8000-000000000001'
 
@@ -136,18 +133,16 @@ async function seedFixtures(pglite: PGliteType): Promise<void> {
 
   await pglite.query(
     `INSERT INTO warehouses (id, tenant_id, name, code, branch_id)
-     VALUES ($1, $8, 'A Default WH 1', 'WHA1', $10),
-            ($2, $8, 'A Default WH 2', 'WHA2', $10),
-            ($3, $8, 'A Second WH', 'WHAS', $11),
-            ($4, $8, 'A Unlinked WH', 'WHAN', NULL),
-            ($5, $8, 'A Inactive Br WH', 'WHAI', $12),
-            ($6, $8, 'A Inactive Act WH', 'WHADA', $13),
-            ($7, $9, 'B Default WH', 'WHB1', $14)`,
+     VALUES ($1, $7, 'A Default WH 1', 'WHA1', $9),
+            ($2, $7, 'A Default WH 2', 'WHA2', $9),
+            ($3, $7, 'A Second WH', 'WHAS', $10),
+            ($4, $7, 'A Inactive Br WH', 'WHAI', $11),
+            ($5, $7, 'A Inactive Act WH', 'WHADA', $12),
+            ($6, $8, 'B Default WH', 'WHB1', $13)`,
     [
       WH_A_DEF_1,
       WH_A_DEF_2,
       WH_A_SECOND,
-      WH_A_NULL,
       WH_A_INACTIVE_BR,
       WH_A_INACTIVE_ACT,
       WH_B_DEF,
@@ -163,41 +158,35 @@ async function seedFixtures(pglite: PGliteType): Promise<void> {
 
   await pglite.query(
     `INSERT INTO pos_profiles (id, tenant_id, name, code, warehouse_id, branch_id, status)
-     VALUES ($1, $4, 'A Main POS', 'POSA1', $6, $9, 'active'),
-            ($2, $4, 'A Unlinked POS', 'POSAN', $7, NULL, 'active'),
-            ($3, $5, 'B Main POS', 'POSB1', $8, $10, 'active')`,
-    [PROF_A_DEF, PROF_A_NULL, PROF_B_DEF, TENANT_A, TENANT_B, WH_A_DEF_1, WH_A_NULL, WH_B_DEF, BR_A_DEFAULT, BR_B_DEFAULT]
+     VALUES ($1, $3, 'A Main POS', 'POSA1', $5, $7, 'active'),
+            ($2, $4, 'B Main POS', 'POSB1', $6, $8, 'active')`,
+    [PROF_A_DEF, PROF_B_DEF, TENANT_A, TENANT_B, WH_A_DEF_1, WH_B_DEF, BR_A_DEFAULT, BR_B_DEFAULT]
   )
 
   await pglite.query(
     `INSERT INTO pos_profile_users (tenant_id, pos_profile_id, user_id, is_default)
      VALUES ($1, $3, $5, true),
-            ($1, $4, $5, false),
-            ($2, $6, $7, true)`,
-    [TENANT_A, TENANT_B, PROF_A_DEF, PROF_A_NULL, USER_A1, PROF_B_DEF, USER_B1]
+            ($2, $4, $6, true)`,
+    [TENANT_A, TENANT_B, PROF_A_DEF, PROF_B_DEF, USER_A1, USER_B1]
   )
 
   await pglite.query(
     `INSERT INTO pos_opening_entries (id, tenant_id, entry_number, pos_profile_id, user_id, warehouse_id, branch_id, status)
-     VALUES ($1, $6, 'OP-A1', $8, $10, $12, $15, 'open'),
-            ($2, $6, 'OP-A2', $8, $10, $12, $15, 'closed'),
-            ($3, $6, 'OP-A3', $9, $10, $13, NULL, 'open'),
-            ($4, $6, 'OP-A4', $8, $10, $12, $16, 'open'),
-            ($5, $7, 'OP-B1', $11, $17, $14, $18, 'open')`,
+     VALUES ($1, $5, 'OP-A1', $7, $8, $10, $12, 'open'),
+            ($2, $5, 'OP-A2', $7, $8, $10, $12, 'closed'),
+            ($3, $5, 'OP-A4', $7, $8, $10, $13, 'open'),
+            ($4, $6, 'OP-B1', $9, $14, $11, $15, 'open')`,
     [
       OPEN_A_OPEN,
       OPEN_A_CLOSED,
-      OPEN_A_DOUBLE_NULL,
       OPEN_A_SECOND,
       OPEN_B_OPEN,
       TENANT_A,
       TENANT_B,
       PROF_A_DEF,
-      PROF_A_NULL,
       USER_A1,
       PROF_B_DEF,
       WH_A_DEF_1,
-      WH_A_NULL,
       WH_B_DEF,
       BR_A_DEFAULT,
       BR_A_SECOND,
@@ -460,22 +449,12 @@ describe('resolveBranch (PGlite)', () => {
         openingId: OPEN_A_OPEN,
       },
       {
-        label: 'profile has branch while warehouse has NULL branch',
+        label: 'the stock location of the shift sits on another branch',
         mutate: async (tx: TenantDb) => {
           await tx
             .update(schema.warehouses)
-            .set({ branchId: null })
+            .set({ branchId: BR_A_SECOND })
             .where(eq(schema.warehouses.id, WH_A_DEF_1))
-        },
-        openingId: OPEN_A_OPEN,
-      },
-      {
-        label: 'profile has NULL branch while warehouse has branch',
-        mutate: async (tx: TenantDb) => {
-          await tx
-            .update(schema.posProfiles)
-            .set({ branchId: null })
-            .where(eq(schema.posProfiles.id, PROF_A_DEF))
         },
         openingId: OPEN_A_OPEN,
       },
@@ -498,19 +477,22 @@ describe('resolveBranch (PGlite)', () => {
       })
     })
 
-    it('resolves double-NULL profile and warehouse branches to the active tenant default branch', async () => {
+    it('resolves the branch of the register and the stock location of the shift, never the default', async () => {
+      // Station 1.8: the stamp of the register and the stamp of the stock
+      // location are NOT NULL, so there is no double-NULL case left. The
+      // answer is the branch both of them carry.
       await inRolledBackTx(async (tx) => {
         const res = await resolveBranch(tx, TENANT_A, {
           kind: 'shift',
-          openingEntryId: OPEN_A_DOUBLE_NULL,
+          openingEntryId: OPEN_A_OPEN,
           actorUserId: USER_A1,
         })
         expect(res).toEqual({
           kind: 'shift',
           branchId: BR_A_DEFAULT,
-          warehouseId: WH_A_NULL,
-          openingEntryId: OPEN_A_DOUBLE_NULL,
-          posProfileId: PROF_A_NULL,
+          warehouseId: WH_A_DEF_1,
+          openingEntryId: OPEN_A_OPEN,
+          posProfileId: PROF_A_DEF,
         })
       })
     })
@@ -546,7 +528,6 @@ describe('resolveBranch (PGlite)', () => {
 
     test.each([
       { label: 'foreign warehouse id', warehouseId: WH_B_DEF, reason: 'WAREHOUSE_NOT_FOUND' },
-      { label: 'NULL branch on warehouse', warehouseId: WH_A_NULL, reason: 'HIERARCHY_NOT_READY' },
       { label: 'inactive branch', warehouseId: WH_A_INACTIVE_BR, reason: 'BRANCH_INACTIVE' },
       { label: 'inactive activity', warehouseId: WH_A_INACTIVE_ACT, reason: 'BRANCH_ACTIVITY_INACTIVE' },
     ])('rejects $label with $reason', async ({ warehouseId, reason }) => {
@@ -597,18 +578,16 @@ describe('resolveBranch (PGlite)', () => {
       })
     })
 
-    it('rejects a parent document with a NULL branch stamp as HIERARCHY_NOT_READY', async () => {
+    it('rejects a parent document that does not exist in this company as HIERARCHY_NOT_READY', async () => {
+      // Station 1.8: the stamp of a parent document is NOT NULL, so a missing
+      // stamp cannot happen any more. What is left is a document that is not
+      // in this company: that is a missing row, never a silent NULL.
       await inRolledBackTx(async (tx) => {
-        await tx
-          .update(schema.sales)
-          .set({ branchId: null })
-          .where(eq(schema.sales.id, PARENT_A_IDS.sales))
-
         await expectHierarchyError(
           resolveBranch(tx, TENANT_A, {
             kind: 'parent',
             table: 'sales',
-            id: PARENT_A_IDS.sales,
+            id: PARENT_B_IDS.sales,
           }),
           'HIERARCHY_NOT_READY'
         )
@@ -633,6 +612,14 @@ describe('resolveBranch (PGlite)', () => {
           table: 'sales',
           id: PARENT_A_IDS.sales,
         })
+
+        // The key of the contract is dropped on purpose: it refuses a hold
+        // that sits on another branch than its shift, and the resolver has to
+        // detect that drift on its own.
+        await tx.execute(sql`
+          ALTER TABLE "held_sales"
+          DROP CONSTRAINT "held_sales_tenant_id_branch_id_pos_opening_entry_id_fkey"
+        `)
 
         await tx
           .update(schema.heldSales)
@@ -691,10 +678,10 @@ describe('resolveBranch (PGlite)', () => {
         await expectHierarchyError(
           resolveBranch(tx, TENANT_A, {
             kind: 'transfer',
-            fromWarehouseId: WH_A_NULL,
+            fromWarehouseId: WH_A_INACTIVE_BR,
             toWarehouseId: WH_A_SECOND,
           }),
-          'HIERARCHY_NOT_READY'
+          'BRANCH_INACTIVE'
         )
       })
     })

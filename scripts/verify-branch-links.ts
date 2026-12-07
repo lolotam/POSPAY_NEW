@@ -5,6 +5,8 @@
  * Usage:
  *   npx tsx scripts/verify-branch-links.ts             # read-only report (default)
  *   npx tsx scripts/verify-branch-links.ts --repair    # apply the same rules per tenant
+ *   npx tsx scripts/verify-branch-links.ts --steady    # the steady state of station 1.8
+ *   npx tsx scripts/verify-branch-links.ts --steady --repair  # fill the empty stamps only
  *
  * This is the R14 check: it runs after every hierarchy writer has shipped and it
  * must report zero findings before station 1.8 takes the hierarchy over.
@@ -30,6 +32,12 @@ export type DbHandle = typeof db
 
 const REPAIR = process.argv.slice(2).includes('--repair')
 
+/**
+ * The steady state of station 1.8: the contract migration has run, so every
+ * required stamp is filled and every child agrees with its parent.
+ */
+const STEADY = process.argv.slice(2).includes('--steady')
+
 type IssueKind =
   | 'missing_default_activity'
   | 'missing_default_branch'
@@ -43,6 +51,10 @@ type IssueKind =
   | 'profile_foreign_branch'
   | 'profile_foreign_warehouse'
   | 'profile_branch_mismatch'
+  | 'operation_null_stamp'
+  | 'child_parent_branch_mismatch'
+  | 'return_origin_mismatch'
+  | 'open_shift_branch_mismatch'
 
 const ISSUE_LABELS: Record<IssueKind, string> = {
   missing_default_activity: 'tenant has no default activity',
@@ -57,6 +69,10 @@ const ISSUE_LABELS: Record<IssueKind, string> = {
   profile_foreign_branch: 'POS profile points at a branch of another tenant',
   profile_foreign_warehouse: 'POS profile points at a warehouse of another tenant',
   profile_branch_mismatch: 'POS profile and its warehouse disagree on the branch',
+  operation_null_stamp: 'an operational row has no branch stamp',
+  child_parent_branch_mismatch: 'a child and its parent carry different branches',
+  return_origin_mismatch: 'the origin of a return does not carry the branch of its invoice',
+  open_shift_branch_mismatch: 'an open shift disagrees with its register or its stock location',
 }
 
 /**
@@ -86,6 +102,19 @@ const OPERATION_STAMPS: ReadonlyArray<{ table: string; column: string }> = [
   { table: 'stock_transfers', column: 'from_branch_id' },
   { table: 'stock_transfers', column: 'to_branch_id' },
 ]
+
+/**
+ * The stamps the contract of 0143 makes NOT NULL.
+ *
+ * The origin branch of a return and the shift of a hold stay optional: the
+ * data does not always prove them (a legacy hold has no shift, a return
+ * without an invoice has no origin), so they are checked on their own.
+ */
+const REQUIRED_STAMPS: ReadonlyArray<{ table: string; column: string }> = OPERATION_STAMPS.filter(
+  (stamp) =>
+    !(stamp.table === 'sales' && stamp.column === 'original_branch_id') &&
+    !(stamp.table === 'held_sales' && stamp.column === 'pos_opening_entry_id')
+)
 
 /** The rows of one tenant that have no stamp in one column. */
 export interface OperationStampCount {
@@ -669,6 +698,217 @@ export async function repairTenant(handle: DbHandle, state: TenantState): Promis
   return result
 }
 
+/**
+ * The steady state of station 1.8: the contract of 0143 has run, so every
+ * required stamp is filled and every child agrees with its parent.
+ *
+ * The history is never judged here: a document keeps the branch it had when
+ * it was written, so a stock location that moved later does not make an old
+ * invoice wrong. Only the links that are read today are checked: a register
+ * and its stock location, and every shift that is still open.
+ */
+export async function collectSteadyStateIssues(
+  handle: DbHandle,
+  tenant: TenantRow
+): Promise<Issue[]> {
+  const issues: Issue[] = []
+  const add = (kind: IssueKind, detail: string) => {
+    issues.push({ kind, tenantId: tenant.id, tenantName: tenant.name, detail })
+  }
+
+  // The counts of the stamps come first: they say whether the contract
+  // migration has run at all. Without it there is no steady state to check.
+  const counts = await collectOperationStampCounts(handle, tenant)
+  if (counts.some((count) => count.missing)) {
+    return []
+  }
+
+  // 1. A required stamp that is still empty.
+  for (const stamp of counts) {
+    if (stamp.nullCount === 0) continue
+    if (!REQUIRED_STAMPS.some((s) => s.table === stamp.table && s.column === stamp.column)) {
+      continue
+    }
+    add(
+      'operation_null_stamp',
+      `${stamp.table}.${stamp.column} has ${stamp.nullCount} row(s) without a stamp`
+    )
+  }
+
+  // 2. A child carries the branch of its parent.
+
+  const paymentRows = await handle.execute(sql`
+    SELECT p."id"::text AS "id", p."branch_id"::text AS "branch", s."branch_id"::text AS "parent"
+    FROM "payments" p
+    JOIN "sales" s ON s."tenant_id" = p."tenant_id" AND s."id" = p."sale_id"
+    WHERE p."tenant_id" = ${tenant.id}
+      AND p."branch_id" IS DISTINCT FROM s."branch_id"
+    ORDER BY p."id"
+  `)
+  for (const row of asRows<{ id: string; branch: string | null; parent: string | null }>(paymentRows)) {
+    add(
+      'child_parent_branch_mismatch',
+      `payment ${row.id} is on branch ${row.branch ?? 'NULL'} but its sale is on branch ${row.parent ?? 'NULL'}`
+    )
+  }
+
+  const refundRows = await handle.execute(sql`
+    SELECT r."id"::text AS "id", r."branch_id"::text AS "branch", s."branch_id"::text AS "parent"
+    FROM "refunds" r
+    JOIN "sales" s ON s."tenant_id" = r."tenant_id" AND s."id" = r."sale_id"
+    WHERE r."tenant_id" = ${tenant.id}
+      AND r."branch_id" IS DISTINCT FROM s."branch_id"
+    ORDER BY r."id"
+  `)
+  for (const row of asRows<{ id: string; branch: string | null; parent: string | null }>(refundRows)) {
+    add(
+      'child_parent_branch_mismatch',
+      `refund ${row.id} is on branch ${row.branch ?? 'NULL'} but its sale is on branch ${row.parent ?? 'NULL'}`
+    )
+  }
+
+  const closingRows = await handle.execute(sql`
+    SELECT c."id"::text AS "id", c."branch_id"::text AS "branch", o."branch_id"::text AS "parent"
+    FROM "pos_closing_entries" c
+    JOIN "pos_opening_entries" o ON o."tenant_id" = c."tenant_id" AND o."id" = c."opening_entry_id"
+    WHERE c."tenant_id" = ${tenant.id}
+      AND c."branch_id" IS DISTINCT FROM o."branch_id"
+    ORDER BY c."id"
+  `)
+  for (const row of asRows<{ id: string; branch: string | null; parent: string | null }>(closingRows)) {
+    add(
+      'child_parent_branch_mismatch',
+      `closing ${row.id} is on branch ${row.branch ?? 'NULL'} but its shift is on branch ${row.parent ?? 'NULL'}`
+    )
+  }
+
+  const saleRows = await handle.execute(sql`
+    SELECT s."id"::text AS "id", s."branch_id"::text AS "branch", o."branch_id"::text AS "parent"
+    FROM "sales" s
+    JOIN "pos_opening_entries" o ON o."tenant_id" = s."tenant_id" AND o."id" = s."pos_opening_entry_id"
+    WHERE s."tenant_id" = ${tenant.id}
+      AND s."branch_id" IS DISTINCT FROM o."branch_id"
+    ORDER BY s."id"
+  `)
+  for (const row of asRows<{ id: string; branch: string | null; parent: string | null }>(saleRows)) {
+    add(
+      'child_parent_branch_mismatch',
+      `sale ${row.id} is on branch ${row.branch ?? 'NULL'} but its shift is on branch ${row.parent ?? 'NULL'}`
+    )
+  }
+
+  const holdRows = await handle.execute(sql`
+    SELECT h."id"::text AS "id", h."branch_id"::text AS "branch", o."branch_id"::text AS "parent"
+    FROM "held_sales" h
+    JOIN "pos_opening_entries" o ON o."tenant_id" = h."tenant_id" AND o."id" = h."pos_opening_entry_id"
+    WHERE h."tenant_id" = ${tenant.id}
+      AND h."branch_id" IS DISTINCT FROM o."branch_id"
+    ORDER BY h."id"
+  `)
+  for (const row of asRows<{ id: string; branch: string | null; parent: string | null }>(holdRows)) {
+    add(
+      'child_parent_branch_mismatch',
+      `hold ${row.id} is on branch ${row.branch ?? 'NULL'} but its shift is on branch ${row.parent ?? 'NULL'}`
+    )
+  }
+
+  // 3. The origin of a return carries the branch of the invoice it was made
+  //    against.
+  const originRows = await handle.execute(sql`
+    SELECT s."id"::text AS "id", s."original_branch_id"::text AS "origin", o."branch_id"::text AS "parent"
+    FROM "sales" s
+    JOIN "sales" o ON o."tenant_id" = s."tenant_id" AND o."id" = s."return_against"
+    WHERE s."tenant_id" = ${tenant.id}
+      AND (s."original_branch_id" IS NULL OR s."original_branch_id" IS DISTINCT FROM o."branch_id")
+    ORDER BY s."id"
+  `)
+  for (const row of asRows<{ id: string; origin: string | null; parent: string | null }>(originRows)) {
+    add(
+      'return_origin_mismatch',
+      `return ${row.id} has the origin branch ${row.origin ?? 'NULL'} but its invoice is on branch ${row.parent ?? 'NULL'}`
+    )
+  }
+
+  // 4. An open shift agrees with its register and with its stock location.
+  const shiftRows = await handle.execute(sql`
+    SELECT o."id"::text AS "id", o."branch_id"::text AS "branch",
+           p."branch_id"::text AS "profile", w."branch_id"::text AS "warehouse"
+    FROM "pos_opening_entries" o
+    LEFT JOIN "pos_profiles" p ON p."tenant_id" = o."tenant_id" AND p."id" = o."pos_profile_id"
+    LEFT JOIN "warehouses" w ON w."tenant_id" = o."tenant_id" AND w."id" = o."warehouse_id"
+    WHERE o."tenant_id" = ${tenant.id}
+      AND o."status" = 'open'
+      AND (
+        p."id" IS NULL
+        OR w."id" IS NULL
+        OR o."branch_id" IS DISTINCT FROM p."branch_id"
+        OR o."branch_id" IS DISTINCT FROM w."branch_id"
+      )
+    ORDER BY o."id"
+  `)
+  for (const row of asRows<{ id: string; branch: string | null; profile: string | null; warehouse: string | null }>(
+    shiftRows
+  )) {
+    add(
+      'open_shift_branch_mismatch',
+      `the open shift ${row.id} is on branch ${row.branch ?? 'NULL'} but its register is on ${row.profile ?? 'NULL'} and its stock location on ${row.warehouse ?? 'NULL'}`
+    )
+  }
+
+  return issues
+}
+
+export interface SteadyRepairResult {
+  /** The origin branch of a return that was filled. */
+  salesOriginsFilled: number
+  /** The conflicts the repair pass cannot decide on its own. */
+  conflicts: string[]
+}
+
+/**
+ * Fill the empty stamps of the steady state, and only those.
+ *
+ * A stamp that is already there is never changed: the branch of a document
+ * is the branch it had when it was written, so a repair that "corrects" it
+ * would rewrite the history.
+ */
+export async function repairSteadyState(
+  handle: DbHandle,
+  tenant: TenantRow
+): Promise<SteadyRepairResult> {
+  const result: SteadyRepairResult = { salesOriginsFilled: 0, conflicts: [] }
+
+  try {
+    await handle.transaction(async (tx) => {
+      // The hierarchy lock comes first (K3), like every other write of this
+      // script.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${HIERARCHY_LOCK_PREFIX}::text || ${tenant.id}))`
+      )
+
+      // The origin branch of a return is the branch of the invoice it was
+      // made against. The tenant is on both sides of the lookup, and only a
+      // NULL stamp is touched.
+      const filled = await tx.execute(sql`
+        UPDATE "sales" s
+           SET "original_branch_id" = o."branch_id"
+          FROM "sales" o
+         WHERE s."tenant_id" = ${tenant.id}
+           AND s."original_branch_id" IS NULL
+           AND s."return_against" IS NOT NULL
+           AND o."tenant_id" = s."tenant_id"
+           AND o."id" = s."return_against"
+      `)
+      result.salesOriginsFilled = filled.rowCount ?? 0
+    })
+  } catch (error) {
+    result.conflicts.push(
+      `the empty origin branch of a return could not be filled: ${error instanceof Error ? error.message : String(error)}`
+    )
+  }
+
+  return result
+}
 export interface VerificationResult {
   tenantsChecked: number
   findings: Map<IssueKind, Issue[]>
@@ -680,6 +920,8 @@ export interface VerificationResult {
   repairedBranches: number
   repairedWarehouses: number
   repairedProfiles: number
+  /** The empty stamps of the steady state that were filled. */
+  repairedSteadyRows: number
   /** True when nothing is open: no finding and no conflict left. */
   clean: boolean
 }
@@ -688,7 +930,11 @@ export interface VerificationResult {
  * Walk every tenant, report what is wrong and (with repair) fix what can be
  * fixed. The findings are what is still open when the pass ends.
  */
-export async function runVerification(handle: DbHandle, repair: boolean): Promise<VerificationResult> {
+export async function runVerification(
+  handle: DbHandle,
+  repair: boolean,
+  steady = false
+): Promise<VerificationResult> {
   const tenantsResult = await handle.execute(sql`
     SELECT "id", "name", "business_type"::text AS "business_type"
     FROM "tenants"
@@ -704,6 +950,7 @@ export async function runVerification(handle: DbHandle, repair: boolean): Promis
   let repairedBranches = 0
   let repairedWarehouses = 0
   let repairedProfiles = 0
+  let repairedSteadyRows = 0
 
   for (const tenant of tenants) {
     const state = await loadTenantState(handle, tenant)
@@ -714,6 +961,12 @@ export async function runVerification(handle: DbHandle, repair: boolean): Promis
     // backfill of station 1.8, not a finding of the hierarchy, so they never
     // make the run fail.
     operationStamps.push(...(await collectOperationStampCounts(handle, tenant)))
+
+    // The steady state is a mode of its own: it checks the contract of 1.8
+    // on top of the hierarchy.
+    if (steady) {
+      issues = [...issues, ...(await collectSteadyStateIssues(handle, tenant))]
+    }
 
     if (issues.length === 0) continue
 
@@ -732,6 +985,17 @@ export async function runVerification(handle: DbHandle, repair: boolean): Promis
         repairedTenants++
       }
 
+      // The repair of the steady state fills the empty stamps only.
+      if (steady) {
+        const steadyRepair = await repairSteadyState(handle, tenant)
+        repairedSteadyRows += steadyRepair.salesOriginsFilled
+        conflicts.push(
+          ...steadyRepair.conflicts.map(
+            (conflict) => `tenant ${tenant.id} (${tenant.name}): ${conflict}`
+          )
+        )
+      }
+
       // The findings below are what is still open after the repair, so a clean
       // repair pass ends with exit code 0.
       const repairedState = await loadTenantState(handle, tenant)
@@ -739,6 +1003,9 @@ export async function runVerification(handle: DbHandle, repair: boolean): Promis
         ...collectIssues(repairedState),
         ...(await collectProfileLinkIssues(handle, repairedState)),
       ]
+      if (steady) {
+        issues = [...issues, ...(await collectSteadyStateIssues(handle, tenant))]
+      }
       if (issues.length === 0) continue
     }
 
@@ -762,13 +1029,15 @@ export async function runVerification(handle: DbHandle, repair: boolean): Promis
     repairedBranches,
     repairedWarehouses,
     repairedProfiles,
+    repairedSteadyRows,
     clean: total === 0 && conflicts.length === 0,
   }
 }
 
-function printReport(result: VerificationResult, repair: boolean): void {
+function printReport(result: VerificationResult, repair: boolean, steady: boolean): void {
+  const modes = [repair ? ' (repair mode)' : ' (read-only)', steady ? ' + steady state' : ''].join('')
   console.log(
-    `Verifying the branch links of ${result.tenantsChecked} tenant(s)${repair ? ' (repair mode)' : ' (read-only)'}...\n`
+    `Verifying the branch links of ${result.tenantsChecked} tenant(s)${modes}...\n`
   )
 
   if (repair) {
@@ -778,6 +1047,7 @@ function printReport(result: VerificationResult, repair: boolean): void {
     console.log(`  branches written      : ${result.repairedBranches}`)
     console.log(`  warehouses linked     : ${result.repairedWarehouses}`)
     console.log(`  profiles linked       : ${result.repairedProfiles}`)
+    console.log(`  empty stamps filled   : ${result.repairedSteadyRows}`)
     console.log('')
   }
 
@@ -841,8 +1111,8 @@ function printReport(result: VerificationResult, repair: boolean): void {
 }
 
 async function main(): Promise<void> {
-  const result = await runVerification(db, REPAIR)
-  printReport(result, REPAIR)
+  const result = await runVerification(db, REPAIR, STEADY)
+  printReport(result, REPAIR, STEADY)
   await closeAllPools()
   process.exit(result.clean ? 0 : 1)
 }

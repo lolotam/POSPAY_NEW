@@ -208,14 +208,12 @@ export async function POST(request: NextRequest) {
           ? await resolveBranch(
               tx as unknown as TenantDb,
               session.user.tenantId,
-              { kind: 'shift', openingEntryId: posOpeningEntryId, actorUserId: userId },
-              { allowLegacyCompany: true }
+              { kind: 'shift', openingEntryId: posOpeningEntryId, actorUserId: userId }
             )
           : await resolveBranch(
               tx as unknown as TenantDb,
               session.user.tenantId,
-              { kind: 'default' },
-              { allowLegacyCompany: true }
+              { kind: 'default' }
             )
         const orderBranchId = branchIdOf(orderBranch)
 

@@ -414,51 +414,62 @@ describe('Station 1.8 dispatch 2: branch stamps on shifts, sales, returns, payme
       expect(row.warehouseId).toBe(WH_B1)
     })
 
-    it('double-NULL register and warehouse link both to default branch and stamp opening on shift open', async () => {
-      const nullWhId = 'cccc9999-9999-4999-8999-999999999991'
-      const nullProfileId = 'dddd9999-9999-4999-8999-999999999991'
+    it('refuses a shift on a register whose stock location sits on another branch (BRANCH_MISMATCH)', async () => {
+      // Station 1.8: the branch of a register and the branch of its stock
+      // location are NOT NULL, so the double-NULL case of the expansion
+      // release is unreachable. What is left is the disagreement: a register
+      // on one branch with its stock location on another one cannot open a
+      // shift, and no shift is written.
+      const mismatchedWhId = 'cccc9999-9999-4999-8999-999999999991'
+      const mismatchedProfileId = 'dddd9999-9999-4999-8999-999999999991'
 
       await withoutTenant(async (tx) => {
         await tx.insert(schema.warehouses).values({
-          id: nullWhId,
+          id: mismatchedWhId,
           tenantId: TENANT_ID,
-          branchId: null,
-          name: 'Legacy Unlinked WH',
-          code: 'WH-LEG',
+          branchId: BRANCH_B,
+          name: 'Mismatched WH',
+          code: 'WH-MIS',
           isDefault: false,
           isActive: true,
         })
         await tx.insert(schema.posProfiles).values({
-          id: nullProfileId,
+          id: mismatchedProfileId,
           tenantId: TENANT_ID,
-          branchId: null,
-          name: 'Legacy Unlinked Register',
-          code: 'REG-LEG',
-          warehouseId: nullWhId,
+          branchId: BRANCH_A,
+          name: 'Mismatched Register',
+          code: 'REG-MIS',
+          warehouseId: mismatchedWhId,
           costCenterId: COST_CENTER_ID,
           status: 'active',
           isDefault: false,
         })
         await tx.insert(schema.posProfileUsers).values({
           tenantId: TENANT_ID,
-          posProfileId: nullProfileId,
+          posProfileId: mismatchedProfileId,
           userId: USER_1,
           isDefault: false,
         })
       })
 
-      const opening = await openShiftViaApi(nullProfileId)
-      expect(opening.branchId).toBe(BRANCH_A)
+      const res = await openPosShift(
+        makeRequest('http://localhost/api/pos-opening-entries', 'POST', {
+          posProfileId: mismatchedProfileId,
+          openingBalances: [{ paymentMethod: 'cash', amount: 100 }],
+        })
+      )
+      expect(res.status).toBe(409)
+      expect(await res.json()).toMatchObject({ reason: 'BRANCH_MISMATCH' })
 
-      const [whRow] = await withoutTenant((tx) =>
-        tx.select().from(schema.warehouses).where(eq(schema.warehouses.id, nullWhId))
+      const openings = await withoutTenant((tx) =>
+        tx
+          .select()
+          .from(schema.posOpeningEntries)
+          .where(eq(schema.posOpeningEntries.posProfileId, mismatchedProfileId))
       )
-      const [profileRow] = await withoutTenant((tx) =>
-        tx.select().from(schema.posProfiles).where(eq(schema.posProfiles.id, nullProfileId))
-      )
-      expect(whRow.branchId).toBe(BRANCH_A)
-      expect(profileRow.branchId).toBe(BRANCH_A)
+      expect(openings).toHaveLength(0)
     })
+
 
     it('shift close stamps pos_closing_entries from opening and refuses closing with another profile (409)', async () => {
       const opening = await openShiftViaApi(PROFILE_B1, 50)

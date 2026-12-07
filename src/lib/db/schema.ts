@@ -902,8 +902,8 @@ export const warehouses = pgTable('warehouses', {
   email: varchar('email', { length: 255 }),
   isDefault: boolean('is_default').notNull().default(false), // Default warehouse for new inventory
   isActive: boolean('is_active').notNull().default(true),
-  // The branch this stock location belongs to (station 1.7); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this stock location belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
@@ -950,9 +950,9 @@ export const stockTransfers = pgTable('stock_transfers', {
   transferNo: varchar('transfer_no', { length: 50 }).notNull(),
   fromWarehouseId: uuid('from_warehouse_id').notNull().references(() => warehouses.id),
   toWarehouseId: uuid('to_warehouse_id').notNull().references(() => warehouses.id),
-  // The branch of each end of the transfer (station 1.8); NULL until the backfill runs.
-  fromBranchId: uuid('from_branch_id'),
-  toBranchId: uuid('to_branch_id'),
+  // The branch of each end of the transfer (station 1.8): required after the contract step.
+  fromBranchId: uuid('from_branch_id').notNull(),
+  toBranchId: uuid('to_branch_id').notNull(),
   status: stockTransferStatusEnum('status').notNull().default('draft'),
   notes: text('notes'),
   requestedBy: uuid('requested_by').references(() => users.id),
@@ -1023,8 +1023,8 @@ export const posProfiles = pgTable('pos_profiles', {
 
   // Core Settings
   warehouseId: uuid('warehouse_id').references(() => warehouses.id),
-  // The branch this register belongs to (station 1.7); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this register belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   defaultCustomerId: uuid('default_customer_id').references(() => customers.id),
 
   // Tax moved to tenant-level settings (tenants.tax_rate, tenants.tax_inclusive)
@@ -1118,8 +1118,8 @@ export const posOpeningEntries = pgTable('pos_opening_entries', {
   posProfileId: uuid('pos_profile_id').notNull().references(() => posProfiles.id),
   userId: uuid('user_id').notNull().references(() => users.id),
   warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
-  // The branch this shift was opened at (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this shift was opened at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
 
   openingTime: timestamp('opening_time').defaultNow().notNull(),
   status: posShiftStatusEnum('status').notNull().default('open'),
@@ -1169,8 +1169,8 @@ export const posClosingEntries = pgTable('pos_closing_entries', {
   openingEntryId: uuid('opening_entry_id').notNull().references(() => posOpeningEntries.id),
   posProfileId: uuid('pos_profile_id').notNull().references(() => posProfiles.id),
   userId: uuid('user_id').notNull().references(() => users.id),
-  // The branch this shift was closed at (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this shift was closed at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
 
   openingTime: timestamp('opening_time').notNull(),
   closingTime: timestamp('closing_time').defaultNow().notNull(),
@@ -1203,6 +1203,12 @@ export const posClosingEntries = pgTable('pos_closing_entries', {
     name: 'pos_closing_entries_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],
     foreignColumns: [branches.tenantId, branches.id],
+  }),
+  // The closing sits on the branch of the shift it closes.
+  foreignKey({
+    name: 'pos_closing_entries_tenant_id_branch_id_opening_entry_id_fkey',
+    columns: [table.tenantId, table.branchId, table.openingEntryId],
+    foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.branchId, posOpeningEntries.id],
   }),
 ])
 
@@ -1920,8 +1926,8 @@ export const stockMovements = pgTable('stock_movements', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Nullable for migration
-  // The branch this movement happened at (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this movement happened at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   itemId: uuid('item_id').notNull().references(() => items.id),
   type: stockMovementTypeEnum('type').notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
@@ -1997,8 +2003,8 @@ export const workOrders = pgTable('work_orders', {
   customerId: uuid('customer_id').references(() => customers.id),
   vehicleId: uuid('vehicle_id').references(() => vehicles.id),
   warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Inventory warehouse
-  // The branch this order belongs to (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this order belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   // Denormalized fields for historical accuracy
   customerName: varchar('customer_name', { length: 255 }), // Snapshot at time of creation
   vehiclePlate: varchar('vehicle_plate', { length: 20 }), // Snapshot at time of creation
@@ -2213,8 +2219,8 @@ export const appointments = pgTable('appointments', {
   status: appointmentStatusEnum('status').notNull().default('scheduled'),
   notes: text('notes'),
   workOrderId: uuid('work_order_id').references(() => workOrders.id),
-  // The branch this appointment belongs to (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this appointment belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   cancellationReason: text('cancellation_reason'),
   cancelledAt: timestamp('cancelled_at'),
   // A17: Recurring appointment fields
@@ -2438,8 +2444,8 @@ export const sales = pgTable('sales', {
   customerId: uuid('customer_id').references(() => customers.id),
   vehicleId: uuid('vehicle_id').references(() => vehicles.id), // Track which vehicle the sale is for
   warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Inventory warehouse
-  // The branch this sale happened at (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this sale happened at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   // The branch of the invoice a return was made against (station 1.8).
   originalBranchId: uuid('original_branch_id'),
   // POS Shift link
@@ -2499,6 +2505,28 @@ export const sales = pgTable('sales', {
     columns: [table.tenantId, table.originalBranchId],
     foreignColumns: [branches.tenantId, branches.id],
   }),
+  // The sale sits on the branch of the shift it was posted in.
+  foreignKey({
+    name: 'sales_tenant_id_branch_id_pos_opening_entry_id_fkey',
+    columns: [table.tenantId, table.branchId, table.posOpeningEntryId],
+    foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.branchId, posOpeningEntries.id],
+  }),
+  // The origin branch of a return names the branch of the invoice it was made against.
+  foreignKey({
+    name: 'sales_tenant_id_original_branch_id_return_against_fkey',
+    columns: [table.tenantId, table.originalBranchId, table.returnAgainst],
+    foreignColumns: [table.tenantId, table.branchId, table.id],
+  }),
+  foreignKey({
+    name: 'sales_tenant_id_return_against_fkey',
+    columns: [table.tenantId, table.returnAgainst],
+    foreignColumns: [table.tenantId, table.id],
+  }),
+  // The origin branch and the origin invoice belong together.
+  check(
+    'sales_origin_branch_and_return_together_check',
+    sql`(${table.originalBranchId} IS NULL) = (${table.returnAgainst} IS NULL)`
+  ),
   index('idx_sales_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
 ])
 
@@ -2525,8 +2553,8 @@ export const payments = pgTable('payments', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   saleId: uuid('sale_id').notNull().references(() => sales.id),
-  // The branch this payment was taken at (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this payment was taken at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   method: paymentMethodEnum('method').notNull(),
   reference: varchar('reference', { length: 255 }),
@@ -2542,6 +2570,12 @@ export const payments = pgTable('payments', {
     columns: [table.tenantId, table.branchId],
     foreignColumns: [branches.tenantId, branches.id],
   }),
+  // The payment sits on the branch of the invoice it was paid against.
+  foreignKey({
+    name: 'payments_tenant_id_branch_id_sale_id_fkey',
+    columns: [table.tenantId, table.branchId, table.saleId],
+    foreignColumns: [sales.tenantId, sales.branchId, sales.id],
+  }),
   index('idx_payments_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
 ])
 
@@ -2551,8 +2585,8 @@ export const refunds = pgTable('refunds', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   saleId: uuid('sale_id').notNull().references(() => sales.id),
   originalSaleId: uuid('original_sale_id').references(() => sales.id),
-  // The branch this refund was paid at (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this refund was paid at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   method: varchar('method', { length: 50 }).notNull(),
   processedBy: uuid('processed_by').references(() => users.id),
@@ -2569,6 +2603,18 @@ export const refunds = pgTable('refunds', {
     columns: [table.tenantId, table.branchId],
     foreignColumns: [branches.tenantId, branches.id],
   }),
+  // The refund sits on the branch of the return invoice it was paid against.
+  foreignKey({
+    name: 'refunds_tenant_id_branch_id_sale_id_fkey',
+    columns: [table.tenantId, table.branchId, table.saleId],
+    foreignColumns: [sales.tenantId, sales.branchId, sales.id],
+  }),
+  // The audit link of a refund is a sale of the same tenant.
+  foreignKey({
+    name: 'refunds_tenant_id_original_sale_id_fkey',
+    columns: [table.tenantId, table.originalSaleId],
+    foreignColumns: [sales.tenantId, sales.id],
+  }),
 ])
 
 // Held/Parked Sales for POS
@@ -2579,8 +2625,8 @@ export const heldSales = pgTable('held_sales', {
   customerId: uuid('customer_id').references(() => customers.id),
   vehicleId: uuid('vehicle_id').references(() => vehicles.id),
   warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Inventory warehouse
-  // The branch this hold was taken at (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this hold was taken at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   // The shift that owns this hold (station 1.8); NULL for a hold without a shift.
   posOpeningEntryId: uuid('pos_opening_entry_id'),
   // Denormalized fields for display
@@ -2600,6 +2646,12 @@ export const heldSales = pgTable('held_sales', {
     name: 'held_sales_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],
     foreignColumns: [branches.tenantId, branches.id],
+  }),
+  // A hold that names a shift sits on the branch of that shift.
+  foreignKey({
+    name: 'held_sales_tenant_id_branch_id_pos_opening_entry_id_fkey',
+    columns: [table.tenantId, table.branchId, table.posOpeningEntryId],
+    foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.branchId, posOpeningEntries.id],
   }),
 ])
 
@@ -2716,8 +2768,8 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   orderNo: varchar('order_no', { length: 50 }).notNull(),
   tableId: uuid('table_id').references((): AnyPgColumn => restaurantTables.id),
   customerId: uuid('customer_id').references(() => customers.id),
-  // The branch this order was taken at (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this order was taken at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   orderType: orderTypeEnum('order_type').notNull().default('dine_in'),
   status: varchar('status', { length: 50 }).notNull().default('open'),
   customerCount: integer('customer_count').default(1),
@@ -3378,8 +3430,8 @@ export const dayEndSessions = pgTable('day_end_sessions', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   sessionDate: date('session_date').notNull(),
-  // The branch this session belongs to (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this session belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   openingCash: decimal('opening_cash', { precision: 14, scale: 3 }).notNull().default('0'),
   closingCash: decimal('closing_cash', { precision: 14, scale: 3 }),
   expectedCash: decimal('expected_cash', { precision: 14, scale: 3 }),
@@ -3428,8 +3480,8 @@ export const purchases = pgTable('purchases', {
   purchaseOrderId: uuid('purchase_order_id'), // Link to purchase order (if converted from PO)
   supplierId: uuid('supplier_id').references(() => suppliers.id),
   warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Receiving warehouse
-  // The branch this invoice belongs to (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this invoice belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   // Supplier invoice details (moved from purchase orders)
   supplierInvoiceNo: varchar('supplier_invoice_no', { length: 100 }),
   supplierBillDate: date('supplier_bill_date'),
@@ -3492,8 +3544,8 @@ export const purchaseOrders = pgTable('purchase_orders', {
   orderNo: varchar('order_no', { length: 50 }).notNull(),
   supplierId: uuid('supplier_id').notNull().references(() => suppliers.id),
   warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
-  // The branch this order belongs to (station 1.8); NULL until the backfill runs.
-  branchId: uuid('branch_id'),
+  // The branch this order belongs to (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
   expectedDeliveryDate: date('expected_delivery_date'),
   // Note: supplierInvoiceNo and supplierBillDate are now on purchases table
   subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull().default('0'),

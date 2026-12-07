@@ -130,6 +130,9 @@ import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { POST as createSale } from '@/app/api/sales/route'
 
+// Station 1.8: the branch of the company that the fixtures below use.
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+
 const mockAuthWithCompany = authWithCompany as jest.Mock
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111'
@@ -276,6 +279,26 @@ describe('POST /api/sales loyalty redemption under customer lock (F3, PGlite)', 
       currency: 'KWD',
       businessType: 'retail',
     })
+    // Station 1.8: every operational row carries a branch stamp, so the
+    // fixture seeds the default hierarchy of the company first.
+    await db.insert(schema.activities).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await db.insert(schema.branches).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      activityId: BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
 
     await db.insert(schema.users).values({
       id: USER_ID,
@@ -289,6 +312,7 @@ describe('POST /api/sales loyalty redemption under customer lock (F3, PGlite)', 
     await db.insert(schema.warehouses).values({
       id: WAREHOUSE_ID,
       tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
       name: 'Main',
       code: 'MAIN',
       isDefault: true,

@@ -17,10 +17,7 @@ import { addSalePaymentSchema } from '@/lib/validation/schemas/sales'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
-import { HierarchyConflictError } from '@/lib/branches/errors'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { isLegacyCompany } from '@/lib/branches/operations'
-import type { TenantDb } from '@/lib/db/tenant-context'
 import { paymentInsert } from '@/lib/branches/inserts'
 
 /**
@@ -354,22 +351,10 @@ export async function POST(
             }
 
             // Station 1.8: a payment of an old invoice inherits the branch of
-            // that invoice. An invoice without a stamp is a legacy row: the
-            // backfill of the expansion release fills it, and until then the
-            // payment cannot be posted. The check runs after the money guards,
-            // so an invalid request is refused with its own answer first.
-            if (!sale.branchId) {
-              const legacyCompany = await isLegacyCompany(
-                tx as unknown as TenantDb,
-                session.user.tenantId
-              )
-              if (!legacyCompany) {
-                throw new HierarchyConflictError(
-                  'HIERARCHY_NOT_READY',
-                  'This invoice has no branch yet: the branch history of the company is not complete.'
-                )
-              }
-            }
+            // that invoice. Every invoice carries that branch after the
+            // contract step of station 1.8. The check runs after the money
+            // guards, so an invalid request is refused with its own answer
+            // first.
             operationBranchId = sale.branchId
 
             // Create cash/card payment record

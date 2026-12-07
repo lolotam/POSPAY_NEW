@@ -83,8 +83,7 @@ export async function POST(
     const saleBranch = await resolveBranch(
       tx,
       session.user.tenantId,
-      { kind: 'warehouse', warehouseId: order.warehouseId },
-      { allowLegacyCompany: true }
+      { kind: 'warehouse', warehouseId: order.warehouseId }
     )
     const saleBranchId = branchIdOf(saleBranch)
 

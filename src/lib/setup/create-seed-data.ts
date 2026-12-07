@@ -405,7 +405,7 @@ async function seedWarehouses(
   tx: any,
   tenantId: string,
   data: SetupWizardData,
-  branchId: string | null = null
+  branchId: string
 ) {
   // Support both multi-warehouse and single warehouse (backward compat)
   if (data.warehouses && data.warehouses.length > 0) {

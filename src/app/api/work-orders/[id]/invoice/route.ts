@@ -338,22 +338,19 @@ export async function POST(
         // without a stamp falls back to the branch of its own stock
         // location, and a work order without a stock location to the default
         // branch of the company.
-        let saleBranchId = lockedWO.branchId
+        const saleBranchId = lockedWO.branchId
         // The parts-issue movements move the goods of the stock location of
         // the work order, so they carry the branch of THAT stock location.
-        let movementBranchId: string | null = null
+        let movementBranchId: string = lockedWO.branchId
 
         if (lockedWO.warehouseId) {
           const warehouseBranch = await resolveBranch(
             tx as unknown as TenantDb,
             session.user.tenantId,
-            { kind: 'warehouse', warehouseId: lockedWO.warehouseId },
-            { allowLegacyCompany: true }
+            { kind: 'warehouse', warehouseId: lockedWO.warehouseId }
           )
           movementBranchId = branchIdOf(warehouseBranch)
-          if (!saleBranchId) {
-            saleBranchId = movementBranchId
-          } else if (movementBranchId !== saleBranchId) {
+          if (movementBranchId !== saleBranchId) {
             // The stock location of the parts and the site of the work order
             // have to agree: another branch is a site conflict, not a silent
             // re-stamp of the invoice.
@@ -362,14 +359,6 @@ export async function POST(
               'The stock location of this work order is on another branch than the work order itself.'
             )
           }
-        } else if (!saleBranchId) {
-          const defaultBranch = await resolveBranch(
-            tx as unknown as TenantDb,
-            session.user.tenantId,
-            { kind: 'default' },
-            { allowLegacyCompany: true }
-          )
-          saleBranchId = branchIdOf(defaultBranch)
         }
 
         // Calculate payment amounts

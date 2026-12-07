@@ -167,6 +167,57 @@ const EXPECTED_FKS: ReadonlyArray<{
   },
 ]
 
+const EXPECTED_CONTRACT_FKS: ReadonlyArray<{
+  table: string
+  name: string
+  columns: string[]
+}> = [
+  {
+    table: 'payments',
+    name: 'payments_tenant_id_branch_id_sale_id_fkey',
+    columns: ['tenant_id', 'branch_id', 'sale_id'],
+  },
+  {
+    table: 'refunds',
+    name: 'refunds_tenant_id_branch_id_sale_id_fkey',
+    columns: ['tenant_id', 'branch_id', 'sale_id'],
+  },
+  {
+    table: 'pos_closing_entries',
+    name: 'pos_closing_entries_tenant_id_branch_id_opening_entry_id_fkey',
+    columns: ['tenant_id', 'branch_id', 'opening_entry_id'],
+  },
+  {
+    table: 'sales',
+    name: 'sales_tenant_id_branch_id_pos_opening_entry_id_fkey',
+    columns: ['tenant_id', 'branch_id', 'pos_opening_entry_id'],
+  },
+  {
+    table: 'held_sales',
+    name: 'held_sales_tenant_id_branch_id_pos_opening_entry_id_fkey',
+    columns: ['tenant_id', 'branch_id', 'pos_opening_entry_id'],
+  },
+  {
+    table: 'sales',
+    name: 'sales_tenant_id_original_branch_id_return_against_fkey',
+    columns: ['tenant_id', 'original_branch_id', 'return_against'],
+  },
+  {
+    table: 'refunds',
+    name: 'refunds_tenant_id_original_sale_id_fkey',
+    columns: ['tenant_id', 'original_sale_id'],
+  },
+  {
+    table: 'sales',
+    name: 'sales_tenant_id_return_against_fkey',
+    columns: ['tenant_id', 'return_against'],
+  },
+]
+
+const EXPECTED_CHECKS: ReadonlyArray<{ table: string; name: string }> = [
+  { table: 'sales', name: 'sales_origin_branch_and_return_together_check' },
+]
+
 function statementsOf(tag: string): string[] {
   const sql = fs.readFileSync(path.join(DRIZZLE_DIR, `${tag}.sql`), 'utf8')
   return sql
@@ -326,11 +377,11 @@ async function seedPre0143Data(pglite: PGliteType): Promise<void> {
   )
 }
 
-describe('migration 0143: nullable operational branch stamps, keys, indexes, and FKs (PGlite)', () => {
-  it('installs cleanly from an empty database through 0143 with nullable columns, unique keys, indexes, and <= 63-char constraints', async () => {
+describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the NOT NULL contract (PGlite)', () => {
+  it('installs cleanly from an empty database through 0143 with the NOT NULL contract, unique keys, indexes, and <= 63-char constraints', async () => {
     const freshDb = await createMigratedPglite()
     try {
-      // 1. All 17 new columns exist, are uuid, and remain nullable in expansion step.
+      // 1. All 17 new columns exist and are uuid.
       const colRes = await freshDb.query<{
         table_name: string
         column_name: string
@@ -347,9 +398,16 @@ describe('migration 0143: nullable operational branch stamps, keys, indexes, and
         EXPECTED_COLUMNS.flatMap((c) => [c.table, c.column])
       )
       expect(colRes.rows).toHaveLength(EXPECTED_COLUMNS.length)
+      // The contract step of 0143 makes every required stamp NOT NULL. Only the
+      // optional parents stay nullable (MATCH SIMPLE allows a NULL parent).
+      const optionalParents = new Set([
+        'sales.original_branch_id',
+        'held_sales.pos_opening_entry_id',
+      ])
       for (const row of colRes.rows) {
         expect(row.data_type).toBe('uuid')
-        expect(row.is_nullable).toBe('YES')
+        const key = `${row.table_name}.${row.column_name}`
+        expect(row.is_nullable).toBe(optionalParents.has(key) ? 'YES' : 'NO')
       }
 
       // 2. Unique keys exist with exact column ordering.
@@ -428,6 +486,42 @@ describe('migration 0143: nullable operational branch stamps, keys, indexes, and
       for (const row of conRes.rows) {
         expect(row.len).toBeLessThanOrEqual(63)
       }
+
+      // 5. Every parent key of the contract is installed with its exact columns.
+      for (const fk of EXPECTED_CONTRACT_FKS) {
+        const fkRes = await freshDb.query<{ conname: string; cols: string[] }>(
+          `SELECT c.conname,
+                  array_agg(a.attname ORDER BY ord.pos)::text[] AS cols
+           FROM pg_constraint c
+           JOIN pg_class t ON t.oid = c.conrelid
+           JOIN pg_namespace n ON n.oid = t.relnamespace
+           JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS ord(attnum, pos) ON true
+           JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ord.attnum
+           WHERE n.nspname = 'public'
+             AND t.relname = $1
+             AND c.conname = $2
+             AND c.contype = 'f'
+           GROUP BY c.conname`,
+          [fk.table, fk.name]
+        )
+        expect(fkRes.rows).toEqual([{ conname: fk.name, cols: fk.columns }])
+      }
+
+      // 6. The origin of a return and its origin branch come together.
+      for (const check of EXPECTED_CHECKS) {
+        const checkRes = await freshDb.query<{ conname: string }>(
+          `SELECT c.conname
+           FROM pg_constraint c
+           JOIN pg_class t ON t.oid = c.conrelid
+           JOIN pg_namespace n ON n.oid = t.relnamespace
+           WHERE n.nspname = 'public'
+             AND t.relname = $1
+             AND c.conname = $2
+             AND c.contype = 'c'`,
+          [check.table, check.name]
+        )
+        expect(checkRes.rows).toEqual([{ conname: check.name }])
+      }
     } finally {
       await freshDb.close()
     }
@@ -446,7 +540,7 @@ describe('migration 0143: nullable operational branch stamps, keys, indexes, and
       if (pglite) await pglite.close()
     })
 
-    it('keeps all pre-0143 operational rows intact with NULL stamps and alters no existing row values', async () => {
+    it('backfills every required stamp of the pre-0143 rows, keeps the optional parents as they were, and alters no existing row values', async () => {
       const counts = await pglite.query<{
         openings: number
         closings: number
@@ -496,12 +590,43 @@ describe('migration 0143: nullable operational branch stamps, keys, indexes, and
         xfers: 1,
       })
 
+      // Every required stamp is filled with the branch of the tenant (K3).
+      const optionalParents = new Set([
+        'sales.original_branch_id',
+        'held_sales.pos_opening_entry_id',
+      ])
       for (const { table, column } of EXPECTED_COLUMNS) {
-        const res = await pglite.query<{ non_null: number }>(
-          `SELECT count(*) FILTER (WHERE "${column}" IS NOT NULL)::int AS non_null FROM "${table}"`
+        const key = `${table}.${column}`
+        const res = await pglite.query<{ total: number; filled: number; wrong: number }>(
+          `SELECT count(*)::int AS total,
+                  count("${column}")::int AS filled,
+                  count(*) FILTER (WHERE "${column}" IS NOT NULL AND "${column}" <> $1)::int AS wrong
+             FROM "${table}"`,
+          [BR_A]
         )
-        expect(res.rows[0].non_null).toBe(0)
+        expect(res.rows[0].total).toBeGreaterThan(0)
+        expect(res.rows[0].wrong).toBe(0)
+        if (optionalParents.has(key)) {
+          // An optional parent is only filled when the data proves it.
+          expect(res.rows[0].filled).toBeLessThanOrEqual(res.rows[0].total)
+        } else {
+          expect(res.rows[0].filled).toBe(res.rows[0].total)
+        }
       }
+
+      // A return takes the branch of the invoice it was made against, and a
+      // legacy hold without a shift keeps its optional parent empty.
+      const originRes = await pglite.query<{ id: string; original_branch_id: string | null }>(
+        `SELECT id, original_branch_id FROM sales ORDER BY id`
+      )
+      expect(originRes.rows).toEqual([
+        { id: SALE_ORIG_A, original_branch_id: null },
+        { id: SALE_RET_A, original_branch_id: BR_A },
+      ])
+      const holdRes = await pglite.query<{ pos_opening_entry_id: string | null }>(
+        `SELECT pos_opening_entry_id FROM held_sales`
+      )
+      expect(holdRes.rows).toEqual([{ pos_opening_entry_id: null }])
 
       // Spot-check existing operational fields remain untouched across upgraded tables.
       const saleRow = await pglite.query<{
@@ -511,9 +636,12 @@ describe('migration 0143: nullable operational branch stamps, keys, indexes, and
         pos_opening_entry_id: string
         is_return: boolean
         return_against: string | null
+        branch_id: string
+        original_branch_id: string | null
         total: string
       }>(
-        `SELECT id, invoice_no, warehouse_id, pos_opening_entry_id, is_return, return_against, total::text
+        `SELECT id, invoice_no, warehouse_id, pos_opening_entry_id, is_return, return_against,
+                branch_id, original_branch_id, total::text
          FROM sales WHERE id = $1`,
         [SALE_RET_A]
       )
@@ -524,6 +652,8 @@ describe('migration 0143: nullable operational branch stamps, keys, indexes, and
         pos_opening_entry_id: OPEN_A,
         is_return: true,
         return_against: SALE_ORIG_A,
+        branch_id: BR_A,
+        original_branch_id: BR_A,
         total: '-50.000',
       })
 
@@ -531,31 +661,51 @@ describe('migration 0143: nullable operational branch stamps, keys, indexes, and
         id: string
         from_warehouse_id: string
         to_warehouse_id: string
+        from_branch_id: string
+        to_branch_id: string
       }>(
-        `SELECT id, from_warehouse_id, to_warehouse_id FROM stock_transfers WHERE id = $1`,
+        `SELECT id, from_warehouse_id, to_warehouse_id, from_branch_id, to_branch_id
+         FROM stock_transfers WHERE id = $1`,
         [XFER_A]
       )
       expect(xferRow.rows[0]).toEqual({
         id: XFER_A,
         from_warehouse_id: WH_A1,
         to_warehouse_id: WH_A2,
+        from_branch_id: BR_A,
+        to_branch_id: BR_A,
       })
     })
 
     test.each(EXPECTED_FKS)(
       'FK $constraintName on $table($column) rejects a branch of another tenant and accepts own tenant branch',
       async ({ table, column, constraintName }) => {
+        // The key is installed and validated on its table.
+        const installed = await pglite.query<{ conname: string; convalidated: boolean }>(
+          `SELECT c.conname, c.convalidated
+           FROM pg_constraint c
+           JOIN pg_class t ON t.oid = c.conrelid
+           JOIN pg_namespace n ON n.oid = t.relnamespace
+           WHERE n.nspname = 'public' AND t.relname = $1 AND c.conname = $2`,
+          [table, constraintName]
+        )
+        expect(installed.rows).toEqual([{ conname: constraintName, convalidated: true }])
+
+        // The origin branch of a return is checked together with the invoice
+        // it was made against, so only that row is touched here.
+        const where =
+          column === 'original_branch_id' ? 'tenant_id = $2 AND id = $3' : 'tenant_id = $2'
+        const params =
+          column === 'original_branch_id' ? [BR_B, TENANT_A, SALE_RET_A] : [BR_B, TENANT_A]
+
         // Reject branch of TENANT_B on a TENANT_A row via direct SQL.
         await pglite.exec('BEGIN')
         try {
           const updateForeign = pglite.query(
-            `UPDATE "${table}" SET "${column}" = $1 WHERE tenant_id = $2`,
-            [BR_B, TENANT_A]
+            `UPDATE "${table}" SET "${column}" = $1 WHERE ${where}`,
+            params
           )
-          await expect(updateForeign).rejects.toMatchObject({
-            code: '23503',
-            constraint: constraintName,
-          })
+          await expect(updateForeign).rejects.toMatchObject({ code: '23503' })
         } finally {
           await pglite.exec('ROLLBACK')
         }
@@ -564,8 +714,8 @@ describe('migration 0143: nullable operational branch stamps, keys, indexes, and
         await pglite.exec('BEGIN')
         try {
           const res = await pglite.query(
-            `UPDATE "${table}" SET "${column}" = $1 WHERE tenant_id = $2`,
-            [BR_A, TENANT_A]
+            `UPDATE "${table}" SET "${column}" = $1 WHERE ${where}`,
+            column === 'original_branch_id' ? [BR_A, TENANT_A, SALE_RET_A] : [BR_A, TENANT_A]
           )
           expect(res.affectedRows).toBeGreaterThan(0)
         } finally {
