@@ -39,6 +39,7 @@ import {
   salonServices,
 } from './seed-data'
 import type { ServiceGroupSeed } from './seed-data'
+import { dedupeCategoryNames } from './category-name'
 import { getDefaultBranch, resolveBranchForNewProfile } from '@/lib/branches'
 import { posProfileInsert, warehouseInsert } from '@/lib/branches/inserts'
 import { HierarchyConflictError } from '@/lib/branches/errors'
@@ -195,17 +196,9 @@ export async function createSeedData(
       : selectedCats
   //    The names are trimmed, the empty ones are dropped, and the rest are
   //    deduplicated whatever their case or spacing: the first spelling wins,
-  //    so a salon's own default spelling is kept.
-  const trimmedCats = cats
-    .map((name: string) => name.trim().replace(/\s+/g, ' '))
-    .filter(Boolean)
-  const uniqueCats: string[] = []
-  for (const name of trimmedCats) {
-    const key = name.toLowerCase()
-    if (!uniqueCats.some((existing) => existing.toLowerCase() === key)) {
-      uniqueCats.push(name)
-    }
-  }
+  //    so a salon's own default spelling is kept. The list is walked once, so
+  //    a long list of names stays linear.
+  const uniqueCats = dedupeCategoryNames(cats)
   const createdCategories: { id: string; name: string }[] = []
   if (uniqueCats.length > 0) {
     const rows = await tx.insert(categories).values(
