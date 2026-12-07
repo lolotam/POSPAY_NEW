@@ -284,6 +284,8 @@ function ProviderCard({ entry, onChanged }: { entry: ProviderEntry; onChanged: (
       })
       if (ok) {
         toast.success(t('paymentConnectors.saved'))
+        // A result of a test belongs to the credentials it tested: new ones are untested.
+        setTestResult(null)
         setDrafts((current) => ({ ...current, [target]: { ...EMPTY_DRAFT } }))
         await onChanged()
       }
@@ -304,6 +306,7 @@ function ProviderCard({ entry, onChanged }: { entry: ProviderEntry; onChanged: (
       )
       if (ok) {
         toast.success(t('paymentConnectors.cleared'))
+        setTestResult(null)
         setDrafts((current) => ({ ...current, [target]: { ...EMPTY_DRAFT } }))
         await onChanged()
       }
