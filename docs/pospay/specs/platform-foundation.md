@@ -45,7 +45,7 @@ CREATE TABLE activities (
   id uuid PK DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   name text NOT NULL, name_ar text,
-  business_type business_type NOT NULL,      -- reuse existing enum; salon/laundry added by stage-2 enum PR
+  business_type business_type NOT NULL,      -- reuse existing enum; salon added by salon station 4.1 (A2); laundry later with its own stage
   is_default boolean NOT NULL DEFAULT false,
   is_active boolean NOT NULL DEFAULT true,
   created_at/updated_at timestamptz NOT NULL DEFAULT now(),
@@ -285,7 +285,7 @@ Why this order: 1.10 and 1.11 fix live correctness risks (double sale, invoice r
 
 ## 7. Not in this stage
 
-Offline POS queue (uses the 1.10 key later), salon/laundry business types (stage 2 enum PR), plan limits on branch count (module control stage), removing `tenants.businessType`, per-branch tax or currency.
+Offline POS queue (uses the 1.10 key later), laundry business type (stage 2 enum PR), plan limits on branch count (module control stage), removing `tenants.businessType`, per-branch tax or currency.
 
 ## 8. Plan-critique revisions (Codex gpt-6.2-sol, 2026-12-05)
 

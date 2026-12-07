@@ -68,4 +68,71 @@ describe('Invite and setup validation schemas', () => {
       }
     })
   })
+
+  // Security P1: the categories of a new company are bounded, so a single
+  // request cannot flood the seed and every name fits the categories.name
+  // column, which is a varchar(255).
+  describe('C-1(e): setupCompleteSchema selectedCategories bounds', () => {
+    it('accepts fifty categories', () => {
+      const result = setupCompleteSchema.safeParse({
+        selectedCategories: Array.from({ length: 50 }, (_, index) => 'Category ' + index),
+      })
+      expect(result.success).toBe(true)
+    })
+
+    it('rejects more than fifty categories', () => {
+      const result = setupCompleteSchema.safeParse({
+        selectedCategories: Array.from({ length: 51 }, (_, index) => 'Category ' + index),
+      })
+      expect(result.success).toBe(false)
+    })
+
+    it('accepts a name of 255 characters', () => {
+      const result = setupCompleteSchema.safeParse({
+        selectedCategories: ['a'.repeat(255)],
+      })
+      expect(result.success).toBe(true)
+    })
+
+    it('rejects a name of 256 characters', () => {
+      const result = setupCompleteSchema.safeParse({
+        selectedCategories: ['a'.repeat(256)],
+      })
+      expect(result.success).toBe(false)
+    })
+
+    it('rejects an empty name', () => {
+      const result = setupCompleteSchema.safeParse({
+        selectedCategories: ['   '],
+      })
+      expect(result.success).toBe(false)
+    })
+
+    it('trims the name and collapses its inner whitespace', () => {
+      const result = setupCompleteSchema.safeParse({
+        selectedCategories: ['  Hair   Services  '],
+      })
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data.selectedCategories?.[0]).toBe('Hair Services')
+      }
+    })
+
+    it('accepts a name of 255 characters with spaces around it', () => {
+      const result = setupCompleteSchema.safeParse({
+        selectedCategories: ['  ' + 'a'.repeat(255) + '  '],
+      })
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data.selectedCategories?.[0]).toHaveLength(255)
+      }
+    })
+
+    it('rejects a name that is longer than 255 characters once the spaces are collapsed', () => {
+      const result = setupCompleteSchema.safeParse({
+        selectedCategories: ['a'.repeat(100) + '    ' + 'b'.repeat(155)],
+      })
+      expect(result.success).toBe(false)
+    })
+  })
 })

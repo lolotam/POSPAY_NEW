@@ -1,7 +1,10 @@
 // Central registry defining how each entity exports/imports
 // Adapted from ERPNext's Data Import/Export pattern
 
-export type BusinessType = 'retail' | 'restaurant' | 'supermarket' | 'auto_service'
+import { businessTypeValues } from '@/lib/validation/schemas/common'
+
+/** Every business type the product supports. */
+export type BusinessType = (typeof businessTypeValues)[number]
 
 export interface EntityFieldConfig {
   key: string              // DB column name (camelCase)

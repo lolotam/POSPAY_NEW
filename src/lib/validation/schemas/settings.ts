@@ -4,6 +4,7 @@ import {
   shortTextSchema, letterHeadAlignmentSchema,
   userRoleSchema,
 } from './common'
+import { normalizeCategoryName } from '@/lib/setup/category-name'
 
 // ==================== PRINT TEMPLATES ====================
 
@@ -265,6 +266,31 @@ const setupUserSchema = z.object({
   sendInvite: z.boolean().optional(),
 })
 
+/**
+ * A category name the setup accepts.
+ *
+ * The name is trimmed and its inner whitespace is collapsed, the same way the
+ * seed stores it, and it must fit the `categories.name` column, which is a
+ * varchar(255).
+ */
+const setupCategoryNameSchema = z
+  .string()
+  .trim()
+  .transform(normalizeCategoryName)
+  .pipe(z.string().min(1, 'Category name is required').max(255, 'Category name must be 255 characters or less'))
+
+/**
+ * The categories a company starts with.
+ *
+ * The list is bounded so a single request cannot flood the seed: the business
+ * types ship at most ten categories each, and a company never starts with more
+ * than fifty of its own.
+ */
+const setupCategoriesSchema = z
+  .array(setupCategoryNameSchema)
+  .max(50, 'A company can start with at most 50 categories')
+  .optional()
+
 export const setupCompleteSchema = z.object({
   taxRate: z.coerce.number().min(0).max(100).optional(),
   taxInclusive: z.boolean().optional(),
@@ -274,7 +300,7 @@ export const setupCompleteSchema = z.object({
   fiscalYearStart: z.string().max(20).optional(),
   fiscalYearEnd: z.string().max(20).optional(),
   fiscalYearName: z.string().max(100).optional(),
-  selectedCategories: z.array(z.string()).optional(),
+  selectedCategories: setupCategoriesSchema,
   numberOfTables: z.coerce.number().int().min(0).max(500).optional(),
   tableAreas: z.array(z.any()).optional(),
   selectedServiceGroups: z.array(z.any()).optional(),

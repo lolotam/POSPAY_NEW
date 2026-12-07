@@ -4,6 +4,7 @@ import {
   ShoppingCart,
   Wrench,
   Car,
+  Scissors,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -62,6 +63,15 @@ export const BUSINESS_TYPES: BusinessType[] = [
     description: 'New & used vehicle dealerships, motorbike & scooter shops',
     color: 'bg-cyan-100 text-cyan-600 dark:bg-cyan-900/30 dark:text-cyan-400',
     features: ['Vehicle Inventory', 'Sales Orders', 'Trade-ins', 'Financing'],
+  },
+  {
+    value: 'salon',
+    label: 'Salon',
+    icon: Scissors,
+    emoji: '💇',
+    description: 'Hair salons, beauty studios and spa services',
+    color: 'bg-pink-100 text-pink-600 dark:bg-pink-900/30 dark:text-pink-400',
+    features: ['Service Catalog', 'Client Records', 'POS & Visits', 'Staff & Accounting'],
   },
 ]
 

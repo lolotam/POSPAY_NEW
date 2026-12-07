@@ -14,6 +14,7 @@ import { getCurrencyByCountry } from '@/lib/utils/countries'
 import { getCurrentPlan, getCurrentPlanPrice, getNextPeriodDates, getPeriodDates } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { createCompanyHierarchy } from '@/lib/branches'
+import { businessTypeValues } from '@/lib/validation/schemas/common'
 
 export interface PendingCompanyData {
   id: string
@@ -23,7 +24,7 @@ export interface PendingCompanyData {
   email: string | null
   phone: string | null
   address: string | null
-  businessType: 'retail' | 'restaurant' | 'supermarket' | 'auto_service' | 'dealership'
+  businessType: (typeof businessTypeValues)[number]
   country: string
   dateFormat: string
   timeFormat: string

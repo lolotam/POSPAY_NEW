@@ -8,6 +8,8 @@ const THEME_COLORS: Record<string, string> = {
   restaurant: '#7c2d12',
   supermarket: '#064e3b',
   auto_service: '#1e293b',
+  dealership: '#0891b2',
+  salon: '#db2777',
 }
 
 /**

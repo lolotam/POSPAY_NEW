@@ -41,7 +41,8 @@
     "restaurant": "Restaurant",
     "supermarket": "Supermarket",
     "auto_service": "Auto Service",
-    "dealership": "Vehicle Dealership"
+    "dealership": "Vehicle Dealership",
+    "salon": "Salon"
   },
   "reasons": {
     "ACTIVITY_IS_DEFAULT": "The default activity cannot be deactivated. Make another activity the default first.",
@@ -287,5 +288,44 @@
         "description": "Cards through UPayments."
       }
     }
+  },
+  "salonSetup": {
+    "title": "Service Categories",
+    "description": "Every new salon starts with these service categories. Add more if you need them.",
+    "addPlaceholder": "Add custom category...",
+    "addAriaLabel": "Add category",
+    "removeAriaLabel": "Remove {name}",
+    "categories": {
+      "hairServices": "Hair Services",
+      "colourTreatment": "Colour & Treatment",
+      "stylingBlowDry": "Styling & Blow-dry",
+      "nailCare": "Nail Care",
+      "skinFacial": "Skin & Facial"
+    }
+  },
+  "salonTerms": {
+    "item": "Service",
+    "items": "Services",
+    "addItem": "Add Service",
+    "newItem": "New Service",
+    "editItem": "Edit Service",
+    "category": "Service Category",
+    "categories": "Service Categories",
+    "addCategory": "Add Service Category",
+    "categoryPlaceholder": "Select Service Category",
+    "sale": "Visit",
+    "sales": "Visits",
+    "newSale": "New Visit",
+    "invoiceNo": "Visit #",
+    "customer": "Client",
+    "customers": "Clients",
+    "newCustomer": "New Client",
+    "stockModule": "Stock",
+    "sellingModule": "Selling",
+    "currentSale": "Current Visit",
+    "walkInCustomer": "Walk-in Client",
+    "payNow": "Pay Now",
+    "saleCompleted": "Visit completed",
+    "searchPlaceholder": "Search services..."
   }
 }
