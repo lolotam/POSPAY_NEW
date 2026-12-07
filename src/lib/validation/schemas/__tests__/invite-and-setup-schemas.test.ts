@@ -536,4 +536,141 @@ describe('Invite and setup validation schemas', () => {
       }
     })
   })
+
+  // Security: the chart of accounts template that is not the numbered one
+  // wrote a NULL account number into a NOT NULL column, so the template is
+  // refused before the route touches the database.
+  describe('setupCompleteSchema chart of accounts template', () => {
+    it('accepts the numbered template', () => {
+      const result = setupCompleteSchema.safeParse({ coaTemplate: 'numbered' })
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data.coaTemplate).toBe('numbered')
+      }
+    })
+
+    it('refuses the unnumbered template', () => {
+      const result = setupCompleteSchema.safeParse({ coaTemplate: 'unnumbered' })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.path.join('.'))).toContain('coaTemplate')
+      }
+    })
+
+    it('refuses any other template', () => {
+      const result = setupCompleteSchema.safeParse({ coaTemplate: 'numbered ' })
+      expect(result.success).toBe(false)
+    })
+
+    it('accepts a request without a template', () => {
+      const result = setupCompleteSchema.safeParse({})
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data.coaTemplate).toBeUndefined()
+      }
+    })
+  })
+
+  // Security: the fiscal year is written to date columns, so a date that
+  // does not exist is refused before it reaches Postgres, and the fiscal
+  // year is a pair: a period that does not run forwards, and a period with
+  // only one of its two dates, are refused too.
+  describe('setupCompleteSchema fiscal year dates', () => {
+    const period = { fiscalYearStart: '2026-01-01', fiscalYearEnd: '2026-12-31' }
+
+    it('accepts a real period', () => {
+      const result = setupCompleteSchema.safeParse(period)
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data.fiscalYearStart).toBe('2026-01-01')
+        expect(result.data.fiscalYearEnd).toBe('2026-12-31')
+      }
+    })
+
+    it('accepts the leap day of a leap year', () => {
+      const result = setupCompleteSchema.safeParse({
+        fiscalYearStart: '2028-02-29',
+        fiscalYearEnd: '2028-12-31',
+      })
+      expect(result.success).toBe(true)
+    })
+
+    it.each([
+      '2026-02-30',
+      '2025-02-29',
+      '2026-13-01',
+      '2026-00-10',
+      '2026-01-32',
+      '2026-1-5',
+      '0000-01-01',
+      'garbage',
+    ])('refuses the start date %s', (fiscalYearStart) => {
+      const result = setupCompleteSchema.safeParse({ ...period, fiscalYearStart })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.path.join('.'))).toContain('fiscalYearStart')
+      }
+    })
+
+    it.each([
+      '2026-02-30',
+      '2025-02-29',
+      '2026-13-01',
+      '2026-1-5',
+      'garbage',
+    ])('refuses the end date %s', (fiscalYearEnd) => {
+      const result = setupCompleteSchema.safeParse({ ...period, fiscalYearEnd })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.path.join('.'))).toContain('fiscalYearEnd')
+      }
+    })
+
+    it('refuses a period that starts and ends on the same day', () => {
+      const result = setupCompleteSchema.safeParse({
+        fiscalYearStart: '2026-01-01',
+        fiscalYearEnd: '2026-01-01',
+      })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.path.join('.'))).toContain('fiscalYearEnd')
+      }
+    })
+
+    it('refuses a period that runs backwards', () => {
+      const result = setupCompleteSchema.safeParse({
+        fiscalYearStart: '2026-12-31',
+        fiscalYearEnd: '2026-01-01',
+      })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.path.join('.'))).toContain('fiscalYearEnd')
+      }
+    })
+
+    it('refuses a start date without an end date', () => {
+      const result = setupCompleteSchema.safeParse({ fiscalYearStart: '2026-01-01' })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.path.join('.'))).toContain('fiscalYearEnd')
+      }
+    })
+
+    it('refuses an end date without a start date', () => {
+      const result = setupCompleteSchema.safeParse({ fiscalYearEnd: '2026-12-31' })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.path.join('.'))).toContain('fiscalYearStart')
+      }
+    })
+
+    it('accepts a request without any fiscal year date', () => {
+      const result = setupCompleteSchema.safeParse({})
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data.fiscalYearStart).toBeUndefined()
+        expect(result.data.fiscalYearEnd).toBeUndefined()
+      }
+    })
+  })
 })

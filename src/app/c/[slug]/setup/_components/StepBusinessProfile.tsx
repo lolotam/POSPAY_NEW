@@ -312,12 +312,14 @@ export function StepBusinessProfile({
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
           <FormField label="Chart of Accounts Template">
+            {/* The unnumbered template was removed: it wrote a NULL account
+                number into a NOT NULL column, and the account numbers drive
+                the mapping of the system accounts. */}
             <FormSelect
               value={coaTemplate}
-              onChange={(e) => onChange({ coaTemplate: e.target.value as 'numbered' | 'unnumbered' })}
+              onChange={(e) => onChange({ coaTemplate: e.target.value as 'numbered' })}
             >
               <option value="numbered">Numbered (Recommended)</option>
-              <option value="unnumbered">Unnumbered</option>
             </FormSelect>
           </FormField>
         </div>

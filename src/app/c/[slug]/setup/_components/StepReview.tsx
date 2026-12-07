@@ -55,7 +55,7 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">COA Template:</div>
-            <div className="font-medium">{data.coaTemplate === 'numbered' ? 'Numbered' : 'Unnumbered'}</div>
+            <div className="font-medium">Numbered</div>
           </div>
           {data.timezone && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">

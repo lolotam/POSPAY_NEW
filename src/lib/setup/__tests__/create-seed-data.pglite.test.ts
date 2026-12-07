@@ -183,4 +183,42 @@ describe('create-seed-data default Basic salary component (PGlite)', () => {
     expect(rows[0].formulaExpression).toBe('base')
     expect(rows[0].isActive).toBe(true)
   })
+
+  // The setup route refuses a fiscal year that is not a real period before it
+  // reaches the seed. The seed refuses it as well, so a company never ends
+  // its setup without the fiscal year it asked for.
+  it('createSeedData refuses a fiscal year that is not a real period', async () => {
+    const tenantId = '22222222-2222-4222-8222-222222222223'
+    await testDb.insert(schema.tenants).values({
+      id: tenantId,
+      name: 'Fiscal Year Store',
+      slug: 'fiscal-year-store',
+      email: 'fiscal-year@example.com',
+      primaryOwnerId: ACCOUNT_ID,
+    })
+    await seedDefaultHierarchy(tenantId, 'Fiscal Year Store')
+
+    const wizardData: SetupWizardData = {
+      coaTemplate: 'numbered',
+      selectedCategories: [],
+      paymentMethods: ['cash'],
+      posProfileName: 'Default POS',
+      receiptFormat: '80mm',
+      fiscalYearStart: '2026-02-30',
+      fiscalYearEnd: '2026-12-31',
+    }
+
+    await expect(
+      testDb.transaction((tx) =>
+        createSeedData(tx, tenantId, 'retail', wizardData, DEFAULT_CURRENCY_CODE)
+      )
+    ).rejects.toThrow(/fiscal year/i)
+
+    // The company is left without a fiscal year rather than with a wrong one.
+    const years = await testDb
+      .select()
+      .from(schema.fiscalYears)
+      .where(eq(schema.fiscalYears.tenantId, tenantId))
+    expect(years).toHaveLength(0)
+  })
 })

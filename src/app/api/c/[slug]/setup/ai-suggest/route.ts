@@ -130,7 +130,15 @@ Respond with JSON: { "taxRate": number, "taxInclusive": boolean, "taxNote": "str
         )
 
         if (aiResult) {
-          taxSuggestion = { ...taxSuggestion, ...aiResult }
+          // Only the tax fields are taken from the model: the fiscal year
+          // stays the validated default, so the wizard never receives a
+          // date the setup request would refuse.
+          taxSuggestion = {
+            ...taxSuggestion,
+            ...(aiResult.taxRate !== undefined && { taxRate: aiResult.taxRate }),
+            ...(aiResult.taxInclusive !== undefined && { taxInclusive: aiResult.taxInclusive }),
+            ...(aiResult.taxNote !== undefined && { taxNote: aiResult.taxNote }),
+          }
         }
       }
 

@@ -23,7 +23,9 @@ interface WizardData {
   taxInclusive?: boolean
   logoUrl?: string
   timezone?: string
-  coaTemplate: 'numbered' | 'unnumbered'
+  // The unnumbered chart of accounts template was removed, so only the
+  // numbered one is left.
+  coaTemplate: 'numbered'
   fiscalYearStart?: string
   fiscalYearEnd?: string
   fiscalYearName?: string
@@ -135,7 +137,11 @@ export function useSetupWizard(companySlug: string) {
         if (progressData.data) {
           setWizardData(prev => ({
             ...prev,
-            ...progressData.data
+            ...progressData.data,
+            // The unnumbered chart of accounts template was removed, so a
+            // wizard that was saved with it is normalised to the numbered
+            // one and is not refused by the setup route.
+            coaTemplate: 'numbered',
           }))
         }
         return progressData.currentStep ?? -1
