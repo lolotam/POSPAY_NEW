@@ -21,30 +21,45 @@ const TENANT_B = '22222222-2222-4222-8222-22222222222b'
 const ACT_A = 'a0000000-0000-4000-8000-000000000001'
 const ACT_B = 'b0000000-0000-4000-8000-000000000001'
 const BR_A = 'a1000000-0000-4000-8000-000000000001'
+const BR_A2 = 'a1000000-0000-4000-8000-000000000002'
 const BR_B = 'b1000000-0000-4000-8000-000000000001'
 
 const USER_A = 'a2000000-0000-4000-8000-000000000001'
 const WH_A1 = 'a3000000-0000-4000-8000-000000000001'
 const WH_A2 = 'a3000000-0000-4000-8000-000000000002'
+const WH_B1 = 'b3000000-0000-4000-8000-000000000001'
 const PROF_A = 'a4000000-0000-4000-8000-000000000001'
+const PROF_A2 = 'a4000000-0000-4000-8000-000000000002'
+const PROF_NOWH = 'a4000000-0000-4000-8000-000000000003'
 const ITEM_A = 'a5000000-0000-4000-8000-000000000001'
 const SUP_A = 'a6000000-0000-4000-8000-000000000001'
 
 const OPEN_A = 'a7000000-0000-4000-8000-000000000001'
+const OPEN_A2 = 'a7000000-0000-4000-8000-000000000002'
 const CLOSE_A = 'a7100000-0000-4000-8000-000000000001'
+const CLOSE_A2 = 'a7100000-0000-4000-8000-000000000002'
 const SALE_ORIG_A = 'a8000000-0000-4000-8000-000000000001'
 const SALE_RET_A = 'a8000000-0000-4000-8000-000000000002'
+const SALE_WO_A2 = 'a8000000-0000-4000-8000-000000000003'
 const HELD_A = 'a8100000-0000-4000-8000-000000000001'
 const PAY_A = 'a8200000-0000-4000-8000-000000000001'
 const REFUND_A = 'a8300000-0000-4000-8000-000000000001'
 const MOV_A = 'a9000000-0000-4000-8000-000000000001'
+const MOV_XFER_OUT = 'a9000000-0000-4000-8000-000000000002'
+const MOV_XFER_IN = 'a9000000-0000-4000-8000-000000000003'
+const MOV_XFER_CANCEL_OUT = 'a9000000-0000-4000-8000-000000000004'
+const MOV_XFER_CANCEL_IN = 'a9000000-0000-4000-8000-000000000005'
 const PO_A = 'aa000000-0000-4000-8000-000000000001'
 const PURCH_A = 'ab000000-0000-4000-8000-000000000001'
+const PURCH_RET_A = 'ab000000-0000-4000-8000-000000000002'
 const WO_A = 'ac000000-0000-4000-8000-000000000001'
 const REST_A = 'ad000000-0000-4000-8000-000000000001'
 const APPT_A = 'ae000000-0000-4000-8000-000000000001'
+const APPT_CHILD_A = 'ae000000-0000-4000-8000-000000000002'
+const APPT_GRANDCHILD_A = 'ae000000-0000-4000-8000-000000000003'
 const DAYEND_A = 'af000000-0000-4000-8000-000000000001'
 const XFER_A = 'af100000-0000-4000-8000-000000000001'
+const XFER_CANCELLED_A = 'af100000-0000-4000-8000-000000000002'
 
 const EXPECTED_COLUMNS: ReadonlyArray<{ table: string; column: string }> = [
   { table: 'pos_opening_entries', column: 'branch_id' },
@@ -270,9 +285,10 @@ async function seedPre0143Data(pglite: PGliteType): Promise<void> {
   )
   await pglite.query(
     `INSERT INTO branches (id, tenant_id, activity_id, name, code, is_default, is_active)
-     VALUES ($1, $3, $5, 'Alpha Main', 'MAIN', true, true),
-            ($2, $4, $6, 'Beta Main', 'MAIN', true, true)`,
-    [BR_A, BR_B, TENANT_A, TENANT_B, ACT_A, ACT_B]
+     VALUES ($1, $4, $6, 'Alpha Main', 'MAIN', true, true),
+            ($2, $4, $6, 'Alpha Second', 'BR2', false, true),
+            ($3, $5, $7, 'Beta Main', 'MAIN', true, true)`,
+    [BR_A, BR_A2, BR_B, TENANT_A, TENANT_B, ACT_A, ACT_B]
   )
   await pglite.query(
     `INSERT INTO users (id, tenant_id, email, password_hash, full_name)
@@ -281,14 +297,17 @@ async function seedPre0143Data(pglite: PGliteType): Promise<void> {
   )
   await pglite.query(
     `INSERT INTO warehouses (id, tenant_id, name, code, branch_id)
-     VALUES ($1, $3, 'WH1', 'WH1', $4),
-            ($2, $3, 'WH2', 'WH2', $4)`,
-    [WH_A1, WH_A2, TENANT_A, BR_A]
+     VALUES ($1, $4, 'WH1', 'WH1', $6),
+            ($2, $4, 'WH2', 'WH2', $7),
+            ($3, $5, 'WHB1', 'WHB1', $8)`,
+    [WH_A1, WH_A2, WH_B1, TENANT_A, TENANT_B, BR_A, BR_A2, BR_B]
   )
   await pglite.query(
     `INSERT INTO pos_profiles (id, tenant_id, name, code, warehouse_id, branch_id)
-     VALUES ($1, $2, 'Reg 1', 'POS1', $3, $4)`,
-    [PROF_A, TENANT_A, WH_A1, BR_A]
+     VALUES ($1, $4, 'Reg 1', 'POS1', $5, $7),
+            ($2, $4, 'Reg 2', 'POS2', $6, $8),
+            ($3, $4, 'Reg NoWH', 'POS3', NULL, NULL)`,
+    [PROF_A, PROF_A2, PROF_NOWH, TENANT_A, WH_A1, WH_A2, BR_A, BR_A2]
   )
   await pglite.query(
     `INSERT INTO items (id, tenant_id, name) VALUES ($1, $2, 'Widget')`,
@@ -299,22 +318,34 @@ async function seedPre0143Data(pglite: PGliteType): Promise<void> {
     [SUP_A, TENANT_A]
   )
 
-  // Operational rows seeded BEFORE 0143
+  // Operational rows seeded BEFORE 0143 across two branches (BR_A default, BR_A2 secondary)
   await pglite.query(
     `INSERT INTO pos_opening_entries (id, tenant_id, entry_number, pos_profile_id, user_id, warehouse_id, status)
-     VALUES ($1, $2, 'OPEN-1', $3, $4, $5, 'closed')`,
-    [OPEN_A, TENANT_A, PROF_A, USER_A, WH_A1]
+     VALUES ($1, $3, 'OPEN-1', $4, $6, $7, 'closed'),
+            ($2, $3, 'OPEN-2', $5, $6, $8, 'closed')`,
+    [OPEN_A, OPEN_A2, TENANT_A, PROF_A, PROF_A2, USER_A, WH_A1, WH_A2]
   )
   await pglite.query(
     `INSERT INTO pos_closing_entries (id, tenant_id, entry_number, opening_entry_id, pos_profile_id, user_id, opening_time)
-     VALUES ($1, $2, 'CLOSE-1', $3, $4, $5, now())`,
-    [CLOSE_A, TENANT_A, OPEN_A, PROF_A, USER_A]
+     VALUES ($1, $3, 'CLOSE-1', $4, $6, $8, now()),
+            ($2, $3, 'CLOSE-2', $5, $7, $8, now())`,
+    [CLOSE_A, CLOSE_A2, TENANT_A, OPEN_A, OPEN_A2, PROF_A, PROF_A2, USER_A]
   )
   await pglite.query(
-    `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, pos_opening_entry_id, subtotal, total, status)
-     VALUES ($1, $3, 'INV-1', $4, $5, '100.000', '100.000', 'completed'),
-            ($2, $3, 'RET-1', $4, $5, '-50.000', '-50.000', 'completed')`,
-    [SALE_ORIG_A, SALE_RET_A, TENANT_A, WH_A1, OPEN_A]
+    `INSERT INTO work_orders (id, tenant_id, order_no, warehouse_id, total)
+     VALUES ($1, $2, 'WO-1', $3, '150.000')`,
+    [WO_A, TENANT_A, WH_A2]
+  )
+  await pglite.query(
+    `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, pos_opening_entry_id, work_order_id, subtotal, total, status)
+     VALUES ($1, $4, 'INV-1', $5, $7, NULL, '100.000', '100.000', 'completed'),
+            ($2, $4, 'RET-1', $6, $8, NULL, '-50.000', '-50.000', 'completed'),
+            ($3, $4, 'INV-WO-1', NULL, NULL, $9, '150.000', '150.000', 'completed')`,
+    [SALE_ORIG_A, SALE_RET_A, SALE_WO_A2, TENANT_A, WH_A1, WH_A2, OPEN_A, OPEN_A2, WO_A]
+  )
+  await pglite.query(
+    `UPDATE work_orders SET sale_id = $1 WHERE id = $2`,
+    [SALE_WO_A2, WO_A]
   )
   await pglite.query(
     `UPDATE sales SET is_return = true, return_against = $1 WHERE id = $2`,
@@ -323,7 +354,7 @@ async function seedPre0143Data(pglite: PGliteType): Promise<void> {
   await pglite.query(
     `INSERT INTO held_sales (id, tenant_id, hold_number, warehouse_id, cart_items, subtotal)
      VALUES ($1, $2, 'HOLD-1', $3, '[]'::jsonb, '25.000')`,
-    [HELD_A, TENANT_A, WH_A1]
+    [HELD_A, TENANT_A, WH_A2]
   )
   await pglite.query(
     `INSERT INTO payments (id, tenant_id, sale_id, amount, method)
@@ -336,24 +367,45 @@ async function seedPre0143Data(pglite: PGliteType): Promise<void> {
     [REFUND_A, TENANT_A, SALE_RET_A, SALE_ORIG_A]
   )
   await pglite.query(
-    `INSERT INTO stock_movements (id, tenant_id, warehouse_id, item_id, type, quantity)
-     VALUES ($1, $2, $3, $4, 'in', '10.000')`,
-    [MOV_A, TENANT_A, WH_A1, ITEM_A]
+    `INSERT INTO stock_transfers (id, tenant_id, transfer_no, from_warehouse_id, to_warehouse_id, status)
+     VALUES ($1, $3, 'XFER-1', $4, $5, 'completed'),
+            ($2, $3, 'XFER-2', $4, $5, 'cancelled')`,
+    [XFER_A, XFER_CANCELLED_A, TENANT_A, WH_A1, WH_A2]
+  )
+  await pglite.query(
+    `INSERT INTO stock_movements (id, tenant_id, warehouse_id, item_id, type, quantity, reference_type, reference_id)
+     VALUES ($1, $6, $7, $8, 'in', '10.000', 'purchase', NULL),
+            ($2, $6, NULL, $8, 'out', '4.000', 'stock_transfer', $9),
+            ($3, $6, NULL, $8, 'in', '4.000', 'stock_transfer', $9),
+            ($4, $6, NULL, $8, 'out', '2.000', 'stock_transfer_cancelled', $10),
+            ($5, $6, NULL, $8, 'in', '2.000', 'stock_transfer_cancelled', $10)`,
+    [
+      MOV_A,
+      MOV_XFER_OUT,
+      MOV_XFER_IN,
+      MOV_XFER_CANCEL_OUT,
+      MOV_XFER_CANCEL_IN,
+      TENANT_A,
+      WH_A1,
+      ITEM_A,
+      XFER_A,
+      XFER_CANCELLED_A,
+    ]
   )
   await pglite.query(
     `INSERT INTO purchase_orders (id, tenant_id, order_no, supplier_id, warehouse_id, total)
      VALUES ($1, $2, 'PO-1', $3, $4, '200.000')`,
-    [PO_A, TENANT_A, SUP_A, WH_A1]
+    [PO_A, TENANT_A, SUP_A, WH_A2]
   )
   await pglite.query(
     `INSERT INTO purchases (id, tenant_id, purchase_no, purchase_order_id, supplier_id, warehouse_id, total)
-     VALUES ($1, $2, 'PUR-1', $3, $4, $5, '200.000')`,
-    [PURCH_A, TENANT_A, PO_A, SUP_A, WH_A1]
+     VALUES ($1, $3, 'PUR-1', $4, $5, NULL, '200.000'),
+            ($2, $3, 'PUR-RET-1', NULL, $5, NULL, '-50.000')`,
+    [PURCH_A, PURCH_RET_A, TENANT_A, PO_A, SUP_A]
   )
   await pglite.query(
-    `INSERT INTO work_orders (id, tenant_id, order_no, warehouse_id, total)
-     VALUES ($1, $2, 'WO-1', $3, '150.000')`,
-    [WO_A, TENANT_A, WH_A1]
+    `UPDATE purchases SET is_return = true, return_against = $1 WHERE id = $2`,
+    [PURCH_A, PURCH_RET_A]
   )
   await pglite.query(
     `INSERT INTO restaurant_orders (id, tenant_id, order_no, sale_id, total)
@@ -361,19 +413,16 @@ async function seedPre0143Data(pglite: PGliteType): Promise<void> {
     [REST_A, TENANT_A, SALE_ORIG_A]
   )
   await pglite.query(
-    `INSERT INTO appointments (id, tenant_id, scheduled_date, scheduled_time, work_order_id)
-     VALUES ($1, $2, '2026-12-01', '10:00:00', $3)`,
-    [APPT_A, TENANT_A, WO_A]
+    `INSERT INTO appointments (id, tenant_id, scheduled_date, scheduled_time, work_order_id, recurrence_pattern, parent_appointment_id)
+     VALUES ($1, $4, '2026-12-01', '10:00:00', $5, 'weekly', NULL),
+            ($2, $4, '2026-12-08', '10:00:00', NULL, 'weekly', $1),
+            ($3, $4, '2026-12-15', '10:00:00', NULL, 'weekly', $2)`,
+    [APPT_A, APPT_CHILD_A, APPT_GRANDCHILD_A, TENANT_A, WO_A]
   )
   await pglite.query(
     `INSERT INTO day_end_sessions (id, tenant_id, session_date, opening_cash)
      VALUES ($1, $2, '2026-12-01', '500.000')`,
     [DAYEND_A, TENANT_A]
-  )
-  await pglite.query(
-    `INSERT INTO stock_transfers (id, tenant_id, transfer_no, from_warehouse_id, to_warehouse_id)
-     VALUES ($1, $2, 'XFER-1', $3, $4)`,
-    [XFER_A, TENANT_A, WH_A1, WH_A2]
   )
 }
 
@@ -540,7 +589,7 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
       if (pglite) await pglite.close()
     })
 
-    it('backfills every required stamp of the pre-0143 rows, keeps the optional parents as they were, and alters no existing row values', async () => {
+    it('backfills every required stamp of the mixed pre-0143 rows across branches, sets original_branch_id from origin sale, and rerun changes nothing', async () => {
       const counts = await pglite.query<{
         openings: number
         closings: number
@@ -556,6 +605,7 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
         appts: number
         dayends: number
         xfers: number
+        profiles: number
       }>(`
         SELECT
           (SELECT count(*)::int FROM pos_opening_entries) AS openings,
@@ -571,26 +621,28 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
           (SELECT count(*)::int FROM restaurant_orders) AS ros,
           (SELECT count(*)::int FROM appointments) AS appts,
           (SELECT count(*)::int FROM day_end_sessions) AS dayends,
-          (SELECT count(*)::int FROM stock_transfers) AS xfers
+          (SELECT count(*)::int FROM stock_transfers) AS xfers,
+          (SELECT count(*)::int FROM pos_profiles) AS profiles
       `)
       expect(counts.rows[0]).toEqual({
-        openings: 1,
-        closings: 1,
-        sales: 2,
+        openings: 2,
+        closings: 2,
+        sales: 3,
         held: 1,
         payments: 1,
         refunds: 1,
-        movements: 1,
+        movements: 5,
         pos: 1,
-        purchases: 1,
+        purchases: 2,
         wos: 1,
         ros: 1,
-        appts: 1,
+        appts: 3,
         dayends: 1,
-        xfers: 1,
+        xfers: 2,
+        profiles: 3,
       })
 
-      // Every required stamp is filled with the branch of the tenant (K3).
+      // Every required stamp is filled with one of TENANT_A's branches and matches exact attribution rules.
       const optionalParents = new Set([
         'sales.original_branch_id',
         'held_sales.pos_opening_entry_id',
@@ -600,81 +652,176 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
         const res = await pglite.query<{ total: number; filled: number; wrong: number }>(
           `SELECT count(*)::int AS total,
                   count("${column}")::int AS filled,
-                  count(*) FILTER (WHERE "${column}" IS NOT NULL AND "${column}" <> $1)::int AS wrong
+                  count(*) FILTER (WHERE "${column}" IS NOT NULL AND "${column}" NOT IN ($1, $2))::int AS wrong
              FROM "${table}"`,
-          [BR_A]
+          [BR_A, BR_A2]
         )
         expect(res.rows[0].total).toBeGreaterThan(0)
         expect(res.rows[0].wrong).toBe(0)
         if (optionalParents.has(key)) {
-          // An optional parent is only filled when the data proves it.
           expect(res.rows[0].filled).toBeLessThanOrEqual(res.rows[0].total)
         } else {
           expect(res.rows[0].filled).toBe(res.rows[0].total)
         }
       }
 
-      // A return takes the branch of the invoice it was made against, and a
-      // legacy hold without a shift keeps its optional parent empty.
-      const originRes = await pglite.query<{ id: string; original_branch_id: string | null }>(
-        `SELECT id, original_branch_id FROM sales ORDER BY id`
+      // Warehouse-less profile takes default branch BR_A.
+      const profRes = await pglite.query<{ id: string; branch_id: string }>(
+        `SELECT id, branch_id FROM pos_profiles ORDER BY id`
       )
-      expect(originRes.rows).toEqual([
-        { id: SALE_ORIG_A, original_branch_id: null },
-        { id: SALE_RET_A, original_branch_id: BR_A },
+      expect(profRes.rows).toEqual([
+        { id: PROF_A, branch_id: BR_A },
+        { id: PROF_A2, branch_id: BR_A2 },
+        { id: PROF_NOWH, branch_id: BR_A },
       ])
-      const holdRes = await pglite.query<{ pos_opening_entry_id: string | null }>(
-        `SELECT pos_opening_entry_id FROM held_sales`
-      )
-      expect(holdRes.rows).toEqual([{ pos_opening_entry_id: null }])
 
-      // Spot-check existing operational fields remain untouched across upgraded tables.
-      const saleRow = await pglite.query<{
+      // Closings equal their openings; return on BR_A2 carries original_branch_id = BR_A from SALE_ORIG_A;
+      // work-order invoice without warehouse inherits WO_A's warehouse branch BR_A2;
+      // refund on return sale carries BR_A2 (return sale's branch, not original sale's branch).
+      const saleRows = await pglite.query<{
         id: string
-        invoice_no: string
-        warehouse_id: string
-        pos_opening_entry_id: string
-        is_return: boolean
-        return_against: string | null
         branch_id: string
         original_branch_id: string | null
-        total: string
-      }>(
-        `SELECT id, invoice_no, warehouse_id, pos_opening_entry_id, is_return, return_against,
-                branch_id, original_branch_id, total::text
-         FROM sales WHERE id = $1`,
-        [SALE_RET_A]
-      )
-      expect(saleRow.rows[0]).toEqual({
-        id: SALE_RET_A,
-        invoice_no: 'RET-1',
-        warehouse_id: WH_A1,
-        pos_opening_entry_id: OPEN_A,
-        is_return: true,
-        return_against: SALE_ORIG_A,
-        branch_id: BR_A,
-        original_branch_id: BR_A,
-        total: '-50.000',
-      })
+      }>(`SELECT id, branch_id, original_branch_id FROM sales ORDER BY id`)
+      expect(saleRows.rows).toEqual([
+        { id: SALE_ORIG_A, branch_id: BR_A, original_branch_id: null },
+        { id: SALE_RET_A, branch_id: BR_A2, original_branch_id: BR_A },
+        { id: SALE_WO_A2, branch_id: BR_A2, original_branch_id: null },
+      ])
 
-      const xferRow = await pglite.query<{
+      const childChecks = await pglite.query<{
+        pay_branch: string
+        refund_branch: string
+        close1_branch: string
+        close2_branch: string
+        held_branch: string
+        held_opening: string | null
+        wo_branch: string
+        ro_branch: string
+        po_branch: string
+        purch_branch: string
+        dayend_branch: string
+      }>(`
+        SELECT
+          (SELECT branch_id FROM payments WHERE id = '${PAY_A}') AS pay_branch,
+          (SELECT branch_id FROM refunds WHERE id = '${REFUND_A}') AS refund_branch,
+          (SELECT branch_id FROM pos_closing_entries WHERE id = '${CLOSE_A}') AS close1_branch,
+          (SELECT branch_id FROM pos_closing_entries WHERE id = '${CLOSE_A2}') AS close2_branch,
+          (SELECT branch_id FROM held_sales WHERE id = '${HELD_A}') AS held_branch,
+          (SELECT pos_opening_entry_id FROM held_sales WHERE id = '${HELD_A}') AS held_opening,
+          (SELECT branch_id FROM work_orders WHERE id = '${WO_A}') AS wo_branch,
+          (SELECT branch_id FROM restaurant_orders WHERE id = '${REST_A}') AS ro_branch,
+          (SELECT branch_id FROM purchase_orders WHERE id = '${PO_A}') AS po_branch,
+          (SELECT branch_id FROM purchases WHERE id = '${PURCH_A}') AS purch_branch,
+          (SELECT branch_id FROM day_end_sessions WHERE id = '${DAYEND_A}') AS dayend_branch
+      `)
+      expect(childChecks.rows[0]).toEqual({
+        pay_branch: BR_A,
+        refund_branch: BR_A2,
+        close1_branch: BR_A,
+        close2_branch: BR_A2,
+        held_branch: BR_A2,
+        held_opening: null,
+        wo_branch: BR_A2,
+        ro_branch: BR_A,
+        po_branch: BR_A2,
+        purch_branch: BR_A2,
+        dayend_branch: BR_A,
+      })
+      // Verify purch_ret_branch separately below (// BUG: 0143 defaults return purchases before $purchase_returns$).
+
+      // Parent appointment takes WO_A's branch BR_A2 (recurring children checked separately below due to bug).
+      const apptRows = await pglite.query<{ id: string; branch_id: string }>(
+        `SELECT id, branch_id FROM appointments WHERE id = $1`,
+        [APPT_A]
+      )
+      expect(apptRows.rows).toEqual([{ id: APPT_A, branch_id: BR_A2 }])
+
+      // Transfers & warehouse-less transfer movements (active + cancelled legs).
+      const xferRows = await pglite.query<{
         id: string
-        from_warehouse_id: string
-        to_warehouse_id: string
         from_branch_id: string
         to_branch_id: string
-      }>(
-        `SELECT id, from_warehouse_id, to_warehouse_id, from_branch_id, to_branch_id
-         FROM stock_transfers WHERE id = $1`,
-        [XFER_A]
+      }>(`SELECT id, from_branch_id, to_branch_id FROM stock_transfers ORDER BY id`)
+      expect(xferRows.rows).toEqual([
+        { id: XFER_A, from_branch_id: BR_A, to_branch_id: BR_A2 },
+        { id: XFER_CANCELLED_A, from_branch_id: BR_A, to_branch_id: BR_A2 },
+      ])
+      const movRows = await pglite.query<{ id: string; branch_id: string }>(
+        `SELECT id, branch_id FROM stock_movements ORDER BY id`
       )
-      expect(xferRow.rows[0]).toEqual({
-        id: XFER_A,
-        from_warehouse_id: WH_A1,
-        to_warehouse_id: WH_A2,
-        from_branch_id: BR_A,
-        to_branch_id: BR_A,
-      })
+      expect(movRows.rows).toEqual([
+        { id: MOV_A, branch_id: BR_A },
+        { id: MOV_XFER_OUT, branch_id: BR_A },
+        { id: MOV_XFER_IN, branch_id: BR_A2 },
+        { id: MOV_XFER_CANCEL_OUT, branch_id: BR_A2 },
+        { id: MOV_XFER_CANCEL_IN, branch_id: BR_A },
+      ])
+
+      // Re-running the backfill + preflight statements from 0143 changes zero rows.
+      const raw0143 = fs.readFileSync(path.join(DRIZZLE_DIR, `${MIGRATION_TAG}.sql`), 'utf8')
+      const startIdx = raw0143.indexOf('UPDATE "warehouses"')
+      const endIdx = raw0143.indexOf('-- 8. The contract:')
+      expect(startIdx).toBeGreaterThan(0)
+      expect(endIdx).toBeGreaterThan(startIdx)
+      const rerunStmts = raw0143
+        .slice(startIdx, endIdx)
+        .split('--> statement-breakpoint')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
+
+      const touchedTables = Array.from(new Set(EXPECTED_COLUMNS.map((c) => c.table)))
+      const readSnapshot = async () => {
+        const snap: Record<string, unknown[]> = {}
+        for (const t of touchedTables) {
+          const r = await pglite.query(`SELECT * FROM "${t}" ORDER BY id`)
+          snap[t] = r.rows
+        }
+        return snap
+      }
+      const beforeRerun = await readSnapshot()
+      await pglite.exec('BEGIN')
+      try {
+        for (const stmt of rerunStmts) {
+          if (stmt.trimStart().startsWith('DO ')) {
+            await pglite.exec(stmt)
+          } else {
+            const res = await pglite.query(stmt)
+            expect(res.affectedRows ?? 0).toBe(0)
+          }
+        }
+        await pglite.exec('COMMIT')
+      } catch (err) {
+        await pglite.exec('ROLLBACK')
+        throw err
+      }
+      const afterRerun = await readSnapshot()
+      expect(afterRerun).toEqual(beforeRerun)
+    })
+
+    // BUG: drizzle/0143_branch_operations.sql lines 324-338 fall back to the tenant default branch
+    // before the $purchase_returns$ loop (lines 344-364) runs, so a purchase return without a
+    // warehouse_id gets stamped with default BR_A instead of its original purchase's branch BR_A2.
+    it('backfills a warehouse-less purchase return from its original purchase branch rather than tenant default', async () => {
+      const res = await pglite.query<{ branch_id: string }>(
+        `SELECT branch_id FROM purchases WHERE id = $1`,
+        [PURCH_RET_A]
+      )
+      expect(res.rows[0].branch_id).toBe(BR_A2)
+    })
+
+    // BUG: drizzle/0143_branch_operations.sql lines 370-380 fall back to the tenant default branch
+    // before the $appointment_recurrence$ loop (lines 384-404) runs, so recurring child appointments
+    // without a work_order_id get stamped with default BR_A instead of inheriting parent APPT_A's BR_A2.
+    it('backfills recurring child appointments from their parent appointment branch rather than tenant default', async () => {
+      const apptRows = await pglite.query<{ id: string; branch_id: string }>(
+        `SELECT id, branch_id FROM appointments ORDER BY id`
+      )
+      expect(apptRows.rows).toEqual([
+        { id: APPT_A, branch_id: BR_A2 },
+        { id: APPT_CHILD_A, branch_id: BR_A2 },
+        { id: APPT_GRANDCHILD_A, branch_id: BR_A2 },
+      ])
     })
 
     test.each(EXPECTED_FKS)(
@@ -691,19 +838,32 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
         )
         expect(installed.rows).toEqual([{ conname: constraintName, convalidated: true }])
 
-        // The origin branch of a return is checked together with the invoice
-        // it was made against, so only that row is touched here.
-        const where =
-          column === 'original_branch_id' ? 'tenant_id = $2 AND id = $3' : 'tenant_id = $2'
-        const params =
-          column === 'original_branch_id' ? [BR_B, TENANT_A, SALE_RET_A] : [BR_B, TENANT_A]
+        // Target a single row whose own branch matches the accepted branch so parent-triple
+        // FKs stay satisfied while exercising the branch FK itself.
+        const rowTargetByTable: Record<string, { id: string; ownBranch: string }> = {
+          pos_opening_entries: { id: OPEN_A, ownBranch: BR_A },
+          pos_closing_entries: { id: CLOSE_A, ownBranch: BR_A },
+          sales: { id: SALE_ORIG_A, ownBranch: BR_A },
+          held_sales: { id: HELD_A, ownBranch: BR_A2 },
+          payments: { id: PAY_A, ownBranch: BR_A },
+          refunds: { id: REFUND_A, ownBranch: BR_A2 },
+        }
+        const target =
+          column === 'original_branch_id'
+            ? { id: SALE_RET_A, ownBranch: BR_A }
+            : rowTargetByTable[table]
+        const where = target ? 'tenant_id = $2 AND id = $3' : 'tenant_id = $2'
+        const foreignParams = target ? [BR_B, TENANT_A, target.id] : [BR_B, TENANT_A]
+        const ownParams = target
+          ? [target.ownBranch, TENANT_A, target.id]
+          : [BR_A, TENANT_A]
 
         // Reject branch of TENANT_B on a TENANT_A row via direct SQL.
         await pglite.exec('BEGIN')
         try {
           const updateForeign = pglite.query(
             `UPDATE "${table}" SET "${column}" = $1 WHERE ${where}`,
-            params
+            foreignParams
           )
           await expect(updateForeign).rejects.toMatchObject({ code: '23503' })
         } finally {
@@ -715,7 +875,7 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
         try {
           const res = await pglite.query(
             `UPDATE "${table}" SET "${column}" = $1 WHERE ${where}`,
-            column === 'original_branch_id' ? [BR_A, TENANT_A, SALE_RET_A] : [BR_A, TENANT_A]
+            ownParams
           )
           expect(res.affectedRows).toBeGreaterThan(0)
         } finally {
@@ -723,5 +883,207 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
         }
       }
     )
+
+    test.each([
+      { table: 'pos_opening_entries', sql: `INSERT INTO pos_opening_entries (tenant_id, entry_number, pos_profile_id, user_id, warehouse_id, branch_id) VALUES ('${TENANT_A}', 'OPEN-NULL', '${PROF_A}', '${USER_A}', '${WH_A1}', NULL)` },
+      { table: 'pos_closing_entries', sql: `INSERT INTO pos_closing_entries (tenant_id, entry_number, opening_entry_id, pos_profile_id, user_id, opening_time, branch_id) VALUES ('${TENANT_A}', 'CLOSE-NULL', '${OPEN_A}', '${PROF_A}', '${USER_A}', now(), NULL)` },
+      { table: 'sales', sql: `INSERT INTO sales (tenant_id, invoice_no, subtotal, total, branch_id) VALUES ('${TENANT_A}', 'INV-NULL', '10.000', '10.000', NULL)` },
+      { table: 'held_sales', sql: `INSERT INTO held_sales (tenant_id, hold_number, cart_items, subtotal, branch_id) VALUES ('${TENANT_A}', 'HOLD-NULL', '[]'::jsonb, '10.000', NULL)` },
+      { table: 'payments', sql: `INSERT INTO payments (tenant_id, sale_id, amount, method, branch_id) VALUES ('${TENANT_A}', '${SALE_ORIG_A}', '10.000', 'cash', NULL)` },
+      { table: 'refunds', sql: `INSERT INTO refunds (tenant_id, sale_id, original_sale_id, amount, method, branch_id) VALUES ('${TENANT_A}', '${SALE_RET_A}', '${SALE_ORIG_A}', '10.000', 'cash', NULL)` },
+      { table: 'stock_movements', sql: `INSERT INTO stock_movements (tenant_id, warehouse_id, item_id, type, quantity, branch_id) VALUES ('${TENANT_A}', '${WH_A1}', '${ITEM_A}', 'in', '1.000', NULL)` },
+      { table: 'purchase_orders', sql: `INSERT INTO purchase_orders (tenant_id, order_no, supplier_id, warehouse_id, branch_id) VALUES ('${TENANT_A}', 'PO-NULL', '${SUP_A}', '${WH_A1}', NULL)` },
+      { table: 'purchases', sql: `INSERT INTO purchases (tenant_id, purchase_no, supplier_id, warehouse_id, branch_id) VALUES ('${TENANT_A}', 'PUR-NULL', '${SUP_A}', '${WH_A1}', NULL)` },
+      { table: 'work_orders', sql: `INSERT INTO work_orders (tenant_id, order_no, warehouse_id, branch_id) VALUES ('${TENANT_A}', 'WO-NULL', '${WH_A1}', NULL)` },
+      { table: 'restaurant_orders', sql: `INSERT INTO restaurant_orders (tenant_id, order_no, branch_id) VALUES ('${TENANT_A}', 'RO-NULL', NULL)` },
+      { table: 'appointments', sql: `INSERT INTO appointments (tenant_id, scheduled_date, scheduled_time, branch_id) VALUES ('${TENANT_A}', '2026-12-01', '11:00:00', NULL)` },
+      { table: 'day_end_sessions', sql: `INSERT INTO day_end_sessions (tenant_id, session_date, opening_cash, branch_id) VALUES ('${TENANT_A}', '2026-12-02', '0.000', NULL)` },
+      { table: 'stock_transfers.from_branch_id', sql: `INSERT INTO stock_transfers (tenant_id, transfer_no, from_warehouse_id, to_warehouse_id, from_branch_id, to_branch_id) VALUES ('${TENANT_A}', 'XF-NULL1', '${WH_A1}', '${WH_A2}', NULL, '${BR_A2}')` },
+      { table: 'stock_transfers.to_branch_id', sql: `INSERT INTO stock_transfers (tenant_id, transfer_no, from_warehouse_id, to_warehouse_id, from_branch_id, to_branch_id) VALUES ('${TENANT_A}', 'XF-NULL2', '${WH_A1}', '${WH_A2}', '${BR_A}', NULL)` },
+    ])(
+      'direct SQL INSERT with NULL branch stamp on $table fails NOT NULL after 0143',
+      async ({ sql }) => {
+        await pglite.exec('BEGIN')
+        try {
+          await expect(pglite.query(sql)).rejects.toMatchObject({ code: '23502' })
+        } finally {
+          await pglite.exec('ROLLBACK')
+        }
+      }
+    )
+
+    it('enforces parent-triple FKs: payment branch mismatch fails, return A->B succeeds, refund A on return of B fails', async () => {
+      // Payment stamped with BR_A2 on SALE_ORIG_A (which is stamped BR_A) fails triple FK
+      await pglite.exec('BEGIN')
+      try {
+        await expect(
+          pglite.query(
+            `INSERT INTO payments (tenant_id, sale_id, amount, method, branch_id)
+             VALUES ($1, $2, '10.000', 'cash', $3)`,
+            [TENANT_A, SALE_ORIG_A, BR_A2]
+          )
+        ).rejects.toMatchObject({ code: '23503', constraint: 'payments_tenant_id_branch_id_sale_id_fkey' })
+      } finally {
+        await pglite.exec('ROLLBACK')
+      }
+
+      // Cross-branch return A -> B succeeds and refund stamped A on return sale of B fails triple FK
+      const crossRetId = 'a8000000-0000-4000-8000-000000000099'
+      await pglite.exec('BEGIN')
+      try {
+        await expect(
+          pglite.query(
+            `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, pos_opening_entry_id, is_return, return_against, branch_id, original_branch_id, subtotal, total, status)
+             VALUES ($1, $2, 'RET-AB', $3, $4, true, $5, $6, $7, '-10.000', '-10.000', 'completed')`,
+            [crossRetId, TENANT_A, WH_A2, OPEN_A2, SALE_ORIG_A, BR_A2, BR_A]
+          )
+        ).resolves.toBeDefined()
+
+        await expect(
+          pglite.query(
+            `INSERT INTO refunds (tenant_id, sale_id, original_sale_id, amount, method, branch_id)
+             VALUES ($1, $2, $3, '10.000', 'cash', $4)`,
+            [TENANT_A, crossRetId, SALE_ORIG_A, BR_A]
+          )
+        ).rejects.toMatchObject({ code: '23503', constraint: 'refunds_tenant_id_branch_id_sale_id_fkey' })
+      } finally {
+        await pglite.exec('ROLLBACK')
+      }
+    })
+  })
+
+  describe('preflight aborts and rolls back the whole 0143 migration on conflicts', () => {
+    it('aborts and rolls back when a sale opening entry and warehouse sit on different branches', async () => {
+      const badDb = await createDbAt0142()
+      const conflictSaleId = 'a8000000-0000-4000-8000-0000000000dd'
+      try {
+        await seedPre0143Data(badDb)
+        await badDb.query(
+          `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, pos_opening_entry_id, subtotal, total, status)
+           VALUES ($1, $2, 'INV-CONFLICT', $3, $4, '50.000', '50.000', 'completed')`,
+          [conflictSaleId, TENANT_A, WH_A2, OPEN_A]
+        )
+
+        let caughtError: Error | null = null
+        try {
+          await applyStatements(badDb, statementsOf(MIGRATION_TAG))
+        } catch (err) {
+          caughtError = err as Error
+        }
+        expect(caughtError).not.toBeNull()
+        expect(caughtError!.message).toContain('SALE_EVIDENCE_CONFLICT')
+        expect(caughtError!.message).toContain(TENANT_A)
+        expect(caughtError!.message).toContain(conflictSaleId)
+
+        // Whole file rolled back: sales.branch_id was NOT added
+        const colCheck = await badDb.query(
+          `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'sales' AND column_name = 'branch_id'`
+        )
+        expect(colCheck.rows).toHaveLength(0)
+      } finally {
+        await badDb.close()
+      }
+    }, 240_000)
+
+    it('aborts and rolls back when a payment points to a sale of another tenant/branch', async () => {
+      const badDb = await createDbAt0142()
+      const foreignSaleId = 'b8000000-0000-4000-8000-000000000001'
+      const badPayId = 'a8200000-0000-4000-8000-0000000000dd'
+      try {
+        await seedPre0143Data(badDb)
+        await badDb.query(
+          `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, subtotal, total, status)
+           VALUES ($1, $2, 'INV-B1', $3, '30.000', '30.000', 'completed')`,
+          [foreignSaleId, TENANT_B, WH_B1]
+        )
+        await badDb.query(
+          `INSERT INTO payments (id, tenant_id, sale_id, amount, method)
+           VALUES ($1, $2, $3, '30.000', 'cash')`,
+          [badPayId, TENANT_A, foreignSaleId]
+        )
+
+        let caughtError: Error | null = null
+        try {
+          await applyStatements(badDb, statementsOf(MIGRATION_TAG))
+        } catch (err) {
+          caughtError = err as Error
+        }
+        expect(caughtError).not.toBeNull()
+        expect(caughtError!.message).toContain('payments')
+        expect(caughtError!.message).toContain(TENANT_A)
+        expect(caughtError!.message).toContain(badPayId)
+
+        const colCheck = await badDb.query(
+          `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payments' AND column_name = 'branch_id'`
+        )
+        expect(colCheck.rows).toHaveLength(0)
+      } finally {
+        await badDb.close()
+      }
+    }, 240_000)
+
+    it('aborts preflight with CHILD_PARENT_MISMATCH when a payment stamp disagrees with its sale stamp', async () => {
+      const badDb = await createDbAt0142()
+      const badPayId = 'a8200000-0000-4000-8000-0000000000ee'
+      try {
+        await seedPre0143Data(badDb)
+        const stmts = statementsOf(MIGRATION_TAG)
+        const preflightIdx = stmts.findIndex((s) => s.includes('$branch_contract$'))
+        expect(preflightIdx).toBeGreaterThan(0)
+
+        // Apply expansion + backfill (before preflight), then inject a mismatched pre-contract payment stamp
+        await applyStatements(badDb, stmts.slice(0, preflightIdx))
+        await badDb.query(
+          `INSERT INTO payments (id, tenant_id, sale_id, amount, method, branch_id)
+           VALUES ($1, $2, $3, '15.000', 'cash', $4)`,
+          [badPayId, TENANT_A, SALE_ORIG_A, BR_A2]
+        )
+
+        let caughtError: Error | null = null
+        try {
+          await applyStatements(badDb, stmts.slice(preflightIdx))
+        } catch (err) {
+          caughtError = err as Error
+        }
+        expect(caughtError).not.toBeNull()
+        expect(caughtError!.message).toContain('CHILD_PARENT_MISMATCH')
+        expect(caughtError!.message).toContain('payments')
+        expect(caughtError!.message).toContain(TENANT_A)
+        expect(caughtError!.message).toContain(badPayId)
+      } finally {
+        await badDb.close()
+      }
+    }, 240_000)
+
+    it('aborts and rolls back when a profile points to another tenant warehouse', async () => {
+      const badDb = await createDbAt0142()
+      const badProfId = 'a4000000-0000-4000-8000-0000000000dd'
+      try {
+        await seedPre0143Data(badDb)
+        await badDb.query(
+          `INSERT INTO pos_profiles (id, tenant_id, name, code, warehouse_id, branch_id)
+           VALUES ($1, $2, 'Foreign WH Reg', 'POS-BAD', $3, NULL)`,
+          [badProfId, TENANT_A, WH_B1]
+        )
+
+        let caughtError: Error | null = null
+        try {
+          await applyStatements(badDb, statementsOf(MIGRATION_TAG))
+        } catch (err) {
+          caughtError = err as Error
+        }
+        expect(caughtError).not.toBeNull()
+        expect(caughtError!.message).toContain('pos_profiles')
+        expect(caughtError!.message).toContain(TENANT_A)
+        expect(caughtError!.message).toContain(badProfId)
+
+        const colCheck = await badDb.query(
+          `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'sales' AND column_name = 'branch_id'`
+        )
+        expect(colCheck.rows).toHaveLength(0)
+      } finally {
+        await badDb.close()
+      }
+    }, 240_000)
   })
 })
