@@ -1145,6 +1145,76 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
       }
     }, 240_000)
 
+    it('falls the mutually linked sale <-> restaurant order and sale <-> work order pairs together to the default branch when no side has independent evidence', async () => {
+      const db = await createDbAt0142()
+      const restaurantOrderId = 'ad000000-0000-4000-8000-0000000000b1'
+      const restaurantSaleId = 'ad000000-0000-4000-8000-0000000000b2'
+      const workOrderId = 'ad000000-0000-4000-8000-0000000000b3'
+      const workOrderSaleId = 'ad000000-0000-4000-8000-0000000000b4'
+      try {
+        await seedPre0143Data(db)
+
+        // A completed restaurant order and the invoice that closed it: neither
+        // side has a shift, a stock location, a sales order or a vehicle.
+        await db.query(
+          `INSERT INTO restaurant_orders (id, tenant_id, order_no, status, subtotal, total)
+           VALUES ($1, $2, 'RO-PAIR-1', 'completed', '90.000', '90.000')`,
+          [restaurantOrderId, TENANT_A]
+        )
+        await db.query(
+          `INSERT INTO sales (id, tenant_id, invoice_no, restaurant_order_id, subtotal, total, status)
+           VALUES ($1, $2, 'INV-RO-PAIR-1', $3, '90.000', '90.000', 'completed')`,
+          [restaurantSaleId, TENANT_A, restaurantOrderId]
+        )
+        await db.query(
+          `UPDATE restaurant_orders SET sale_id = $1 WHERE id = $2`,
+          [restaurantSaleId, restaurantOrderId]
+        )
+
+        // A service work order that was invoiced without a stock location.
+        await db.query(
+          `INSERT INTO work_orders (id, tenant_id, order_no, subtotal, total)
+           VALUES ($1, $2, 'WO-PAIR-1', '60.000', '60.000')`,
+          [workOrderId, TENANT_A]
+        )
+        await db.query(
+          `INSERT INTO sales (id, tenant_id, invoice_no, work_order_id, subtotal, total, status)
+           VALUES ($1, $2, 'INV-WO-PAIR-1', $3, '60.000', '60.000', 'completed')`,
+          [workOrderSaleId, TENANT_A, workOrderId]
+        )
+        await db.query(
+          `UPDATE work_orders SET sale_id = $1 WHERE id = $2`,
+          [workOrderSaleId, workOrderId]
+        )
+
+        await applyStatements(db, statementsOf(MIGRATION_TAG))
+
+        // Both pairs fall TOGETHER to the default branch of the tenant.
+        const saleRes = await db.query<{ id: string; branch_id: string }>(
+          `SELECT id, branch_id FROM sales WHERE id IN ($1, $2) ORDER BY id`,
+          [restaurantSaleId, workOrderSaleId]
+        )
+        expect(saleRes.rows).toEqual([
+          { id: restaurantSaleId, branch_id: BR_A },
+          { id: workOrderSaleId, branch_id: BR_A },
+        ])
+
+        const orderRes = await db.query<{ id: string; branch_id: string }>(
+          `SELECT id, branch_id FROM restaurant_orders WHERE id = $1`,
+          [restaurantOrderId]
+        )
+        expect(orderRes.rows).toEqual([{ id: restaurantOrderId, branch_id: BR_A }])
+
+        const woRes = await db.query<{ id: string; branch_id: string }>(
+          `SELECT id, branch_id FROM work_orders WHERE id = $1`,
+          [workOrderId]
+        )
+        expect(woRes.rows).toEqual([{ id: workOrderId, branch_id: BR_A }])
+      } finally {
+        await db.close()
+      }
+    }, 240_000)
+
     const PREFLIGHT_ABORT_CASES: Array<{
       name: string
       expectedReason: string

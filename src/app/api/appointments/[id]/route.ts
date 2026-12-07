@@ -413,7 +413,10 @@ export async function PUT(
         ),
       })
       if (!linkedWorkOrder) {
-        return { error: NextResponse.json({ error: 'Invalid work order' }, { status: 400 }) }
+        // A work order of another tenant does not exist for this company:
+        // the resource is not exposed (404), the same answer as a work order
+        // that does not exist at all.
+        return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
       }
 
       // Station 1.8 (K5): the work order and the appointment have to belong

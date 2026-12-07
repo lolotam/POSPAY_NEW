@@ -356,6 +356,21 @@ BEGIN
                 AND s."work_order_id" IS NULL
                 AND s."restaurant_order_id" IS NULL
                 AND s."sales_order_id" IS NULL
+                -- A vehicle link that does not resolve inside the tenant is
+                -- never replaced by the default branch: the link is reported
+                -- (FOREIGN_OR_DANGLING_LINK) and the sale keeps a NULL stamp
+                -- until the data is repaired.
+                AND NOT EXISTS (SELECT 1
+                                 FROM "vehicle_sale_details" vsd0
+                                WHERE vsd0."tenant_id" = s."tenant_id"
+                                  AND vsd0."sale_id" = s."id"
+                                  AND NOT EXISTS (SELECT 1
+                                                   FROM "vehicle_inventory" vi0
+                                                   JOIN "warehouses" w0
+                                                     ON w0."tenant_id" = vi0."tenant_id"
+                                                    AND w0."id" = vi0."warehouse_id"
+                                                  WHERE vi0."tenant_id" = vsd0."tenant_id"
+                                                    AND vi0."id" = vsd0."vehicle_inventory_id"))
                  THEN (SELECT d."branch_id"
                          FROM branch_default_0143 d
                         WHERE d."tenant_id" = s."tenant_id")
@@ -416,6 +431,32 @@ BEGIN
                LIMIT 1),
              CASE
                WHEN r."sale_id" IS NULL
+                -- The pair has no evidence of its own: the order and the
+                -- invoice it names fall TOGETHER to the default branch of the
+                -- tenant (spec K3). The invoice is evidence-free when every
+                -- link that is not the link of the pair is empty. The links
+                -- of the pair (work order and restaurant order) are the
+                -- links of the OTHER pairs, and each pair is resolved on its
+                -- own.
+                OR EXISTS (SELECT 1
+                            FROM "sales" s2
+                           WHERE s2."tenant_id" = r."tenant_id"
+                             AND s2."id" = r."sale_id"
+                             AND s2."branch_id" IS NULL
+                             AND s2."pos_opening_entry_id" IS NULL
+                             AND s2."warehouse_id" IS NULL
+                             AND s2."sales_order_id" IS NULL
+                             AND NOT EXISTS (SELECT 1
+                                              FROM "vehicle_sale_details" vsd2
+                                             WHERE vsd2."tenant_id" = s2."tenant_id"
+                                               AND vsd2."sale_id" = s2."id"
+                                               AND NOT EXISTS (SELECT 1
+                                                                FROM "vehicle_inventory" vi2
+                                                                JOIN "warehouses" w2
+                                                                  ON w2."tenant_id" = vi2."tenant_id"
+                                                                 AND w2."id" = vi2."warehouse_id"
+                                                                WHERE vi2."tenant_id" = vsd2."tenant_id"
+                                                                  AND vi2."id" = vsd2."vehicle_inventory_id")))
                 THEN (SELECT d."branch_id"
                         FROM branch_default_0143 d
                        WHERE d."tenant_id" = r."tenant_id")
@@ -462,6 +503,41 @@ BEGIN
                      FROM "restaurant_orders" r
                     WHERE r."tenant_id" = s."tenant_id"
                       AND r."id" = s."restaurant_order_id")
+       -- The guards of the sale step above are repeated here: a link that
+       -- points at no row of the tenant keeps the stamp empty, so the invoice
+       -- of a restaurant order is never stamped from the order while another
+       -- link of the invoice is dangling.
+       AND (s."pos_opening_entry_id" IS NULL
+            OR EXISTS (SELECT 1
+                         FROM "pos_opening_entries" o
+                        WHERE o."tenant_id" = s."tenant_id"
+                          AND o."id" = s."pos_opening_entry_id"))
+       AND (s."warehouse_id" IS NULL
+            OR EXISTS (SELECT 1
+                         FROM "warehouses" w
+                        WHERE w."tenant_id" = s."tenant_id"
+                          AND w."id" = s."warehouse_id"))
+       AND (s."work_order_id" IS NULL
+            OR EXISTS (SELECT 1
+                         FROM "work_orders" wo
+                        WHERE wo."tenant_id" = s."tenant_id"
+                          AND wo."id" = s."work_order_id"))
+       AND (s."sales_order_id" IS NULL
+            OR EXISTS (SELECT 1
+                         FROM "sales_orders" so
+                        WHERE so."tenant_id" = s."tenant_id"
+                          AND so."id" = s."sales_order_id"))
+       AND NOT EXISTS (SELECT 1
+                        FROM "vehicle_sale_details" vsd3
+                       WHERE vsd3."tenant_id" = s."tenant_id"
+                         AND vsd3."sale_id" = s."id"
+                         AND NOT EXISTS (SELECT 1
+                                          FROM "vehicle_inventory" vi3
+                                          JOIN "warehouses" w3
+                                            ON w3."tenant_id" = vi3."tenant_id"
+                                           AND w3."id" = vi3."warehouse_id"
+                                          WHERE vi3."tenant_id" = vsd3."tenant_id"
+                                            AND vi3."id" = vsd3."vehicle_inventory_id"))
   )
   UPDATE "sales" s
      SET "branch_id" = t."branch_id"
@@ -566,7 +642,31 @@ WITH target AS (
                AND s."id" = wo."sale_id"),
            CASE
              WHEN wo."warehouse_id" IS NULL
-              AND wo."sale_id" IS NULL
+              AND (wo."sale_id" IS NULL
+                   -- The pair has no evidence of its own: the work order and
+                   -- the invoice it names fall TOGETHER to the default
+                   -- branch of the tenant (spec K3). The invoice is
+                   -- evidence-free when every link that is not the link of
+                   -- the pair is empty.
+                   OR EXISTS (SELECT 1
+                               FROM "sales" s
+                              WHERE s."tenant_id" = wo."tenant_id"
+                                AND s."id" = wo."sale_id"
+                                AND s."branch_id" IS NULL
+                                AND s."pos_opening_entry_id" IS NULL
+                                AND s."warehouse_id" IS NULL
+                                AND s."sales_order_id" IS NULL
+                                AND NOT EXISTS (SELECT 1
+                                                 FROM "vehicle_sale_details" vsd4
+                                                WHERE vsd4."tenant_id" = s."tenant_id"
+                                                  AND vsd4."sale_id" = s."id"
+                                                  AND NOT EXISTS (SELECT 1
+                                                                   FROM "vehicle_inventory" vi4
+                                                                   JOIN "warehouses" w4
+                                                                     ON w4."tenant_id" = vi4."tenant_id"
+                                                                    AND w4."id" = vi4."warehouse_id"
+                                                                   WHERE vi4."tenant_id" = vsd4."tenant_id"
+                                                                     AND vi4."id" = vsd4."vehicle_inventory_id"))))
                THEN (SELECT d."branch_id"
                        FROM branch_default_0143 d
                       WHERE d."tenant_id" = wo."tenant_id")
@@ -591,6 +691,60 @@ UPDATE "work_orders" wo
  WHERE wo."id" = t."id"
    AND wo."tenant_id" = t."tenant_id"
    AND t."branch_id" IS NOT NULL;
+--> statement-breakpoint
+
+-- The invoice of a work order takes the stamp of its work order when the
+-- work order was stamped first. This closes the pair: a work order and the
+-- invoice it names always end on the same branch, and the payments of the
+-- invoice (section 5) are stamped after this step, so they see the final
+-- stamp of the invoice.
+--
+-- The guards are the ones of the sale step above: a link that points at no
+-- row of the tenant keeps the stamp empty, and the row is reported instead
+-- of being stamped from the work order.
+UPDATE "sales" s
+   SET "branch_id" = (SELECT wo."branch_id"
+                        FROM "work_orders" wo
+                       WHERE wo."tenant_id" = s."tenant_id"
+                         AND wo."id" = s."work_order_id")
+ WHERE s."branch_id" IS NULL
+   AND s."work_order_id" IS NOT NULL
+   AND EXISTS (SELECT 1
+                 FROM "work_orders" wo
+                WHERE wo."tenant_id" = s."tenant_id"
+                  AND wo."id" = s."work_order_id"
+                  AND wo."branch_id" IS NOT NULL)
+   AND (s."pos_opening_entry_id" IS NULL
+        OR EXISTS (SELECT 1
+                     FROM "pos_opening_entries" o
+                    WHERE o."tenant_id" = s."tenant_id"
+                      AND o."id" = s."pos_opening_entry_id"))
+   AND (s."warehouse_id" IS NULL
+        OR EXISTS (SELECT 1
+                     FROM "warehouses" w
+                    WHERE w."tenant_id" = s."tenant_id"
+                      AND w."id" = s."warehouse_id"))
+   AND (s."restaurant_order_id" IS NULL
+        OR EXISTS (SELECT 1
+                     FROM "restaurant_orders" r
+                    WHERE r."tenant_id" = s."tenant_id"
+                      AND r."id" = s."restaurant_order_id"))
+   AND (s."sales_order_id" IS NULL
+        OR EXISTS (SELECT 1
+                     FROM "sales_orders" so
+                    WHERE so."tenant_id" = s."tenant_id"
+                      AND so."id" = s."sales_order_id"))
+   AND NOT EXISTS (SELECT 1
+                    FROM "vehicle_sale_details" vsd5
+                   WHERE vsd5."tenant_id" = s."tenant_id"
+                     AND vsd5."sale_id" = s."id"
+                     AND NOT EXISTS (SELECT 1
+                                      FROM "vehicle_inventory" vi5
+                                      JOIN "warehouses" w5
+                                        ON w5."tenant_id" = vi5."tenant_id"
+                                       AND w5."id" = vi5."warehouse_id"
+                                      WHERE vi5."tenant_id" = vsd5."tenant_id"
+                                        AND vi5."id" = vsd5."vehicle_inventory_id"));
 --> statement-breakpoint
 
 -- A purchase order takes the branch of its receiving stock location. The
@@ -1028,7 +1182,8 @@ BEGIN
       ('stock_transfers', 'from_warehouse_id', 'warehouses'),
       ('stock_transfers', 'to_warehouse_id', 'warehouses'),
       ('vehicle_sale_details', 'sale_id', 'sales'),
-      ('vehicle_sale_details', 'vehicle_inventory_id', 'vehicle_inventory')
+      ('vehicle_sale_details', 'vehicle_inventory_id', 'vehicle_inventory'),
+      ('vehicle_inventory', 'warehouse_id', 'warehouses')
     ) AS v(table_name, column_name, target_table)
   LOOP
     EXECUTE format(
@@ -1108,6 +1263,118 @@ BEGIN
       link_row.table_name,
       v_nulls);
   END LOOP;
+
+  -- The two mutually linked pairs need the default branch of their tenant as
+  -- well: a sale and its restaurant order (or its work order) that have no
+  -- evidence of their own fall TOGETHER to the default branch of the tenant
+  -- (spec K3). Without an active default the pair keeps a NULL stamp, and
+  -- the rows of the pair are reported here and not only as a missing stamp.
+  INSERT INTO branch_contract_finding_0143 (reason, table_name, tenant_id, row_id)
+  SELECT 'NO_ACTIVE_DEFAULT', 'restaurant_orders', r."tenant_id", r."id"
+    FROM "restaurant_orders" r
+    JOIN "sales" s
+      ON s."tenant_id" = r."tenant_id"
+     AND s."id" = r."sale_id"
+     AND s."restaurant_order_id" = r."id"
+   WHERE r."branch_id" IS NULL
+     AND s."branch_id" IS NULL
+     AND s."pos_opening_entry_id" IS NULL
+     AND s."warehouse_id" IS NULL
+     AND s."sales_order_id" IS NULL
+     AND NOT EXISTS (SELECT 1
+                      FROM "vehicle_sale_details" vsd6
+                     WHERE vsd6."tenant_id" = s."tenant_id"
+                       AND vsd6."sale_id" = s."id"
+                       AND NOT EXISTS (SELECT 1
+                                        FROM "vehicle_inventory" vi6
+                                        JOIN "warehouses" w6
+                                          ON w6."tenant_id" = vi6."tenant_id"
+                                         AND w6."id" = vi6."warehouse_id"
+                                        WHERE vi6."tenant_id" = vsd6."tenant_id"
+                                          AND vi6."id" = vsd6."vehicle_inventory_id"))
+     AND NOT EXISTS (SELECT 1
+                       FROM branch_default_0143 d
+                      WHERE d."tenant_id" = r."tenant_id");
+  INSERT INTO branch_contract_finding_0143 (reason, table_name, tenant_id, row_id)
+  SELECT 'NO_ACTIVE_DEFAULT', 'sales', s."tenant_id", s."id"
+    FROM "sales" s
+    JOIN "restaurant_orders" r
+      ON r."tenant_id" = s."tenant_id"
+     AND r."id" = s."restaurant_order_id"
+     AND r."sale_id" = s."id"
+   WHERE r."branch_id" IS NULL
+     AND s."branch_id" IS NULL
+     AND s."pos_opening_entry_id" IS NULL
+     AND s."warehouse_id" IS NULL
+     AND s."sales_order_id" IS NULL
+     AND NOT EXISTS (SELECT 1
+                      FROM "vehicle_sale_details" vsd6
+                     WHERE vsd6."tenant_id" = s."tenant_id"
+                       AND vsd6."sale_id" = s."id"
+                       AND NOT EXISTS (SELECT 1
+                                        FROM "vehicle_inventory" vi6
+                                        JOIN "warehouses" w6
+                                          ON w6."tenant_id" = vi6."tenant_id"
+                                         AND w6."id" = vi6."warehouse_id"
+                                        WHERE vi6."tenant_id" = vsd6."tenant_id"
+                                          AND vi6."id" = vsd6."vehicle_inventory_id"))
+     AND NOT EXISTS (SELECT 1
+                       FROM branch_default_0143 d
+                      WHERE d."tenant_id" = s."tenant_id");
+  INSERT INTO branch_contract_finding_0143 (reason, table_name, tenant_id, row_id)
+  SELECT 'NO_ACTIVE_DEFAULT', 'work_orders', wo."tenant_id", wo."id"
+    FROM "work_orders" wo
+    JOIN "sales" s
+      ON s."tenant_id" = wo."tenant_id"
+     AND s."id" = wo."sale_id"
+     AND s."work_order_id" = wo."id"
+   WHERE wo."branch_id" IS NULL
+     AND s."branch_id" IS NULL
+     AND wo."warehouse_id" IS NULL
+     AND s."pos_opening_entry_id" IS NULL
+     AND s."warehouse_id" IS NULL
+     AND s."sales_order_id" IS NULL
+     AND NOT EXISTS (SELECT 1
+                      FROM "vehicle_sale_details" vsd7
+                     WHERE vsd7."tenant_id" = s."tenant_id"
+                       AND vsd7."sale_id" = s."id"
+                       AND NOT EXISTS (SELECT 1
+                                        FROM "vehicle_inventory" vi7
+                                        JOIN "warehouses" w7
+                                          ON w7."tenant_id" = vi7."tenant_id"
+                                         AND w7."id" = vi7."warehouse_id"
+                                        WHERE vi7."tenant_id" = vsd7."tenant_id"
+                                          AND vi7."id" = vsd7."vehicle_inventory_id"))
+     AND NOT EXISTS (SELECT 1
+                       FROM branch_default_0143 d
+                      WHERE d."tenant_id" = wo."tenant_id");
+  INSERT INTO branch_contract_finding_0143 (reason, table_name, tenant_id, row_id)
+  SELECT 'NO_ACTIVE_DEFAULT', 'sales', s."tenant_id", s."id"
+    FROM "sales" s
+    JOIN "work_orders" wo
+      ON wo."tenant_id" = s."tenant_id"
+     AND wo."id" = s."work_order_id"
+     AND wo."sale_id" = s."id"
+   WHERE wo."branch_id" IS NULL
+     AND s."branch_id" IS NULL
+     AND wo."warehouse_id" IS NULL
+     AND s."pos_opening_entry_id" IS NULL
+     AND s."warehouse_id" IS NULL
+     AND s."sales_order_id" IS NULL
+     AND NOT EXISTS (SELECT 1
+                      FROM "vehicle_sale_details" vsd7
+                     WHERE vsd7."tenant_id" = s."tenant_id"
+                       AND vsd7."sale_id" = s."id"
+                       AND NOT EXISTS (SELECT 1
+                                        FROM "vehicle_inventory" vi7
+                                        JOIN "warehouses" w7
+                                          ON w7."tenant_id" = vi7."tenant_id"
+                                         AND w7."id" = vi7."warehouse_id"
+                                        WHERE vi7."tenant_id" = vsd7."tenant_id"
+                                          AND vi7."id" = vsd7."vehicle_inventory_id"))
+     AND NOT EXISTS (SELECT 1
+                       FROM branch_default_0143 d
+                      WHERE d."tenant_id" = s."tenant_id");
 
   -- (4) A child whose stamp differs from the stamp of its parent.
   INSERT INTO branch_contract_finding_0143 (reason, table_name, tenant_id, row_id)

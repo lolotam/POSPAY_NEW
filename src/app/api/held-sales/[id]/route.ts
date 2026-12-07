@@ -17,6 +17,7 @@ import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { branchIdOf, lockBoundShift, resolveBranch } from '@/lib/branches/operations'
 import { assertStampsAgree } from '@/lib/branches/writers'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single held sale (for recall)
@@ -162,6 +163,18 @@ export async function PUT(
                 session.user.tenantId,
                 nextOpeningEntryId,
               )
+              // The stock location of a hold that is bound to a shift is the
+              // stock location of that shift: a request that names another
+              // one is refused, not silently ignored (station 1.8).
+              if (
+                warehouseId !== undefined &&
+                warehouseId !== shiftLock.warehouseId
+              ) {
+                throw new HierarchyConflictError(
+                  'WAREHOUSE_MISMATCH',
+                  'The stock location of the request is not the one of this shift.'
+                )
+              }
             } else {
               const shift = await resolveBranch(
                 tx as unknown as TenantDb,

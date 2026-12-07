@@ -718,7 +718,7 @@ export async function POST(request: NextRequest) {
               return NextResponse.json(
                 {
                   error: 'The work order of this sale has another stock location.',
-                  reason: 'BRANCH_MISMATCH',
+                  reason: 'WAREHOUSE_MISMATCH',
                 },
                 { status: 409 }
               )
@@ -751,10 +751,6 @@ export async function POST(request: NextRequest) {
                 { status: 409 }
               )
             }
-          }
-
-          if (!warehouseId) {
-            return NextResponse.json({ error: 'No warehouse configured. Please set up a warehouse first.' }, { status: 400 })
           }
 
           // The branch of the stock location of this sale: every movement of

@@ -795,6 +795,49 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
       expect(boundAfter.branchId).toBe(BRANCH_B)
       expect(boundAfter.posOpeningEntryId).toBe(openingB1.id)
     })
+
+    it('refuses renewing a hold whose bound shift was closed (409 SHIFT_NOT_OPEN) and keeps the hold unchanged', async () => {
+      const openingB1 = await openShiftViaApi(PROFILE_B1)
+
+      const boundRes = await createHeldSale(
+        makeRequest('http://localhost/api/held-sales', 'POST', {
+          customerId: CUSTOMER_ID,
+          posOpeningEntryId: openingB1.id,
+          cartItems: [{ itemId: ITEM_ID, name: 'Menu / Part Item', quantity: 1, unitPrice: 12, total: 12 }],
+          subtotal: 12,
+        })
+      )
+      expect(boundRes.status).toBe(200)
+      const bound = (await boundRes.json()) as { id: string; expiresAt: string }
+
+      // The shift of the hold is closed: the hold can never be collected and
+      // never be unbound, so renewing it would keep a dead hold alive.
+      await withoutTenant(async (tx) => {
+        await tx
+          .update(schema.posOpeningEntries)
+          .set({ status: 'closed' })
+          .where(eq(schema.posOpeningEntries.id, openingB1.id))
+      })
+
+      const renewRes = await updateHeldSale(
+        makeRequest(`http://localhost/api/held-sales/${bound.id}`, 'PUT', {
+          customerId: CUSTOMER_ID,
+          cartItems: [{ itemId: ITEM_ID, name: 'Menu / Part Item', quantity: 2, unitPrice: 12, total: 24 }],
+          subtotal: 24,
+          heldSaleRevision: new Date(bound.expiresAt).toISOString(),
+        }),
+        idParams(bound.id)
+      )
+      expect(renewRes.status).toBe(409)
+      expect(await renewRes.json()).toMatchObject({ reason: 'SHIFT_NOT_OPEN' })
+
+      const [boundAfter] = await withoutTenant((tx) =>
+        tx.select().from(schema.heldSales).where(eq(schema.heldSales.id, bound.id))
+      )
+      expect(new Date(boundAfter.expiresAt).getTime()).toBe(new Date(bound.expiresAt).getTime())
+      expect(boundAfter.warehouseId).toBe(WH_B1)
+      expect(boundAfter.branchId).toBe(BRANCH_B)
+    })
   })
 
   // ==================== 5. DEACTIVATED BRANCH ====================

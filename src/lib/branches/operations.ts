@@ -656,6 +656,7 @@ export async function lockBoundShift(
     .select({
       branchId: posOpeningEntries.branchId,
       warehouseId: posOpeningEntries.warehouseId,
+      status: posOpeningEntries.status,
     })
     .from(posOpeningEntries)
     .where(
@@ -671,6 +672,17 @@ export async function lockBoundShift(
     throw new HierarchyConflictError(
       'OPENING_ENTRY_NOT_FOUND',
       'This shift does not exist.'
+    )
+  }
+  // A closed shift is not a shift any more: a hold that is bound to it can
+  // never be collected (the collection refuses a shift that is not open) and
+  // never be unbound (the unbind refuses it as well), so renewing it would
+  // keep a dead hold alive. The cashier is NOT checked here: the hold stays
+  // the hold of its shift (decision M4).
+  if (opening.status !== 'open') {
+    throw new HierarchyConflictError(
+      'SHIFT_NOT_OPEN',
+      'This shift is not open.'
     )
   }
   return { branchId: opening.branchId, warehouseId: opening.warehouseId }
