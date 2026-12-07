@@ -40,6 +40,7 @@ import {
 } from './seed-data'
 import type { ServiceGroupSeed } from './seed-data'
 import { categoryNameKey, dedupeCategoryNames, normalizeCategoryName } from './category-name'
+import { isRealCalendarDate } from './fiscal-year'
 import { getDefaultBranch, resolveBranchForNewProfile } from '@/lib/branches'
 import { posProfileInsert, warehouseInsert } from '@/lib/branches/inserts'
 import { HierarchyConflictError } from '@/lib/branches/errors'
@@ -68,7 +69,9 @@ export interface SetupWizardData {
   taxInclusive?: boolean
   logoUrl?: string
   timezone?: string
-  coaTemplate: 'numbered' | 'unnumbered'
+  // The unnumbered template was removed: it wrote a NULL account number
+  // into a NOT NULL column. Only the numbered template is left.
+  coaTemplate: 'numbered'
   fiscalYearStart?: string
   fiscalYearEnd?: string
   fiscalYearName?: string
@@ -281,7 +284,7 @@ export async function createSeedData(
   }
 
   // 7. Chart of Accounts (always create chart of accounts)
-  await seedChartOfAccounts(tx, tenantId, businessType, tenantCurrency || DEFAULT_CURRENCY_CODE, data.accountOverrides, data.coaTemplate)
+  await seedChartOfAccounts(tx, tenantId, businessType, tenantCurrency || DEFAULT_CURRENCY_CODE, data.accountOverrides)
 
   // 7a. Modes of Payment (always created — Cash, Bank Transfer, Credit Card, Cheque)
   await seedModesOfPayment(tx, tenantId)
@@ -493,15 +496,28 @@ async function seedFiscalYear(
 ) {
   // Default to Jan 1 – Dec 31 of current year if not provided
   const currentYear = new Date().getFullYear()
-  const rawStart = data.fiscalYearStart || `${currentYear}-01-01`
-  const rawEnd = data.fiscalYearEnd || `${currentYear}-12-31`
+  // The current-year default applies only when neither date was given; half
+  // a pair is refused below instead of being completed silently.
+  const noDates = !data.fiscalYearStart && !data.fiscalYearEnd
+  const rawStart = noDates ? `${currentYear}-01-01` : data.fiscalYearStart ?? ''
+  const rawEnd = noDates ? `${currentYear}-12-31` : data.fiscalYearEnd ?? ''
 
-  const startDate = new Date(rawStart)
-  const endDate = new Date(rawEnd)
-  if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) return null
-  if (startDate >= endDate) return null
+  // The setup route refuses a fiscal year that is not a real period
+  // before it reaches the seed. The seed refuses it as well, so a company
+  // never ends its setup without the fiscal year it asked for: the failure
+  // is loud instead of a setup that silently has no fiscal year.
+  if (!isRealCalendarDate(rawStart) || !isRealCalendarDate(rawEnd)) {
+    throw new Error(
+      `Invalid fiscal year: "${rawStart}" to "${rawEnd}" is not a pair of real calendar dates`
+    )
+  }
+  if (rawStart >= rawEnd) {
+    throw new Error(
+      `Invalid fiscal year: the start "${rawStart}" is not before the end "${rawEnd}"`
+    )
+  }
 
-  const fyName = data.fiscalYearName || `FY ${startDate.getFullYear()}`
+  const fyName = data.fiscalYearName || `FY ${rawStart.slice(0, 4)}`
 
   const [fy] = await tx.insert(fiscalYears).values({
     tenantId,
@@ -942,7 +958,7 @@ export async function createMinimalDefaults(
   }
 
   // Seed COA and accounting settings even for skip path
-  await seedChartOfAccounts(tx, tenantId, bType, currency, undefined, 'numbered')
+  await seedChartOfAccounts(tx, tenantId, bType, currency)
 
   // Seed modes of payment (Cash, Bank Transfer, Credit Card, Cheque)
   await seedModesOfPayment(tx, tenantId)
@@ -988,8 +1004,7 @@ async function seedChartOfAccounts(
   tenantId: string,
   businessType: string,
   currency: string,
-  accountOverrides?: Record<string, string>,
-  coaTemplate?: 'numbered' | 'unnumbered'
+  accountOverrides?: Record<string, string>
 ) {
   const template = getChartOfAccountsForBusinessType(businessType)
   const accountNumberToId = new Map<string, string>()
@@ -1000,8 +1015,9 @@ async function seedChartOfAccounts(
 
   async function insertAccounts(accounts: AccountTemplate[], parentId: string | null) {
     for (const account of accounts) {
-      // For unnumbered template, set account number to null
-      const accountNumber = coaTemplate === 'unnumbered' ? null : account.accountNumber
+      // Every account keeps its number: the numbers drive the mapping of the
+      // system accounts and the column does not accept a NULL.
+      const accountNumber = account.accountNumber
 
       const [inserted] = await tx.insert(chartOfAccounts).values({
         tenantId,

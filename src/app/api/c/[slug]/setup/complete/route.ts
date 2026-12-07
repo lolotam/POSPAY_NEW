@@ -104,7 +104,7 @@ export async function POST(
         taxInclusive: body.taxInclusive,
         logoUrl: body.logoUrl || '',
         timezone: body.timezone,
-        coaTemplate: (body.coaTemplate || 'numbered') as 'numbered' | 'unnumbered',
+        coaTemplate: body.coaTemplate || 'numbered',
         fiscalYearStart: body.fiscalYearStart,
         fiscalYearEnd: body.fiscalYearEnd,
         fiscalYearName: body.fiscalYearName,

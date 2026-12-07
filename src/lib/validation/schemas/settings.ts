@@ -5,6 +5,7 @@ import {
   userRoleSchema,
 } from './common'
 import { normalizeCategoryName } from '@/lib/setup/category-name'
+import { isRealCalendarDate } from '@/lib/setup/fiscal-year'
 
 // ==================== PRINT TEMPLATES ====================
 
@@ -442,14 +443,29 @@ const setupAccountOverridesSchema = z
   )
   .optional()
 
+/** A calendar date of a fiscal year, written as YYYY-MM-DD. */
+function fiscalYearDateSchema(label: string) {
+  return z
+    .string()
+    .trim()
+    .refine(
+      isRealCalendarDate,
+      `${label} must be a real calendar date written as YYYY-MM-DD`
+    )
+}
+
 export const setupCompleteSchema = z.object({
   taxRate: z.coerce.number().min(0).max(100).optional(),
   taxInclusive: z.boolean().optional(),
   logoUrl: z.string().max(2000).optional(),
   timezone: z.string().max(50).optional(),
-  coaTemplate: z.string().max(50).optional(),
-  fiscalYearStart: z.string().max(20).optional(),
-  fiscalYearEnd: z.string().max(20).optional(),
+  // The unnumbered chart of accounts template was removed: it wrote a NULL
+  // account number into a NOT NULL column. The account numbers drive the
+  // mapping of the system accounts, so only the numbered template is left
+  // and any other value is refused before the route touches the database.
+  coaTemplate: z.enum(['numbered']).optional(),
+  fiscalYearStart: fiscalYearDateSchema('Fiscal year start').optional(),
+  fiscalYearEnd: fiscalYearDateSchema('Fiscal year end').optional(),
   // fiscal_years.name is a varchar(50).
   fiscalYearName: z.string().trim().max(50).optional(),
   selectedCategories: setupCategoriesSchema,
@@ -471,6 +487,36 @@ export const setupCompleteSchema = z.object({
   posWarehouseName: z.string().max(255).optional(),
   posCostCenter: z.string().max(255).optional(),
   users: setupUsersSchema,
+}).superRefine((data, ctx) => {
+  const start = data.fiscalYearStart
+  const end = data.fiscalYearEnd
+
+  // The fiscal year is a pair: a start without an end (or the other way
+  // round) does not describe a period, so the missing half is refused.
+  if (start !== undefined && end === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Fiscal year end is required when a fiscal year start is given',
+      path: ['fiscalYearEnd'],
+    })
+  }
+  if (end !== undefined && start === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Fiscal year start is required when a fiscal year end is given',
+      path: ['fiscalYearStart'],
+    })
+  }
+
+  // The period has to run forwards. The dates are written as YYYY-MM-DD, so
+  // they can be compared as they are.
+  if (start !== undefined && end !== undefined && start >= end) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Fiscal year end must be after the fiscal year start',
+      path: ['fiscalYearEnd'],
+    })
+  }
 })
 
 // ==================== WORKSPACE ====================
