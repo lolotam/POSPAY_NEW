@@ -1085,5 +1085,228 @@ describe('migration 0143: operational branch stamps, keys, indexes, FKs, and the
         await badDb.close()
       }
     }, 240_000)
+
+    it('resolves vehicle sale history from vehicle inventory warehouse and pairs work_order <-> sale linked only via work_orders.sale_id', async () => {
+      const db = await createDbAt0142()
+      const vehInvId = 'a8500000-0000-4000-8000-000000000001'
+      const vehSaleDetailId = 'a8510000-0000-4000-8000-000000000001'
+      const vehSaleId = 'a8000000-0000-4000-8000-0000000000a1'
+      const woOnlySaleId = 'a8000000-0000-4000-8000-0000000000a2'
+      const woOnlyId = 'ac000000-0000-4000-8000-0000000000a2'
+      const woFromSaleId = 'ac000000-0000-4000-8000-0000000000a3'
+      const saleForWoFromSaleId = 'a8000000-0000-4000-8000-0000000000a3'
+      try {
+        await seedPre0143Data(db)
+        await db.query(
+          `INSERT INTO vehicle_inventory (id, tenant_id, warehouse_id) VALUES ($1, $2, $3)`,
+          [vehInvId, TENANT_A, WH_A2]
+        )
+        await db.query(
+          `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, pos_opening_entry_id, work_order_id, subtotal, total, status)
+           VALUES ($1, $4, 'INV-VEH-1', NULL, NULL, NULL, '5000.000', '5000.000', 'completed'),
+                  ($2, $4, 'INV-WO-ONLY-1', NULL, NULL, NULL, '200.000', '200.000', 'completed'),
+                  ($3, $4, 'INV-WO-ONLY-2', $5, NULL, NULL, '250.000', '250.000', 'completed')`,
+          [vehSaleId, woOnlySaleId, saleForWoFromSaleId, TENANT_A, WH_A2]
+        )
+        await db.query(
+          `INSERT INTO vehicle_sale_details (id, tenant_id, sale_id, vehicle_inventory_id)
+           VALUES ($1, $2, $3, $4)`,
+          [vehSaleDetailId, TENANT_A, vehSaleId, vehInvId]
+        )
+        await db.query(
+          `INSERT INTO work_orders (id, tenant_id, order_no, warehouse_id, sale_id, total)
+           VALUES ($1, $3, 'WO-LINK-1', $4, $5, '200.000'),
+                  ($2, $3, 'WO-LINK-2', NULL, $6, '250.000')`,
+          [woOnlyId, woFromSaleId, TENANT_A, WH_A2, woOnlySaleId, saleForWoFromSaleId]
+        )
+
+        await applyStatements(db, statementsOf(MIGRATION_TAG))
+
+        const res = await db.query<{ id: string; branch_id: string }>(
+          `SELECT id, branch_id FROM sales WHERE id IN ($1, $2, $3) ORDER BY id`,
+          [vehSaleId, woOnlySaleId, saleForWoFromSaleId]
+        )
+        expect(res.rows).toEqual([
+          { id: vehSaleId, branch_id: BR_A2 },
+          { id: woOnlySaleId, branch_id: BR_A2 },
+          { id: saleForWoFromSaleId, branch_id: BR_A2 },
+        ])
+
+        const woRes = await db.query<{ id: string; branch_id: string }>(
+          `SELECT id, branch_id FROM work_orders WHERE id IN ($1, $2) ORDER BY id`,
+          [woOnlyId, woFromSaleId]
+        )
+        expect(woRes.rows).toEqual([
+          { id: woOnlyId, branch_id: BR_A2 },
+          { id: woFromSaleId, branch_id: BR_A2 },
+        ])
+      } finally {
+        await db.close()
+      }
+    }, 240_000)
+
+    const PREFLIGHT_ABORT_CASES: Array<{
+      name: string
+      expectedReason: string
+      expectedTable: string
+      targetRowId: string
+      inject: (db: PGliteType) => Promise<void>
+    }> = [
+      {
+        name: 'sale pos_opening_entry_id pointing to another tenant row',
+        expectedReason: 'FOREIGN_OR_DANGLING_LINK',
+        expectedTable: 'sales.pos_opening_entry_id',
+        targetRowId: 'a8000000-0000-4000-8000-0000000000f1',
+        inject: async (db) => {
+          const userB = 'b2000000-0000-4000-8000-000000000001'
+          const profB = 'b4000000-0000-4000-8000-000000000001'
+          const openB = 'b7000000-0000-4000-8000-000000000001'
+          await db.query(
+            `INSERT INTO users (id, tenant_id, email, password_hash, full_name) VALUES ($1, $2, 'b@example.com', 'h', 'User B')`,
+            [userB, TENANT_B]
+          )
+          await db.query(
+            `INSERT INTO pos_profiles (id, tenant_id, name, code, warehouse_id, branch_id) VALUES ($1, $2, 'Reg B', 'POSB', $3, $4)`,
+            [profB, TENANT_B, WH_B1, BR_B]
+          )
+          await db.query(
+            `INSERT INTO pos_opening_entries (id, tenant_id, entry_number, pos_profile_id, user_id, warehouse_id, status) VALUES ($1, $2, 'OPEN-B1', $3, $4, $5, 'open')`,
+            [openB, TENANT_B, profB, userB, WH_B1]
+          )
+          await db.query(
+            `INSERT INTO sales (id, tenant_id, invoice_no, pos_opening_entry_id, subtotal, total, status)
+             VALUES ($1, $2, 'INV-FOPEN', $3, '10.000', '10.000', 'completed')`,
+            ['a8000000-0000-4000-8000-0000000000f1', TENANT_A, openB]
+          )
+        },
+      },
+      {
+        name: 'sale warehouse_id pointing to another tenant row',
+        expectedReason: 'FOREIGN_OR_DANGLING_LINK',
+        expectedTable: 'sales.warehouse_id',
+        targetRowId: 'a8000000-0000-4000-8000-0000000000f2',
+        inject: async (db) => {
+          await db.query(
+            `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, subtotal, total, status)
+             VALUES ($1, $2, 'INV-FWH', $3, '10.000', '10.000', 'completed')`,
+            ['a8000000-0000-4000-8000-0000000000f2', TENANT_A, WH_B1]
+          )
+        },
+      },
+      {
+        name: 'purchase with dangling purchase_order_id',
+        expectedReason: 'FOREIGN_OR_DANGLING_LINK',
+        expectedTable: 'purchases.purchase_order_id',
+        targetRowId: 'ab000000-0000-4000-8000-0000000000f3',
+        inject: async (db) => {
+          await db.query(
+            `INSERT INTO purchases (id, tenant_id, purchase_no, purchase_order_id, supplier_id, warehouse_id, total)
+             VALUES ($1, $2, 'PUR-DANGLE', '99999999-9999-4999-8999-999999999999', $3, $4, '50.000')`,
+            ['ab000000-0000-4000-8000-0000000000f3', TENANT_A, SUP_A, WH_A1]
+          )
+        },
+      },
+      {
+        name: 'work order linked to a sale in another branch',
+        expectedReason: 'WORK_ORDER_SALE_BRANCH_MISMATCH',
+        expectedTable: 'work_orders',
+        targetRowId: 'ac000000-0000-4000-8000-0000000000f4',
+        inject: async (db) => {
+          const saleOtherBr = 'a8000000-0000-4000-8000-0000000000f4'
+          await db.query(
+            `INSERT INTO sales (id, tenant_id, invoice_no, pos_opening_entry_id, subtotal, total, status)
+             VALUES ($1, $2, 'INV-BR1', $3, '80.000', '80.000', 'completed')`,
+            [saleOtherBr, TENANT_A, OPEN_A]
+          )
+          await db.query(
+            `INSERT INTO work_orders (id, tenant_id, order_no, warehouse_id, sale_id, total)
+             VALUES ($1, $2, 'WO-OTHER-BR', $3, $4, '80.000')`,
+            ['ac000000-0000-4000-8000-0000000000f4', TENANT_A, WH_A2, saleOtherBr]
+          )
+        },
+      },
+      {
+        name: 'refund whose original_sale_id != return return_against',
+        expectedReason: 'REFUND_ORIGIN_MISMATCH',
+        expectedTable: 'refunds',
+        targetRowId: 'a8300000-0000-4000-8000-0000000000f5',
+        inject: async (db) => {
+          const otherOrigSale = 'a8000000-0000-4000-8000-0000000000f5'
+          await db.query(
+            `INSERT INTO sales (id, tenant_id, invoice_no, warehouse_id, subtotal, total, status)
+             VALUES ($1, $2, 'INV-OTHER', $3, '40.000', '40.000', 'completed')`,
+            [otherOrigSale, TENANT_A, WH_A1]
+          )
+          await db.query(
+            `INSERT INTO refunds (id, tenant_id, sale_id, original_sale_id, amount, method)
+             VALUES ($1, $2, $3, $4, '20.000', 'cash')`,
+            ['a8300000-0000-4000-8000-0000000000f5', TENANT_A, SALE_RET_A, otherOrigSale]
+          )
+        },
+      },
+      {
+        name: 'open shift whose warehouse != its profile warehouse',
+        expectedReason: 'OPENING_WAREHOUSE_MISMATCH',
+        expectedTable: 'pos_opening_entries',
+        targetRowId: 'a7000000-0000-4000-8000-0000000000f6',
+        inject: async (db) => {
+          const whA1Alt = 'a3000000-0000-4000-8000-0000000000f6'
+          await db.query(
+            `INSERT INTO warehouses (id, tenant_id, name, code, branch_id) VALUES ($1, $2, 'WH1-ALT', 'WH1B', $3)`,
+            [whA1Alt, TENANT_A, BR_A]
+          )
+          await db.query(
+            `INSERT INTO pos_opening_entries (id, tenant_id, entry_number, pos_profile_id, user_id, warehouse_id, status)
+             VALUES ($1, $2, 'OPEN-MISMATCH', $3, $4, $5, 'open')`,
+            ['a7000000-0000-4000-8000-0000000000f6', TENANT_A, PROF_A, USER_A, whA1Alt]
+          )
+        },
+      },
+      {
+        name: 'tenant whose default branch is inactive',
+        expectedReason: 'NO_ACTIVE_DEFAULT',
+        expectedTable: 'day_end_sessions',
+        targetRowId: DAYEND_A,
+        inject: async (db) => {
+          await db.query(
+            `UPDATE branches SET is_active = false WHERE id = $1 AND tenant_id = $2`,
+            [BR_A, TENANT_A]
+          )
+        },
+      },
+    ]
+
+    test.each(PREFLIGHT_ABORT_CASES)(
+      'aborts preflight and rolls back whole 0143 migration for $name',
+      async ({ expectedReason, expectedTable, targetRowId, inject }) => {
+        const badDb = await createDbAt0142()
+        try {
+          await seedPre0143Data(badDb)
+          await inject(badDb)
+
+          let caughtError: Error | null = null
+          try {
+            await applyStatements(badDb, statementsOf(MIGRATION_TAG))
+          } catch (err) {
+            caughtError = err as Error
+          }
+          expect(caughtError).not.toBeNull()
+          expect(caughtError!.message).toContain('Station 1.8 branch contract preflight failed')
+          expect(caughtError!.message).toContain(expectedReason)
+          expect(caughtError!.message).toContain(expectedTable)
+          expect(caughtError!.message).toContain(TENANT_A)
+          expect(caughtError!.message).toContain(targetRowId)
+
+          // Whole migration transaction rolled back: branch_id was not added
+          const colCheck = await badDb.query(
+            `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'sales' AND column_name = 'branch_id'`
+          )
+          expect(colCheck.rows).toHaveLength(0)
+        } finally {
+          await badDb.close()
+        }
+      },
+      240_000
+    )
   })
 })
