@@ -319,8 +319,9 @@ UPDATE "purchase_orders" p
 --> statement-breakpoint
 
 -- A purchase invoice takes its receiving stock location, then the order it
--- was invoiced from, then the invoice it is a return of, then the default
--- branch.
+-- was invoiced from. The default branch is NOT taken here: a return of a
+-- purchase is resolved from the invoice it was made against, and the
+-- default branch of the tenant would hide that link.
 UPDATE "purchases" p
    SET "branch_id" = COALESCE(
          (SELECT w."branch_id"
@@ -330,17 +331,16 @@ UPDATE "purchases" p
          (SELECT po."branch_id"
             FROM "purchase_orders" po
            WHERE po."tenant_id" = p."tenant_id"
-             AND po."id" = p."purchase_order_id"),
-         (SELECT b."id"
-            FROM "branches" b
-           WHERE b."tenant_id" = p."tenant_id"
-             AND b."is_default" = true))
+             AND po."id" = p."purchase_order_id"))
  WHERE p."branch_id" IS NULL;
 --> statement-breakpoint
 
--- A return of a purchase follows the invoice it was made against. The loop
--- walks the chain of returns: every pass fills one more link, and a chain
--- that never resolves stops the loop instead of guessing.
+-- A return of a purchase follows the invoice it was made against. This step
+-- runs BEFORE the default branch of the tenant can reach a return, so a
+-- return without a stock location and without an order of its own takes the
+-- branch of its invoice and never the default. The loop walks the chain of
+-- returns: every pass fills one more link, and a chain that never resolves
+-- stops the loop instead of guessing.
 DO $purchase_returns$
 DECLARE
   v_changed integer;
@@ -364,23 +364,62 @@ END
 $purchase_returns$;
 --> statement-breakpoint
 
--- An appointment takes the branch of the work order it belongs to, then the
--- default branch. A recurring child without a work order inherits the
--- branch of its parent.
+-- A purchase that is not a return takes the default branch of its tenant
+-- when it has no stock location and no order of its own. A return is never
+-- defaulted here: it is resolved from the invoice it was made against, and
+-- a return whose invoice stays unresolved is reported by the preflight
+-- below instead of being guessed.
+UPDATE "purchases" p
+   SET "branch_id" = (SELECT b."id"
+                        FROM "branches" b
+                       WHERE b."tenant_id" = p."tenant_id"
+                         AND b."is_default" = true)
+ WHERE p."branch_id" IS NULL
+   AND p."return_against" IS NULL;
+--> statement-breakpoint
+
+-- The default branch above may have resolved the invoice a return was made
+-- against, so the chain of returns is walked once more: a return follows
+-- the invoice it was made against even when that invoice itself fell back
+-- to the default branch of the tenant.
+DO $purchase_returns_after_default$
+DECLARE
+  v_changed integer;
+BEGIN
+  LOOP
+    UPDATE "purchases" p
+       SET "branch_id" = (SELECT o."branch_id"
+                            FROM "purchases" o
+                           WHERE o."tenant_id" = p."tenant_id"
+                             AND o."id" = p."return_against")
+     WHERE p."branch_id" IS NULL
+       AND p."return_against" IS NOT NULL
+       AND EXISTS (SELECT 1 FROM "purchases" o
+                    WHERE o."tenant_id" = p."tenant_id"
+                      AND o."id" = p."return_against"
+                      AND o."branch_id" IS NOT NULL);
+    GET DIAGNOSTICS v_changed = ROW_COUNT;
+    EXIT WHEN v_changed = 0;
+  END LOOP;
+END
+$purchase_returns_after_default$;
+--> statement-breakpoint
+
+-- An appointment takes the branch of the work order it belongs to. The
+-- default branch is NOT taken here: a recurring child is resolved from its
+-- parent, and the default branch of the tenant would hide that link.
 UPDATE "appointments" a
-   SET "branch_id" = COALESCE(
-         (SELECT wo."branch_id"
-            FROM "work_orders" wo
-           WHERE wo."tenant_id" = a."tenant_id"
-             AND wo."id" = a."work_order_id"),
-         (SELECT b."id"
-            FROM "branches" b
-           WHERE b."tenant_id" = a."tenant_id"
-             AND b."is_default" = true))
+   SET "branch_id" = (SELECT wo."branch_id"
+                        FROM "work_orders" wo
+                       WHERE wo."tenant_id" = a."tenant_id"
+                         AND wo."id" = a."work_order_id")
  WHERE a."branch_id" IS NULL;
 --> statement-breakpoint
 
--- The recurring children follow their parent.
+-- The recurring children follow their parent. This step runs BEFORE the
+-- default branch of the tenant can reach a child, so a recurring child
+-- without a work order of its own takes the branch of its parent and
+-- never the default.
 DO $appointment_recurrence$
 DECLARE
   v_changed integer;
@@ -402,6 +441,47 @@ BEGIN
   END LOOP;
 END
 $appointment_recurrence$;
+--> statement-breakpoint
+
+-- An appointment that is not a recurring child takes the default branch of
+-- its tenant when it has no work order of its own. A recurring child is
+-- never defaulted here: it is resolved from its parent, and a child whose
+-- parent stays unresolved is reported by the preflight below instead of
+-- being guessed.
+UPDATE "appointments" a
+   SET "branch_id" = (SELECT b."id"
+                        FROM "branches" b
+                       WHERE b."tenant_id" = a."tenant_id"
+                         AND b."is_default" = true)
+ WHERE a."branch_id" IS NULL
+   AND a."parent_appointment_id" IS NULL;
+--> statement-breakpoint
+
+-- The default branch above may have resolved the parent of a recurring
+-- child, so the chain of the recurring children is walked once more: a
+-- child follows its parent even when that parent itself fell back to the
+-- default branch of the tenant.
+DO $appointment_recurrence_after_default$
+DECLARE
+  v_changed integer;
+BEGIN
+  LOOP
+    UPDATE "appointments" a
+       SET "branch_id" = (SELECT p."branch_id"
+                            FROM "appointments" p
+                           WHERE p."tenant_id" = a."tenant_id"
+                             AND p."id" = a."parent_appointment_id")
+     WHERE a."branch_id" IS NULL
+       AND a."parent_appointment_id" IS NOT NULL
+       AND EXISTS (SELECT 1 FROM "appointments" p
+                    WHERE p."tenant_id" = a."tenant_id"
+                      AND p."id" = a."parent_appointment_id"
+                      AND p."branch_id" IS NOT NULL);
+    GET DIAGNOSTICS v_changed = ROW_COUNT;
+    EXIT WHEN v_changed = 0;
+  END LOOP;
+END
+$appointment_recurrence_after_default$;
 --> statement-breakpoint
 
 -- ---------------------------------------------------------------------------
@@ -669,6 +749,24 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM "sales" o
                       WHERE o."tenant_id" = r."tenant_id"
                         AND o."id" = r."original_sale_id");
+  -- (8b) The origins of the new leftover cases: a purchase return whose
+  --      invoice does not exist and a recurring child whose parent does
+  --      not exist. Such a row keeps a NULL stamp (it is never guessed)
+  --      and the missing origin is named here.
+  INSERT INTO branch_contract_finding_0143 (reason, table_name, tenant_id, row_id)
+  SELECT 'DANGLING_PURCHASE_RETURN_ORIGIN', 'purchases', p."tenant_id", p."id"
+    FROM "purchases" p
+   WHERE p."return_against" IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM "purchases" o
+                      WHERE o."tenant_id" = p."tenant_id"
+                        AND o."id" = p."return_against");
+  INSERT INTO branch_contract_finding_0143 (reason, table_name, tenant_id, row_id)
+  SELECT 'DANGLING_APPOINTMENT_PARENT', 'appointments', a."tenant_id", a."id"
+    FROM "appointments" a
+   WHERE a."parent_appointment_id" IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM "appointments" p
+                      WHERE p."tenant_id" = a."tenant_id"
+                        AND p."id" = a."parent_appointment_id");
 
   -- (9) A return whose recorded origin branch is not the branch of the
   --     invoice it was made against.
