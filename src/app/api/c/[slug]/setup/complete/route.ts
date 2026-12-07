@@ -96,9 +96,9 @@ export async function POST(
       const quotaError = await requireQuota(tenant.id, 'essential')
       if (quotaError) throw new Error('QUOTA_EXCEEDED')
 
-      // Build wizard data from validated body
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const bodyAny = body as any
+      // Build wizard data from the validated body. The schema bounds every
+      // list and every string the request carries, so the seed writes what
+      // fits its columns, and the seed keeps the names it writes unique.
       const wizardData: SetupWizardData = {
         taxRate: body.taxRate,
         taxInclusive: body.taxInclusive,
@@ -110,12 +110,19 @@ export async function POST(
         fiscalYearName: body.fiscalYearName,
         selectedCategories: (body.selectedCategories || []) as string[],
         numberOfTables: body.numberOfTables,
-        tableAreas: bodyAny.tableAreas,
-        selectedServiceGroups: bodyAny.selectedServiceGroups,
+        tableAreas: body.tableAreas,
+        selectedServiceGroups: body.selectedServiceGroups,
         defaultLaborRate: body.defaultLaborRate,
-        warehouses: bodyAny.warehouses,
+        warehouses: body.warehouses?.map(warehouse => ({
+          name: warehouse.name || '',
+          code: warehouse.code || '',
+          address: warehouse.address,
+          phone: warehouse.phone,
+          email: warehouse.email,
+          isDefault: warehouse.isDefault || false,
+        })),
         warehouseName: body.warehouseName || 'Main Warehouse',
-        costCenters: bodyAny.costCenters,
+        costCenters: body.costCenters,
         defaultCostCenter: body.defaultCostCenter,
         bankAccounts: body.bankAccounts
           ?.filter(ba => ba.accountName) // Skip entries with no account name
@@ -146,13 +153,22 @@ export async function POST(
       // Process user invitations after setup data is created.
       // Every email goes through the invite flow (no direct add for existing
       // accounts), so nobody joins a tenant without accepting an invite.
-      const invitedEmails: string[] = []
+      // The invited emails are kept in a map keyed by the normalised address, so
+      // a repeated address is looked up in constant time and the map is walked
+      // once when the invitation emails are sent. Only the addresses that were
+      // really invited are in the map.
+      const invitedEmails = new Map<string, string>()
       if (body.users) {
         const usersData = body.users
 
         for (const userData of usersData) {
           const email = userData.email?.toLowerCase().trim()
           if (!email) continue
+          // The same address twice in one request is one person: the first
+          // occurrence is the one that is invited. The map holds only the
+          // addresses that were really invited, so an entry without an
+          // invitation does not reserve the address.
+          if (invitedEmails.has(email)) continue
           const userRole = userData.role || 'cashier' // Default role if missing
 
           // Check if user already exists in this tenant
@@ -166,7 +182,7 @@ export async function POST(
           }
 
           if (userData.sendInvite !== false) {
-            invitedEmails.push(email)
+            invitedEmails.set(email, userRole)
             // Invites are per-tenant: skip if this tenant already has a pending
             // invite for the email (never merge tenants into another tenant's token)
             const existingInvite = await tx.query.staffInvites.findFirst({
@@ -203,42 +219,35 @@ export async function POST(
 
     // Post-transaction: send invitation emails
     const failedInvites: string[] = []
-    if (body.users) {
-      const usersData = body.users
+    // Only the email addresses that were put through the invite flow above are
+    // emailed, and each of them exactly once: the map holds the first
+    // occurrence of every invited address.
+    for (const [email, role] of transactionResult.invitedEmails) {
+      // Find the latest invite for this email
+      const invite = await db.query.staffInvites.findFirst({
+        where: and(
+          eq(staffInvites.email, email),
+          isNull(staffInvites.acceptedAt),
+          gt(staffInvites.expiresAt, new Date()),
+          sql`${staffInvites.tenantAssignments} @> ${JSON.stringify([{ tenantId: transactionResult.tenant.id }])}::jsonb`
+        ),
+        orderBy: (staffInvites, { desc }) => [desc(staffInvites.createdAt)],
+      })
 
-      for (const userData of usersData) {
-        const email = userData.email?.toLowerCase().trim()
-        if (!email || userData.sendInvite === false) continue
-
-        // Only email addresses that were put through the invite flow above
-        if (!transactionResult.invitedEmails.includes(email)) continue
-
-        // Find the latest invite for this email
-        const invite = await db.query.staffInvites.findFirst({
-          where: and(
-            eq(staffInvites.email, email),
-            isNull(staffInvites.acceptedAt),
-            gt(staffInvites.expiresAt, new Date()),
-            sql`${staffInvites.tenantAssignments} @> ${JSON.stringify([{ tenantId: transactionResult.tenant.id }])}::jsonb`
-          ),
-          orderBy: (staffInvites, { desc }) => [desc(staffInvites.createdAt)],
-        })
-
-        if (invite) {
-          const inviteUrl = `${process.env.NEXTAUTH_URL || ''}/invite/${invite.token}`
-          try {
-            await sendStaffInviteEmail({
-              email: email,
-              inviterName: session.user?.name || 'A team member',
-              companyName: transactionResult.tenant?.name || 'the company',
-              role: userData.role || 'cashier',
-              inviteUrl,
-            })
-          } catch (emailError) {
-            logError('api/c/[slug]/setup/complete/invite-email', emailError)
-            failedInvites.push(email)
-            // Don't fail the setup if email fails
-          }
+      if (invite) {
+        const inviteUrl = `${process.env.NEXTAUTH_URL || ''}/invite/${invite.token}`
+        try {
+          await sendStaffInviteEmail({
+            email: email,
+            inviterName: session.user?.name || 'A team member',
+            companyName: transactionResult.tenant?.name || 'the company',
+            role: role || 'cashier',
+            inviteUrl,
+          })
+        } catch (emailError) {
+          logError('api/c/[slug]/setup/complete/invite-email', emailError)
+          failedInvites.push(email)
+          // Don't fail the setup if email fails
         }
       }
     }
