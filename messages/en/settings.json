@@ -4,7 +4,9 @@
     "activities": "Activities",
     "activitiesDescription": "Manage business activities and default type",
     "branches": "Branches",
-    "branchesDescription": "Manage branches and stock/POS assignments"
+    "branchesDescription": "Manage branches and stock/POS assignments",
+    "paymentConnectors": "Payment Connectors",
+    "paymentConnectorsDescription": "Connect your own payment provider account"
   },
   "common": {
     "active": "Active",
@@ -210,6 +212,80 @@
       "deactivated": "Branch deactivated.",
       "saveError": "Failed to save branch.",
       "actionError": "Failed to update branch."
+    }
+  },
+  "paymentConnectors": {
+    "title": "Payment Connectors",
+    "description": "Connect your own payment provider account, so the payments of your company go through your own merchant account.",
+    "available": "Available",
+    "hidden": "Not offered",
+    "hiddenDescription": "The administrator hid this provider. A new connection is not possible right now.",
+    "visibilityUnknown": "Cannot verify",
+    "visibilityUnknownDescription": "The availability of this provider cannot be verified right now. Please try again later.",
+    "connect": "Connect",
+    "connected": "Connected",
+    "label": "Name",
+    "labelPlaceholder": "MyFatoorah account",
+    "labelDescription": "A name of your own for this connection.",
+    "saveLabel": "Save the name",
+    "liveEnvironment": "Live environment",
+    "liveEnvironmentDescription": "Turn this on to take real money. The live credentials have to be set first.",
+    "baseCurrency": "Currency of the connection",
+    "webhookUrl": "Webhook url",
+    "mode": {
+      "sandbox": "Sandbox",
+      "live": "Live"
+    },
+    "apiKey": "API key",
+    "apiKeyDescription": "The key of your account with the provider. It is encrypted and never shown again.",
+    "webhookSecret": "Webhook secret",
+    "webhookSecretDescription": "The secret the provider signs its notifications with. It is encrypted and never shown again.",
+    "merchantId": "Merchant id",
+    "merchantIdDescription": "Only when the provider asks for it.",
+    "optional": "Optional",
+    "set": "Set",
+    "notSet": "Not set",
+    "keepValue": "Leave empty to keep the current value",
+    "saveCredentials": "Save the credentials",
+    "saved": "The credentials were saved",
+    "clear": "Clear",
+    "cleared": "The credentials were cleared",
+    "test": "Test the connection",
+    "testAccepted": "The provider accepted the credentials.",
+    "testRejected": "The provider refused the credentials.",
+    "testNotVerified": "The provider could not be reached, so the credentials were not verified.",
+    "testError": "The connection could not be tested",
+    "lastTest": "Last test",
+    "lastTestOutcome": {
+      "accepted": "Accepted",
+      "rejected": "Refused",
+      "notVerified": "Not verified"
+    },
+    "errors": {
+      "PROVIDER_HIDDEN": "This provider is not offered right now.",
+      "PROVIDER_VISIBILITY_UNKNOWN": "The availability of this provider cannot be verified right now. Please try again later.",
+      "CONNECTION_EXISTS": "This provider is already connected.",
+      "CONNECTION_NOT_FOUND": "This connection does not exist.",
+      "LIVE_NOT_CONFIGURED": "The live credentials of this connection are not set yet.",
+      "INVALID_CREDENTIALS": "The credentials do not fit this provider or this mode.",
+      "INVALID_MODE": "This mode is not one of the two environments of the provider.",
+      "INVALID_CURRENCY": "The currency of the company cannot be used for a payment connection.",
+      "RATE_LIMITED": "Too many tests of the connection. Please try again in a moment.",
+      "SECRETS_KEY_MISSING": "The server cannot encrypt the credentials right now. Please try again later.",
+      "SECRETS_UNREADABLE": "The stored credentials cannot be read. Please enter them again."
+    },
+    "loadError": "The payment connectors could not be loaded",
+    "forbiddenDescription": "Only the owner of the company can manage the payment connectors.",
+    "providers": {
+      "myfatoorah": {
+        "description": "Cards and KNET through MyFatoorah."
+      },
+      "tap": {
+        "description": "Cards through Tap."
+      },
+      "upayments": {
+        "description": "Cards through UPayments."
+      }
     }
   }
 }

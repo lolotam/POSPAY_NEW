@@ -1009,6 +1009,13 @@
       "when": 1796600000000,
       "tag": "0143_branch_operations",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1796633137365,
+      "tag": "0145_payment_connections",
+      "breakpoints": true
     }
   ]
 }

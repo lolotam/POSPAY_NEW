@@ -864,9 +864,7 @@ export default function SettingsPage() {
                         Show to customers
                       </p>
                       <p className="text-pp-xs text-pp-fg-muted">
-                        Connected tenants: {state?.connectedTenants ?? 0}. No company has a
-                        connector of its own yet; that comes with the payments of the
-                        companies.
+                        Connected tenants: {state?.connectedTenants ?? 0}.
                       </p>
                     </div>
                     <Switch

@@ -4,6 +4,8 @@ jest.mock('@/lib/db', () => ({ db: {} }))
 import {
   connectorVisibleFromSetting,
   isConnectorVisible,
+  isConnectorVisibleFailClosed,
+  readConnectorVisibility,
   type SettingsReader,
 } from '../visibility'
 
@@ -62,6 +64,39 @@ describe('the visibility of a connector', () => {
 
     it('is visible when the database cannot be read: the check fails open', async () => {
       await expect(isConnectorVisible('tap', failingReader)).resolves.toBe(true)
+    })
+  })
+
+  // The gate of a company is the other way round: a company that is about to
+  // hand its credentials over may not do it when the availability of the
+  // provider cannot be verified.
+  describe('the gate of a company', () => {
+    it('says that the visibility is unknown when the database cannot be read', async () => {
+      await expect(readConnectorVisibility('tap', failingReader)).resolves.toEqual({
+        visible: false,
+        unknown: true,
+      })
+    })
+
+    it('fails closed when the database cannot be read', async () => {
+      await expect(isConnectorVisibleFailClosed('tap', failingReader)).resolves.toBe(false)
+    })
+
+    it('fails closed only for the provider the setting hides', async () => {
+      const reader = readerWith({ tap: false })
+      await expect(isConnectorVisibleFailClosed('tap', reader)).resolves.toBe(false)
+      await expect(isConnectorVisibleFailClosed('myfatoorah', reader)).resolves.toBe(true)
+    })
+
+    it('says that the visibility is known when the setting is read', async () => {
+      await expect(readConnectorVisibility('tap', readerWith({ tap: false }))).resolves.toEqual({
+        visible: false,
+        unknown: false,
+      })
+      await expect(readConnectorVisibility('tap', readerWith(undefined))).resolves.toEqual({
+        visible: true,
+        unknown: false,
+      })
     })
   })
 })
