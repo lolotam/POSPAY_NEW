@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, search, all, userOnly, activeOnly } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
 
@@ -135,7 +135,7 @@ export async function POST(request: NextRequest) {
     const { name, code, address, phone, email, isDefault } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // The hierarchy lock comes first: the default branch is read under it.
       await lockHierarchy(db, session!.user.tenantId)
 

@@ -65,6 +65,8 @@ export async function verifyDatabaseLogins(): Promise<void> {
   try {
     await tenantClient.query('BEGIN')
     await tenantClient.query(`SELECT set_config('app.tenant_id', $1, true)`, [NIL_TENANT_ID])
+    // K2: the branch scope of the transaction, next to the tenant scope.
+    await tenantClient.query(`SELECT set_config('app.branch_ids', $1, true)`, ['*'])
 
     const appRole = process.env.DATABASE_APP_ROLE
     if (!appRole) {

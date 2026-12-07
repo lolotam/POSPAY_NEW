@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const tenantId = session.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = [eq(branches.tenantId, tenantId)]
       if (!parsed.data.includeInactive) {
         conditions.push(eq(branches.isActive, true))
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
 
     let created: typeof branches.$inferSelect
     try {
-      const outcome = await withTenantTransaction(tenantId, async (db) => {
+      const outcome = await withTenantTransaction(session, async (db) => {
         // The hierarchy lock comes first: the default of the tenant and the
         // code uniqueness are read under it.
         await lockHierarchy(db, tenantId)

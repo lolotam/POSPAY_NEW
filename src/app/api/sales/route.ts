@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
     const { search, status, customerId, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the decimals of the amounts compared below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -356,7 +356,7 @@ export async function POST(request: NextRequest) {
     // Execute with RLS tenant context. The write and its idempotency key share one
     // transaction: an error rolls both back, so the same key can be retried.
     const { value: response, effects } = await withDeferredEffects(async () =>
-      withTenant(session.user.tenantId, async (db) => {
+      withTenant(session, async (db) => {
         // The membership of the actor (K2): a replay must come from the same membership.
         const membership = idempotencyKey
           ? await resolveMembership(db, session.user.accountId, session.user.tenantId)

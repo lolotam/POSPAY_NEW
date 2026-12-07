@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const template = await db.query.inspectionTemplates.findFirst({
         where: and(
           eq(inspectionTemplates.id, id),
@@ -80,7 +80,7 @@ export async function PUT(
     const body = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check if template exists
       const existingTemplate = await db.query.inspectionTemplates.findFirst({
         where: eq(inspectionTemplates.id, id),
@@ -142,7 +142,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const existingTemplate = await db.query.inspectionTemplates.findFirst({
         where: eq(inspectionTemplates.id, id),
       })

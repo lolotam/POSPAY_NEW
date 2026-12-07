@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { search, status, page, pageSize } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = [
         ilike(itemSerialNumbers.serialNumber, `%${escapeLikePattern(search)}%`),

@@ -24,7 +24,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [report] = await db.select()
         .from(savedReports)
         .where(and(
@@ -64,7 +64,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { name, filters, columns, isPublic } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [updated] = await db.update(savedReports)
         .set({
           ...(name !== undefined && { name }),
@@ -108,7 +108,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [deleted] = await db.delete(savedReports)
         .where(and(
           eq(savedReports.id, id),

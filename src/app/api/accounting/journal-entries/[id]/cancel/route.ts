@@ -34,7 +34,7 @@ export async function POST(
     const quotaError = await requireQuota(tenantId, 'essential')
     if (quotaError) return quotaError
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const result = await db.transaction(async (tx) => {
         const [entry] = await tx
           .select()

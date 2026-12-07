@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     const { search, status, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where clause
       const conditions = []
       if (search) {
@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
     const { cardNumber, initialBalance, pin, expiryDate, issuedTo } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const parsedBalance = parseMoneyInput(toAmountText(initialBalance), currency)
       if (!parsedBalance.ok) {

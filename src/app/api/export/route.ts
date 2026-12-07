@@ -219,7 +219,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Execute query with RLS
-    const result = await withTenant(session.user.tenantId, async (db) => {
+    const result = await withTenant(session, async (db) => {
       // Build where conditions
       const conditions = []
 

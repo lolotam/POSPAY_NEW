@@ -8,6 +8,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { TABLE_MODULES, getFileCategory, FILE_CATEGORY_COLORS } from '@/lib/storage/table-modules'
 import { validateParams } from '@/lib/validation/helpers'
 import { z } from 'zod'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 // Tables in TABLE_MODULES that carry tenant_id but have RLS disabled (drizzle/0041).
 // tenant_usage is the other table 0041 disables; it is not in TABLE_MODULES.
@@ -58,7 +59,7 @@ export async function GET(
     const modules: ModuleBreakdown[] = []
     let totalDbBytes = 0
 
-    await withTenant(tenantId, async (tdb) => {
+    await withTenant(systemTenant(tenantId, 'the account usage breakdown has no company session'), async (tdb) => {
       for (const [moduleKey, mod] of Object.entries(TABLE_MODULES)) {
         const tableCounts: TableBreakdown[] = []
         let moduleTotalBytes = 0
@@ -114,7 +115,7 @@ export async function GET(
     let totalFileBytes = 0
     let topFiles: { id: string; fileName: string; fileType: string; fileSize: number; createdAt: string; thumbnailUrl: string | null }[] = []
 
-    await withTenant(tenantId, async (tdb) => {
+    await withTenant(systemTenant(tenantId, 'the account usage breakdown has no company session'), async (tdb) => {
       // Group files by MIME type category
       const fileRows = await tdb
         .select({

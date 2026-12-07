@@ -28,7 +28,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const recipe = await db.query.recipes.findFirst({
         where: eq(recipes.id, id),
@@ -85,7 +85,7 @@ export async function PUT(
     const { name, description, itemId, yieldQuantity, yieldUnit, preparationTime, instructions, isActive } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify recipe exists (RLS scopes the query)
       const existing = await db.query.recipes.findFirst({
         where: eq(recipes.id, id),
@@ -141,7 +141,7 @@ export async function DELETE(
     const tenantId = session!.user.tenantId
 
     // Execute with RLS tenant context
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [deleted] = await db.delete(recipes)
         .where(eq(recipes.id, id))
         .returning()

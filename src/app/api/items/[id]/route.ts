@@ -33,7 +33,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const item = await db.query.items.findFirst({
         where: eq(items.id, id),
         with: {
@@ -98,7 +98,7 @@ export async function PUT(
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // The currency of the tenant decides the number of decimals of every price below.
       const currency = await getTenantCurrency(db, session!.user.tenantId)
 
@@ -320,7 +320,7 @@ export async function DELETE(
     const tenantId = session!.user.tenantId
 
     // Execute with RLS tenant context
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check for dependencies before deletion (RLS scopes all queries)
       const dependencies: string[] = []
 

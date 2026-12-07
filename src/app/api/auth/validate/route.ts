@@ -48,7 +48,7 @@ export async function GET() {
     }
 
     // Validate user exists and is active, and check inactivity
-    const user = await withTenant(tenantId, async (tdb) => {
+    const user = await withTenant(session, async (tdb) => {
       return tdb.query.users.findFirst({
         where: and(
           eq(users.id, userId),

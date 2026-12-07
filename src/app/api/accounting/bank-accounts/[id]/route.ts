@@ -24,7 +24,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const account = await db.query.bankAccounts.findFirst({
         where: eq(bankAccounts.id, id),
         with: { coaAccount: true },
@@ -70,7 +70,7 @@ export async function PUT(
 
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       return await db.transaction(async (tx) => {
         // Lock the row for update to prevent race conditions
         const [current] = await tx.select().from(bankAccounts)
@@ -165,7 +165,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       return await db.transaction(async (tx) => {
         // Fetch the account
         const account = await tx.query.bankAccounts.findFirst({

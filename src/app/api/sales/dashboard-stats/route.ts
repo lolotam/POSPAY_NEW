@@ -14,7 +14,7 @@ export async function GET() {
   const permError = requirePermission(session, 'viewReports')
   if (permError) return permError
 
-  return await withTenant(session.user.tenantId, async (db) => {
+  return await withTenant(session, async (db) => {
     const now = new Date()
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const weekStart = new Date(todayStart)

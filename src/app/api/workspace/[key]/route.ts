@@ -63,7 +63,7 @@ export async function GET(
     // Try to load user's custom config from DB
     let existing: { blocks: unknown } | undefined
     try {
-      existing = await withTenant(session.user.tenantId, async (db) => {
+      existing = await withTenant(session, async (db) => {
         return db.query.workspaceConfigs.findFirst({
           where: and(
             eq(workspaceConfigs.userId, session.user.id),
@@ -122,7 +122,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const blocks = parsed.data.blocks as unknown as WorkspaceBlock[]
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const now = new Date()
 
       const [upserted] = await db
@@ -178,7 +178,7 @@ export async function DELETE(
 
     const { key } = await params
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       await db
         .delete(workspaceConfigs)
         .where(

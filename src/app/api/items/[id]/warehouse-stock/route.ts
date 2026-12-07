@@ -27,7 +27,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify item exists (RLS scopes to tenant)
       const item = await db.query.items.findFirst({
         where: eq(items.id, id),

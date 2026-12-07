@@ -27,7 +27,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify profile exists
       const profile = await db.query.posProfiles.findFirst({
         where: eq(posProfiles.id, id),
@@ -74,7 +74,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { paymentMethods } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify profile exists
       const profile = await db.query.posProfiles.findFirst({
         where: eq(posProfiles.id, id),

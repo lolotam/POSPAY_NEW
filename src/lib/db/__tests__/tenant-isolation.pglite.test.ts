@@ -59,6 +59,7 @@ jest.mock('../pool', () => ({
 }))
 
 import { withTenant, withTenantTransaction } from '../tenant-context'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
 const TENANT_B = '22222222-2222-4222-8222-222222222222'
@@ -172,7 +173,7 @@ describe('PostgreSQL RLS tenant isolation via withTenant / withTenantTransaction
   })
 
   it('withTenant(A) returns only Tenant A rows and no Tenant B rows', async () => {
-    const rows = await withTenant(TENANT_A, async (db) => {
+    const rows = await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
       return db.select().from(categories)
     })
 
@@ -182,7 +183,7 @@ describe('PostgreSQL RLS tenant isolation via withTenant / withTenantTransaction
   })
 
   it('withTenant(B) returns only Tenant B row', async () => {
-    const rows = await withTenant(TENANT_B, async (db) => {
+    const rows = await withTenant(systemTenant(TENANT_B, 'the test fixture'), async (db) => {
       return db.select().from(categories)
     })
 
@@ -195,7 +196,7 @@ describe('PostgreSQL RLS tenant isolation via withTenant / withTenantTransaction
   it('withTenant(A) rejects inserting a row with tenant_id = B due to RLS WITH CHECK', async () => {
     let caughtError: unknown
     try {
-      await withTenant(TENANT_A, async (db) => {
+      await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
         await db.insert(categories).values({
           id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
           tenantId: TENANT_B,
@@ -219,7 +220,7 @@ describe('PostgreSQL RLS tenant isolation via withTenant / withTenantTransaction
   })
 
   it('withTenant(A) UPDATE and DELETE targeting B row by id affect 0 rows and leave B unchanged', async () => {
-    const result = await withTenant(TENANT_A, async (db) => {
+    const result = await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
       const updated = await db
         .update(categories)
         .set({ name: 'Hijacked Name' })
@@ -245,7 +246,7 @@ describe('PostgreSQL RLS tenant isolation via withTenant / withTenantTransaction
   })
 
   it('after withTenant(A) resolves, session reverts to postgres and app.tenant_id is cleared', async () => {
-    await withTenant(TENANT_A, async (db) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
       await db.select().from(categories)
     })
 
@@ -264,7 +265,7 @@ describe('PostgreSQL RLS tenant isolation via withTenant / withTenantTransaction
     const tempId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9'
 
     await expect(
-      withTenantTransaction(TENANT_A, async (db) => {
+      withTenantTransaction(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
         await db.insert(categories).values({
           id: tempId,
           tenantId: TENANT_A,
@@ -286,7 +287,7 @@ describe('PostgreSQL RLS tenant isolation via withTenant / withTenantTransaction
     delete process.env.DATABASE_APP_ROLE
 
     try {
-      const rows = await withTenant(TENANT_A, async (db) => {
+      const rows = await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
         return db.select().from(categories)
       })
       expect(rows).toHaveLength(3)

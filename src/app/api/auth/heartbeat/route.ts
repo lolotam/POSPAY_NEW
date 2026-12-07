@@ -23,7 +23,7 @@ export async function POST() {
     const tenantId = session.user.tenantId
 
     if (tenantId) {
-      const user = await withTenant(tenantId, async (tdb) => {
+      const user = await withTenant(session, async (tdb) => {
         return tdb.query.users.findFirst({
           where: eq(users.id, session.user.id),
           columns: { id: true, lastActiveAt: true },
@@ -46,7 +46,7 @@ export async function POST() {
       }
 
       // Update users.lastActiveAt
-      await withTenant(tenantId, async (tdb) => {
+      await withTenant(session, async (tdb) => {
         return tdb.update(users)
           .set({ lastActiveAt: now })
           .where(eq(users.id, session.user.id))

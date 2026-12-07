@@ -29,7 +29,7 @@ export async function GET(
     const excludeWorkOrderId = searchParams.get('excludeWorkOrderId')
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify vehicle exists (RLS scopes to tenant)
       const vehicle = await db.query.vehicles.findFirst({
         where: eq(vehicles.id, vehicleId),

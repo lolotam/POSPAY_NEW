@@ -31,7 +31,7 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const existing = await db.query.dealerPayments.findFirst({
         where: eq(dealerPayments.id, id),
         with: {

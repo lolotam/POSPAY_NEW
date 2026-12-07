@@ -34,7 +34,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const transfer = await db.query.stockTransfers.findFirst({
         where: eq(stockTransfers.id, id),
         with: {
@@ -88,7 +88,7 @@ export async function PUT(
     const { action, notes, cancellationReason, items: updatedItems, receivedItems, expectedUpdatedAt } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get current transfer
       const transfer = await db.query.stockTransfers.findFirst({
         where: eq(stockTransfers.id, id),
@@ -233,7 +233,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const transfer = await db.query.stockTransfers.findFirst({
         where: eq(stockTransfers.id, id),
       })

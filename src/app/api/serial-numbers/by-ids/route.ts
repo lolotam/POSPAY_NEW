@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json([])
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const serials = await db.select({
         id: itemSerialNumbers.id,
         serialNumber: itemSerialNumbers.serialNumber,

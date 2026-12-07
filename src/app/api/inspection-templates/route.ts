@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     const { vehicleTypeId, inspectionType, includeInactive } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Base where clause: system defaults or tenant-specific
       let whereClause = or(
         isNull(inspectionTemplates.tenantId),
@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
     const { name, description, vehicleTypeId, inspectionType, cloneFromId } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Clone from existing template
       if (cloneFromId) {
         return await cloneTemplate(db, cloneFromId, name, session.user.tenantId)

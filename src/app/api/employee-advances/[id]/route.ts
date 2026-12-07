@@ -29,7 +29,7 @@ export async function GET(
     const permError = requirePermission(session, 'approveAdvances')
     if (permError) return permError
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const advance = await db.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),
         with: {
@@ -70,7 +70,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { requestedAmount, recoveryMethod, recoveryInstallments, purpose, reason, notes: advNotes } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const existing = await db.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),

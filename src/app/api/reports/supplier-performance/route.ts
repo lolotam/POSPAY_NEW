@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     const fromDate = searchParams.get('from')
     const toDate = searchParams.get('to')
 
-    const result = await withTenant(session.user.tenantId, async (db) => {
+    const result = await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       // Build date conditions for purchase orders (raw SQL aliases for subqueries)

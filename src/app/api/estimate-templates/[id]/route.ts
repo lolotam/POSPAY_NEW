@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const template = await db.query.estimateTemplates.findFirst({
         where: eq(estimateTemplates.id, id),
         with: {
@@ -66,7 +66,7 @@ export async function PUT(
     const { name, description, itemsTemplate, isActive } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify ownership (RLS scopes the query)
       const existing = await db.query.estimateTemplates.findFirst({
         where: eq(estimateTemplates.id, id),
@@ -113,7 +113,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify ownership (RLS scopes the query)
       const existing = await db.query.estimateTemplates.findFirst({
         where: eq(estimateTemplates.id, id),

@@ -22,7 +22,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: itemId } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Find all modifier groups linked to this item
       const links = await db
         .select({ modifierGroupId: modifierGroupItems.modifierGroupId })

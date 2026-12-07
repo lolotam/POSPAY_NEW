@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     const { status, saleId, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where clause (tenantId filter handled by RLS)
       const conditions = []
       if (status) {
@@ -93,7 +93,7 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [newTradeIn] = await db.insert(tradeInVehicles).values({
         tenantId: session.user.tenantId,
         saleId: saleId || null,

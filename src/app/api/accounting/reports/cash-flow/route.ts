@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { fromDate, toDate } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const tenantId = session.user.tenantId
       const currency = await getTenantCurrency(db, tenantId)
 

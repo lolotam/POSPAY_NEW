@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { status, tableId, orderType, createdBy, deliveryStatus, startDate, endDate, search, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (the tenant is filtered explicitly, WSR-012)
       const conditions = []
       conditions.push(eq(restaurantOrders.tenantId, session.user.tenantId))
@@ -147,7 +147,7 @@ export async function POST(request: NextRequest) {
       deliveryAddress, deliveryPhone, deliveryNotes, deliveryFee,
       posOpeningEntryId } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of the delivery fee.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 

@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const component = await db.query.salaryComponents.findFirst({
         where: eq(salaryComponents.id, id),
         with: {
@@ -90,7 +90,7 @@ export async function PUT(
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {
         // Lock and get current component (RLS scopes the query)
@@ -190,7 +190,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify the component exists (RLS scopes the query)
       const existing = await db.query.salaryComponents.findFirst({
         where: eq(salaryComponents.id, id),

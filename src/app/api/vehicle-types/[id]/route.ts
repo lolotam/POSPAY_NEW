@@ -27,7 +27,7 @@ export async function GET(
 
     // Execute with RLS tenant context
     // Note: RLS allows null tenantId for system defaults, and tenant's own records
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Allow fetching system defaults or tenant-specific types
       const vehicleType = await db.query.vehicleTypes.findFirst({
         where: and(
@@ -77,7 +77,7 @@ export async function PUT(
     const body = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check if vehicle type exists and is tenant's own (not system default)
       const existingType = await db.query.vehicleTypes.findFirst({
         where: eq(vehicleTypes.id, id),
@@ -154,7 +154,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const existingType = await db.query.vehicleTypes.findFirst({
         where: eq(vehicleTypes.id, id),
       })

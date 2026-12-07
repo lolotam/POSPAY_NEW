@@ -47,7 +47,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const entry = await db.query.posOpeningEntries.findFirst({
         where: eq(posOpeningEntries.id, id),
@@ -345,7 +345,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { notes, status, cancellationReason } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The hierarchy lock comes first: the branch of the register and of its
       // stock location are read under it, so a move cannot slip in between
       // the check and the write.

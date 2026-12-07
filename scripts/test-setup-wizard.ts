@@ -53,6 +53,8 @@ async function testSetupWizard() {
 
       // Set tenant context for RLS (K5)
       await tx.execute(sql`SELECT set_config('app.tenant_id', ${newTenant.id}, true)`)
+      // K2: the branch scope of the transaction, next to the tenant scope.
+      await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
 
       // Create default activity and branch (station 1.7, K5)
       await createCompanyHierarchy(tx, {
@@ -202,6 +204,8 @@ async function testSetupWizard() {
     await db.transaction(async (tx) => {
       // Set tenant context
       await tx.execute(sql`SELECT set_config('app.tenant_id', ${testTenant.id}, true)`)
+      // K2: the branch scope of the transaction, next to the tenant scope.
+      await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
       
     const wizardData = {
         coaTemplate: 'numbered' as const,

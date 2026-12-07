@@ -16,7 +16,7 @@ export async function GET(_request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const result = await db.query.moduleAccess.findMany({
         orderBy: (m, { asc }) => [asc(m.moduleKey), asc(m.role)],
       })
@@ -43,7 +43,7 @@ export async function PUT(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { entries } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       for (const entry of entries) {
         const existing = await db.query.moduleAccess.findFirst({
           where: and(

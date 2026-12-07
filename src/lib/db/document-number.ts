@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core'
 import {
-  commissionPayouts, dealerPayments, employeeAdvances, layaways, payrollRuns, posClosingEntries, purchaseOrders,
+  commissionPayouts, dealerPayments, employeeAdvances, layaways, payrollRuns, purchaseOrders,
   purchaseReceipts, purchaseRequisitions, purchases, salarySlips, salesOrders, supplierQuotations,
   vehicleImports, workOrders,
 } from './schema'
@@ -38,14 +38,9 @@ export const DOCUMENT_SERIES = {
     tenantColumn: purchaseOrders.tenantId,
     pad: 3,
   },
-  // Caller passes `CLOSE-YYYYMMDD-`
-  posClosingEntry: {
-    lockKey: 'pos_closing_entry_',
-    table: posClosingEntries,
-    numberColumn: posClosingEntries.entryNumber,
-    tenantColumn: posClosingEntries.tenantId,
-    pad: 3,
-  },
+  // The closing entries are not here: they take their number from the counter of the
+  // day (station 1.9, K5), because a MAX() over the shifts depends on the rows the
+  // session can see.
   // Caller passes `SO-YYYYMMDD-`
   salesOrder: {
     lockKey: 'sales_order_',
@@ -220,6 +215,80 @@ const COUNTER_SERIES: Record<CounterSeries, CounterSeriesConfig> = {
  * Pass the handle of the enclosing transaction and call this right before the INSERT of the
  * document, so a number is taken only when the write really happens.
  */
+/**
+ * The shift series that take their number from a counter row instead of a MAX() over
+ * the shifts themselves (station 1.9, K5).
+ *
+ * The old numbering counted the rows the session could see, so a scoped session would
+ * have counted only the shifts of its own branches and taken a number another branch
+ * already has. The counter is taken per tenant and per day, and the number keeps the
+ * format of today: the prefix, the day and the number.
+ */
+export type DailyCounterSeries = 'POS' | 'CLOSE'
+
+interface DailyCounterSeriesConfig {
+  lockKey: string
+  prefix: string
+  pad: number
+}
+
+/**
+ * POS and CLOSE keep the lock key of the numbering they replace, so the writers of a
+ * series stay serialised the same way.
+ */
+const DAILY_COUNTER_SERIES: Record<DailyCounterSeries, DailyCounterSeriesConfig> = {
+  POS: { lockKey: 'pos_opening_entry_', prefix: 'POS-', pad: 3 },
+  CLOSE: { lockKey: 'pos_closing_entry_', prefix: 'CLOSE-', pad: 3 },
+}
+
+/** The day of a date as YYYYMMDD, in the local time of the server (the format of today). */
+export function counterDayStamp(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}${month}${day}`
+}
+
+/**
+ * Next shift number of the series, taken from the per-tenant counter row of the day.
+ *
+ * The advisory lock serialises the writers of the series, then the counter row of the
+ * day is bumped inside the same transaction: `INSERT ... ON CONFLICT DO UPDATE SET
+ * last_value = document_counters.last_value + 1`. The returned suffix is padded as
+ * text, so a number beyond the safe integer range stays exact.
+ *
+ * Pass the handle of the enclosing transaction and call this right before the INSERT
+ * of the shift, so a number is taken only when the write really happens.
+ */
+export async function nextDailyCounterNumber(
+  tx: Pick<TenantDb, 'execute'>,
+  tenantId: string,
+  series: DailyCounterSeries,
+  date: Date
+): Promise<string> {
+  const config = DAILY_COUNTER_SERIES[series]
+  if (!config) throw new Error('Unknown counter series')
+
+  const day = counterDayStamp(date)
+  const counterSeries = `${series}-${day}`
+
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${config.lockKey}::text || ${tenantId}))`)
+
+  const result = await tx.execute(sql`
+    INSERT INTO document_counters (tenant_id, series, last_value)
+    VALUES (${tenantId}, ${counterSeries}, 1)
+    ON CONFLICT (tenant_id, series) DO UPDATE SET last_value = document_counters.last_value + 1
+    RETURNING last_value::text
+  `)
+
+  const rows = (result as { rows?: Array<Record<string, unknown>> } | undefined)?.rows ?? []
+  const value = rows[0]?.last_value
+  if (value === undefined || value === null) {
+    throw new Error(`Could not take the next ${series} number`)
+  }
+
+  return `${config.prefix}${day}-${String(value).padStart(config.pad, '0')}`
+}
+
 export async function nextCounterNumber(
   tx: DocumentNumberDb,
   tenantId: string,

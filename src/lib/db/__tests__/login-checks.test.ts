@@ -66,8 +66,10 @@ describe('verifyDatabaseLogins (WSR-004)', () => {
     const sqls = mockTenant.sqls
     expect(sqls[0].trim().toUpperCase()).toBe('BEGIN')
     expect(sqls[1]).toContain("set_config('app.tenant_id'")
-    expect(sqls[2]).toBe('SET LOCAL ROLE app_user')
-    expect(sqls[3]).toContain('session_user')
+    // K2: the branch scope of the transaction is set next to the tenant scope.
+    expect(sqls[2]).toContain("set_config('app.branch_ids'")
+    expect(sqls[3]).toBe('SET LOCAL ROLE app_user')
+    expect(sqls[4]).toContain('session_user')
     expect(sqls[sqls.length - 1].trim().toUpperCase()).toBe('ROLLBACK')
     expect(sqls.filter((sql) => sql.trim().toUpperCase() === 'ROLLBACK')).toHaveLength(1)
   })

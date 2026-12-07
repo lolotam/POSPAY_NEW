@@ -25,7 +25,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const table = await db.query.restaurantTables.findFirst({
         where: eq(restaurantTables.id, id),
       })
@@ -63,7 +63,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { name, area, capacity, status, positionX, positionY, width, height, shape, rotation } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify table exists
       const existing = await db.query.restaurantTables.findFirst({
         where: eq(restaurantTables.id, id),
@@ -136,7 +136,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify table exists
       const existing = await db.query.restaurantTables.findFirst({
         where: eq(restaurantTables.id, id),

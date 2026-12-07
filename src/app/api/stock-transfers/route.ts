@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, search, all, status, warehouseId } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
 
@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
     const { fromWarehouseId, toWarehouseId, items: transferItems, notes } = parsed.data
 
     // Execute with RLS tenant context in a transaction for atomicity
-    return await withTenantTransaction(session.user.tenantId, async (db) => {
+    return await withTenantTransaction(session, async (db) => {
       // Verify warehouses exist and belong to tenant (RLS scopes the query)
       const fromWarehouse = await db.query.warehouses.findFirst({
         where: and(

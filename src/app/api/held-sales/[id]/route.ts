@@ -36,7 +36,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const heldSale = await db.query.heldSales.findFirst({
         where: eq(heldSales.id, id),
         with: {
@@ -93,7 +93,7 @@ export async function PUT(
       )
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const normalizedCartItems = cartItems.map((item) => ({
         ...item,
@@ -374,7 +374,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [deleted] = await db.delete(heldSales)
         .where(eq(heldSales.id, id))
         .returning()

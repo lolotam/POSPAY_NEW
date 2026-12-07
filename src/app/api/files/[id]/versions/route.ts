@@ -28,7 +28,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify the file exists
       const file = await db.query.files.findFirst({
         where: eq(files.id, id),
@@ -107,7 +107,7 @@ export async function POST(
     }
     const contentHash = computeFileHash(buffer)
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get the original file
       const originalFile = await db.query.files.findFirst({
         where: eq(files.id, id),

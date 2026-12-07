@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
         ? null
         : parsed.data.branchId
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const branch = await resolveBranchFilter(db, session.user.tenantId, branchParam)
       if (!branch.ok) {
         return NextResponse.json({ error: branch.error }, { status: branch.status ?? 400 })

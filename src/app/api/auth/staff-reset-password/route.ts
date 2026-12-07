@@ -10,6 +10,7 @@ import { getClientIp } from '@/lib/http/client-ip'
 import { validateBody } from '@/lib/validation'
 import { staffResetPasswordSchema } from '@/lib/validation/schemas/auth'
 import { STAFF_PASSWORD_RESET_AUDIENCE } from '@/lib/auth/token-audience'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 export async function POST(request: NextRequest) {
   try {
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
     const iat = payload.iat
 
     // Look up the user via RLS
-    const user = await withTenant(payload.tenantId, async (tdb) => {
+    const user = await withTenant(systemTenant(payload.tenantId, 'the staff password reset takes the tenant from the payload'), async (tdb) => {
       return tdb.query.users.findFirst({
         where: and(
           eq(users.id, payload.userId!),
@@ -107,7 +108,7 @@ export async function POST(request: NextRequest) {
     // Single-use link: the update only applies if the password has not changed since this token
     // was issued (iat is in seconds, so compare against the exact issue instant). Concurrent
     // or repeated use of the same link matches zero rows.
-    const updated = await withTenant(payload.tenantId, async (tdb) => {
+    const updated = await withTenant(systemTenant(payload.tenantId, 'the staff password reset takes the tenant from the payload'), async (tdb) => {
       return tdb.update(users)
         .set({ passwordHash, passwordChangedAt: new Date() })
         .where(and(

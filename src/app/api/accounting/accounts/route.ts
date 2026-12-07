@@ -102,7 +102,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { search, page, pageSize, all, tree } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the decimals of every balance.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -186,7 +186,7 @@ export async function POST(request: NextRequest) {
 
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check for duplicate account number within tenant
       const existing = await db
         .select({ id: chartOfAccounts.id })

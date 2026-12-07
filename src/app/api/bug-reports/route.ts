@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
 
     const level = severity === 'critical' || severity === 'error' ? 'error' : severity === 'warning' ? 'warning' : 'info'
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [entry] = await db.insert(aiErrorLogs).values({
         tenantId: session.user.tenantId,
         level: level as 'error' | 'warning' | 'info',
@@ -51,7 +51,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const reports = await db
         .select({
           id: aiErrorLogs.id,

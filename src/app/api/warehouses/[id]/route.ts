@@ -27,7 +27,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const warehouse = await db.query.warehouses.findFirst({
         where: eq(warehouses.id, id),
       })
@@ -83,7 +83,7 @@ export async function PUT(
     const { name, code, address, phone, email, isDefault, isActive, expectedUpdatedAt } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // The hierarchy lock comes first: the branch of the stock location and
       // of its registers are read under it.
       await lockHierarchy(db, session!.user.tenantId)
@@ -237,7 +237,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify warehouse exists (RLS scopes the query)
       const existing = await db.query.warehouses.findFirst({
         where: eq(warehouses.id, id),

@@ -48,7 +48,7 @@ export async function PATCH(
       | { kind: 'updated'; data: typeof activities.$inferSelect; changed: boolean }
 
     try {
-      outcome = await withTenantTransaction(tenantId, async (db) => {
+      outcome = await withTenantTransaction(session, async (db) => {
         // The lock is taken before anything mutable is read.
         await lockHierarchy(db, tenantId)
 

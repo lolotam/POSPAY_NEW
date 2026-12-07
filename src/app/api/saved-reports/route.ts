@@ -17,7 +17,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const data = await db.select()
         .from(savedReports)
         .where(eq(savedReports.tenantId, session.user.tenantId))
@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { name, reportType, filters, columns, isPublic } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [saved] = await db.insert(savedReports).values({
         tenantId: session.user.tenantId,
         name,

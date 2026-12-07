@@ -27,7 +27,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const card = await db.query.giftCards.findFirst({
         where: eq(giftCards.id, id),
         with: {
@@ -101,7 +101,7 @@ export async function PUT(
     const { status, expiryDate, pin } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {
         // Lock and get current card
@@ -190,7 +190,7 @@ export async function DELETE(
     const tenantId = session!.user.tenantId
 
     // Execute with RLS tenant context
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check if the gift card exists
       const card = await db.query.giftCards.findFirst({
         where: eq(giftCards.id, id),

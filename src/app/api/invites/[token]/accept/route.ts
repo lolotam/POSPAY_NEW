@@ -120,6 +120,8 @@ export async function POST(
         for (const assignment of assignments) {
           // Set tenant context for RLS
           await tx.execute(sql`SELECT set_config('app.tenant_id', ${assignment.tenantId}, true)`)
+          // K2: the branch scope of the transaction, next to the tenant scope.
+          await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
 
           // Create user record for this tenant
           const existingUser = await tx.query.users.findFirst({
@@ -213,6 +215,8 @@ export async function POST(
           for (const assignment of assignments) {
             // Set tenant context for RLS
             await tx.execute(sql`SELECT set_config('app.tenant_id', ${assignment.tenantId}, true)`)
+          // K2: the branch scope of the transaction, next to the tenant scope.
+          await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
 
             // Check if user already exists for this tenant
             const existingUser = await tx.query.users.findFirst({

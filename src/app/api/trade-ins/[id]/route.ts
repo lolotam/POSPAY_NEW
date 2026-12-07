@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const tradeIn = await db.query.tradeInVehicles.findFirst({
         where: eq(tradeInVehicles.id, id),
       })
@@ -69,7 +69,7 @@ export async function PUT(
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Use transaction for status changes that create inventory records
       const result = await db.transaction(async (tx) => {
         const [current] = await tx
@@ -181,7 +181,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check if trade-in has been added to inventory
       const tradeIn = await db.query.tradeInVehicles.findFirst({
         where: eq(tradeInVehicles.id, id),

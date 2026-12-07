@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { page, pageSize, year, status } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = []
       if (year) conditions.push(eq(payrollRuns.payrollYear, year))
       if (status) conditions.push(eq(payrollRuns.status, status))
@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
       departments,
     } = parsed.data
 
-    return await withTenantTransaction(session.user.tenantId, async (db) => {
+    return await withTenantTransaction(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const monthStr = String(payrollMonth).padStart(2, '0')
       const startDate = `${payrollYear}-${monthStr}-01`

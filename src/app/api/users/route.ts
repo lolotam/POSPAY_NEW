@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     const includeWarehouses = searchParams.get('includeWarehouses') === 'true'
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build conditions (tenantId filter handled by RLS)
       const conditions = []
       if (roleFilter) {
@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check if email already exists as a user in this tenant (RLS scopes the query)
-    const existingUser = await withTenant(session.user.tenantId, async (tenantDb) => {
+    const existingUser = await withTenant(session, async (tenantDb) => {
       return tenantDb.query.users.findFirst({
         where: eq(users.email, normalizedEmail),
       })

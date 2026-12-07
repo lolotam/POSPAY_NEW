@@ -68,6 +68,28 @@ export class BranchAccessError extends Error {
 }
 
 /**
+ * The reasons of the branch scope check (station 1.9).
+ *
+ * A scoped person may not act on a branch outside their scope. The reason is stable,
+ * so the UI can translate it; it is an access refusal (403), not a hierarchy conflict.
+ */
+export type BranchScopeReason = 'BRANCH_OUT_OF_SCOPE'
+
+/**
+ * The branch is outside the scope of the person: the write names a branch the person
+ * may not work in.
+ */
+export class BranchScopeError extends Error {
+  readonly reason: BranchScopeReason
+
+  constructor(reason: BranchScopeReason, message: string) {
+    super(message)
+    this.name = 'BranchScopeError'
+    this.reason = reason
+  }
+}
+
+/**
  * True when the row lock of another transaction is held (Postgres 55P03,
  * `lock_not_available`).
  *

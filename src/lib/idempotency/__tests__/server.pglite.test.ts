@@ -29,6 +29,7 @@ jest.mock('@/lib/auth', () => ({
 
 import { closeAllPools, db, withTenant } from '@/lib/db'
 import { accounts, accountTenants, idempotencyKeys, tenants } from '@/lib/db/schema'
+import { systemTenant } from '@/lib/db/system-tenant'
 import {
   AbortWrite,
   finishIdempotency,
@@ -160,7 +161,7 @@ describe('idempotency server store (PGlite)', () => {
   })
 
   it('resolves active and inactive memberships and returns null for legacy local users', async () => {
-    await withTenant(TENANT_A, async (tx) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
       expect(await resolveMembership(tx, null, TENANT_A)).toBeNull()
       expect(await resolveMembership(tx, ACCOUNT_1, TENANT_A)).toEqual({
         id: MEMBERSHIP_1,
@@ -178,7 +179,7 @@ describe('idempotency server store (PGlite)', () => {
     const hash = hashRequest('POST /api/sales', {}, { total: 10 })
     const storedBody = { id: KEY_2, invoiceNo: 'INV-000001', total: '10.000' }
 
-    await withTenant(TENANT_A, async (tx) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
       const first = await reserveOrReplay(tx, {
         tenantId: TENANT_A,
         scope: 'sale.create',
@@ -198,7 +199,7 @@ describe('idempotency server store (PGlite)', () => {
       )
     })
 
-    await withTenant(TENANT_A, async (tx) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
       const second = await reserveOrReplay(tx, {
         tenantId: TENANT_A,
         scope: 'sale.create',
@@ -222,7 +223,7 @@ describe('idempotency server store (PGlite)', () => {
     const hash = hashRequest('POST /api/sales', {}, { total: 25 })
     const secretBody = { id: KEY_2, secretInvoice: 'INV-SECRET' }
 
-    await withTenant(TENANT_A, async (tx) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
       await reserveOrReplay(tx, {
         tenantId: TENANT_A,
         scope: 'sale.create',
@@ -248,7 +249,7 @@ describe('idempotency server store (PGlite)', () => {
     ]
 
     for (const testCase of cases) {
-      await withTenant(TENANT_A, async (tx) => {
+      await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
         const outcome = await reserveOrReplay(tx, {
           tenantId: TENANT_A,
           scope: 'sale.create',
@@ -274,7 +275,7 @@ describe('idempotency server store (PGlite)', () => {
     const hashA = hashRequest('POST /api/sales/payments', { saleId: 's1' }, { amount: 5 })
     const hashB = hashRequest('POST /api/sales/payments', { saleId: 's1' }, { amount: 6 })
 
-    await withTenant(TENANT_A, async (tx) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
       await reserveOrReplay(tx, {
         tenantId: TENANT_A,
         scope: 'payment.create',
@@ -292,7 +293,7 @@ describe('idempotency server store (PGlite)', () => {
       )
     })
 
-    await withTenant(TENANT_A, async (tx) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
       const diffHash = await reserveOrReplay(tx, {
         tenantId: TENANT_A,
         scope: 'payment.create',
@@ -328,7 +329,7 @@ describe('idempotency server store (PGlite)', () => {
   it('rejects with 503 when an existing row is still in_progress', async () => {
     const hash = hashRequest('POST /api/sales', {}, { total: 5 })
 
-    await withTenant(TENANT_A, async (tx) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
       const first = await reserveOrReplay(tx, {
         tenantId: TENANT_A,
         scope: 'sale.create',
@@ -344,7 +345,7 @@ describe('idempotency server store (PGlite)', () => {
 
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      await withTenant(TENANT_A, async (tx) => {
+      await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
         const second = await reserveOrReplay(tx, {
           tenantId: TENANT_A,
           scope: 'sale.create',
@@ -369,7 +370,7 @@ describe('idempotency server store (PGlite)', () => {
     const hashA = hashRequest('POST /api/sales', {}, { tenant: 'A' })
     const hashB = hashRequest('POST /api/sales', {}, { tenant: 'B' })
 
-    await withTenant(TENANT_A, async (tx) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
       const outcomeA = await reserveOrReplay(tx, {
         tenantId: TENANT_A,
         scope: 'sale.create',
@@ -388,7 +389,7 @@ describe('idempotency server store (PGlite)', () => {
       )
     })
 
-    await withTenant(TENANT_B, async (tx) => {
+    await withTenant(systemTenant(TENANT_B, 'the test fixture'), async (tx) => {
       const outcomeB = await reserveOrReplay(tx, {
         tenantId: TENANT_B,
         scope: 'sale.create',
@@ -407,7 +408,7 @@ describe('idempotency server store (PGlite)', () => {
       )
     })
 
-    await withTenant(TENANT_A, async (tx) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
       const replayA = await reserveOrReplay(tx, {
         tenantId: TENANT_A,
         scope: 'sale.create',
@@ -426,7 +427,7 @@ describe('idempotency server store (PGlite)', () => {
   })
 
   it('finishIdempotency throws when the key row is missing or already done', async () => {
-    await withTenant(TENANT_A, async (tx) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
       await expect(
         finishIdempotency(
           tx,
@@ -437,7 +438,7 @@ describe('idempotency server store (PGlite)', () => {
     })
 
     const hash = hashRequest('POST /api/sales', {}, { total: 1 })
-    await withTenant(TENANT_A, async (tx) => {
+    await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) => {
       await reserveOrReplay(tx, {
         tenantId: TENANT_A,
         scope: 'sale.create',
@@ -477,7 +478,7 @@ describe('idempotency server store (PGlite)', () => {
     }
 
     await expect(
-      withTenant(TENANT_A, async (tx) =>
+      withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) =>
         runIdempotentWrite(tx, reservation, async () =>
           NextResponse.json({ error: 'Insufficient stock' }, { status: 400 }),
         ),
@@ -491,14 +492,14 @@ describe('idempotency server store (PGlite)', () => {
     expect(rowsAfterAbort).toHaveLength(0)
 
     const handler = jest.fn(async () => NextResponse.json({ id: KEY_2, total: '42.000' }, { status: 200 }))
-    const firstResponse = await withTenant(TENANT_A, async (tx) =>
+    const firstResponse = await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) =>
       runIdempotentWrite(tx, reservation, handler),
     )
     expect(firstResponse.status).toBe(200)
     expect(handler).toHaveBeenCalledTimes(1)
 
     const replayHandler = jest.fn(async () => NextResponse.json({ shouldNotRun: true }))
-    const replayResponse = await withTenant(TENANT_A, async (tx) =>
+    const replayResponse = await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) =>
       runIdempotentWrite(tx, reservation, replayHandler),
     )
     expect(replayHandler).not.toHaveBeenCalled()

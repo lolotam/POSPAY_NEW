@@ -36,7 +36,7 @@ export async function PUT(
     const parsed = await validateBody(request, updateCancellationReasonSchema)
     if (!parsed.success) return parsed.response
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const existing = await db.query.cancellationReasons.findFirst({
         where: eq(cancellationReasons.id, id),
       })
@@ -77,7 +77,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const existing = await db.query.cancellationReasons.findFirst({
         where: eq(cancellationReasons.id, id),
       })

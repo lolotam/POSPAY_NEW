@@ -45,6 +45,8 @@ export async function GET(
     // Set RLS context and query users
     const adminUsers = await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT set_config('app.tenant_id', ${companyId}, true)`)
+      // K2: the branch scope of the transaction, next to the tenant scope.
+      await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
       return tx
         .select({
           id: users.id,
@@ -99,6 +101,8 @@ export async function POST(
     // Check for duplicate email in this tenant
     const existing = await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT set_config('app.tenant_id', ${companyId}, true)`)
+      // K2: the branch scope of the transaction, next to the tenant scope.
+      await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
       return tx.query.users.findFirst({
         where: and(
           eq(users.email, email),
@@ -116,6 +120,8 @@ export async function POST(
 
     const [newUser] = await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT set_config('app.tenant_id', ${companyId}, true)`)
+      // K2: the branch scope of the transaction, next to the tenant scope.
+      await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
       return tx.insert(users).values({
         tenantId: companyId,
         accountId: null,

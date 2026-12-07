@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     if (!parsed.success) return parsed.response
     const { search, channel, all, page, pageSize } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions
       const conditions = [eq(notificationTemplates.tenantId, session.user.tenantId)]
 
@@ -131,7 +131,7 @@ export async function POST(request: Request) {
       isActive,
     } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [template] = await db
         .insert(notificationTemplates)
         .values({

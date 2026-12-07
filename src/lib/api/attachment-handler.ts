@@ -32,7 +32,7 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
       const { id } = await params
 
-      return await withTenant(session.user.tenantId, async (db) => {
+      return await withTenant(session, async (db) => {
         const exists = await options.validateEntity(db, id)
         if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
@@ -107,7 +107,7 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
       }
 
-      return await withTenant(session.user.tenantId, async (db) => {
+      return await withTenant(session, async (db) => {
         const exists = await options.validateEntity(db, id)
         if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
@@ -191,7 +191,7 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
       if (!attachmentId) return NextResponse.json({ error: 'Attachment ID required' }, { status: 400 })
 
-      return await withTenant(session.user.tenantId, async (db) => {
+      return await withTenant(session, async (db) => {
         const attachment = await db.query.files.findFirst({
           where: and(
             eq(files.id, attachmentId),

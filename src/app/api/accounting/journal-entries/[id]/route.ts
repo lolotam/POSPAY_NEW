@@ -27,7 +27,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const entry = await db.query.journalEntries.findFirst({
         where: eq(journalEntries.id, id),
         with: {
@@ -83,7 +83,7 @@ export async function PUT(
 
     const { expectedUpdatedAt, postingDate, entryType, remarks, items } = parsed.data
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(db, tenantId)
 
@@ -204,7 +204,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const existing = await db.query.journalEntries.findFirst({
         where: eq(journalEntries.id, id),
       })

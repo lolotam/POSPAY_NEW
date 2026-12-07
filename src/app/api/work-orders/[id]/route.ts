@@ -50,7 +50,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (tenantDb) => {
+    return await withTenant(session, async (tenantDb) => {
       const workOrder = await tenantDb.query.workOrders.findFirst({
         where: eq(workOrders.id, id),
         with: {
@@ -262,7 +262,7 @@ export async function PUT(
     const { customerId, vehicleId, status, priority, odometerIn, customerComplaint, diagnosis, assignedTo, warehouseId, costCenterId, cancellationReason, expectedUpdatedAt, estimateAction, appointmentAction, assignmentReason, changesSummary } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (tenantDb) => {
+    return await withTenant(session, async (tenantDb) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(tenantDb, session.user.tenantId)
 
@@ -853,7 +853,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (tenantDb) => {
+    return await withTenant(session, async (tenantDb) => {
       // Fetch inspections with their photos before deletion (for file cleanup) - RLS scopes
       const inspectionsToCleanup = await tenantDb.query.vehicleInspections.findMany({
         where: eq(vehicleInspections.workOrderId, id),

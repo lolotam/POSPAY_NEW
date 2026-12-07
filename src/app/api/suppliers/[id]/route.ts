@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const supplier = await db.query.suppliers.findFirst({
         where: eq(suppliers.id, id),
       })
@@ -65,7 +65,7 @@ export async function PUT(
     const { name, email, phone, address, taxId, taxInclusive, isActive, paymentTermsTemplateId } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check for duplicate supplier name (excluding current supplier) - RLS scopes
       const existingSupplier = await db.query.suppliers.findFirst({
         where: and(
@@ -125,7 +125,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check if supplier has items (RLS scopes the query)
       const itemsFromSupplier = await db.query.items.findFirst({
         where: eq(items.supplierId, id),

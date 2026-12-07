@@ -27,7 +27,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the decimals of every amount.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -120,7 +120,7 @@ export async function POST(
 
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify bank account exists
       const account = await db.query.bankAccounts.findFirst({
         where: eq(bankAccounts.id, id),

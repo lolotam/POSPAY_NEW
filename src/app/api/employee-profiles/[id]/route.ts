@@ -29,7 +29,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const profile = await db.query.employeeProfiles.findFirst({
         where: eq(employeeProfiles.id, id),
         with: { user: { columns: { id: true, fullName: true, email: true, role: true } } },
@@ -78,7 +78,7 @@ export async function PUT(
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {
         // Lock and get current profile (RLS scopes the query)
@@ -184,7 +184,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [updated] = await db.update(employeeProfiles)
         .set({
           employmentStatus: 'terminated',

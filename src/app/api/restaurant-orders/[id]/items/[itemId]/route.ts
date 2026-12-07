@@ -175,7 +175,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { quantity, modifiers, notes, status } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       return await db.transaction(async (tx) => {
         // The currency of the tenant decides the number of decimals of every amount below.
         const currency = await getTenantCurrency(tx, session.user.tenantId)
@@ -322,7 +322,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: orderId, itemId } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       return await db.transaction(async (tx) => {
         // Verify order exists and is open
         const order = await tx.query.restaurantOrders.findFirst({

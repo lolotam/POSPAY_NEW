@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const group = await db.query.serviceTypeGroups.findFirst({
         where: eq(serviceTypeGroups.id, id),
         with: {
@@ -68,7 +68,7 @@ export async function PUT(
     const { name, description, isActive } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [updated] = await db.update(serviceTypeGroups)
         .set({
           name: name || undefined,
@@ -112,7 +112,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [deleted] = await db.delete(serviceTypeGroups)
         .where(eq(serviceTypeGroups.id, id))
         .returning()

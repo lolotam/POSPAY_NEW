@@ -5,6 +5,7 @@ import { broadcastChange } from '@/lib/websocket/broadcast'
 import { generateText } from './gemini'
 import { SYSTEM_PROMPTS, formatAnomalyForPrompt } from './prompts'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 interface AnomalyResult {
   type: string
@@ -18,7 +19,7 @@ interface AnomalyResult {
  * tenant money, so they are labelled with the tenant's own currency.
  */
 async function getTenantCurrency(tenantId: string): Promise<string> {
-  const [tenant] = await withTenant(tenantId, async (db) =>
+  const [tenant] = await withTenant(systemTenant(tenantId, 'the anomaly detector reads every branch'), async (db) =>
     db
       .select({ currency: tenants.currency })
       .from(tenants)
@@ -557,7 +558,7 @@ async function _checkDuplicateAsync(
   const tenMinutesAgo = new Date(sale.createdAt.getTime() - 10 * 60 * 1000)
   const tolerance = sale.totalAmount * 0.05 // 5% tolerance
 
-  const [match] = await withTenant(tenantId, async (db) =>
+  const [match] = await withTenant(systemTenant(tenantId, 'the anomaly detector reads every branch'), async (db) =>
     db
       .select({ id: sales.id, invoiceNo: sales.invoiceNo })
       .from(sales)
@@ -617,7 +618,7 @@ async function createAlert(
     // AI explanation is optional
   }
 
-  const [alert] = await withTenant(tenantId, async (db) =>
+  const [alert] = await withTenant(systemTenant(tenantId, 'the anomaly detector reads every branch'), async (db) =>
     db.insert(aiAlerts).values({
       tenantId,
       type: 'anomaly',

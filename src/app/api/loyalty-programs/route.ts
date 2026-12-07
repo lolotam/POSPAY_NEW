@@ -18,7 +18,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const program = await db.query.loyaltyPrograms.findFirst({
         where: eq(loyaltyPrograms.status, 'active'),
       })
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { name, collectionFactor, conversionFactor, minRedemptionPoints, pointsExpire, expiryDays, tiers: tierData } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check if a program already exists
       const existing = await db.query.loyaltyPrograms.findFirst()
 

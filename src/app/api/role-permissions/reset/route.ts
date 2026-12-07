@@ -29,7 +29,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Owner permissions cannot be modified' }, { status: 400 })
     }
 
-    await withTenant(session.user.tenantId, async (db) => {
+    await withTenant(session, async (db) => {
       await db.delete(rolePermissionOverrides).where(
         and(
           eq(rolePermissionOverrides.role, role as typeof rolePermissionOverrides.role.enumValues[number]),

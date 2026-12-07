@@ -17,7 +17,7 @@ export async function GET() {
     const permError = requirePermission(session, 'manageVehicles')
     if (permError) return permError
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get counts grouped by status in a single query
       const statusCounts = await db
         .select({

@@ -2,6 +2,7 @@
 import { withTenant } from '@/lib/db'
 import { sql } from 'drizzle-orm'
 import type { AuditModule, AuditFinding } from './types'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 export const giftCardAuditModule: AuditModule = {
   category: 'gift-cards',
@@ -10,7 +11,7 @@ export const giftCardAuditModule: AuditModule = {
 }
 
 async function runGiftCardAudit(tenantId: string): Promise<AuditFinding[]> {
-  return withTenant(tenantId, async (db) => {
+  return withTenant(systemTenant(tenantId, 'the audit runner reads every branch'), async (db) => {
     const findings: AuditFinding[] = []
 
     // Balance consistency: last giftCardTransaction.balanceAfter should = giftCard.currentBalance

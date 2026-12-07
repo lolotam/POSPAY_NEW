@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     const { includeExpired } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where condition based on includeExpired flag
       const whereCondition = includeExpired
         ? undefined  // No filter - include all
@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
     const expiresAt = computeHoldExpiry(expirationHours)
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const normalizedCartItems = cartItems.map((item) => ({
         ...item,

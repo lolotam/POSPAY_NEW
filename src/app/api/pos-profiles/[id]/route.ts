@@ -33,7 +33,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const profile = await db.query.posProfiles.findFirst({
         where: and(
           eq(posProfiles.id, id),
@@ -91,7 +91,7 @@ export async function PUT(
     const parsed = await validateBody(request, updatePosProfileSchema)
     if (!parsed.success) return parsed.response
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The hierarchy lock comes first: the register and its stock location
       // are read under it, so a branch edit cannot slip in between.
       await lockHierarchy(db, session.user.tenantId)
@@ -429,7 +429,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check if profile exists (WSR-012: the tenant is filtered explicitly)
       const existing = await db.query.posProfiles.findFirst({
         where: and(

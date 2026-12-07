@@ -1037,6 +1037,13 @@
       "when": 1796818271031,
       "tag": "0147_payment_method_online",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1796818272031,
+      "tag": "0148_scoped_permissions",
+      "breakpoints": true
     }
   ]
 }

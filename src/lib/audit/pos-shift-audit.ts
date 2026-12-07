@@ -2,6 +2,7 @@
 import { withTenant } from '@/lib/db'
 import { sql } from 'drizzle-orm'
 import type { AuditModule, AuditFinding } from './types'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 export const posShiftAuditModule: AuditModule = {
   category: 'pos-shifts',
@@ -10,7 +11,7 @@ export const posShiftAuditModule: AuditModule = {
 }
 
 async function runPosShiftAudit(tenantId: string): Promise<AuditFinding[]> {
-  return withTenant(tenantId, async (db) => {
+  return withTenant(systemTenant(tenantId, 'the audit runner reads every branch'), async (db) => {
     const findings: AuditFinding[] = []
 
     // 1. Closing totals: closingEntry.totalSales should match sum of non-return sales in that shift

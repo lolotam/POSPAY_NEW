@@ -38,7 +38,7 @@ export async function GET(
     const { id } = paramsParsed.data
     const tenantId = session.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const branch = await getBranch(db, tenantId, id)
       if (!branch) {
         return NextResponse.json({ error: 'Branch not found' }, { status: 404 })
@@ -156,7 +156,7 @@ export async function PATCH(
         }
 
     try {
-      outcome = await withTenantTransaction(tenantId, async (db) => {
+      outcome = await withTenantTransaction(session, async (db) => {
         // The lock is taken before anything mutable is read.
         await lockHierarchy(db, tenantId)
 

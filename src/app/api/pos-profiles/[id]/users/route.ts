@@ -27,7 +27,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify profile exists
       const profile = await db.query.posProfiles.findFirst({
         where: and(
@@ -82,7 +82,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { userIds, defaultUserId } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify profile exists (WSR-012: the tenant is filtered explicitly)
       const profile = await db.query.posProfiles.findFirst({
         where: and(
@@ -167,7 +167,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { userId, isDefault } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify profile exists (WSR-012: the tenant is filtered explicitly)
       const profile = await db.query.posProfiles.findFirst({
         where: and(
@@ -263,7 +263,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'userId query parameter is required' }, { status: 400 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Station 1.8, K2: the assignment that is removed is locked FOR
       // UPDATE before it is deleted, so a removal serializes with a
       // checkout that locks the same assignment row.

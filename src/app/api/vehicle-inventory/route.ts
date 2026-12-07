@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     const { search, status, condition, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where clause (tenantId filter handled by RLS)
       const conditions = []
       if (search) {
@@ -120,7 +120,7 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check for duplicate stock number within tenant (RLS scopes the query)
       if (stockNo) {
         const existingStockNo = await db.query.vehicleInventory.findFirst({

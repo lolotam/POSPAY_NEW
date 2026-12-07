@@ -24,7 +24,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const template = await db.query.taxTemplates.findFirst({
         where: eq(taxTemplates.id, id),
         with: {
@@ -65,7 +65,7 @@ export async function PUT(
     const body = parsed.data
     const tenantId = session!.user.tenantId
 
-    return await withTenantTransaction(tenantId, async (tx) => {
+    return await withTenantTransaction(session!, async (tx) => {
       const existing = await tx.query.taxTemplates.findFirst({
         where: eq(taxTemplates.id, id),
       })
@@ -130,7 +130,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const existing = await db.query.taxTemplates.findFirst({
         where: eq(taxTemplates.id, id),
       })

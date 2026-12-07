@@ -23,7 +23,7 @@ export async function GET(_request: NextRequest) {
     const permError = requirePermission(session, 'viewAccounting')
     if (permError) return permError
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const result = await db
         .select({
           id: periodClosingVouchers.id,
@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
 
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // The currency of the tenant decides the decimals of the net result.
       const currency = await getTenantCurrency(db, tenantId)
 

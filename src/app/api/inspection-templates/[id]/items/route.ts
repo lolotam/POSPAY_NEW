@@ -40,7 +40,7 @@ export async function POST(
     const { categoryId, itemName, itemType, options, isRequired, sortOrder } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify template ownership
       const template = await db.query.inspectionTemplates.findFirst({
         where: eq(inspectionTemplates.id, templateId),
@@ -115,7 +115,7 @@ export async function PUT(
     const rawBody = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify template ownership
       const template = await db.query.inspectionTemplates.findFirst({
         where: eq(inspectionTemplates.id, templateId),
@@ -205,7 +205,7 @@ export async function DELETE(
     const categoryId = searchParams.get('categoryId')
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify template ownership
       const template = await db.query.inspectionTemplates.findFirst({
         where: eq(inspectionTemplates.id, templateId),

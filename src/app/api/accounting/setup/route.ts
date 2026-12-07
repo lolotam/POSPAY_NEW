@@ -20,7 +20,7 @@ export async function POST(_request: NextRequest) {
     const quotaError = await requireQuota(tenantId, 'standard')
     if (quotaError) return quotaError
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check if chart of accounts already has entries for this tenant
       const [{ totalCount }] = await db
         .select({ totalCount: sql<number>`count(*)::int` })

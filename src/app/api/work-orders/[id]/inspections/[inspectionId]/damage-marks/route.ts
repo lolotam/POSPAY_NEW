@@ -27,7 +27,7 @@ export async function GET(
     const { id: workOrderId, inspectionId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
         where: eq(workOrders.id, workOrderId),
@@ -92,7 +92,7 @@ export async function POST(
     const { diagramViewId, positionX, positionY, damageType, severity, description, isPreExisting } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
         where: eq(workOrders.id, workOrderId),
@@ -160,7 +160,7 @@ export async function PUT(
     const { markId, damageType, severity, description, isPreExisting } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
         where: eq(workOrders.id, workOrderId),
@@ -237,7 +237,7 @@ export async function DELETE(
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
         where: eq(workOrders.id, workOrderId),

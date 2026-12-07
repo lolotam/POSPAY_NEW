@@ -30,7 +30,7 @@ export async function POST(
     const { id } = paramsParsed.data
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // The currency of the tenant decides the decimals of every amount posted here.
       const currency = await getTenantCurrency(db, tenantId)
 

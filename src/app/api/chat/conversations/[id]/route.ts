@@ -24,7 +24,7 @@ export async function GET(
     const { id } = paramsParsed.data
     const userId = session.user.id
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify user is a participant
       const [participation] = await db
         .select()
@@ -110,7 +110,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const body = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify user is a participant
       const [participation] = await db
         .select()
@@ -182,7 +182,7 @@ export async function DELETE(
     const userId = session.user.id
     const tenantId = session.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [conversation] = await db
         .select()
         .from(staffChatConversations)

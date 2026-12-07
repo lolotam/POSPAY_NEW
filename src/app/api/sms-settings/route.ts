@@ -17,7 +17,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [settings] = await db
         .select()
         .from(smsSettings)
@@ -78,7 +78,7 @@ export async function PUT(request: Request) {
       monthlyLimit,
     } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check if settings exist
       const [existing] = await db
         .select()

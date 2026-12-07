@@ -33,7 +33,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       const entry = await db.query.posClosingEntries.findFirst({
@@ -124,7 +124,7 @@ export async function PUT(
     const { status, notes, cancellationReason } = parsed.data
 
     // Use transaction for cancel (needs to update multiple tables atomically)
-    const result = await withTenantTransaction(session.user.tenantId, async (db) => {
+    const result = await withTenantTransaction(session, async (db) => {
       // The hierarchy lock comes first: the branch of the register and of its
       // stock location are read under it.
       await lockHierarchy(db, session.user.tenantId)
@@ -257,7 +257,7 @@ export async function PUT(
     }
 
     // Fetch updated entry after transaction
-    const updated = await withTenant(result.tenantId, async (db) => {
+    const updated = await withTenant(session, async (db) => {
       const entry = await db.query.posClosingEntries.findFirst({
         where: eq(posClosingEntries.id, id),
         with: {

@@ -51,7 +51,7 @@ export async function POST(
       return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
     }
 
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify item exists
       const item = await db.query.items.findFirst({
         where: eq(items.id, itemId),
@@ -105,7 +105,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: itemId } = paramsParsed.data
 
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const item = await db.query.items.findFirst({
         where: eq(items.id, itemId),
         columns: { id: true, imageUrl: true, imageSize: true },

@@ -26,7 +26,7 @@ export async function GET(
     const permError = requirePermission(session, 'manageSalaryComponents')
     if (permError) return permError
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const structure = await db.query.salaryStructures.findFirst({
         where: eq(salaryStructures.id, id),
         with: { components: { with: { component: true }, orderBy: (c, { asc }) => [asc(c.sortOrder)] } },
@@ -64,7 +64,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { name, description, isActive, components: componentEntries, expectedUpdatedAt } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const existing = await db.query.salaryStructures.findFirst({
         where: eq(salaryStructures.id, id),
       })
@@ -154,7 +154,7 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageSalaryComponents')
     if (permError) return permError
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const existing = await db.query.salaryStructures.findFirst({
         where: eq(salaryStructures.id, id),
       })

@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     const { status, insuranceCompanyId, workOrderId, customerId, search, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
       if (customerId) {
@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 

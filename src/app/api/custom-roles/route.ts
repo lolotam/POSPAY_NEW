@@ -19,7 +19,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const roles = await db.select().from(customRoles)
 
       // Fetch permissions for each custom role
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid role name' }, { status: 400 })
     }
 
-    const result = await withTenant(session.user.tenantId, async (db) => {
+    const result = await withTenant(session, async (db) => {
       // Check slug uniqueness (RLS scopes query)
       const existing = await db.query.customRoles.findFirst({
         where: eq(customRoles.slug, slug),

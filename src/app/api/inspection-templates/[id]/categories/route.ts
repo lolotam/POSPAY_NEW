@@ -27,7 +27,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const categories = await db.query.inspectionCategories.findMany({
         where: eq(inspectionCategories.templateId, id),
         with: {
@@ -72,7 +72,7 @@ export async function POST(
     const { name, sortOrder, items } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify template ownership
       const template = await db.query.inspectionTemplates.findFirst({
         where: eq(inspectionTemplates.id, id),
@@ -160,7 +160,7 @@ export async function PUT(
     const { categories: categoryUpdates } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify template ownership
       const template = await db.query.inspectionTemplates.findFirst({
         where: eq(inspectionTemplates.id, id),

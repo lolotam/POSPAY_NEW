@@ -32,7 +32,7 @@ export async function POST(
 
     const tenantId = session.user.tenantId
 
-    const result = await withTenantTransaction(tenantId, async (tx) => {
+    const result = await withTenantTransaction(session, async (tx) => {
       // Lock the salary slip with FOR UPDATE to prevent concurrent double-submission
       const [slip] = await tx
         .select()

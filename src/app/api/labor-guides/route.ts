@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { serviceTypeId, makeId, search, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions: ReturnType<typeof eq>[] = []
       if (serviceTypeId) conditions.push(eq(laborGuides.serviceTypeId, serviceTypeId))
       if (makeId) conditions.push(eq(laborGuides.makeId, makeId))
@@ -160,7 +160,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { serviceTypeId, makeId, modelId, yearFrom, yearTo, hours } = parsed.data
 
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [newGuide] = await db.insert(laborGuides).values({
         tenantId: session!.user.tenantId,
         serviceTypeId,

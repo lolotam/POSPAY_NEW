@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const category = await db.query.categories.findFirst({
         where: eq(categories.id, id),
       })
@@ -61,7 +61,7 @@ export async function PUT(
     const { name } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check for duplicate category name (excluding current category) - RLS scopes
       const existingCategory = await db.query.categories.findFirst({
         where: and(
@@ -108,7 +108,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check if category has items (RLS scopes the query)
       const itemsInCategory = await db.query.items.findFirst({
         where: eq(items.categoryId, id),

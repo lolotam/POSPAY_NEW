@@ -34,7 +34,7 @@ export async function GET(
     if (!parsed.success) return parsed.response
     const { search, status, warehouseId, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = [eq(itemSerialNumbers.itemId, itemId)]
 
@@ -154,7 +154,7 @@ export async function POST(
     const tenantId = session!.user.tenantId
     const userId = session!.user.id
 
-    return await withTenantTransaction(tenantId, async (tx) => {
+    return await withTenantTransaction(session!, async (tx) => {
       // Check for duplicate serial numbers within this item
       const duplicates = await checkDuplicateSerials(tx, itemId, parsedSerials)
       if (duplicates.length > 0) {

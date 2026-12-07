@@ -17,7 +17,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const tenant = await db.query.tenants.findFirst({
         where: eq(tenants.id, session.user.tenantId),
         columns: {
@@ -100,7 +100,7 @@ export async function PUT(request: NextRequest) {
       updateData.aiEnabled = !!aiEnabled
       // Record consent timestamp when enabling AI for the first time
       if (aiEnabled) {
-        const tenant = await withTenant(session.user.tenantId, async (db) => {
+        const tenant = await withTenant(session, async (db) => {
           return db.query.tenants.findFirst({
             where: eq(tenants.id, session.user.tenantId),
             columns: { aiConsentAcceptedAt: true },
@@ -118,7 +118,7 @@ export async function PUT(request: NextRequest) {
 
     // Note: tenants table doesn't have RLS, but we use withTenant for consistency
     // and to ensure proper connection handling
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       await db.update(tenants)
         .set(updateData)
         .where(eq(tenants.id, session.user.tenantId))

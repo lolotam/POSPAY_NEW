@@ -28,7 +28,7 @@ export async function GET(
     const before = searchParams.get('before') // message ID for cursor
     const limit = Math.min(parseInt(searchParams.get('limit') || '50'), 100)
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify user is a participant
       const [participation] = await db
         .select()
@@ -117,7 +117,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { content } = parsed.data
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify user is a participant
       const [participation] = await db
         .select()

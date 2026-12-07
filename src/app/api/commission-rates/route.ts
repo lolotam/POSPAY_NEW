@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     const { all, page, pageSize, userId, serviceTypeId, categoryId, activeOnly } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
 
@@ -132,7 +132,7 @@ export async function POST(request: NextRequest) {
     const { userId, serviceTypeId, categoryId, rate, rateType } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const currency = await getTenantCurrency(db, session!.user.tenantId)
       let dbRate = String(rate)
       if (rateType === 'fixed') {

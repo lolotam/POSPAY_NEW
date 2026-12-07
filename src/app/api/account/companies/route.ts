@@ -441,6 +441,8 @@ export async function POST(request: NextRequest) {
 
       // Set tenant context for RLS
       await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenant.id}, true)`)
+      // K2: the branch scope of the transaction, next to the tenant scope.
+      await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
 
       // Create default activity and branch (station 1.7, K5)
       await createCompanyHierarchy(tx, {

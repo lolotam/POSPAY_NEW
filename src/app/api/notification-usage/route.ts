@@ -22,7 +22,7 @@ export async function GET() {
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get settings for limits
       const [smsSettingsData] = await db
         .select()

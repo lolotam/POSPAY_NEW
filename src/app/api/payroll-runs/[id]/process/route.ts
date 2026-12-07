@@ -30,7 +30,7 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'essential')
     if (quotaError) return quotaError
 
-    return await withTenantTransaction(session.user.tenantId, async (db) => {
+    return await withTenantTransaction(session, async (db) => {
       // Lock the payroll run with FOR UPDATE to prevent concurrent double-processing
       const [run] = await db
         .select()

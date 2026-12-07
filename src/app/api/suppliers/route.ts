@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     const { all, page, pageSize, search } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where clause (tenantId filter handled by RLS)
       const whereClause = search ? ilike(suppliers.name, `%${escapeLikePattern(search)}%`) : undefined
 
@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
     const { name, email, phone, address, taxId, taxInclusive, paymentTermsTemplateId } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check for duplicate supplier name within tenant (RLS scopes the query)
       const existingSupplier = await db.query.suppliers.findFirst({
         where: ilike(suppliers.name, name),

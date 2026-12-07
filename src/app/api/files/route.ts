@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { folderId, attachedToType, attachedToId, search, type, starred, collectionId, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = []
 
       // Collection filter: get file IDs in collection first
@@ -165,7 +165,7 @@ export async function POST(request: NextRequest) {
     }
     const contentHash = computeFileHash(buffer)
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check dedup within tenant
       const existing = await db.query.files.findFirst({
         where: and(

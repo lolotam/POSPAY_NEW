@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { page, pageSize, year } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = [eq(salarySlips.userId, session.user.id)]
       // Only show submitted slips to employees
       conditions.push(eq(salarySlips.status, 'submitted'))

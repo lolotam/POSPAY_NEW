@@ -44,7 +44,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const order = await db.query.restaurantOrders.findFirst({
         where: and(
           eq(restaurantOrders.id, id),
@@ -114,7 +114,7 @@ export async function PUT(
       driverName, driverPhone, estimatedDeliveryTime, deliveryFee,
       skipSaleCreation, saleId: providedSaleId } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -702,7 +702,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       await db.transaction(async (tx) => {
         // Lock and get current order
         const [currentOrder] = await tx

@@ -73,6 +73,7 @@ import type { Pool } from 'pg'
 import * as schema from '../schema'
 import { withTenant, withoutTenant, type TenantDb } from '../tenant-context'
 import { seedSystemVehicleDefaults } from '@/lib/setup/system-defaults'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 const db = drizzle(fakePool as unknown as Pool, { schema })
 
@@ -617,7 +618,7 @@ describe('Shared-row RLS policies (migrations 0123 and 0124) and privileged syst
     test.each(SHARED_TABLES)(
       'Read ($tableName): withTenant(A) returns shared and A rows, never B row',
       async (spec) => {
-        const rows = await withTenant(TENANT_A, (tdb) => spec.selectAll(tdb))
+        const rows = await withTenant(systemTenant(TENANT_A, 'the test fixture'), (tdb) => spec.selectAll(tdb))
         const ids = rows.map((r) => r.id).sort()
         expect(ids).toEqual([spec.sharedId, spec.tenantAId].sort())
         expect(ids).not.toContain(spec.tenantBId)
@@ -629,7 +630,7 @@ describe('Shared-row RLS policies (migrations 0123 and 0124) and privileged syst
       async (spec) => {
         let caughtError: unknown
         try {
-          await withTenant(TENANT_A, (tdb) => spec.insertNullTenant(tdb, spec.probeId))
+          await withTenant(systemTenant(TENANT_A, 'the test fixture'), (tdb) => spec.insertNullTenant(tdb, spec.probeId))
         } catch (err) {
           caughtError = err
         }
@@ -647,7 +648,7 @@ describe('Shared-row RLS policies (migrations 0123 and 0124) and privileged syst
     test.each(SHARED_TABLES)(
       'Update shared row ($tableName): withTenant(A) affects 0 rows and superuser sees it unchanged',
       async (spec) => {
-        const updated = await withTenant(TENANT_A, (tdb) =>
+        const updated = await withTenant(systemTenant(TENANT_A, 'the test fixture'), (tdb) =>
           spec.updateSharedById(tdb, spec.sharedId)
         )
         expect(updated).toEqual([])
@@ -660,7 +661,7 @@ describe('Shared-row RLS policies (migrations 0123 and 0124) and privileged syst
     test.each(SHARED_TABLES)(
       'Delete shared row ($tableName): withTenant(A) affects 0 rows and row still exists',
       async (spec) => {
-        const deleted = await withTenant(TENANT_A, (tdb) =>
+        const deleted = await withTenant(systemTenant(TENANT_A, 'the test fixture'), (tdb) =>
           spec.deleteSharedById(tdb, spec.sharedId)
         )
         expect(deleted).toEqual([])
@@ -678,7 +679,7 @@ describe('Shared-row RLS policies (migrations 0123 and 0124) and privileged syst
       async (spec) => {
         let caughtError: unknown
         try {
-          await withTenant(TENANT_A, (tdb) => spec.hijackTenantARowToNull(tdb, spec.tenantAId))
+          await withTenant(systemTenant(TENANT_A, 'the test fixture'), (tdb) => spec.hijackTenantARowToNull(tdb, spec.tenantAId))
         } catch (err) {
           caughtError = err
         }
@@ -697,7 +698,7 @@ describe('Shared-row RLS policies (migrations 0123 and 0124) and privileged syst
       const childDiagramId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000091'
       const childTemplateId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000092'
 
-      await withTenant(TENANT_A, async (tdb) => {
+      await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tdb) => {
         await tdb.insert(vehicleTypeDiagramViews).values({
           id: childDiagramId,
           tenantId: TENANT_A,
@@ -865,7 +866,7 @@ describe('Shared-row RLS policies (migrations 0123 and 0124) and privileged syst
       const countBefore = await countSharedRows()
 
       await expect(
-        withTenant(TENANT_A, (tx) => seedSystemVehicleDefaults(tx))
+        withTenant(systemTenant(TENANT_A, 'the test fixture'), (tx) => seedSystemVehicleDefaults(tx))
       ).rejects.toThrow(/privileged connection/i)
 
       expect(await countSharedRows()).toEqual(countBefore)
@@ -874,7 +875,7 @@ describe('Shared-row RLS policies (migrations 0123 and 0124) and privileged syst
 
   describe('ai_error_logs strict tenant isolation (migration 0125)', () => {
     it('tenant session reads only own rows and cannot read system or other tenant rows', async () => {
-      const rows = await withTenant(TENANT_A, (tdb) =>
+      const rows = await withTenant(systemTenant(TENANT_A, 'the test fixture'), (tdb) =>
         tdb.select({ id: aiErrorLogs.id, tenantId: aiErrorLogs.tenantId }).from(aiErrorLogs)
       )
       expect(rows).toEqual([{ id: AI_ERROR_LOG_IDS.a, tenantId: TENANT_A }])
@@ -888,7 +889,7 @@ describe('Shared-row RLS policies (migrations 0123 and 0124) and privileged syst
       async ({ targetTenantId, probeId }) => {
         let caughtError: unknown
         try {
-          await withTenant(TENANT_A, (tdb) =>
+          await withTenant(systemTenant(TENANT_A, 'the test fixture'), (tdb) =>
             tdb.insert(aiErrorLogs).values({
               id: probeId,
               tenantId: targetTenantId,
@@ -914,7 +915,7 @@ describe('Shared-row RLS policies (migrations 0123 and 0124) and privileged syst
     test.each(['UPDATE', 'DELETE'] as const)(
       'tenant session %s on NULL-tenant row affects 0 rows and leaves row unchanged',
       async (operation) => {
-        const affected = await withTenant(TENANT_A, (tdb) =>
+        const affected = await withTenant(systemTenant(TENANT_A, 'the test fixture'), (tdb) =>
           operation === 'UPDATE'
             ? tdb
                 .update(aiErrorLogs)

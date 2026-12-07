@@ -31,7 +31,7 @@ export async function withAuthTenant<T>(
     return null
   }
 
-  return withTenant(session.user.tenantId, (db) => callback(session, db))
+  return withTenant(session, (db) => callback(session, db))
 }
 
 /**
@@ -65,7 +65,7 @@ export async function withAuthTenantTransaction<T>(
   }
 
   return withTenantTransaction(
-    session.user.tenantId,
+    session,
     (db, client) => callback(session, db, client)
   )
 }

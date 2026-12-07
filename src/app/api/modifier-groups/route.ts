@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { search, isActive, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where clause (tenantId filter handled by RLS)
       const conditions = []
       if (search) {
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { name, description, minSelections, maxSelections, isRequired, sortOrder } = parsed.data
 
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [newGroup] = await db.insert(modifierGroups).values({
         tenantId: session!.user.tenantId,
         name,

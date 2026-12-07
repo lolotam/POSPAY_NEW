@@ -26,7 +26,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const history = await db.query.vehicleOwnershipHistory.findMany({
         where: eq(vehicleOwnershipHistory.vehicleId, id),
         with: {

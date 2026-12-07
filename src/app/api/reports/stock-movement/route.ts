@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid itemId format' }, { status: 400 })
   }
 
-  const result = await withTenant(tenantId, async (db) => {
+  const result = await withTenant(session, async (db) => {
     const branch = await resolveBranchFilter(db, tenantId, branchParam)
     if (!branch.ok) {
       return { error: branch.error ?? 'Invalid branchId', status: branch.status ?? 400 }

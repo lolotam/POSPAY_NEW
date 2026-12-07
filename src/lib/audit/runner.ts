@@ -16,6 +16,7 @@ import { workOrderAuditModule } from './work-order-audit'
 import { layawayAuditModule } from './layaway-audit'
 import { giftCardAuditModule } from './gift-card-audit'
 import { posShiftAuditModule } from './pos-shift-audit'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 const ALL_MODULES: AuditModule[] = [
   saleAuditModule,
@@ -82,7 +83,7 @@ async function _runAudit(tenantId: string): Promise<void> {
   progressMap.set(tenantId, progress)
 
   // Clean up previous audit findings for this tenant
-  await withTenant(tenantId, async (db) =>
+  await withTenant(systemTenant(tenantId, 'the audit runner reads every branch'), async (db) =>
     db.delete(aiAlerts).where(
       and(
         eq(aiAlerts.tenantId, tenantId),
@@ -102,7 +103,7 @@ async function _runAudit(tenantId: string): Promise<void> {
       // Store findings in aiAlerts
       for (const finding of findings) {
         try {
-          const [alert] = await withTenant(tenantId, async (db) =>
+          const [alert] = await withTenant(systemTenant(tenantId, 'the audit runner reads every branch'), async (db) =>
             db.insert(aiAlerts).values({
               tenantId,
               type: 'anomaly',
@@ -131,7 +132,7 @@ async function _runAudit(tenantId: string): Promise<void> {
       console.error(`[Audit] Module ${mod.category} failed:`, err)
       // Store the error as a finding
       try {
-        await withTenant(tenantId, async (db) =>
+        await withTenant(systemTenant(tenantId, 'the audit runner reads every branch'), async (db) =>
           db.insert(aiAlerts).values({
             tenantId,
             type: 'error',

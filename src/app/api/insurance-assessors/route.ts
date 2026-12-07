@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     const { insuranceCompanyId } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const result = await db.query.insuranceAssessors.findMany({
         with: {
           insuranceCompany: true,
@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
     const { insuranceCompanyId, name, phone, email } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Validate insuranceCompanyId belongs to tenant (RLS scopes the query)
       if (insuranceCompanyId) {
         const company = await db.query.insuranceCompanies.findFirst({

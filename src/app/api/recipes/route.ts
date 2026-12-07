@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     const { search, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       // Build where clause (tenantId filter handled by RLS)
       const escaped = search ? escapeLikePattern(search) : ''
@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
     const { name, description, itemId, yieldQuantity, yieldUnit, preparationTime, instructions } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [newRecipe] = await db.insert(recipes).values({
         tenantId: session!.user.tenantId,
         name,

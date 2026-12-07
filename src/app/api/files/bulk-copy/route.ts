@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
 
     const { ip, userAgent } = getRequestMeta(request)
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Validate target folder if provided
       if (targetFolderId) {
         const folder = await db.query.files.findFirst({

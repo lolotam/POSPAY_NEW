@@ -1,6 +1,7 @@
 import { withoutTenant, withTenant } from '@/lib/db'
 import { users, accounts, accountTenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 /**
  * Resolves a valid user ID from the session.
@@ -31,7 +32,7 @@ export async function resolveUserId(
     return null
   }
 
-  return await withTenant(targetTenantId, async (db) => {
+  return await withTenant(systemTenant(targetTenantId, 'the session user resolution has no company session'), async (db) => {
     // First check if session.user.id is a valid users.id
     const userExists = await db.query.users.findFirst({
       where: eq(users.id, session.user.id),
@@ -95,7 +96,7 @@ async function autoCreateUserFromAccount(
     if (!result) return null
 
     // Create the user record within tenant RLS context
-    const [newUser] = await withTenant(tenantId, async (tdb) => {
+    const [newUser] = await withTenant(systemTenant(tenantId, 'the session user resolution has no company session'), async (tdb) => {
       return tdb.insert(users).values({
         tenantId,
         accountId,

@@ -27,9 +27,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { documentType } = parsed.data
 
-    const tenantId = session.user.tenantId
-
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const reasons = await db
         .select({
           id: cancellationReasons.id,
@@ -75,7 +73,7 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(tenantId, 'standard')
     if (quotaError) return quotaError
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get next sort order
       const [{ maxSort }] = await db
         .select({ maxSort: sql<number>`coalesce(max(${cancellationReasons.sortOrder}), -1)` })

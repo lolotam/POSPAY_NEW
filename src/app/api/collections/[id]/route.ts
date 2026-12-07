@@ -28,7 +28,7 @@ export async function GET(
     if (!parsed.success) return parsed.response
     const { page, pageSize } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get the collection
       const collection = await db.query.collections.findFirst({
         where: eq(collections.id, id),
@@ -109,7 +109,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { name, description, color, icon } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const existing = await db.query.collections.findFirst({
         where: eq(collections.id, id),
       })
@@ -156,7 +156,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const existing = await db.query.collections.findFirst({
         where: eq(collections.id, id),
       })

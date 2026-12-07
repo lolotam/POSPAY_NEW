@@ -38,7 +38,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const sale = await db.query.sales.findFirst({
         where: eq(sales.id, id),
         with: {
@@ -126,7 +126,7 @@ export async function PUT(
     const { voidReason } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Use transaction for atomic operations
       const result = await db.transaction(async (tx) => {
         // The currency of the tenant decides the decimals of every amount below.

@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     const { search, customerId, vehicleInventoryId, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where clause (the tenant is filtered explicitly, WSR-012)
       const conditions = []
       conditions.push(eq(vehicleSaleDetails.tenantId, session.user.tenantId))
@@ -158,7 +158,7 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const result = await db.transaction(async (tx) => {
         // Validate vehicle exists and is available for sale
         const vehicleResult = await tx

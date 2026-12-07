@@ -35,7 +35,7 @@ export async function PUT(
     const { quantity, unitPrice, tax } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -164,7 +164,7 @@ export async function DELETE(
     const { id, itemId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 

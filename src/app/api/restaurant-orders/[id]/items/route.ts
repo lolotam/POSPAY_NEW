@@ -32,7 +32,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: orderId } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify order exists
       const order = await db.query.restaurantOrders.findFirst({
         where: eq(restaurantOrders.id, orderId),
@@ -171,7 +171,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { itemId, itemName, quantity, unitPrice, modifiers, notes } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       return await db.transaction(async (tx) => {
         // The currency of the tenant decides the number of decimals of every amount below.
         const currency = await getTenantCurrency(tx, session.user.tenantId)

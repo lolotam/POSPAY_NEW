@@ -3,6 +3,7 @@ import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import noDirectRequestJson from "./eslint-rules/no-direct-request-json.js";
 import noRawPalette from "./eslint-rules/no-raw-palette.js";
+import noSystemTenantInApp from "./eslint-rules/no-system-tenant-in-app.js";
 import sweptGroupA from "./eslint-rules/swept-paths/group-a.mjs";
 import sweptGroupB from "./eslint-rules/swept-paths/group-b.mjs";
 import sweptGroupC from "./eslint-rules/swept-paths/group-c.mjs";
@@ -13,6 +14,7 @@ const customRules = {
   rules: {
     "no-direct-request-json": noDirectRequestJson,
     "no-raw-palette": noRawPalette,
+    "no-system-tenant-in-app": noSystemTenantInApp,
   },
 };
 
@@ -40,6 +42,18 @@ const eslintConfig = defineConfig([
     },
     rules: {
       "custom-rules/no-direct-request-json": "warn",
+    },
+  },
+  // Custom rule: a route of the application acts for a person, so it passes the company
+  // session to the tenant transaction. The system context is for the paths that have no
+  // company session, and every one of them is listed in the rule with its reason.
+  {
+    files: ["src/app/**/*.ts", "src/app/**/*.tsx"],
+    plugins: {
+      "custom-rules": customRules,
+    },
+    rules: {
+      "custom-rules/no-system-tenant-in-app": "error",
     },
   },
   // Module sweeps: swept paths may not use raw palette colours or physical directions.

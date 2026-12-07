@@ -2,6 +2,7 @@
 import { withTenant } from '@/lib/db'
 import { sql } from 'drizzle-orm'
 import type { AuditModule, AuditFinding } from './types'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 export const stockAuditModule: AuditModule = {
   category: 'stock',
@@ -10,7 +11,7 @@ export const stockAuditModule: AuditModule = {
 }
 
 async function runStockAudit(tenantId: string): Promise<AuditFinding[]> {
-  return withTenant(tenantId, async (db) => {
+  return withTenant(systemTenant(tenantId, 'the audit runner reads every branch'), async (db) => {
     const findings: AuditFinding[] = []
 
     // 1. Stock vs movements: warehouseStock.currentStock should = sum(in) - sum(out)

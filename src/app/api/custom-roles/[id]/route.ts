@@ -36,7 +36,7 @@ export async function PUT(
       return NextResponse.json({ error: 'Cannot base custom roles on owner' }, { status: 400 })
     }
 
-    const result = await withTenant(session.user.tenantId, async (db) => {
+    const result = await withTenant(session, async (db) => {
       // Check role exists (RLS scopes)
       const existing = await db.query.customRoles.findFirst({
         where: eq(customRoles.id, id),
@@ -129,7 +129,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    const result = await withTenant(session.user.tenantId, async (db) => {
+    const result = await withTenant(session, async (db) => {
       // Check role exists
       const existing = await db.query.customRoles.findFirst({
         where: eq(customRoles.id, id),

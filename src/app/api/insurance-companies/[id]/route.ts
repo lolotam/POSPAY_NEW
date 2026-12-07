@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const company = await db.query.insuranceCompanies.findFirst({
         where: eq(insuranceCompanies.id, id),
       })
@@ -61,7 +61,7 @@ export async function PUT(
     const { name, shortName, phone, email, claimHotline, isPartnerGarage, estimateThreshold, isActive } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [updated] = await db.update(insuranceCompanies)
         .set({
           name,
@@ -107,7 +107,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [deleted] = await db.delete(insuranceCompanies)
         .where(eq(insuranceCompanies.id, id))
         .returning()

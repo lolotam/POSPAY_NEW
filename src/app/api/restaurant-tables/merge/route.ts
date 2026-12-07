@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
 
     const userId = await resolveUserIdRequired(session)
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Fetch all specified tables
       const tables = await db
         .select()

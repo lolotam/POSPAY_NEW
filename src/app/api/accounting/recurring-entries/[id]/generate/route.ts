@@ -64,7 +64,7 @@ export async function POST(
     const quotaError = await requireQuota(tenantId, 'standard')
     if (quotaError) return quotaError
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const result = await db.transaction(async (tx) => {
         // The currency of the tenant decides the decimals of every amount.
         const currency = await getTenantCurrency(tx, tenantId)

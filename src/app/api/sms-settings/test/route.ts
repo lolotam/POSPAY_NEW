@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     // country code is read.
     const company = await companyCountry(session.user.tenantId)
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get current settings
       const [settings] = await db
         .select()

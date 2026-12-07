@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const { fromDate, toDate } = parsed.data
     const costCenterId = parsed.data.costCenterId || undefined
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const rows = await getTrialBalance(db, session.user.tenantId, fromDate, toDate, costCenterId, currency)
 

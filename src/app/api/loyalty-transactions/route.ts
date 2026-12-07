@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { customerId } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const transactions = await db.query.loyaltyTransactions.findMany({
         where: eq(loyaltyTransactions.customerId, customerId),
         orderBy: [desc(loyaltyTransactions.createdAt)],

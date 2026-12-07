@@ -34,7 +34,7 @@ export async function GET(
     const { id: warehouseId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify warehouse exists (RLS scopes to tenant)
       const warehouse = await db.query.warehouses.findFirst({
         where: eq(warehouses.id, warehouseId),
@@ -146,7 +146,7 @@ export async function POST(
     const { itemId, quantity, type, notes, binLocation, minStock, reorderQty, costCenterId } = parsed.data
 
     // Issue #62: Use transaction with FOR UPDATE lock for stock adjustments
-    return await withTenantTransaction(session!.user.tenantId, async (tx) => {
+    return await withTenantTransaction(session!, async (tx) => {
       // Verify warehouse exists (RLS scopes to tenant)
       const warehouse = await tx.query.warehouses.findFirst({
         where: eq(warehouses.id, warehouseId),

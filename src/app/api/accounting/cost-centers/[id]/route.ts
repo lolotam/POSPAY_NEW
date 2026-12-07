@@ -24,7 +24,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const costCenter = await db.query.costCenters.findFirst({
         where: eq(costCenters.id, id),
         with: { children: true },
@@ -59,7 +59,7 @@ export async function PUT(
     const body = parsed.data
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const existing = await db.query.costCenters.findFirst({
         where: eq(costCenters.id, id),
       })
@@ -156,7 +156,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const costCenter = await db.query.costCenters.findFirst({
         where: eq(costCenters.id, id),
       })

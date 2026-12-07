@@ -70,6 +70,8 @@ export async function PUT(
         await tx.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.id, id)).for('update')
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${subscription.tenantId}, true)`)
+        // K2: the branch scope of the transaction, next to the tenant scope.
+        await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
 
         // Clear lockout fields on tenant
         await tx.update(tenants)
@@ -112,6 +114,8 @@ export async function PUT(
         await tx.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.id, id)).for('update')
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${subscription.tenantId}, true)`)
+        // K2: the branch scope of the transaction, next to the tenant scope.
+        await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
 
         await tx.update(tenants)
           .set({

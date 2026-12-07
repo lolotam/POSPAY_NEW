@@ -29,7 +29,7 @@ export async function GET(
     if (!parsed.success) return parsed.response
     const { page, pageSize, status, fromDate, toDate } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify bank account exists
       const account = await db.query.bankAccounts.findFirst({
         where: eq(bankAccounts.id, id),

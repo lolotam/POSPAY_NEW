@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
     const lookupWarnings: { row: number; column: string; message: string }[] = []
     const duplicateWarnings: { row: number; column: string; message: string }[] = []
 
-    await withTenant(session.user.tenantId, async (db) => {
+    await withTenant(session, async (db) => {
       // Initialize LookupCache with schema resolver
       const lookupCache = new LookupCache(
         getSchemaTable,

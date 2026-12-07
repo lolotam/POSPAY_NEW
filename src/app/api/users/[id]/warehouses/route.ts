@@ -26,7 +26,7 @@ export async function GET(
     const { id: userId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify user exists (RLS scopes to tenant)
       const user = await db.query.users.findFirst({
         where: eq(users.id, userId),
@@ -85,7 +85,7 @@ export async function PUT(
     const { warehouseIds } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify user exists (RLS scopes to tenant)
       const user = await db.query.users.findFirst({
         where: eq(users.id, userId),

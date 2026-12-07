@@ -34,7 +34,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get serial number with item and warehouse info
       const [serialNumber] = await db
         .select({
@@ -121,7 +121,7 @@ export async function PUT(
     const tenantId = session!.user.tenantId
     const userId = session!.user.id
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       return await db.transaction(async (tx) => {
         // Lock and get current serial number
         const [current] = await tx

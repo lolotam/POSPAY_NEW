@@ -39,7 +39,7 @@ export async function GET() {
     })
   }
 
-  return await withTenant(tenantId, async (db) => {
+  return await withTenant(session, async (db) => {
     const now = new Date()
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const weekAgo = new Date(todayStart.getTime() - 7 * 86400000)
