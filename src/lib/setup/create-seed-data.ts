@@ -191,15 +191,18 @@ export async function createSeedData(
   const selectedCats = data.selectedCategories || []
   const cats =
     businessType === 'salon'
-      ? [...selectedCats, ...salonCategories.filter(c => c.selected).map(c => c.name)]
+      ? [...salonCategories.filter(c => c.selected).map(c => c.name), ...selectedCats]
       : selectedCats
   //    The names are trimmed, the empty ones are dropped, and the rest are
-  //    deduplicated whatever their case or spacing: the first spelling wins.
-  const trimmedCats = cats.map((name: string) => name.trim()).filter(Boolean)
+  //    deduplicated whatever their case or spacing: the first spelling wins,
+  //    so a salon's own default spelling is kept.
+  const trimmedCats = cats
+    .map((name: string) => name.trim().replace(/\s+/g, ' '))
+    .filter(Boolean)
   const uniqueCats: string[] = []
   for (const name of trimmedCats) {
-    const key = name.replace(/\s+/g, ' ').toLowerCase()
-    if (!uniqueCats.some((existing) => existing.replace(/\s+/g, ' ').toLowerCase() === key)) {
+    const key = name.toLowerCase()
+    if (!uniqueCats.some((existing) => existing.toLowerCase() === key)) {
       uniqueCats.push(name)
     }
   }

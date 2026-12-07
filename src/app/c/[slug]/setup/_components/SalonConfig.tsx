@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
+import type { AppMessages } from '@/i18n/messages'
 import { CheckIcon, Plus, X } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
@@ -22,8 +23,10 @@ const DEFAULT_CATEGORY_NAMES = salonCategories
   .filter((category) => category.selected)
   .map((category) => category.name)
 
+type SalonCategoryLabelKey = keyof AppMessages['settings']['salonSetup']['categories']
+
 /** The label key of every default category, in the settings namespace. */
-const DEFAULT_CATEGORY_LABEL_KEYS: Record<string, string> = {
+const DEFAULT_CATEGORY_LABEL_KEYS: Partial<Record<string, SalonCategoryLabelKey>> = {
   'Hair Services': 'hairServices',
   'Colour & Treatment': 'colourTreatment',
   'Styling & Blow-dry': 'stylingBlowDry',
@@ -31,9 +34,13 @@ const DEFAULT_CATEGORY_LABEL_KEYS: Record<string, string> = {
   'Skin & Facial': 'skinFacial',
 }
 
-/** Two names are the same category when they read the same, whatever the case. */
+/** Two names are the same category when they read the same, whatever the case or spacing. */
+function normaliseName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
 function sameName(a: string, b: string): boolean {
-  return a.trim().toLowerCase() === b.trim().toLowerCase()
+  return normaliseName(a) === normaliseName(b)
 }
 
 export function SalonConfig({ data, onChange }: SalonConfigProps) {
@@ -55,7 +62,7 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
   )
 
   const addCustom = () => {
-    const trimmed = customCategory.trim()
+    const trimmed = customCategory.trim().replace(/\s+/g, ' ')
     if (!trimmed) return
     const alreadyThere =
       DEFAULT_CATEGORY_NAMES.some((name) => sameName(name, trimmed)) ||
@@ -74,7 +81,7 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
     return {
       name,
       label: labelKey
-        ? t(`salonSetup.categories.${labelKey}` as Parameters<typeof t>[0])
+        ? t(`salonSetup.categories.${labelKey}`)
         : name,
     }
   })
@@ -145,7 +152,7 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
                 data-variant="ghost"
                 onClick={() => removeCustom(name)}
                 aria-label={t('salonSetup.removeAriaLabel', { name })}
-                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+                className="h-auto w-auto rounded-full min-h-[44px] min-w-[44px] xl:h-5 xl:w-5 xl:min-h-0 xl:min-w-0 xl:p-0"
               >
                 <X size={14} />
               </Button>

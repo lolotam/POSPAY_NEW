@@ -13,6 +13,7 @@ let testDb: ReturnType<typeof drizzle<typeof schema>>
 const ACCOUNT_ID = '44444444-4444-4444-8444-444444444444'
 const SALON_TENANT_ID = '55555555-5555-4555-8555-555555555555'
 const RETAIL_TENANT_ID = '66666666-6666-4666-8666-666666666666'
+const SALON_SPACING_TENANT_ID = '77777777-7777-4777-8777-777777777777'
 
 /** The setup writers refuse a NULL branch link, so a seeded company needs its
  * default activity and default branch (station 1.7). */
@@ -237,5 +238,35 @@ describe('salon seed data (PGlite)', () => {
 
     // The first spelling wins and the empty ones are dropped.
     expect(rows.map((row) => row.name).sort()).toEqual(['Bridal Makeup', 'Nail Care'])
+  })
+
+  it('keeps the salon default spelling and its service link when the owner retypes a default', async () => {
+    await testDb.insert(schema.tenants).values({
+      id: SALON_SPACING_TENANT_ID,
+      name: 'Salon Spacing',
+      slug: 'salon-spacing',
+      email: 'salon-spacing@example.com',
+      primaryOwnerId: ACCOUNT_ID,
+      businessType: 'salon',
+    })
+    await seedDefaultHierarchy(SALON_SPACING_TENANT_ID, 'Salon Spacing', 'salon')
+
+    await testDb.transaction((tx) =>
+      createSeedData(tx, SALON_SPACING_TENANT_ID, 'salon', wizardData(['hair  SERVICES']), DEFAULT_CURRENCY_CODE)
+    )
+
+    const cats = await testDb
+      .select()
+      .from(schema.categories)
+      .where(eq(schema.categories.tenantId, SALON_SPACING_TENANT_ID))
+    const hair = cats.filter((row) => row.name.toLowerCase().replace(/\s+/g, ' ') === 'hair services')
+    expect(hair.map((row) => row.name)).toEqual(['Hair Services'])
+
+    const [haircut] = await testDb
+      .select()
+      .from(schema.items)
+      .where(eq(schema.items.name, 'Haircut'))
+      .then((rows) => rows.filter((row) => row.tenantId === SALON_SPACING_TENANT_ID))
+    expect(haircut.categoryId).toBe(hair[0].id)
   })
 })
