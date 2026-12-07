@@ -801,7 +801,7 @@ export async function applyPaidPayment(
       // money still has to be settled.
       if (locked.status === 'cancelled') {
         const reason = 'The payment arrived after the company was deleted'
-        await markNeedsReview(tx, locked, event, reason)
+        await markNeedsReview(tx, locked, event, reason, status.providerRef)
         return { kind: 'needs_review' as const, reason }
       }
       return { kind: 'already_final' as const, status: locked.status }
@@ -820,7 +820,7 @@ export async function applyPaidPayment(
           : blockReason === 'refund'
             ? 'The payment carries a refund flag and cannot activate without review'
             : 'The payment carries an activation block and cannot activate without review'
-      await markNeedsReview(tx, locked, event, reason)
+      await markNeedsReview(tx, locked, event, reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
     }
 
@@ -854,7 +854,7 @@ export async function applyPaidPayment(
     if (row.pendingCompanyId) {
       if (!pending) {
         const reason = 'The pending company of the payment is gone'
-        await markNeedsReview(tx, locked, event, reason)
+        await markNeedsReview(tx, locked, event, reason, status.providerRef)
         return { kind: 'needs_review' as const, reason }
       }
       try {
@@ -863,7 +863,7 @@ export async function applyPaidPayment(
         await activateCompanyFromPending(pending, row.amount, row.periodMonths, tx)
       } catch (error) {
         if (error instanceof ActivationError) {
-          await markNeedsReview(tx, locked, event, error.message)
+          await markNeedsReview(tx, locked, event, error.message, status.providerRef)
           return { kind: 'needs_review' as const, reason: error.message }
         }
         throw error
@@ -871,7 +871,7 @@ export async function applyPaidPayment(
     } else if (row.subscriptionId) {
       if (!subscription) {
         const reason = 'The subscription of the payment is gone'
-        await markNeedsReview(tx, locked, event, reason)
+        await markNeedsReview(tx, locked, event, reason, status.providerRef)
         return { kind: 'needs_review' as const, reason }
       }
       await applySubscriptionPayment(tx, subscription, row)
@@ -1244,10 +1244,19 @@ async function markDuplicate(
  */
 export async function markNeedsReview(
   client: GatewayRowWriter,
-  row: { id: string; orderRef: string },
+  row: { id: string; orderRef: string; provider?: string },
   event: GatewayVerifiedEvent | null,
   reason: string,
+  // The reference of the attempt the provider confirmed as paid, from the
+  // server-to-server status. It wins over the webhook's reference.
+  paidRef: string | null = null,
 ): Promise<void> {
+  const confirmedRef = paidRef || event?.providerRef || null
+  // A provider that names every attempt (UPayments) records the attempt that
+  // was paid, so the person who settles the payment refunds the right one.
+  const perAttempt =
+    row.provider !== undefined &&
+    providerTraits(row.provider as GatewayProvider).providerRefPerAttempt
   await client
     .update(gatewayTransactions)
     .set({
@@ -1255,7 +1264,10 @@ export async function markNeedsReview(
       // The reference of the provider is written when the row carries none:
       // a person who settles the payment needs to know which attempt it
       // was. A reference that is already written is never replaced.
-      providerRef: sql`coalesce(${gatewayTransactions.providerRef}, ${event?.providerRef ?? null})`,
+      providerRef:
+        perAttempt && confirmedRef
+          ? confirmedRef
+          : sql`coalesce(${gatewayTransactions.providerRef}, ${confirmedRef})`,
       lastEvent: lastEventValue(event?.raw ?? null),
       events: appendedEvents(eventEntry(event, 'needs_review')),
       updatedAt: new Date(),

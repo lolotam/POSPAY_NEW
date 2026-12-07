@@ -765,6 +765,25 @@ describe('the card checkout of the platform with UPayments (PGlite)', () => {
       expect(rows[0].providerRef).toBe(TRACK_ID)
     })
 
+    it('names the attempt that paid when a payment waits for a review, not the attempt the row knew', async () => {
+      await checkoutAndOrder()
+      await testDb
+        .update(schema.gatewayTransactions)
+        .set({
+          providerRef: TRACK_ID,
+          activationBlocked: true,
+          activationBlockedReason: 'refund',
+        })
+        .where(eq(schema.gatewayTransactions.orderRef, currentOrderRef))
+
+      const res = await deliverWebhook(upaymentsWebhook({ trackId: TRACK_ID_B }))
+      expect(res.status).toBe(200)
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows[0].status).toBe('needs_review')
+      expect(rows[0].providerRef).toBe(TRACK_ID_B)
+    })
+
     it('fails a payment the provider refused', async () => {
       await checkoutAndOrder()
       statusResult = 'NOT CAPTURED'
