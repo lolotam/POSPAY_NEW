@@ -24,6 +24,24 @@ export function isGatewayProvider(value: string): value is GatewayProvider {
   return (GATEWAY_PROVIDERS as readonly string[]).includes(value)
 }
 
+/**
+ * The traits of every provider the platform knows.
+ *
+ * A trait is a fact about a provider that changes how the pipeline treats
+ * it. It is named here, once, so the pipeline never has to ask which
+ * provider it is talking about.
+ */
+export const PROVIDER_TRAITS: Record<GatewayProvider, GatewayConnectorTraits> = {
+  myfatoorah: { providerRefPerAttempt: false },
+  tap: { providerRefPerAttempt: false },
+  upayments: { providerRefPerAttempt: true },
+}
+
+/** The traits of one provider. */
+export function providerTraits(provider: GatewayProvider): GatewayConnectorTraits {
+  return PROVIDER_TRAITS[provider]
+}
+
 /** Who owns the money of a transaction: the platform itself, or a tenant. */
 export type GatewayOwnerScope = 'platform' | 'tenant'
 
@@ -64,6 +82,36 @@ export interface GatewayConnection {
    */
   baseCurrency: string
   credentials: GatewayCredentials
+  /**
+   * Where the provider sends its webhook.
+   *
+   * The url is built once, from the address of the application, and it is
+   * the very url the signature of a notification covers: a connector that
+   * builds it from the host of the request would sign a url a party chose.
+   */
+  webhookUrl?: string
+}
+
+/**
+ * What a connector can do that the pipeline has to know about.
+ *
+ * The pipeline is written once for every provider, so the traits that change
+ * how it behaves are named here instead of being read out of the body of a
+ * provider.
+ */
+export interface GatewayConnectorTraits {
+  /**
+   * Whether the provider names every attempt at a payment with a reference of
+   * its own.
+   *
+   * UPayments generates a track id for every attempt: an attempt that failed
+   * and a later attempt that paid carry different track ids, and only the
+   * track id of the attempt that paid names the money that arrived.
+   *
+   * A provider whose reference names the payment itself (the invoice of
+   * MyFatoorah, the charge of Tap) keeps one reference for the whole payment.
+   */
+  providerRefPerAttempt: boolean
 }
 
 /** The outcome of a payment, as the gateway layer reports it. */
@@ -114,8 +162,14 @@ export interface GatewayCheckoutRequest {
 
 /** The provider's answer to a checkout request. */
 export interface GatewayCheckout {
-  /** The provider's own id for the payment (the invoice id for MyFatoorah). */
-  providerRef: string
+  /**
+   * The provider's own id for the payment (the invoice id for MyFatoorah).
+   *
+   * It is null when the provider names no id yet: UPayments only names the
+   * track id of a transaction once the customer chose a payment method. The
+   * row of the payment then carries none, and the webhook fills it.
+   */
+  providerRef: string | null
   /** Where the customer has to go to pay. */
   redirectUrl: string
   /**
@@ -259,6 +313,14 @@ export interface GatewayStatusResult {
 export interface GatewayRefundReference {
   /** The provider reference of the charge the refund belongs to. */
   providerRef: string
+  /**
+   * Our own order reference of the charge, as the provider confirmed it.
+   *
+   * A provider that names every attempt with a reference of its own gives
+   * the reference of the refund and not the one of the charge: the order
+   * reference is then the only way to find the row of the charge.
+   */
+  orderRef?: string | null
   /** The status of the refund, as the provider reports it. */
   status: string | null
   /** The amount that was refunded, as the exact decimal text. */

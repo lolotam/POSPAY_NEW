@@ -41,6 +41,7 @@ import type {
   GatewayWebhookHeaders,
   PaymentGateway,
 } from './types'
+import { providerTraits } from './types'
 
 /**
  * The pipeline a payment webhook runs through.
@@ -277,7 +278,13 @@ export async function handleGatewayWebhook(
     return { kind: 'unconfigured', reason }
   }
 
-  const providerRef = row.providerRef ?? event.providerRef
+  // A provider that names every attempt with a reference of its own is
+  // asked about the attempt the notification carries: only the attempt that
+  // paid names the money that arrived. A provider whose reference names the
+  // payment itself keeps the reference the row already has.
+  const providerRef = providerTraits(options.provider).providerRefPerAttempt
+    ? event.providerRef ?? row.providerRef
+    : row.providerRef ?? event.providerRef
   if (!providerRef) {
     logError(
       'api/billing/webhook',
@@ -348,6 +355,16 @@ async function handleRefundEvent(
     const verified = gateway.verifyWebhook(rawBody, headers)
     if (!verified) continue
 
+    // A connection that is not set up changes nothing and answers 503, so
+    // the provider tries again once the configuration is fixed. The refund
+    // path needs the very same connection as the payment path.
+    if (!connection.credentials.apiKey || !connection.credentials.webhookSecret) {
+      const reason =
+        'The payment provider connection is missing its API key or its secret key'
+      logError('api/billing/webhook', new Error(reason + ' (refund)'))
+      return { kind: 'unconfigured', reason }
+    }
+
     // The signature is valid: the refund may now be read from the provider.
     let reference: GatewayRefundReference | null = null
     try {
@@ -388,8 +405,32 @@ async function handleRefundEvent(
       scope,
     )
 
+    // The row of the charge may carry no reference of the provider: the
+    // reference of the provider is the reference of the attempt, and the
+    // order reference the provider confirmed is then the only way to find
+    // the row. The scope of the connection that verified the signature
+    // still holds: a refund of the sandbox never flags a row of the live
+    // environment.
+    const scopedRows =
+      rows.length > 0 || !reference.orderRef
+        ? rows
+        : await findTransactionCandidates(
+            {
+              eventCode: verified.eventCode,
+              kind: 'refund',
+              orderRef: null,
+              providerRef: null,
+              handled: true,
+              raw: verified.raw,
+            },
+            options.provider,
+            options.ownerScope,
+            scope,
+            reference.orderRef,
+          )
+
     // The row is the one of the very connection that verified the signature.
-    const candidates = rows.filter((row) => rowMatchesConnection(row, connection))
+    const candidates = scopedRows.filter((row) => rowMatchesConnection(row, connection))
 
     if (candidates.length === 0) {
       logError(
@@ -537,9 +578,11 @@ async function findTransactionCandidates(
   provider: GatewayProvider,
   ownerScope: GatewayOwnerScope,
   connectionIds?: readonly string[],
+  trustedOrderRef?: string | null,
 ): Promise<GatewayTransactionRow[]> {
   // The kind of the event decides how the row is found: a refund or a dispute
-  // is matched by the signed reference of the provider only.
+  // is matched by the signed reference of the provider only, and by the order
+  // reference the provider itself confirmed when it is given.
   const isRefundOrDispute = peek.kind === 'refund' || peek.kind === 'dispute'
 
   const conditions = []
@@ -553,6 +596,12 @@ async function findTransactionCandidates(
           eq(gatewayTransactions.providerRef, peek.providerRef),
         ),
       )
+    }
+    // The reference of our own order, confirmed by the provider itself, may
+    // pick a row: the reference of the provider is the reference of the
+    // attempt, and the row of the order may carry none.
+    if (trustedOrderRef) {
+      conditions.push(eq(gatewayTransactions.orderRef, trustedOrderRef))
     }
   } else {
     if (peek.orderRef) {
@@ -589,6 +638,38 @@ async function findTransactionCandidates(
 }
 
 /**
+ * The event of a status the provider reports about a payment.
+ *
+ * The status of a payment is read from the provider and never from the body
+ * of a notification: a money that came back is a refund, and a money that
+ * was taken back is a dispute. Both flag the row for a person, and neither
+ * of them is a failure of the payment.
+ */
+function statusReviewEvent(
+  status: GatewayStatusResult,
+  event: GatewayVerifiedEvent | null,
+): GatewayVerifiedEvent {
+  const isDispute = status.status === 'charged_back'
+
+  return {
+    eventCode: event?.eventCode ?? 'GATEWAY_STATUS',
+    kind: isDispute ? 'dispute' : 'refund',
+    handled: true,
+    orderRef: status.orderRef || event?.orderRef || null,
+    providerRef: status.providerRef,
+    amount: status.amount,
+    currency: status.currency,
+    refundStatus: isDispute ? null : status.status,
+    refundId: isDispute ? null : status.providerRef,
+    refundAmount: isDispute ? null : status.amount,
+    disputeStatus: isDispute ? status.status : null,
+    disputeId: isDispute ? status.providerRef : null,
+    signedData: event?.signedData ?? null,
+    raw: event?.raw ?? null,
+  }
+}
+
+/**
  * Applies the status the provider reported to a transaction.
  *
  * The amount and the currency are compared exactly against the row: a payment of a
@@ -621,6 +702,13 @@ export async function applyGatewayStatus(
   if (status.status === 'pending') {
     await rememberProviderRef(db, row, status, event)
     return { kind: 'pending' }
+  }
+
+  // The money went back: the row is flagged for a person and waits for one.
+  // It is never pushed into a failure: the payment was made, and the money
+  // of it came back.
+  if (status.status === 'refunded' || status.status === 'charged_back') {
+    return flagRefundOrDisputeForReview(row, statusReviewEvent(status, event))
   }
 
   if (status.status !== 'paid') {
@@ -713,7 +801,7 @@ export async function applyPaidPayment(
       // money still has to be settled.
       if (locked.status === 'cancelled') {
         const reason = 'The payment arrived after the company was deleted'
-        await markNeedsReview(tx, locked, event, reason)
+        await markNeedsReview(tx, locked, event, reason, status.providerRef)
         return { kind: 'needs_review' as const, reason }
       }
       return { kind: 'already_final' as const, status: locked.status }
@@ -732,7 +820,7 @@ export async function applyPaidPayment(
           : blockReason === 'refund'
             ? 'The payment carries a refund flag and cannot activate without review'
             : 'The payment carries an activation block and cannot activate without review'
-      await markNeedsReview(tx, locked, event, reason)
+      await markNeedsReview(tx, locked, event, reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
     }
 
@@ -766,7 +854,7 @@ export async function applyPaidPayment(
     if (row.pendingCompanyId) {
       if (!pending) {
         const reason = 'The pending company of the payment is gone'
-        await markNeedsReview(tx, locked, event, reason)
+        await markNeedsReview(tx, locked, event, reason, status.providerRef)
         return { kind: 'needs_review' as const, reason }
       }
       try {
@@ -775,7 +863,7 @@ export async function applyPaidPayment(
         await activateCompanyFromPending(pending, row.amount, row.periodMonths, tx)
       } catch (error) {
         if (error instanceof ActivationError) {
-          await markNeedsReview(tx, locked, event, error.message)
+          await markNeedsReview(tx, locked, event, error.message, status.providerRef)
           return { kind: 'needs_review' as const, reason: error.message }
         }
         throw error
@@ -783,7 +871,7 @@ export async function applyPaidPayment(
     } else if (row.subscriptionId) {
       if (!subscription) {
         const reason = 'The subscription of the payment is gone'
-        await markNeedsReview(tx, locked, event, reason)
+        await markNeedsReview(tx, locked, event, reason, status.providerRef)
         return { kind: 'needs_review' as const, reason }
       }
       await applySubscriptionPayment(tx, subscription, row)
@@ -793,7 +881,9 @@ export async function applyPaidPayment(
       .update(gatewayTransactions)
       .set({
         status: 'success',
-        providerRef: locked.providerRef ?? status.providerRef,
+        providerRef: providerTraits(row.provider).providerRefPerAttempt
+          ? status.providerRef || locked.providerRef
+          : locked.providerRef ?? status.providerRef,
         // The moment the money arrived: the time the provider confirmed, or
         // the moment of the check when it confirmed none. The crossing window
         // of the card and the bank deposit counts from here, and so does the
@@ -1125,7 +1215,9 @@ async function markDuplicate(
     .update(gatewayTransactions)
     .set({
       status: 'duplicate',
-      providerRef: row.providerRef ?? status.providerRef,
+      providerRef: providerTraits(row.provider).providerRefPerAttempt
+        ? status.providerRef || row.providerRef
+        : row.providerRef ?? status.providerRef,
       lastEvent: lastEventValue(event?.raw ?? null),
       events: appendedEvents(eventEntry(event, 'duplicate')),
       updatedAt: new Date(),
@@ -1152,14 +1244,30 @@ async function markDuplicate(
  */
 export async function markNeedsReview(
   client: GatewayRowWriter,
-  row: { id: string; orderRef: string },
+  row: { id: string; orderRef: string; provider?: string },
   event: GatewayVerifiedEvent | null,
   reason: string,
+  // The reference of the attempt the provider confirmed as paid, from the
+  // server-to-server status. It wins over the webhook's reference.
+  paidRef: string | null = null,
 ): Promise<void> {
+  const confirmedRef = paidRef || event?.providerRef || null
+  // A provider that names every attempt (UPayments) records the attempt that
+  // was paid, so the person who settles the payment refunds the right one.
+  const perAttempt =
+    row.provider !== undefined &&
+    providerTraits(row.provider as GatewayProvider).providerRefPerAttempt
   await client
     .update(gatewayTransactions)
     .set({
       status: 'needs_review',
+      // The reference of the provider is written when the row carries none:
+      // a person who settles the payment needs to know which attempt it
+      // was. A reference that is already written is never replaced.
+      providerRef:
+        perAttempt && confirmedRef
+          ? confirmedRef
+          : sql`coalesce(${gatewayTransactions.providerRef}, ${confirmedRef})`,
       lastEvent: lastEventValue(event?.raw ?? null),
       events: appendedEvents(eventEntry(event, 'needs_review')),
       updatedAt: new Date(),

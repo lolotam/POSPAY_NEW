@@ -1,4 +1,5 @@
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+import { gatewayAppBaseUrl } from './app-url'
 import { GATEWAY_PROVIDERS } from './types'
 import type { GatewayConnection, GatewayMode, GatewayProvider } from './types'
 
@@ -321,6 +322,49 @@ export function tapCredentialsForMode(mode: GatewayMode): GatewayModeCredentials
 }
 
 /**
+ * The secrets of UPayments of one environment.
+ *
+ * UPayments signs its webhooks and its outgoing calls with the secret key of
+ * the account, and the key of the account serves the calls: the two keys are
+ * never one key. The secret key is never taken from the API key: a missing
+ * secret means an environment that is not set up, not an environment that
+ * signs with another key.
+ */
+export function upaymentsCredentialsForMode(mode: GatewayMode): GatewayModeCredentials {
+  if (mode === 'live') {
+    return {
+      apiKey: envValue('UPAYMENTS_LIVE_API_KEY'),
+      webhookSecret: envValue('UPAYMENTS_LIVE_SECRET_KEY'),
+    }
+  }
+
+  return {
+    apiKey: envValue('UPAYMENTS_SANDBOX_API_KEY'),
+    webhookSecret: envValue('UPAYMENTS_SANDBOX_SECRET_KEY'),
+  }
+}
+
+/**
+ * Where the provider sends its webhook, for a provider of one environment.
+ *
+ * The url is built from the address of the application and never from the
+ * host of a request: the signature of a notification covers this url, so a
+ * url a party chose must never be signed.
+ *
+ * It is empty when the address of the application is not a usable one: the
+ * connector then refuses the payment instead of sending the provider to a
+ * page that does not exist.
+ */
+export function platformWebhookUrl(
+  provider: GatewayProvider,
+  mode: GatewayMode,
+): string {
+  const base = gatewayAppBaseUrl(process.env.NEXT_PUBLIC_APP_URL, mode)
+  if (base === '') return ''
+  return base + '/api/billing/webhook/' + provider
+}
+
+/**
  * Whether a provider is set up for one environment.
  *
  * It says nothing about the currency of the account and nothing about the
@@ -338,7 +382,13 @@ export function isModeConfigured(provider: GatewayProvider, mode: GatewayMode): 
     return credentials.apiKey !== '' && tapKeyMatchesMode(credentials.apiKey, mode)
   }
 
-  // UPayments arrives in the next release: it has no environment yet.
+  if (provider === 'upayments') {
+    // The secret key signs the webhooks and the outgoing calls: an
+    // environment without it is not set up at all.
+    const credentials = upaymentsCredentialsForMode(mode)
+    return credentials.apiKey !== '' && credentials.webhookSecret !== ''
+  }
+
   return false
 }
 
@@ -384,6 +434,7 @@ export function platformConnectionForMode(
       // may not settle our money.
       baseCurrency: readBaseCurrency('myfatoorah') ?? '',
       credentials,
+      webhookUrl: platformWebhookUrl('myfatoorah', mode),
     }
   }
 
@@ -400,10 +451,28 @@ export function platformConnectionForMode(
       mode,
       baseCurrency: readBaseCurrency('tap') ?? '',
       credentials,
+      webhookUrl: platformWebhookUrl('tap', mode),
     }
   }
 
-  // UPayments arrives in the next release: it has no connection yet.
+  if (provider === 'upayments') {
+    const credentials = upaymentsCredentialsForMode(mode)
+    // The secret key signs the outgoing calls too, so an environment without
+    // it cannot take a payment at all.
+    if (!credentials.apiKey || !credentials.webhookSecret) return null
+
+    return {
+      id: platformConnectionId('upayments', mode),
+      ownerScope: 'platform',
+      tenantId: null,
+      provider: 'upayments',
+      mode,
+      baseCurrency: readBaseCurrency('upayments') ?? '',
+      credentials,
+      webhookUrl: platformWebhookUrl('upayments', mode),
+    }
+  }
+
   return null
 }
 
@@ -455,7 +524,33 @@ export function platformWebhookConnectionForMode(
     }
   }
 
-  // UPayments arrives in the next release: it has no connection yet.
+  if (provider === 'upayments') {
+    // Only the secret key is needed to verify a notification: the key that
+    // serves the calls is not needed to read the signature of one.
+    const credentials = upaymentsCredentialsForMode(mode)
+    if (!credentials.webhookSecret) return null
+
+    // The signature of a notification of UPayments covers the url of the
+    // webhook: a url that cannot be built is a connection that can never
+    // verify anything.
+    const webhookUrl = platformWebhookUrl('upayments', mode)
+    if (webhookUrl === '') return null
+
+    return {
+      id: platformConnectionId('upayments', mode),
+      ownerScope: 'platform',
+      tenantId: null,
+      provider: 'upayments',
+      mode,
+      baseCurrency: readBaseCurrency('upayments') ?? '',
+      credentials: {
+        apiKey: credentials.apiKey,
+        webhookSecret: credentials.webhookSecret,
+      },
+      webhookUrl,
+    }
+  }
+
   return null
 }
 
@@ -482,6 +577,13 @@ export function platformWebhookConfigured(provider: GatewayProvider): boolean {
     return (
       platformWebhookConnectionForMode('tap', 'sandbox') !== null ||
       platformWebhookConnectionForMode('tap', 'live') !== null
+    )
+  }
+
+  if (provider === 'upayments') {
+    return (
+      platformWebhookConnectionForMode('upayments', 'sandbox') !== null ||
+      platformWebhookConnectionForMode('upayments', 'live') !== null
     )
   }
 

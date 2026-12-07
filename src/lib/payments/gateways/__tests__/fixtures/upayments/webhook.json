@@ -1,0 +1,8 @@
+{
+  "track_id": "1234567890",
+  "order_id": "a1b2c3d4e5f6478890abcdef12345678",
+  "requested_order_id": "PP-ORDER-1",
+  "result": "CAPTURED",
+  "payment_id": "PAY-987654",
+  "isTerminalStatus": true
+}

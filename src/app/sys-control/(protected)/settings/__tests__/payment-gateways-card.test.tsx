@@ -329,6 +329,57 @@ describe('sys-control Payment Gateways card', () => {
     })
   })
 
+  it('shows UPayments with its three controls', async () => {
+    // UPayments is a connector of the platform like any other: the card shows
+    // it, the admin may hide it, move it to the live environment and make it
+    // the primary one.
+    stubFetch({
+      gateways: {
+        providers: [
+          {
+            provider: 'upayments',
+            configured: true,
+            mode: 'sandbox',
+            envVars: [
+              { name: 'UPAYMENTS_SANDBOX_API_KEY', configured: true },
+              { name: 'UPAYMENTS_SANDBOX_SECRET_KEY', configured: true },
+              { name: 'UPAYMENTS_BASE_CURRENCY', configured: true, note: 'Must be KWD' },
+            ],
+          },
+        ],
+      },
+      connectors: {
+        providers: [
+          {
+            provider: 'upayments',
+            visible: true,
+            configured: true,
+            mode: 'sandbox',
+            modes: [
+              { mode: 'sandbox', configured: true },
+              { mode: 'live', configured: false },
+            ],
+            liveAllowed: false,
+            connectedTenants: 0,
+          },
+        ],
+        primary: 'upayments',
+      },
+    })
+
+    render(<SettingsClient />)
+
+    expect(
+      await screen.findByRole('switch', { name: 'Show UPayments to customers' }),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('switch', { name: 'Use the live environment of UPayments' }),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('radio', { name: 'Use UPayments for card payments' }),
+    ).toBeInTheDocument()
+  })
+
   it('offers the connectors of the primary group in one group, and none of them', async () => {
     const written: Array<{ url: string; body: unknown }> = []
 

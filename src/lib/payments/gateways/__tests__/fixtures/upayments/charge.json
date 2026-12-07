@@ -1,0 +1,8 @@
+{
+  "status": true,
+  "message": "Charge created",
+  "data": {
+    "id": "charge-9c1f0b3a-4f2e-4a71-9d0e-2f6a5c8b1d34",
+    "link": "https://sandbox.upayments.com/pay/charge-9c1f0b3a-4f2e-4a71-9d0e-2f6a5c8b1d34"
+  }
+}

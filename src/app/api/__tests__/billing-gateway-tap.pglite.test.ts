@@ -365,6 +365,12 @@ describe('the card checkout of the platform with Tap (PGlite)', () => {
     'TAP_LIVE_SECRET_KEY',
     'TAP_MODE',
     'TAP_BASE_CURRENCY',
+    'UPAYMENTS_SANDBOX_API_KEY',
+    'UPAYMENTS_SANDBOX_SECRET_KEY',
+    'UPAYMENTS_LIVE_API_KEY',
+    'UPAYMENTS_LIVE_SECRET_KEY',
+    'UPAYMENTS_MODE',
+    'UPAYMENTS_BASE_CURRENCY',
   ] as const
 
   /** The environment of the worker before this file changed it. */
@@ -387,6 +393,16 @@ describe('the card checkout of the platform with Tap (PGlite)', () => {
     delete process.env.TAP_LIVE_SECRET_KEY
     process.env.TAP_MODE = 'sandbox'
     process.env.TAP_BASE_CURRENCY = 'KWD'
+
+    // UPayments is not set up in this file: no webhook of it can be
+    // verified, and the platform offers Tap alone.
+    delete process.env.UPAYMENTS_SANDBOX_API_KEY
+    delete process.env.UPAYMENTS_SANDBOX_SECRET_KEY
+    delete process.env.UPAYMENTS_LIVE_API_KEY
+    delete process.env.UPAYMENTS_LIVE_SECRET_KEY
+    delete process.env.UPAYMENTS_MODE
+    delete process.env.UPAYMENTS_BASE_CURRENCY
+
     setGatewayFetchImpl(fakeFetch)
 
     pglite = new PGlite()
@@ -754,7 +770,9 @@ describe('the card checkout of the platform with Tap (PGlite)', () => {
       expect(res.status).toBe(404)
     })
 
-    it('answers 503 for a provider that is not implemented yet', async () => {
+    it('answers 503 for a provider that is not configured', async () => {
+      // UPayments is implemented, but this file sets up no key of it: without
+      // a secret no signature of it can be verified.
       const res = await deliverWebhook(tapWebhook(), undefined, 'upayments')
       expect(res.status).toBe(503)
     })
