@@ -250,6 +250,10 @@ describe('the payment connectors of the super admin (PGlite)', () => {
       'UPAYMENTS_LIVE_SECRET_KEY',
       'UPAYMENTS_MODE',
       'UPAYMENTS_BASE_CURRENCY',
+      'TAP_SECRET_KEY',
+      'MYFATOORAH_API_KEY',
+      'MYFATOORAH_WEBHOOK_SECRET',
+      'NEXT_PUBLIC_APP_URL',
     ] as const
 
     const savedEnv: Record<string, string | undefined> = {}
@@ -348,16 +352,10 @@ describe('the payment connectors of the super admin (PGlite)', () => {
     })
 
     it('says the address of the application is not a usable return url', async () => {
-      const savedUrl = process.env.NEXT_PUBLIC_APP_URL
       process.env.NEXT_PUBLIC_APP_URL = 'http://example.com'
-      try {
-        const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'tap' }))
-        expect(res.status).toBe(409)
+      const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'tap' }))
+      expect(res.status).toBe(409)
       expect(((await res.json()) as { reason?: string }).reason).toBe('app_url')
-      } finally {
-        if (savedUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL
-        else process.env.NEXT_PUBLIC_APP_URL = savedUrl
-      }
     })
 
     it('says the environment of the connector could not be read', async () => {
@@ -365,7 +363,7 @@ describe('the payment connectors of the super admin (PGlite)', () => {
       try {
         const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'tap' }))
         expect(res.status).toBe(409)
-      expect(((await res.json()) as { reason?: string }).reason).toBe('no_mode')
+        expect(((await res.json()) as { reason?: string }).reason).toBe('no_mode')
       } finally {
         spy.mockRestore()
       }

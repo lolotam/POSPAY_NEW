@@ -273,11 +273,16 @@ export default function SettingsPage() {
    * environment it is in.
    */
   const fetchConnectorState = useCallback(async (): Promise<boolean> => {
-    // Fetch the payment gateway status
-    const gwRes = await fetch('/api/sys-control/settings?key=payment_gateways_status')
-    if (gwRes.ok) {
-      const data = await gwRes.json()
-      if (data.value?.providers) setGatewayProviders(data.value.providers)
+    // Fetch the payment gateway status. A failed read leaves the last status
+    // on the card and must not stop the read of the connectors below.
+    try {
+      const gwRes = await fetch('/api/sys-control/settings?key=payment_gateways_status')
+      if (gwRes.ok) {
+        const data = await gwRes.json()
+        if (data.value?.providers) setGatewayProviders(data.value.providers)
+      }
+    } catch (error) {
+      console.error('Failed to load the payment gateway status:', error)
     }
 
     // Fetch the state of the connectors: whether the customers may see them.
@@ -904,7 +909,10 @@ export default function SettingsPage() {
                       </p>
                       <p className="text-pp-xs text-pp-fg-muted">
                         Connected tenants:{' '}
-                        {state?.connectedTenants === null ? 'unknown' : (state?.connectedTenants ?? 0)}.
+                        {connectorsLoadError || state?.connectedTenants === null
+                          ? 'unknown'
+                          : (state?.connectedTenants ?? 0)}
+                        .
                       </p>
                     </div>
                     <Switch

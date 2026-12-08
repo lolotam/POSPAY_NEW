@@ -625,6 +625,34 @@ describe('sys-control Payment Gateways card', () => {
       ).toBeInTheDocument()
       expect(screen.getAllByText(/Sandbox: Status unavailable/).length).toBeGreaterThan(0)
       expect(screen.queryByText(/Sandbox: Missing/)).not.toBeInTheDocument()
+      expect(screen.getAllByText(/Connected tenants:\s*unknown/).length).toBeGreaterThan(0)
+      expect(screen.queryByText(/Connected tenants:\s*0/)).not.toBeInTheDocument()
+    })
+
+    it('puts the previous primary back when the network is down', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {})
+      stubFetch({ connectors: connectorsOf('myfatoorah') })
+
+      render(<SettingsClient />)
+
+      const tap = await screen.findByRole('radio', { name: 'Use Tap for card payments' })
+      await waitFor(() => {
+        expect(
+          screen.getByRole('radio', { name: 'Use MyFatoorah for card payments' }),
+        ).toHaveAttribute('aria-checked', 'true')
+      })
+      global.fetch = jest.fn(async () => {
+        throw new TypeError('Failed to fetch')
+      }) as unknown as typeof fetch
+      await userEvent.click(tap)
+
+      expect(
+        await screen.findByText(/Could not load the state of the payment connectors/),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('radio', { name: 'Use MyFatoorah for card payments' }),
+      ).toHaveAttribute('aria-checked', 'true')
+      expect(tap).toHaveAttribute('aria-checked', 'false')
     })
   })
 })
