@@ -272,7 +272,7 @@ export default function SettingsPage() {
    * connector, because the readiness of a connector depends on the
    * environment it is in.
    */
-  const fetchConnectorState = useCallback(async () => {
+  const fetchConnectorState = useCallback(async (): Promise<boolean> => {
     // Fetch the payment gateway status
     const gwRes = await fetch('/api/sys-control/settings?key=payment_gateways_status')
     if (gwRes.ok) {
@@ -297,9 +297,11 @@ export default function SettingsPage() {
       }
       setPrimary(typeof data.primary === 'string' ? data.primary : null)
       setConnectorsLoadError(false)
+      return true
     } catch (error) {
       console.error('Failed to load the payment connectors:', error)
       setConnectorsLoadError(true)
+      return false
     }
   }, [])
 
@@ -524,6 +526,7 @@ export default function SettingsPage() {
    * the page held before may itself be stale.
    */
   const setPrimaryConnector = async (provider: string | null) => {
+    const previous = primary
     setPrimary(provider)
 
     try {
@@ -556,7 +559,9 @@ export default function SettingsPage() {
             ? error.message
             : 'Failed to save the primary payment connector',
       })
-      await fetchConnectorState()
+      // When the server cannot be read either, the refused choice is never
+      // left on the screen: the value the page held before comes back.
+      if (!(await fetchConnectorState())) setPrimary(previous)
     }
   }
 

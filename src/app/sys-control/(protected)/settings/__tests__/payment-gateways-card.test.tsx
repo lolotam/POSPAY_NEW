@@ -580,6 +580,40 @@ describe('sys-control Payment Gateways card', () => {
       ).toBeInTheDocument()
     })
 
+    it('puts the previous primary back when the server cannot be read again either', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {})
+      stubFetch({
+        connectorReads: [
+          { status: 200, body: connectorsOf('myfatoorah') },
+          { status: 500, body: { error: 'boom' } },
+        ],
+        writeAnswer: {
+          status: 409,
+          body: { error: 'refused', code: 'CONNECTOR_NOT_AVAILABLE', reason: 'currency' },
+        },
+      })
+
+      render(<SettingsClient />)
+
+      const tap = await screen.findByRole('radio', { name: 'Use Tap for card payments' })
+      await waitFor(() => {
+        expect(
+          screen.getByRole('radio', { name: 'Use MyFatoorah for card payments' }),
+        ).toHaveAttribute('aria-checked', 'true')
+      })
+      await userEvent.click(tap)
+
+      expect(
+        await screen.findByText(/Could not load the state of the payment connectors/),
+      ).toBeInTheDocument()
+      await waitFor(() => {
+        expect(
+          screen.getByRole('radio', { name: 'Use MyFatoorah for card payments' }),
+        ).toHaveAttribute('aria-checked', 'true')
+      })
+      expect(tap).toHaveAttribute('aria-checked', 'false')
+    })
+
     it('says the state could not be loaded instead of calling the environments missing', async () => {
       jest.spyOn(console, 'error').mockImplementation(() => {})
       stubFetch({ connectorReads: [{ status: 500, body: { error: 'boom' } }] })
