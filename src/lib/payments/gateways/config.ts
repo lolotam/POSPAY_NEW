@@ -1,6 +1,10 @@
 import { createGateway } from './index'
 import {
   isModeConfigured,
+  myfatoorahCredentialsForMode,
+  tapCredentialsForMode,
+  tapKeyMatchesMode,
+  upaymentsCredentialsForMode,
   isPlatformConnectionUsable,
   legacyMyfatoorahMode,
   legacyTapMode,
@@ -128,6 +132,54 @@ export function isPlatformGatewayCheckoutReady(
 ): connection is GatewayConnection {
   if (!isPlatformConnectionUsable(connection)) return false
   return resolveGatewayAppUrl(rawAppUrl, connection.mode) !== null
+}
+
+/**
+ * The check a platform connector failed, as the admin is told it.
+ *
+ * - `hidden`: the connector is hidden from the customers.
+ * - `no_mode`: the environment of the connector could not be read.
+ * - `no_key`: the secrets of that environment are not there.
+ * - `key_prefix`: the key of Tap belongs to the other environment.
+ * - `currency`: the account does not declare the currency of the plan.
+ * - `app_url`: `NEXT_PUBLIC_APP_URL` is not a usable return url for that environment.
+ */
+export type PlatformConnectorProblem =
+  | 'hidden'
+  | 'no_mode'
+  | 'no_key'
+  | 'key_prefix'
+  | 'currency'
+  | 'app_url'
+
+/**
+ * The first check a platform connector fails in one environment, or null
+ * when it is ready to take a payment.
+ *
+ * It answers the same question as `isPlatformGatewayCheckoutReady` of the
+ * connection of that environment, and says which part of the answer is no.
+ * It never carries a value of the environment.
+ */
+export function platformConnectorProblem(
+  provider: GatewayProvider,
+  mode: GatewayMode,
+  rawAppUrl: string | undefined = process.env.NEXT_PUBLIC_APP_URL,
+): Exclude<PlatformConnectorProblem, 'hidden' | 'no_mode'> | null {
+  if (provider === 'tap') {
+    const key = tapCredentialsForMode(mode).apiKey
+    if (key === '') return 'no_key'
+    if (!tapKeyMatchesMode(key, mode)) return 'key_prefix'
+  } else {
+    const credentials =
+      provider === 'myfatoorah'
+        ? myfatoorahCredentialsForMode(mode)
+        : upaymentsCredentialsForMode(mode)
+    if (credentials.apiKey === '' || credentials.webhookSecret === '') return 'no_key'
+  }
+
+  if (readBaseCurrency(provider) !== PLATFORM_BASE_CURRENCY) return 'currency'
+  if (resolveGatewayAppUrl(rawAppUrl, mode) === null) return 'app_url'
+  return null
 }
 
 /**

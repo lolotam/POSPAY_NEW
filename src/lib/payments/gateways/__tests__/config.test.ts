@@ -13,6 +13,7 @@ jest.mock('../visibility', () => ({
 import {
   getGatewayStatus,
   isPlatformGatewayCheckoutReady,
+  platformConnectorProblem,
   resolvePlatformGatewayWithDiagnostics,
 } from '../config'
 import { platformConnectionForMode } from '../connections'
@@ -275,5 +276,71 @@ describe('the gateway the checkout uses', () => {
       ready: false,
       reason: 'primary_hidden',
     })
+  })
+})
+
+describe('the check a platform connector fails', () => {
+  const envKeys = [
+    'MYFATOORAH_SANDBOX_API_KEY',
+    'MYFATOORAH_SANDBOX_WEBHOOK_SECRET',
+    'MYFATOORAH_API_KEY',
+    'MYFATOORAH_WEBHOOK_SECRET',
+    'MYFATOORAH_MODE',
+    'MYFATOORAH_BASE_CURRENCY',
+    'TAP_SANDBOX_SECRET_KEY',
+    'TAP_LIVE_SECRET_KEY',
+    'TAP_SECRET_KEY',
+    'TAP_MODE',
+    'TAP_BASE_CURRENCY',
+    'NEXT_PUBLIC_APP_URL',
+  ] as const
+
+  const savedEnv: Record<string, string | undefined> = {}
+
+  beforeEach(() => {
+    for (const key of envKeys) {
+      savedEnv[key] = process.env[key]
+      delete process.env[key]
+    }
+  })
+
+  afterEach(() => {
+    for (const key of envKeys) {
+      if (savedEnv[key] === undefined) delete process.env[key]
+      else process.env[key] = savedEnv[key]
+    }
+  })
+
+  // The shape of the environment of production when Tap was refused.
+  function productionTapShape() {
+    process.env.TAP_SANDBOX_SECRET_KEY = 'sk_test_' + 'a'.repeat(24)
+    process.env.TAP_BASE_CURRENCY = 'KWD'
+    process.env.NEXT_PUBLIC_APP_URL = 'https://app.pospay.systems'
+  }
+
+  it('is none for the environment of production', () => {
+    productionTapShape()
+    expect(platformConnectorProblem('tap', 'sandbox')).toBeNull()
+  })
+
+  it.each([
+    ['no_key', () => delete process.env.TAP_SANDBOX_SECRET_KEY],
+    ['key_prefix', () => (process.env.TAP_SANDBOX_SECRET_KEY = 'sk_live_' + 'a'.repeat(24))],
+    ['currency', () => (process.env.TAP_BASE_CURRENCY = 'USD')],
+    ['app_url', () => (process.env.NEXT_PUBLIC_APP_URL = 'http://app.pospay.systems')],
+  ])('names %s and agrees with the readiness check', (reason, breakIt) => {
+    productionTapShape()
+    breakIt()
+    expect(platformConnectorProblem('tap', 'sandbox')).toBe(reason)
+    expect(isPlatformGatewayCheckoutReady(platformConnectionForMode('tap', 'sandbox'))).toBe(false)
+  })
+
+  it('names a missing webhook secret of MyFatoorah as a missing key', () => {
+    process.env.MYFATOORAH_SANDBOX_API_KEY = 'sandbox_api'
+    process.env.MYFATOORAH_BASE_CURRENCY = 'KWD'
+    expect(platformConnectorProblem('myfatoorah', 'sandbox')).toBe('no_key')
+    process.env.MYFATOORAH_SANDBOX_WEBHOOK_SECRET = 'sandbox_secret'
+    expect(platformConnectorProblem('myfatoorah', 'sandbox')).toBeNull()
+    expect(isPlatformGatewayCheckoutReady(platformConnectionForMode('myfatoorah', 'sandbox'))).toBe(true)
   })
 })

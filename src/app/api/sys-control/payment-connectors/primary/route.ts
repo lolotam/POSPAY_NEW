@@ -4,10 +4,12 @@ import { adminRateLimitKey, validateAdminSession, withRateLimit } from '@/lib/ad
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { sysPrimaryConnectorSchema } from '@/lib/validation/schemas/sys-control'
-import { platformConnectionForMode } from '@/lib/payments/gateways/connections'
 import { PRIMARY_CONNECTOR_SETTING_KEY, readConnectorMode } from '@/lib/payments/gateways/settings'
 import { CONNECTOR_VISIBILITY_SETTING_KEY, connectorVisibleFromSetting } from '@/lib/payments/gateways/visibility'
-import { isPlatformGatewayCheckoutReady } from '@/lib/payments/gateways/config'
+import {
+  platformConnectorProblem,
+  type PlatformConnectorProblem,
+} from '@/lib/payments/gateways/config'
 import {
   adminAuditContext,
   insertSettingAudit,
@@ -25,6 +27,17 @@ import {
 // The guard, the write and the trail of the admin are one transaction, so the
 // connector that is checked is the connector that is written, and a change
 // that is refused never leaves a row behind.
+
+// The sentence the admin reads for every check a connector can fail. It names
+// the check and never a value of the environment.
+const CONNECTOR_PROBLEM_MESSAGES: Record<PlatformConnectorProblem, string> = {
+  hidden: 'This connector is hidden from the customers',
+  no_mode: 'The environment of this connector could not be read',
+  no_key: 'The secret key of this connector is missing for its current environment',
+  key_prefix: 'The secret key of this connector belongs to the other environment',
+  currency: 'The account of this connector does not declare the currency of the plan',
+  app_url: 'NEXT_PUBLIC_APP_URL is not a usable return url for this environment',
+}
 
 export async function PUT(request: NextRequest) {
   try {
@@ -67,16 +80,14 @@ export async function PUT(request: NextRequest) {
         // well. An environment that cannot be read is no environment at all,
         // so the connector is refused rather than guessed.
         const mode = await readConnectorMode(provider, tx)
-        const configured =
-          mode !== null &&
-          isPlatformGatewayCheckoutReady(platformConnectionForMode(provider, mode))
+        const reason: PlatformConnectorProblem | null = !visible
+          ? 'hidden'
+          : mode === null
+            ? 'no_mode'
+            : platformConnectorProblem(provider, mode)
 
-        if (!visible || !configured) {
-          return {
-            refused: true as const,
-            visible,
-            configured,
-          }
+        if (reason !== null) {
+          return { refused: true as const, reason, provider, mode }
         }
       }
 
@@ -112,10 +123,11 @@ export async function PUT(request: NextRequest) {
     if (outcome.refused) {
       return NextResponse.json(
         {
-          error: !outcome.visible
-            ? 'This connector is hidden from the customers'
-            : 'This connector is not configured for its current environment',
+          error: CONNECTOR_PROBLEM_MESSAGES[outcome.reason],
           code: 'CONNECTOR_NOT_AVAILABLE',
+          reason: outcome.reason,
+          provider: outcome.provider,
+          mode: outcome.mode,
         },
         { status: 409 },
       )
