@@ -28,7 +28,12 @@ describe('sys-control Payment Gateways card', () => {
     gateways?: unknown
     connectors?: unknown
     onWrite?: (url: string, body: unknown) => void
+    /** The answers of the reads of the connectors, in order; the last one repeats. */
+    connectorReads?: Array<{ status: number; body: unknown }>
+    /** The answer of a write of the connectors. */
+    writeAnswer?: { status: number; body: unknown }
   }) {
+    let connectorReadCount = 0
     const gatewayPayload = overrides?.gateways ?? {
       providers: [
         {
@@ -88,10 +93,24 @@ describe('sys-control Payment Gateways card', () => {
       if (url.includes('/api/sys-control/payment-connectors')) {
         if (init?.method === 'PUT') {
           overrides?.onWrite?.(url, JSON.parse(String(init.body)))
-          return {
-            ok: true,
+          const answer = overrides?.writeAnswer ?? {
             status: 200,
-            json: async () => ({ key: 'payment_connector_visibility', value: {} }),
+            body: { key: 'payment_connector_visibility', value: {} },
+          }
+          return {
+            ok: answer.status < 400,
+            status: answer.status,
+            json: async () => answer.body,
+          } as Response
+        }
+        const reads = overrides?.connectorReads
+        if (reads && reads.length > 0) {
+          const answer = reads[Math.min(connectorReadCount, reads.length - 1)]
+          connectorReadCount += 1
+          return {
+            ok: answer.status < 400,
+            status: answer.status,
+            json: async () => answer.body,
           } as Response
         }
         return {
@@ -489,5 +508,151 @@ describe('sys-control Payment Gateways card', () => {
       expect(screen.getByText(/hidden from the customers/i)).toBeInTheDocument()
     })
     expect(screen.getByText(/card payment is not available/i)).toBeInTheDocument()
+  })
+
+  describe('when the server and the page disagree', () => {
+    const connectorsOf = (primary: string | null) => ({
+      providers: [
+        {
+          provider: 'myfatoorah',
+          visible: true,
+          configured: true,
+          mode: 'sandbox',
+          modes: [
+            { mode: 'sandbox', configured: true },
+            { mode: 'live', configured: false },
+          ],
+          liveAllowed: false,
+          connectedTenants: 0,
+        },
+        {
+          provider: 'tap',
+          visible: true,
+          configured: true,
+          mode: 'sandbox',
+          modes: [
+            { mode: 'sandbox', configured: true },
+            { mode: 'live', configured: false },
+          ],
+          liveAllowed: false,
+          connectedTenants: 0,
+        },
+      ],
+      primary,
+    })
+
+    it('reads the primary connector again from the server after a refused save', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {})
+      stubFetch({
+        // The page holds no primary while the server holds MyFatoorah.
+        connectorReads: [
+          { status: 200, body: connectorsOf(null) },
+          { status: 200, body: connectorsOf('myfatoorah') },
+        ],
+        writeAnswer: {
+          status: 409,
+          body: {
+            error: 'NEXT_PUBLIC_APP_URL is not a usable return url for this environment',
+            code: 'CONNECTOR_NOT_AVAILABLE',
+            reason: 'app_url',
+          },
+        },
+      })
+
+      render(<SettingsClient />)
+
+      await userEvent.click(
+        await screen.findByRole('radio', { name: 'Use Tap for card payments' }),
+      )
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('radio', { name: 'Use MyFatoorah for card payments' }),
+        ).toHaveAttribute('aria-checked', 'true')
+      })
+      expect(
+        screen.getByRole('radio', { name: 'No connector (card payment is off)' }),
+      ).toHaveAttribute('aria-checked', 'false')
+      expect(
+        await screen.findByText(
+          'NEXT_PUBLIC_APP_URL is not a usable return url for this environment',
+        ),
+      ).toBeInTheDocument()
+    })
+
+    it('puts the previous primary back when the server cannot be read again either', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {})
+      stubFetch({
+        connectorReads: [
+          { status: 200, body: connectorsOf('myfatoorah') },
+          { status: 500, body: { error: 'boom' } },
+        ],
+        writeAnswer: {
+          status: 409,
+          body: { error: 'refused', code: 'CONNECTOR_NOT_AVAILABLE', reason: 'currency' },
+        },
+      })
+
+      render(<SettingsClient />)
+
+      const tap = await screen.findByRole('radio', { name: 'Use Tap for card payments' })
+      await waitFor(() => {
+        expect(
+          screen.getByRole('radio', { name: 'Use MyFatoorah for card payments' }),
+        ).toHaveAttribute('aria-checked', 'true')
+      })
+      await userEvent.click(tap)
+
+      expect(
+        await screen.findByText(/Could not load the state of the payment connectors/),
+      ).toBeInTheDocument()
+      await waitFor(() => {
+        expect(
+          screen.getByRole('radio', { name: 'Use MyFatoorah for card payments' }),
+        ).toHaveAttribute('aria-checked', 'true')
+      })
+      expect(tap).toHaveAttribute('aria-checked', 'false')
+    })
+
+    it('says the state could not be loaded instead of calling the environments missing', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {})
+      stubFetch({ connectorReads: [{ status: 500, body: { error: 'boom' } }] })
+
+      render(<SettingsClient />)
+
+      expect(
+        await screen.findByText(/Could not load the state of the payment connectors/),
+      ).toBeInTheDocument()
+      expect(screen.getAllByText(/Sandbox: Status unavailable/).length).toBeGreaterThan(0)
+      expect(screen.queryByText(/Sandbox: Missing/)).not.toBeInTheDocument()
+      expect(screen.getAllByText(/Connected tenants:\s*unknown/).length).toBeGreaterThan(0)
+      expect(screen.queryByText(/Connected tenants:\s*0/)).not.toBeInTheDocument()
+    })
+
+    it('puts the previous primary back when the network is down', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {})
+      stubFetch({ connectors: connectorsOf('myfatoorah') })
+
+      render(<SettingsClient />)
+
+      const tap = await screen.findByRole('radio', { name: 'Use Tap for card payments' })
+      await waitFor(() => {
+        expect(
+          screen.getByRole('radio', { name: 'Use MyFatoorah for card payments' }),
+        ).toHaveAttribute('aria-checked', 'true')
+      })
+      global.fetch = jest.fn(async () => {
+        throw new TypeError('Failed to fetch')
+      }) as unknown as typeof fetch
+      await userEvent.click(tap)
+
+      expect(
+        await screen.findByText(/Could not load the state of the payment connectors/),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('radio', { name: 'Use MyFatoorah for card payments' }),
+      ).toHaveAttribute('aria-checked', 'true')
+      expect(tap).toHaveAttribute('aria-checked', 'false')
+    })
   })
 })

@@ -70,7 +70,8 @@ interface GatewayModeState {
 interface PaymentConnectorState {
   provider: string
   visible: boolean
-  connectedTenants: number
+  /** null when the server could not count them. */
+  connectedTenants: number | null
   /** Whether the connector is set up for the environment it is in. */
   configured?: boolean
   /** The environment the connector talks to. */
@@ -220,6 +221,9 @@ export default function SettingsPage() {
 
   // The connector the platform pays with. The checkout uses this one only.
   const [primary, setPrimary] = useState<string | null>(null)
+  // The state of the connectors could not be loaded: the cards say so instead
+  // of reading as connectors that are not set up.
+  const [connectorsLoadError, setConnectorsLoadError] = useState(false)
 
   // Volume discounts
   const [volumeTiers, setVolumeTiers] = useState<VolumeTier[]>([
@@ -268,17 +272,26 @@ export default function SettingsPage() {
    * connector, because the readiness of a connector depends on the
    * environment it is in.
    */
-  const fetchConnectorState = useCallback(async () => {
-    // Fetch the payment gateway status
-    const gwRes = await fetch('/api/sys-control/settings?key=payment_gateways_status')
-    if (gwRes.ok) {
-      const data = await gwRes.json()
-      if (data.value?.providers) setGatewayProviders(data.value.providers)
+  const fetchConnectorState = useCallback(async (): Promise<boolean> => {
+    // Fetch the payment gateway status. A failed read leaves the last status
+    // on the card and must not stop the read of the connectors below.
+    try {
+      const gwRes = await fetch('/api/sys-control/settings?key=payment_gateways_status')
+      if (gwRes.ok) {
+        const data = await gwRes.json()
+        if (data.value?.providers) setGatewayProviders(data.value.providers)
+      }
+    } catch (error) {
+      console.error('Failed to load the payment gateway status:', error)
     }
 
-    // Fetch the state of the connectors: whether the customers may see them
-    const connRes = await fetch('/api/sys-control/payment-connectors')
-    if (connRes.ok) {
+    // Fetch the state of the connectors: whether the customers may see them.
+    // A failed read is shown, never mistaken for connectors that are not set up.
+    try {
+      const connRes = await fetch('/api/sys-control/payment-connectors')
+      if (!connRes.ok) {
+        throw new Error('The state of the payment connectors answered ' + connRes.status)
+      }
       const data = await connRes.json()
       if (Array.isArray(data.providers)) {
         const states: Record<string, PaymentConnectorState> = {}
@@ -288,6 +301,12 @@ export default function SettingsPage() {
         setConnectorStates(states)
       }
       setPrimary(typeof data.primary === 'string' ? data.primary : null)
+      setConnectorsLoadError(false)
+      return true
+    } catch (error) {
+      console.error('Failed to load the payment connectors:', error)
+      setConnectorsLoadError(true)
+      return false
     }
   }, [])
 
@@ -393,6 +412,13 @@ export default function SettingsPage() {
   }
 
   // ==================== CONNECTOR HANDLERS ====================
+
+  // The badge of an environment. When the state of the connectors could not
+  // be loaded, the environment is unknown, not missing.
+  const modeLabel = (configured: boolean) =>
+    connectorsLoadError ? 'Status unavailable' : configured ? 'Configured' : 'Missing'
+  const modeTone = (configured: boolean): 'neutral' | 'success' | 'danger' =>
+    connectorsLoadError ? 'neutral' : configured ? 'success' : 'danger'
 
   /**
    * Shows a connector to the customers, or hides it.
@@ -500,8 +526,9 @@ export default function SettingsPage() {
   /**
    * Makes a connector the one the platform pays with.
    *
-   * The checkout uses the primary connector only: there is no fallback. The
-   * radio goes back when the server refuses.
+   * The checkout uses the primary connector only: there is no fallback. When
+   * the server refuses, the primary is read again from the server: the value
+   * the page held before may itself be stale.
    */
   const setPrimaryConnector = async (provider: string | null) => {
     const previous = primary
@@ -515,7 +542,10 @@ export default function SettingsPage() {
       })
 
       if (!res.ok) {
-        throw new Error('Failed to save')
+        const body = (await res.json().catch(() => null)) as { error?: unknown } | null
+        throw new Error(
+          typeof body?.error === 'string' ? body.error : 'Failed to save the primary payment connector',
+        )
       }
 
       setToast({
@@ -527,8 +557,16 @@ export default function SettingsPage() {
       })
     } catch (error) {
       console.error('Failed to update the primary payment connector:', error)
-      setPrimary(previous)
-      setToast({ type: 'error', message: 'Failed to save the primary payment connector' })
+      setToast({
+        type: 'error',
+        message:
+          error instanceof Error && error.message !== ''
+            ? error.message
+            : 'Failed to save the primary payment connector',
+      })
+      // When the server cannot be read either, the refused choice is never
+      // left on the screen: the value the page held before comes back.
+      if (!(await fetchConnectorState())) setPrimary(previous)
     }
   }
 
@@ -809,6 +847,12 @@ export default function SettingsPage() {
             <p className="text-pp-sm text-pp-fg-muted">No payment gateway is configured.</p>
           ) : (
             <div className="space-y-[12px]">
+              {connectorsLoadError && (
+                <p role="alert" className="text-pp-sm text-pp-danger">
+                  Could not load the state of the payment connectors. Reload the page to try
+                  again.
+                </p>
+              )}
               {gatewayProviders.map((provider) => {
                 const state = connectorStates[provider.provider]
                 const providerLabel = gatewayProviderName(provider.provider)
@@ -864,7 +908,11 @@ export default function SettingsPage() {
                         Show to customers
                       </p>
                       <p className="text-pp-xs text-pp-fg-muted">
-                        Connected tenants: {state?.connectedTenants ?? 0}.
+                        Connected tenants:{' '}
+                        {connectorsLoadError || state?.connectedTenants === null
+                          ? 'unknown'
+                          : (state?.connectedTenants ?? 0)}
+                        .
                       </p>
                     </div>
                     <Switch
@@ -893,11 +941,11 @@ export default function SettingsPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-[8px]">
-                      <Badge tone={sandboxConfigured ? 'success' : 'danger'} dot>
-                        Sandbox: {sandboxConfigured ? 'Configured' : 'Missing'}
+                      <Badge tone={modeTone(sandboxConfigured)} dot>
+                        Sandbox: {modeLabel(sandboxConfigured)}
                       </Badge>
-                      <Badge tone={liveConfigured ? 'success' : 'danger'} dot>
-                        Live: {liveConfigured ? 'Configured' : 'Missing'}
+                      <Badge tone={modeTone(liveConfigured)} dot>
+                        Live: {modeLabel(liveConfigured)}
                       </Badge>
                       <Switch
                         checked={live}

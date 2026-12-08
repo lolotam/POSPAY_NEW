@@ -104,6 +104,9 @@ jest.mock('@/lib/ai/error-logger', () => ({
 }))
 
 import { validateAdminSession } from '@/lib/admin/session'
+import * as connectorSettings from '@/lib/payments/gateways/settings'
+import * as connectedCount from '@/lib/payments/tenant-connectors/connected-count'
+import { logError } from '@/lib/ai/error-logger'
 import {
   GET as getPaymentConnectors,
   PUT as putPaymentConnectors,
@@ -207,6 +210,28 @@ describe('the payment connectors of the super admin (PGlite)', () => {
     await testDb.delete(schema.systemSettings)
   })
 
+  it('still answers the state of the connectors when the count of the companies fails', async () => {
+    const spy = jest
+      .spyOn(connectedCount, 'countConnectedTenantsByProvider')
+      .mockRejectedValue(new Error('the count failed'))
+    try {
+      const res = await getPaymentConnectors(
+        new NextRequest('http://localhost/api/sys-control/payment-connectors'),
+      )
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as {
+        providers: Array<{ provider: string; connectedTenants: number | null }>
+      }
+      expect(body.providers.map((entry) => entry.connectedTenants)).toEqual([null, null, null])
+      expect(logError).toHaveBeenCalledWith(
+        'api/sys-control/payment-connectors:connected-count',
+        expect.any(Error),
+      )
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   describe('the primary connector of the platform', () => {
     const envKeys = [
       'TAP_SANDBOX_SECRET_KEY',
@@ -225,6 +250,10 @@ describe('the payment connectors of the super admin (PGlite)', () => {
       'UPAYMENTS_LIVE_SECRET_KEY',
       'UPAYMENTS_MODE',
       'UPAYMENTS_BASE_CURRENCY',
+      'TAP_SECRET_KEY',
+      'MYFATOORAH_API_KEY',
+      'MYFATOORAH_WEBHOOK_SECRET',
+      'NEXT_PUBLIC_APP_URL',
     ] as const
 
     const savedEnv: Record<string, string | undefined> = {}
@@ -273,6 +302,7 @@ describe('the payment connectors of the super admin (PGlite)', () => {
 
       const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'tap' }))
       expect(res.status).toBe(409)
+      expect(((await res.json()) as { reason?: string }).reason).toBe('hidden')
 
       const rows = await testDb.select().from(schema.systemSettings)
       expect(rows).toHaveLength(1)
@@ -284,6 +314,7 @@ describe('the payment connectors of the super admin (PGlite)', () => {
 
       const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'tap' }))
       expect(res.status).toBe(409)
+      expect(((await res.json()) as { reason?: string }).reason).toBe('no_key')
 
       const rows = await testDb.select().from(schema.systemSettings)
       expect(rows).toHaveLength(0)
@@ -298,9 +329,44 @@ describe('the payment connectors of the super admin (PGlite)', () => {
 
       const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'tap' }))
       expect(res.status).toBe(409)
+      expect(((await res.json()) as { reason?: string }).reason).toBe('currency')
 
       const rows = await testDb.select().from(schema.systemSettings)
       expect(rows).toHaveLength(0)
+    })
+
+    it('says the key belongs to the other environment', async () => {
+      process.env.TAP_SANDBOX_SECRET_KEY = 'sk_live_fake_key_for_the_tests_only'
+
+      const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'tap' }))
+      expect(res.status).toBe(409)
+      const body = (await res.json()) as Record<string, unknown>
+      expect(body).toMatchObject({
+        code: 'CONNECTOR_NOT_AVAILABLE',
+        reason: 'key_prefix',
+        provider: 'tap',
+        mode: 'sandbox',
+      })
+      // The answer names the check, never the key.
+      expect(JSON.stringify(body)).not.toContain('fake_key')
+    })
+
+    it('says the address of the application is not a usable return url', async () => {
+      process.env.NEXT_PUBLIC_APP_URL = 'http://example.com'
+      const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'tap' }))
+      expect(res.status).toBe(409)
+      expect(((await res.json()) as { reason?: string }).reason).toBe('app_url')
+    })
+
+    it('says the environment of the connector could not be read', async () => {
+      const spy = jest.spyOn(connectorSettings, 'readConnectorMode').mockResolvedValue(null)
+      try {
+        const res = await putPrimaryConnector(buildPrimaryRequest({ provider: 'tap' }))
+        expect(res.status).toBe(409)
+        expect(((await res.json()) as { reason?: string }).reason).toBe('no_mode')
+      } finally {
+        spy.mockRestore()
+      }
     })
 
     it('chooses the connector and writes what it did to the trail of the admin', async () => {

@@ -45,7 +45,14 @@ export async function GET(_request: NextRequest) {
 
     // How many companies have a connection of their own for every provider.
     // The count is a number: no secret is read and none is kept.
-    const connectedTenants = await countConnectedTenantsByProvider()
+    // A count that cannot be read is told as unknown: the rest of the state
+    // of the connectors still loads, and the failure is logged, never hidden.
+    let connectedTenants: Record<string, number> | null = null
+    try {
+      connectedTenants = await countConnectedTenantsByProvider()
+    } catch (error) {
+      logError('api/sys-control/payment-connectors:connected-count', error)
+    }
 
     const providers = await Promise.all(
       GATEWAY_PROVIDERS.map(async (provider) => {
@@ -64,7 +71,8 @@ export async function GET(_request: NextRequest) {
           // Whether the platform may take real money with this connector.
           liveAllowed: isLiveAllowed(provider),
           // The companies that have a connection of this provider.
-          connectedTenants: connectedTenants[provider] ?? 0,
+          // null when the count could not be read.
+          connectedTenants: connectedTenants ? (connectedTenants[provider] ?? 0) : null,
         }
       }),
     )
