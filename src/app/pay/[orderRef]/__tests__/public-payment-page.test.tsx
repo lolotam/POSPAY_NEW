@@ -15,6 +15,7 @@ import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { DEFAULT_LOCALE } from '@/i18n/config'
 import * as schema from '@/lib/db/schema'
 
 const { PGlite } = (
@@ -81,6 +82,21 @@ const TENANT_A = '11111111-1111-4111-8111-111111111111'
 const BRANCH_A = 'b0000000-0000-4000-8000-00000000000a'
 const USER_A = '33333333-3333-4333-8333-333333333333'
 const SALE_A = '66666666-6666-4666-8666-666666666666'
+
+/**
+ * The words of the page as the customer reads them, read from the
+ * messages of the product in the default language of the product (Arabic,
+ * `messages/ar/common.json`). The test follows the default locale of the
+ * application instead of repeating one language here.
+ */
+const publicPaymentText = (
+  JSON.parse(
+    fs.readFileSync(
+      path.join(process.cwd(), 'messages', DEFAULT_LOCALE, 'common.json'),
+      'utf8',
+    ),
+  ) as { publicPayment: { received: string; processing: string; notCompleted: string } }
+).publicPayment
 
 beforeAll(async () => {
   pglite = new PGlite()
@@ -211,7 +227,7 @@ describe('the page the customer comes back to (PGlite)', () => {
 
     expect(html).toContain('Alpha Store')
     expect(html).toContain('100.000')
-    expect(html).toContain('The payment is being processed.')
+    expect(html).toContain(publicPaymentText.processing)
 
     // The page never writes a row.
     expect(rowsAfter).toEqual(rowsBefore)
@@ -222,14 +238,14 @@ describe('the page the customer comes back to (PGlite)', () => {
 
     const html = await pageOf('S-11111111-bbbbbbbbbbbb')
 
-    expect(html).toContain('The payment was received.')
+    expect(html).toContain(publicPaymentText.received)
     expect(html).toContain('Alpha Store')
   })
 
   it('answers an unknown reference with the same neutral answer', async () => {
     const html = await pageOf('S-99999999-zzzzzzzzzzzz')
 
-    expect(html).toContain('The payment was not completed.')
+    expect(html).toContain(publicPaymentText.notCompleted)
     // Nothing about a company, nothing about an amount.
     expect(html).not.toContain('Alpha Store')
     expect(html).not.toContain('100.000')
@@ -241,13 +257,13 @@ describe('the page the customer comes back to (PGlite)', () => {
     // told that the payment did not go through.
     await insertLink('S-11111111-needsrevi', 'needs_review')
     const needsReview = await pageOf('S-11111111-needsrevi')
-    expect(needsReview).toContain('The payment is being processed.')
+    expect(needsReview).toContain(publicPaymentText.processing)
 
     // A second payment of a sale that was paid in full is the money of the
     // customer too: it is being processed as well.
     await insertLink('S-11111111-duplicat', 'duplicate')
     const duplicate = await pageOf('S-11111111-duplicat')
-    expect(duplicate).toContain('The payment is being processed.')
+    expect(duplicate).toContain(publicPaymentText.processing)
   })
 
   it('shows nothing about the sale of the company', async () => {
