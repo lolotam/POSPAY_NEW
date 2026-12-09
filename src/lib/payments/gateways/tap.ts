@@ -556,6 +556,7 @@ class TapGateway implements PaymentGateway {
 
     return {
       status,
+      providerStatus: textValue(valueAtPath(payload, 'status')),
       amountMinor,
       currency: currency ?? null,
       baseCurrency,

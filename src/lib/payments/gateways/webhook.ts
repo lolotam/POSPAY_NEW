@@ -20,7 +20,12 @@ import {
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { createGateway, parseGatewayEvent } from './index'
-import { appendedEvents, lastEventValue, MAX_RECORDED_EVENTS } from './events'
+import {
+  appendedEvents,
+  lastEventValue,
+  MAX_RECORDED_EVENTS,
+  SUPERSEDE_EVENT_CODE,
+} from './events'
 import { getGatewayFetchImpl } from './config'
 import {
   connectionIdMode,
@@ -684,6 +689,39 @@ function statusReviewEvent(
 }
 
 /**
+ * The reason a closed checkout gives for a payment that arrives late.
+ *
+ * A pending checkout is closed for two reasons: the company it paid for is
+ * gone, or a newer checkout replaced it. The trail of the order tells which
+ * one it was: the close of a replaced checkout carries the event code of the
+ * supersede.
+ *
+ * The trail keeps the newest events only, so a very late payment may find no
+ * trace of the close. The two paths that close the checkout of a company that
+ * is gone take the link to the subscription away with it, and that is the
+ * other way of telling the two apart.
+ */
+function closedCheckoutReason(row: {
+  events?: unknown
+  subscriptionId?: string | null
+}): string {
+  const events = Array.isArray(row.events) ? row.events : []
+  const superseded = events.some(
+    (entry) =>
+      !!entry &&
+      typeof entry === 'object' &&
+      (entry as { eventCode?: unknown }).eventCode === SUPERSEDE_EVENT_CODE,
+  )
+  if (superseded) {
+    return 'The payment arrived after the checkout was superseded by a new checkout'
+  }
+  if (!row.subscriptionId) {
+    return 'The payment arrived after the company was deleted'
+  }
+  return 'The payment arrived after the checkout was closed'
+}
+
+/**
  * Applies the status the provider reported to a transaction.
  *
  * The amount and the currency are compared exactly against the row: a payment of a
@@ -866,7 +904,11 @@ export async function applyPaidPayment(
       // row was cancelled because the checkout it belonged to was closed, and the
       // money still has to be settled.
       if (locked.status === 'cancelled') {
-        const reason = 'The payment arrived after the company was deleted'
+        // The checkout this payment belongs to was closed: the company it
+        // paid for is gone, or a newer checkout replaced it. The trail of the
+        // order says which one it was, so the person who settles the payment
+        // knows what happened.
+        const reason = closedCheckoutReason(locked)
         await markNeedsReview(tx, locked, event, reason, status.providerRef)
         return { kind: 'needs_review' as const, reason }
       }
@@ -1340,7 +1382,7 @@ export async function markNeedsReview(
           ? confirmedRef
           : sql`coalesce(${gatewayTransactions.providerRef}, ${confirmedRef})`,
       lastEvent: lastEventValue(event?.raw ?? null),
-      events: appendedEvents(eventEntry(event, 'needs_review')),
+      events: appendedEvents(eventEntry(event, 'needs_review', { reason })),
       updatedAt: new Date(),
     })
     .where(

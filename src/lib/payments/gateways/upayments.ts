@@ -601,6 +601,7 @@ class UpaymentsGateway implements PaymentGateway {
 
     return {
       status,
+      providerStatus: result,
       amountMinor,
       currency,
       baseCurrency: this.connection.baseCurrency,

@@ -12,6 +12,19 @@ import { gatewayTransactions } from '@/lib/db/schema'
 export const MAX_RECORDED_EVENTS = 50
 
 /**
+ * The event code of a checkout that was closed to make room for a new one.
+ *
+ * A pending checkout can be closed for two reasons: the company it paid for is
+ * gone, or a newer checkout replaced it. The trail of the order tells which
+ * one it was, so a payment that arrives after the close is parked for a person
+ * with the reason it was closed.
+ */
+export const SUPERSEDE_EVENT_CODE = 'CHECKOUT_SUPERSEDED'
+
+/** The reason a pending checkout was closed to make room for a new one. */
+export const SUPERSEDE_REASON = 'superseded by a new checkout'
+
+/**
  * The SQL that appends one event to the audit trail of a row.
  *
  * The events are appended in the database and never written back from a copy

@@ -7,8 +7,8 @@ import { eq, sql } from 'drizzle-orm'
 import { AMOUNT_INTEGER_DIGITS, getCurrentPlanPrice } from '@/lib/billing/plan'
 import { toDbAmount, toMinor } from '@/lib/money'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
-import { lockAccount, paymentInProgressBody } from '@/lib/billing/wallet-reservations'
-import { hasPendingGatewayCheckout } from '@/lib/billing/pending-checkout'
+import { paymentAlreadyReceivedBody, paymentInProgressBody } from '@/lib/billing/wallet-reservations'
+import { guardPendingCheckout } from '@/lib/billing/pending-checkout-guard'
 import {
   resolveGatewayAppUrl,
   resolvePlatformGatewayWithDiagnostics,
@@ -221,22 +221,21 @@ export async function POST(request: NextRequest) {
     // the body of the payment.
     const webhookUrl = baseUrl + '/api/billing/webhook/' + connection.provider
 
-    // The account lock and the pending guard run in one transaction with the
-    // insert, so two concurrent checkouts cannot both pass the guard. The row is
-    // written before the provider is called, so a webhook that arrives while the
-    // provider call is still running already finds its order.
-    const outcome = await db.transaction(async (tx) => {
-      await lockAccount(tx, accountId)
-
-      const pending = await hasPendingGatewayCheckout(tx, {
+    // The guard of the pending checkout decides whether the order may be
+    // written. When an open checkout holds the customer, the provider is asked
+    // about it outside of the transaction, and the order is written only when
+    // the provider says that payment can no longer be made.
+    //
+    // The row is written before the provider is called, so a webhook that
+    // arrives while the provider call is still running already finds its
+    // order.
+    const outcome = await guardPendingCheckout({
+      accountId,
+      target: {
         subscriptionId: subscriptionId ?? null,
         pendingCompanyId: pendingCompanyId ?? null,
-      })
-      if (pending.pending) {
-        return { kind: 'in_progress' as const, retryAfterSeconds: pending.expiresInSeconds }
-      }
-
-      await tx.insert(gatewayTransactions).values({
+      },
+      newRow: {
         provider: connection.provider,
         ownerScope: connection.ownerScope,
         tenantId: connection.tenantId,
@@ -249,13 +248,23 @@ export async function POST(request: NextRequest) {
         currency: PLATFORM_BILLING_CURRENCY,
         periodMonths,
         status: 'pending',
-      })
-
-      return { kind: 'created' as const }
+      },
     })
 
     if (outcome.kind === 'in_progress') {
       return NextResponse.json(paymentInProgressBody(outcome.retryAfterSeconds), { status: 409 })
+    }
+
+    // The payment of an earlier order arrived and was applied: the customer
+    // has paid, so a second checkout would take their money twice.
+    if (outcome.kind === 'already_received') {
+      return NextResponse.json(paymentAlreadyReceivedBody(), { status: 409 })
+    }
+
+    // The plan the customer pays for is gone: a bank deposit may have been
+    // approved while the provider was asked.
+    if (outcome.kind === 'target_gone') {
+      return NextResponse.json({ error: outcome.error }, { status: outcome.status })
     }
 
     // The provider call runs outside the transaction: a network call must not

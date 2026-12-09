@@ -61,6 +61,10 @@ const LOCKED_PATHS: ReadonlyArray<{ file: string; what: string }> = [
     what: 'the application of an online payment to a sale',
   },
   {
+    file: 'src/lib/billing/pending-checkout-guard.ts',
+    what: 'the guard of a new checkout',
+  },
+  {
     file: 'src/app/api/sales/[id]/payments/route.ts',
     what: 'the payment of a sale taken at the counter',
   },

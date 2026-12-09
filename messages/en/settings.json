@@ -225,6 +225,7 @@
     "visibilityUnknownDescription": "The availability of this provider cannot be verified right now. Please try again later.",
     "connect": "Connect",
     "connected": "Connected",
+    "connectionCreated": "The connection was created. Add the keys of the environment to pay with it.",
     "label": "Name",
     "labelPlaceholder": "MyFatoorah account",
     "labelDescription": "A name of your own for this connection.",
