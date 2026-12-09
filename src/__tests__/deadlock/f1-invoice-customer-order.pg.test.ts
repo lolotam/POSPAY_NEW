@@ -9,17 +9,17 @@
  * Lock order of the F1 routes after the fix:
  *   1) POST /api/sales-orders/[id]/create-invoice (src/app/api/sales-orders/[id]/create-invoice/route.ts):
  *      - SELECT ... FROM sales_orders ... FOR UPDATE
- *      - SELECT ... FROM customers ... FOR UPDATE (when the order has a customer)
+ *      - SELECT ... FROM customers ... FOR KEY SHARE (when the order has a customer)
  *      - nextCounterNumber(tx, tenantId, 'INV') -> pg_advisory_xact_lock('sales_invoice_' || tenantId)
  *      - INSERT INTO sales (customerId) -> FK acquires FOR KEY SHARE on customers
  *   2) POST /api/layaways/[id]/complete (src/app/api/layaways/[id]/complete/route.ts):
  *      - SELECT ... FROM layaways ... FOR UPDATE
- *      - SELECT ... FROM customers ... FOR UPDATE
+ *      - SELECT ... FROM customers ... FOR KEY SHARE
  *      - nextCounterNumber(tx, tenantId, 'INV') -> pg_advisory_xact_lock('sales_invoice_' || tenantId)
  *      - INSERT INTO sales (customerId) -> FK acquires FOR KEY SHARE on customers
  *   3) POST /api/vehicle-sales (src/app/api/vehicle-sales/route.ts):
  *      - SELECT ... FROM vehicle_inventory ... FOR UPDATE
- *      - SELECT ... FROM customers ... FOR UPDATE (when the sale has a customer)
+ *      - SELECT ... FROM customers ... FOR KEY SHARE (when the sale has a customer)
  *      - nextCounterNumber(tx, tenantId, 'VS') -> pg_advisory_xact_lock('sales_invoice_' || tenantId)
  *      - INSERT INTO sales (customerId) -> FK acquires FOR KEY SHARE on customers
  *
@@ -425,6 +425,7 @@ async function runInterleavedPosVsInvoice(
   let posPausedOnce = false
   let invoicePassedCounter = false
   let invoiceReleasedPos = false
+  let observedOrder: 'fixed' | 'broken' | null = null
 
   const releaseBoth = () => {
     posHoldsCustomer.resolve()
@@ -454,12 +455,14 @@ async function runInterleavedPosVsInvoice(
       // then release POS immediately so POS completes and commits instead of hanging on the barrier.
       if (!invoiceReleasedPos && /from\s+"customers"[\s\S]*\bfor\s+/i.test(sql)) {
         await posHoldsCustomer.promise
+        observedOrder = invoicePassedCounter ? 'broken' : 'fixed'
         invoiceReleasedPos = true
         invoiceReadyForPosCounter.resolve()
         return
       }
-      // On current code, invoice acquires nextCounterNumber first and only locks customers via INSERT INTO sales FK.
+      // On broken code, invoice acquires nextCounterNumber first and only locks customers via INSERT INTO sales FK.
       if (!invoiceReleasedPos && invoicePassedCounter && /insert\s+into\s+"sales"/i.test(sql)) {
+        observedOrder = 'broken'
         invoiceReleasedPos = true
         invoiceReadyForPosCounter.resolve()
       }
@@ -485,7 +488,7 @@ async function runInterleavedPosVsInvoice(
     }),
   ])
 
-  return { posRes, invoiceRes }
+  return { posRes, invoiceRes, posPausedOnce, invoiceReleasedPos, observedOrder }
 }
 
 describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () => {
@@ -526,22 +529,26 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
       [salesOrderItemId, fixture.tenantId, salesOrderId, fixture.itemId],
     )
 
-    const { posRes, invoiceRes } = await runInterleavedPosVsInvoice(fixture, () =>
-      createSalesOrderInvoice(
-        new NextRequest(`http://localhost/api/sales-orders/${salesOrderId}/create-invoice`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({}),
-        }),
-        { params: Promise.resolve({ id: salesOrderId }) },
-      ),
-    )
+    const { posRes, invoiceRes, posPausedOnce, invoiceReleasedPos, observedOrder } =
+      await runInterleavedPosVsInvoice(fixture, () =>
+        createSalesOrderInvoice(
+          new NextRequest(`http://localhost/api/sales-orders/${salesOrderId}/create-invoice`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({}),
+          }),
+          { params: Promise.resolve({ id: salesOrderId }) },
+        ),
+      )
 
     expect(harness.pids.pos).toBeDefined()
     expect(harness.pids.invoice).toBeDefined()
     expect(harness.pids.pos).not.toBe(harness.pids.invoice)
     expect(harness.pgErrors).toEqual([])
     expect([posRes.status, invoiceRes?.status]).toEqual([200, 200])
+    expect(posPausedOnce).toBe(true)
+    expect(invoiceReleasedPos).toBe(true)
+    expect(observedOrder).toBe('fixed')
 
     const posBody = (await posRes.json()) as { id: string; invoiceNo: string }
     const invoiceBody = (await invoiceRes!.json()) as { sale: { id: string; invoiceNo: string } }
@@ -558,6 +565,12 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
       expect.arrayContaining([posBody.id, invoiceBody.sale.id]),
     )
     expect(new Set(salesRes.rows.map((r) => r.invoice_no)).size).toBe(2)
+
+    const customerRes = await pool.query<{ balance: string }>(
+      'SELECT balance FROM customers WHERE id = $1',
+      [fixture.customerId],
+    )
+    expect(customerRes.rows[0]?.balance).toBe('95.000')
   }, 20_000)
 
   it('layaway complete vs POS sale completes in canonical lock order without deadlock', async () => {
@@ -578,22 +591,26 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
       [layawayItemId, fixture.tenantId, layawayId, fixture.itemId],
     )
 
-    const { posRes, invoiceRes } = await runInterleavedPosVsInvoice(fixture, () =>
-      completeLayaway(
-        new NextRequest(`http://localhost/api/layaways/${layawayId}/complete`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ warehouseId: fixture.warehouseId }),
-        }),
-        { params: Promise.resolve({ id: layawayId }) },
-      ),
-    )
+    const { posRes, invoiceRes, posPausedOnce, invoiceReleasedPos, observedOrder } =
+      await runInterleavedPosVsInvoice(fixture, () =>
+        completeLayaway(
+          new NextRequest(`http://localhost/api/layaways/${layawayId}/complete`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ warehouseId: fixture.warehouseId }),
+          }),
+          { params: Promise.resolve({ id: layawayId }) },
+        ),
+      )
 
     expect(harness.pids.pos).toBeDefined()
     expect(harness.pids.invoice).toBeDefined()
     expect(harness.pids.pos).not.toBe(harness.pids.invoice)
     expect(harness.pgErrors).toEqual([])
     expect([posRes.status, invoiceRes?.status]).toEqual([200, 200])
+    expect(posPausedOnce).toBe(true)
+    expect(invoiceReleasedPos).toBe(true)
+    expect(observedOrder).toBe('fixed')
 
     const posBody = (await posRes.json()) as { id: string; invoiceNo: string }
     const invoiceBody = (await invoiceRes!.json()) as { sale: { id: string; invoiceNo: string } }
@@ -610,6 +627,12 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
       expect.arrayContaining([posBody.id, invoiceBody.sale.id]),
     )
     expect(new Set(salesRes.rows.map((r) => r.invoice_no)).size).toBe(2)
+
+    const customerRes = await pool.query<{ balance: string }>(
+      'SELECT balance FROM customers WHERE id = $1',
+      [fixture.customerId],
+    )
+    expect(customerRes.rows[0]?.balance).toBe('95.000')
   }, 20_000)
 
   it('vehicle-sales create vs POS sale completes in canonical lock order without deadlock', async () => {
@@ -638,65 +661,69 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
     // earlier in PostgreSQL with 0A000 ("FOR UPDATE cannot be applied to the nullable side of an
     // outer join") because it chains .leftJoin(vehicleMakes).leftJoin(vehicleModels).for('update').
     // That bug is out of scope here, so we replay the lock sequence of the route
-    // (vehicle_inventory FOR UPDATE -> customers FOR UPDATE -> nextCounterNumber('VS') ->
+    // (vehicle_inventory FOR UPDATE -> customers FOR KEY SHARE -> nextCounterNumber('VS') ->
     // insert(sales)) using withTenant + real nextCounterNumber, mirroring the route without the
     // outer-join FOR UPDATE.
-    const { posRes, invoiceRes } = await runInterleavedPosVsInvoice(fixture, async () =>
-      withTenant(fixture.tenantId, async (db) => {
-        const insertedSale = await db.transaction(async (tx) => {
-          await tx
-            .select()
-            .from(vehicleInventory)
-            .where(and(
-              eq(vehicleInventory.id, vehicleInventoryId),
-              eq(vehicleInventory.tenantId, fixture.tenantId),
-            ))
-            .for('update')
+    const { posRes, invoiceRes, posPausedOnce, invoiceReleasedPos, observedOrder } =
+      await runInterleavedPosVsInvoice(fixture, async () =>
+        withTenant(fixture.tenantId, async (db) => {
+          const insertedSale = await db.transaction(async (tx) => {
+            await tx
+              .select()
+              .from(vehicleInventory)
+              .where(and(
+                eq(vehicleInventory.id, vehicleInventoryId),
+                eq(vehicleInventory.tenantId, fixture.tenantId),
+              ))
+              .for('update')
 
-          // The route locks the customer row FOR UPDATE before the counter
-          // (station 1.10, F4/F6/F7): document -> customer -> counter ->
-          // insert(sales) -> usage.
-          await tx
-            .select({ id: customers.id })
-            .from(customers)
-            .where(and(
-              eq(customers.id, fixture.customerId),
-              eq(customers.tenantId, fixture.tenantId),
-            ))
-            .for('update')
+            // The route locks the customer row FOR KEY SHARE before the counter
+            // (station 1.10, F4/F6/F7): document -> customer -> counter ->
+            // insert(sales) -> usage.
+            await tx
+              .select({ id: customers.id })
+              .from(customers)
+              .where(and(
+                eq(customers.id, fixture.customerId),
+                eq(customers.tenantId, fixture.tenantId),
+              ))
+              .for('key share')
 
-          const invoiceNo = await nextCounterNumber(tx, fixture.tenantId, 'VS')
+            const invoiceNo = await nextCounterNumber(tx, fixture.tenantId, 'VS')
 
-          const [newSale] = await tx.insert(sales).values(salesInsert({
-            tenantId: fixture.tenantId,
-            invoiceNo,
-            customerId: fixture.customerId,
-            customerName: null,
-            warehouseId: fixture.warehouseId,
-            branchId: fixture.branchId,
-            vehicleDescription: '2024 Toyota Camry',
-            subtotal: '1000.000',
-            discountAmount: '0.000',
-            taxAmount: '0.000',
-            total: '1000.000',
-            paidAmount: '1000.000',
-            paymentMethod: 'cash',
-            status: 'completed',
-            createdBy: fixture.userId,
-          })).returning({ id: sales.id, invoiceNo: sales.invoiceNo })
+            const [newSale] = await tx.insert(sales).values(salesInsert({
+              tenantId: fixture.tenantId,
+              invoiceNo,
+              customerId: fixture.customerId,
+              customerName: null,
+              warehouseId: fixture.warehouseId,
+              branchId: fixture.branchId,
+              vehicleDescription: '2024 Toyota Camry',
+              subtotal: '1000.000',
+              discountAmount: '0.000',
+              taxAmount: '0.000',
+              total: '1000.000',
+              paidAmount: '1000.000',
+              paymentMethod: 'cash',
+              status: 'completed',
+              createdBy: fixture.userId,
+            })).returning({ id: sales.id, invoiceNo: sales.invoiceNo })
 
-          return newSale
-        })
+            return newSale
+          })
 
-        return NextResponse.json({ sale: insertedSale })
-      }),
-    )
+          return NextResponse.json({ sale: insertedSale })
+        }),
+      )
 
     expect(harness.pids.pos).toBeDefined()
     expect(harness.pids.invoice).toBeDefined()
     expect(harness.pids.pos).not.toBe(harness.pids.invoice)
     expect(harness.pgErrors).toEqual([])
     expect([posRes.status, invoiceRes?.status]).toEqual([200, 200])
+    expect(posPausedOnce).toBe(true)
+    expect(invoiceReleasedPos).toBe(true)
+    expect(observedOrder).toBe('fixed')
 
     const posBody = (await posRes.json()) as { id: string; invoiceNo: string }
     const invoiceBody = (await invoiceRes!.json()) as { sale: { id: string; invoiceNo: string } }
@@ -713,5 +740,11 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
       expect.arrayContaining([posBody.id, invoiceBody.sale.id]),
     )
     expect(new Set(salesRes.rows.map((r) => r.invoice_no)).size).toBe(2)
+
+    const customerRes = await pool.query<{ balance: string }>(
+      'SELECT balance FROM customers WHERE id = $1',
+      [fixture.customerId],
+    )
+    expect(customerRes.rows[0]?.balance).toBe('95.000')
   }, 20_000)
 })
