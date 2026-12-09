@@ -73,15 +73,8 @@ describe('request locale: cookie, then the signed-in account, then Arabic', () =
     expect(config.messages?.common?.save).toBe(LOCALE_MARKERS.en)
   })
 
-  it('falls back to Arabic when nobody is signed in', async () => {
-    accountLanguage.mockResolvedValue(null)
-    const config = await requestConfig({ requestLocale: Promise.resolve(undefined) })
-
-    expect(config.locale).toBe('ar')
-    expect(config.messages?.common?.save).toBe(LOCALE_MARKERS.ar)
-  })
-
-  it('falls back to Arabic when the account has no linked account', async () => {
+  it('falls back to Arabic when the lookup finds no account', async () => {
+    // Nobody is signed in, so the lookup answers with no account at all.
     accountLanguage.mockResolvedValue(null)
     const config = await requestConfig({ requestLocale: Promise.resolve(undefined) })
 

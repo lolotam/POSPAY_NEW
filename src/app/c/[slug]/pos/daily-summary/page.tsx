@@ -59,6 +59,9 @@ const DAILY_PAYMENT_METHODS = [
   'mobile_payment',
 ] as const
 
+/** The statuses of a closed shift; the summary knows these three. */
+const DAILY_SHIFT_STATUSES = ['draft', 'submitted', 'cancelled'] as const
+
 export default function DailySummaryPage() {
   const { currency } = useCurrency()
   // The branch the reports are read of (station 1.8): the choice of the
@@ -73,6 +76,12 @@ export default function DailySummaryPage() {
     (DAILY_PAYMENT_METHODS as readonly string[]).includes(method)
       ? t(`paymentMethods.dailySummary.${method}` as Parameters<typeof t>[0])
       : method
+
+  // A status the summary does not know keeps its raw code as its caption.
+  const statusLabel = (status: string) =>
+    (DAILY_SHIFT_STATUSES as readonly string[]).includes(status)
+      ? t(`dailySummary.status.${status}` as Parameters<typeof t>[0])
+      : status
   const [selectedDate, setSelectedDate] = useState(() => {
     const today = new Date()
     return today.toISOString().split('T')[0]
@@ -302,7 +311,7 @@ export default function DailySummaryPage() {
                               shift.status === 'draft' ? 'bg-pp-warning-soft text-pp-warning' :
                               'bg-pp-surface-2 text-pp-fg-soft'
                             }`}>
-                              {shift.status}
+                              {statusLabel(shift.status)}
                             </span>
                           </div>
                           <div className="text-xs text-pp-fg-muted mt-0.5">

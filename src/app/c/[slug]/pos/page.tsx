@@ -735,7 +735,11 @@ export default function POSPage() {
     // numbers and their balances are in the replayed body.
     if (sale.generatedGiftCards?.length) {
       for (const card of sale.generatedGiftCards) {
-        toast.success(`Gift Card Created: ${card.cardNumber} — Balance: ${currencyCode} ${displayMoney(card.balance, currencyCode)}`)
+        toast.success(t('posPage.giftCardCreated', {
+          cardNumber: card.cardNumber,
+          currency: currencyCode,
+          amount: displayMoney(card.balance, currencyCode),
+        }))
       }
     }
 
@@ -2367,10 +2371,10 @@ export default function POSPage() {
         isOpen={discardConfirmOpen}
         onClose={() => setDiscardConfirmOpen(false)}
         onConfirm={discardPendingAttempt}
-        title="Discard the pending attempt?"
-        message="The earlier checkout is dropped and is never confirmed. Check the last sale first."
-        confirmText="Discard attempt"
-        cancelText="Keep it"
+        title={t('posPage.discardAttemptTitle')}
+        message={t('posPage.discardAttemptMessage')}
+        confirmText={t('posPage.discardAttemptConfirm')}
+        cancelText={t('posPage.discardAttemptCancel')}
         variant="danger"
       />
 
@@ -2378,10 +2382,10 @@ export default function POSPage() {
         isOpen={conflictNotice.open}
         onClose={() => setConflictNotice({ open: false, kind: 'sale' })}
         onConfirm={discardConflictingAttempt}
-        title="Earlier Attempt Exists"
-        message="An earlier attempt with different content exists. Check the last sale before starting a new one, then discard the earlier attempt."
-        confirmText="Discard Attempt"
-        cancelText="Keep"
+        title={t('posPage.earlierAttemptExistsTitle')}
+        message={t('posPage.earlierAttemptExistsMessage')}
+        confirmText={t('posPage.earlierAttemptExistsConfirm')}
+        cancelText={t('posPage.earlierAttemptExistsCancel')}
         variant="warning"
       />
 

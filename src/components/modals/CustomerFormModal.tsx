@@ -352,7 +352,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                 </div>
                 {isAutoService && (
                   <div>
-                    <FormLabel>Driver License #</FormLabel>
+                    <FormLabel>{t('customerForm.driverLicense')}</FormLabel>
                     <FormInput
                       type="text"
                       value={formData.driverLicenseNumber}

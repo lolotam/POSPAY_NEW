@@ -243,7 +243,22 @@
     "earlierAttemptRejected": "The earlier attempt was rejected. Check the last sale.",
     "restaurantOrderPending": "The sale is saved, but the order and its table must be completed from the restaurant screen.",
     "pendingAttemptDiscarded": "The pending attempt was discarded.",
-    "earlierAttemptDiscarded": "The earlier attempt was discarded. The next payment starts a new sale."
+    "earlierAttemptDiscarded": "The earlier attempt was discarded. The next payment starts a new sale.",
+    "discardAttemptTitle": "Discard the pending attempt?",
+    "discardAttemptMessage": "The earlier checkout is dropped and is never confirmed. Check the last sale first.",
+    "discardAttemptConfirm": "Discard attempt",
+    "discardAttemptCancel": "Keep it",
+    "earlierAttemptExistsTitle": "Earlier Attempt Exists",
+    "earlierAttemptExistsMessage": "An earlier attempt with different content exists. Check the last sale before starting a new one, then discard the earlier attempt.",
+    "earlierAttemptExistsConfirm": "Discard Attempt",
+    "earlierAttemptExistsCancel": "Keep"
+  },
+  "pendingAttempt": {
+    "title": "Unfinished Checkout",
+    "defaultMessage": "An earlier checkout was not confirmed. Resend it with the same request, or discard it.",
+    "close": "Close",
+    "discard": "Discard",
+    "resend": "Resend"
   },
   "dailySummary": {
     "title": "Daily Summary",
@@ -262,7 +277,12 @@
     "shifts": "Shifts ({countText})",
     "noClosedShifts": "No closed shifts found for this date.",
     "txns": "Txns",
-    "unknown": "Unknown"
+    "unknown": "Unknown",
+    "status": {
+      "draft": "Draft",
+      "submitted": "Submitted",
+      "cancelled": "Cancelled"
+    }
   },
   "giftCards": {
     "title": "Gift Cards",

@@ -258,6 +258,9 @@ describe('POST /api/register stores the visitor language (PGlite)', () => {
     } else {
       process.env.NEXTAUTH_SECRET = originalSecret
     }
+    if (pglite) {
+      await pglite.close()
+    }
   })
 
   beforeEach(async () => {

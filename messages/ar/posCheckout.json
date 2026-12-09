@@ -243,7 +243,22 @@
     "earlierAttemptRejected": "تم رفض المحاولة السابقة. تحقق من آخر عملية بيع.",
     "restaurantOrderPending": "تم حفظ عملية البيع، لكن يجب إكمال الطلب وطاولته من شاشة المطعم.",
     "pendingAttemptDiscarded": "تم تجاهل المحاولة المعلقة.",
-    "earlierAttemptDiscarded": "تم تجاهل المحاولة السابقة. عملية الدفع التالية تبدأ عملية بيع جديدة."
+    "earlierAttemptDiscarded": "تم تجاهل المحاولة السابقة. عملية الدفع التالية تبدأ عملية بيع جديدة.",
+    "discardAttemptTitle": "هل تريد تجاهل المحاولة المعلقة؟",
+    "discardAttemptMessage": "يتم تجاهل عملية الدفع السابقة ولن يتم تأكيدها. تحقق من آخر عملية بيع أولاً.",
+    "discardAttemptConfirm": "تجاهل المحاولة",
+    "discardAttemptCancel": "أبقِها",
+    "earlierAttemptExistsTitle": "توجد محاولة سابقة",
+    "earlierAttemptExistsMessage": "توجد محاولة سابقة بمحتوى مختلف. تحقق من آخر عملية بيع قبل بدء عملية جديدة، ثم تجاهل المحاولة السابقة.",
+    "earlierAttemptExistsConfirm": "تجاهل المحاولة السابقة",
+    "earlierAttemptExistsCancel": "إبقاء"
+  },
+  "pendingAttempt": {
+    "title": "عملية دفع غير مكتملة",
+    "defaultMessage": "لم يتم تأكيد عملية الدفع السابقة. أعد إرسالها بنفس الطلب أو تجاهلها.",
+    "close": "إغلاق",
+    "discard": "تجاهل",
+    "resend": "إعادة إرسال"
   },
   "dailySummary": {
     "title": "الملخص اليومي",
@@ -262,7 +277,12 @@
     "shifts": "الورديات ({countText})",
     "noClosedShifts": "لا توجد ورديات مغلقة لهذا التاريخ.",
     "txns": "المعاملات",
-    "unknown": "غير معروف"
+    "unknown": "غير معروف",
+    "status": {
+      "draft": "مسودة",
+      "submitted": "مُرسل",
+      "cancelled": "ملغى"
+    }
   },
   "giftCards": {
     "title": "بطاقات الهدايا",
