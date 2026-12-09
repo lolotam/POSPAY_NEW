@@ -67,21 +67,10 @@ export async function POST(
       .from(stockTakeItems)
       .where(eq(stockTakeItems.stockTakeId, id))
 
-    // Verify all items are counted
-    const uncounted = allItems.filter(i => i.countedQuantity === null)
-    if (uncounted.length > 0) {
-      return { error: NextResponse.json({
-        error: `${uncounted.length} item(s) have not been counted yet`
-      }, { status: 400 }) }
-    }
-
-    // Pre-validate accounting config before processing adjustments
-    const acctError = await requireAccountingConfig(tx, session.user.tenantId, 'stock_adjustment')
-    if (acctError) return { error: acctError }
-
     // Salon station 4.2: a service is never stock-tracked, so it gets no
     // stock and no movement. It can only be in the count when the item
-    // became a service after the count started.
+    // became a service after the count started. The services are taken out
+    // before the counted check, so a service never blocks the completion.
     const countedItemIds = allItems
       .map((item) => item.itemId)
       .filter((value): value is string => Boolean(value))
@@ -99,6 +88,20 @@ export async function POST(
 
       for (const row of serviceRows) serviceItemIds.add(row.id)
     }
+
+    // Verify all items are counted (a service carries no stock, so it is skipped)
+    const uncounted = allItems.filter(
+      (i) => i.countedQuantity === null && !serviceItemIds.has(i.itemId)
+    )
+    if (uncounted.length > 0) {
+      return { error: NextResponse.json({
+        error: `${uncounted.length} item(s) have not been counted yet`
+      }, { status: 400 }) }
+    }
+
+    // Pre-validate accounting config before processing adjustments
+    const acctError = await requireAccountingConfig(tx, session.user.tenantId, 'stock_adjustment')
+    if (acctError) return { error: acctError }
 
     // Apply adjustments for items with variance
     let adjustmentCount = 0

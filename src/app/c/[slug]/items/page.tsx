@@ -631,7 +631,7 @@ export default function ItemsPage() {
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">
                     {item.kind === 'service' && item.durationMinutes ? (
-                      <bdi dir="ltr">{item.durationMinutes} {tc('durationUnit')}</bdi>
+                      tc('durationLabel', { count: item.durationMinutes })
                     ) : (
                       <span className="text-pp-fg-muted">-</span>
                     )}

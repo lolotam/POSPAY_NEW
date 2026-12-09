@@ -163,17 +163,10 @@ export async function PUT(
           const permError = requirePermission(session, 'manageInventory')
           if (permError) return permError
 
-          // Update notes if provided
-          if (notes !== undefined) {
-            await db.update(stockTransfers)
-              .set({ notes, updatedAt: new Date() })
-              .where(eq(stockTransfers.id, id))
-          }
-
-          // Update items if provided (atomic delete+insert in transaction)
+          // Salon station 4.2: a service is never stock-tracked, so it
+          // cannot be moved between stock locations. The check runs before
+          // any write, so a rejected update changes nothing.
           if (updatedItems) {
-            // Salon station 4.2: a service is never stock-tracked, so it
-            // cannot be moved between stock locations.
             const serviceItems = await db.query.items.findMany({
               where: inArray(itemsTable.id, updatedItems.map((item) => item.itemId)),
             })
@@ -185,7 +178,17 @@ export async function PUT(
                 code: 'SERVICE_ITEM',
               }, { status: 400 })
             }
+          }
 
+          // Update notes if provided
+          if (notes !== undefined) {
+            await db.update(stockTransfers)
+              .set({ notes, updatedAt: new Date() })
+              .where(eq(stockTransfers.id, id))
+          }
+
+          // Update items if provided (atomic delete+insert in transaction)
+          if (updatedItems) {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             await db.transaction(async (tx: any) => {
               // Delete existing items

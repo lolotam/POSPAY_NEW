@@ -9,6 +9,7 @@
     "placeholder": "e.g. 30"
   },
   "durationUnit": "min",
+  "durationLabel": "{count} min",
   "filter": {
     "label": "Type",
     "all": "All types",

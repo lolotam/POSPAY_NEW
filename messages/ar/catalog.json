@@ -9,6 +9,7 @@
     "placeholder": "مثال: 30"
   },
   "durationUnit": "دقيقة",
+  "durationLabel": "{count} دقيقة",
   "filter": {
     "label": "النوع",
     "all": "كل الأنواع",
