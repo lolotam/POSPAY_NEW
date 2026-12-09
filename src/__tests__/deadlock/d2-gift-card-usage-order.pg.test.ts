@@ -29,17 +29,29 @@ function isLocalPgUrl(rawUrl: string | undefined): rawUrl is string {
   if (!rawUrl) return false
   try {
     const parsed = new URL(rawUrl)
-    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'
+    return (
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '[::1]' ||
+      parsed.hostname === '::1'
+    )
   } catch {
     return false
   }
 }
 
-const LOCAL_DATABASE_URL = isLocalPgUrl(process.env.DATABASE_URL)
-  ? process.env.DATABASE_URL
-  : null
+const RAW_DATABASE_URL = process.env.DATABASE_URL
+const RAW_ADMIN_DATABASE_URL =
+  process.env.DATABASE_PRIVILEGED_URL ||
+  process.env.DATABASE_URL_ADMIN ||
+  process.env.DATABASE_URL
 
-const describePg = LOCAL_DATABASE_URL ? describe : describe.skip
+const ALL_URLS_LOCAL = isLocalPgUrl(RAW_DATABASE_URL) && isLocalPgUrl(RAW_ADMIN_DATABASE_URL)
+
+const LOCAL_DATABASE_URL = ALL_URLS_LOCAL ? RAW_DATABASE_URL : null
+const ADMIN_DATABASE_URL = ALL_URLS_LOCAL ? RAW_ADMIN_DATABASE_URL : null
+
+const describePg = LOCAL_DATABASE_URL && ADMIN_DATABASE_URL ? describe : describe.skip
 
 type WorkerRole = 'pos' | 'redeem'
 
@@ -63,6 +75,7 @@ const harness: WorkerHarness = {
 }
 
 let realPool: Pool | null = null
+let adminPool: Pool | null = null
 
 function getRealPool(): Pool {
   if (!LOCAL_DATABASE_URL) {
@@ -77,6 +90,21 @@ function getRealPool(): Pool {
     })
   }
   return realPool
+}
+
+function getAdminPool(): Pool {
+  if (!ADMIN_DATABASE_URL) {
+    throw new Error('ADMIN_DATABASE_URL is not configured')
+  }
+  if (!adminPool) {
+    adminPool = new Pool({
+      connectionString: ADMIN_DATABASE_URL,
+      max: 4,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 5_000,
+    })
+  }
+  return adminPool
 }
 
 function queryText(queryOrText: string | { text: string }): string {
@@ -130,7 +158,12 @@ function makeTestPool() {
           if (prop === 'release') {
             return (err?: boolean | Error) => {
               if (!err) {
-                void originalQuery('RESET lock_timeout; RESET statement_timeout').catch(() => {})
+                originalQuery('RESET lock_timeout; RESET statement_timeout')
+                  .catch(() => {})
+                  .finally(() => {
+                    target.release(err)
+                  })
+                return
               }
               target.release(err)
             }
@@ -316,7 +349,7 @@ describePg('D2: POS gift-card payment vs gift-card redeem lock order (real Postg
 
   afterEach(async () => {
     harness.beforeQuery = undefined
-    const pool = getRealPool()
+    const pool = getAdminPool()
     while (createdTenants.length > 0) {
       const tenantId = createdTenants.pop()!
       await cleanupTenant(pool, tenantId)
@@ -325,10 +358,14 @@ describePg('D2: POS gift-card payment vs gift-card redeem lock order (real Postg
 
   afterAll(async () => {
     await closeAllPools()
+    if (adminPool) {
+      await adminPool.end()
+      adminPool = null
+    }
   })
 
   it('POS gift-card payment vs gift-card redeem completes in canonical lock order without deadlock', async () => {
-    const pool = getRealPool()
+    const pool = getAdminPool()
     const fixture = await seedFixture(pool)
     createdTenants.push(fixture.tenantId)
 
@@ -356,6 +393,7 @@ describePg('D2: POS gift-card payment vs gift-card redeem lock order (real Postg
     let posInsertedSale = false
     let posReleasedRedeem = false
     let posWaitedForRedeemCard = false
+    let observedOrder: 'fixed' | 'broken' | null = null
 
     const releaseBoth = () => {
       redeemHoldsCard.resolve()
@@ -383,13 +421,17 @@ describePg('D2: POS gift-card payment vs gift-card redeem lock order (real Postg
           return
         }
         if (!posReleasedRedeem && /from\s+"gift_cards"[\s\S]*\bfor\s+/i.test(sql)) {
-          // Covers both cases:
-          // - Current code: posInsertedSale is true (POS holds tenant_usage) -> release redeem right before gift_cards lock.
-          // - Fixed code: posInsertedSale is false (POS locks gift_cards before insert(sales)) -> release redeem so redeem completes and commits.
-          if (posInsertedSale || !posInsertedSale) {
-            posReleasedRedeem = true
-            posReadyForRedeemUsage.resolve()
+          if (posInsertedSale) {
+            // Broken order: POS inserted sales (holds tenant_usage) before locking gift_cards.
+            // Release redeem right before gift_cards lock to reproduce the deadlock.
+            observedOrder = 'broken'
+          } else {
+            // Fixed order: POS locks gift_cards before insert(sales).
+            // Release redeem so redeem completes and commits cleanly before POS acquires gift_cards.
+            observedOrder = 'fixed'
           }
+          posReleasedRedeem = true
+          posReadyForRedeemUsage.resolve()
         }
       }
     }
@@ -443,5 +485,15 @@ describePg('D2: POS gift-card payment vs gift-card redeem lock order (real Postg
     expect(harness.pids.pos).not.toBe(harness.pids.redeem)
     expect(harness.pgErrors).toEqual([])
     expect([posRes.status, redeemRes.status]).toEqual([200, 200])
+    expect(posWaitedForRedeemCard).toBe(true)
+    expect(posReleasedRedeem).toBe(true)
+    expect(posInsertedSale).toBe(true)
+    expect(observedOrder).toBe('fixed')
+
+    const cardRes = await pool.query<{ current_balance: string }>(
+      'SELECT current_balance FROM gift_cards WHERE id = $1',
+      [fixture.giftCardId],
+    )
+    expect(cardRes.rows[0]?.current_balance).toBe('80.000')
   }, 20_000)
 })

@@ -42,17 +42,29 @@ function isLocalPgUrl(rawUrl: string | undefined): rawUrl is string {
   if (!rawUrl) return false
   try {
     const parsed = new URL(rawUrl)
-    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'
+    return (
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '[::1]' ||
+      parsed.hostname === '::1'
+    )
   } catch {
     return false
   }
 }
 
-const LOCAL_DATABASE_URL = isLocalPgUrl(process.env.DATABASE_URL)
-  ? process.env.DATABASE_URL
-  : null
+const RAW_DATABASE_URL = process.env.DATABASE_URL
+const RAW_ADMIN_DATABASE_URL =
+  process.env.DATABASE_PRIVILEGED_URL ||
+  process.env.DATABASE_URL_ADMIN ||
+  process.env.DATABASE_URL
 
-const describePg = LOCAL_DATABASE_URL ? describe : describe.skip
+const ALL_URLS_LOCAL = isLocalPgUrl(RAW_DATABASE_URL) && isLocalPgUrl(RAW_ADMIN_DATABASE_URL)
+
+const LOCAL_DATABASE_URL = ALL_URLS_LOCAL ? RAW_DATABASE_URL : null
+const ADMIN_DATABASE_URL = ALL_URLS_LOCAL ? RAW_ADMIN_DATABASE_URL : null
+
+const describePg = LOCAL_DATABASE_URL && ADMIN_DATABASE_URL ? describe : describe.skip
 
 type WorkerRole = 'pos' | 'invoice'
 
@@ -76,6 +88,7 @@ const harness: WorkerHarness = {
 }
 
 let realPool: Pool | null = null
+let adminPool: Pool | null = null
 
 function getRealPool(): Pool {
   if (!LOCAL_DATABASE_URL) {
@@ -90,6 +103,21 @@ function getRealPool(): Pool {
     })
   }
   return realPool
+}
+
+function getAdminPool(): Pool {
+  if (!ADMIN_DATABASE_URL) {
+    throw new Error('ADMIN_DATABASE_URL is not configured')
+  }
+  if (!adminPool) {
+    adminPool = new Pool({
+      connectionString: ADMIN_DATABASE_URL,
+      max: 4,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 5_000,
+    })
+  }
+  return adminPool
 }
 
 function queryText(queryOrText: string | { text: string }): string {
@@ -144,7 +172,12 @@ function makeTestPool() {
             return (err?: boolean | Error) => {
               // Reset session timeouts on release unless connection is being destroyed.
               if (!err) {
-                void originalQuery('RESET lock_timeout; RESET statement_timeout').catch(() => {})
+                originalQuery('RESET lock_timeout; RESET statement_timeout')
+                  .catch(() => {})
+                  .finally(() => {
+                    target.release(err)
+                  })
+                return
               }
               target.release(err)
             }
@@ -460,7 +493,7 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
 
   afterEach(async () => {
     harness.beforeQuery = undefined
-    const pool = getRealPool()
+    const pool = getAdminPool()
     while (createdTenants.length > 0) {
       const entry = createdTenants.pop()!
       await cleanupTenant(pool, entry.tenantId, entry)
@@ -469,10 +502,14 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
 
   afterAll(async () => {
     await closeAllPools()
+    if (adminPool) {
+      await adminPool.end()
+      adminPool = null
+    }
   })
 
   it('sales-order create-invoice vs POS sale completes in canonical lock order without deadlock', async () => {
-    const pool = getRealPool()
+    const pool = getAdminPool()
     const fixture = await seedBaseTenant(pool)
     createdTenants.push({ tenantId: fixture.tenantId, modelIds: [], makeIds: [] })
 
@@ -505,10 +542,26 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
     expect(harness.pids.pos).not.toBe(harness.pids.invoice)
     expect(harness.pgErrors).toEqual([])
     expect([posRes.status, invoiceRes?.status]).toEqual([200, 200])
+
+    const posBody = (await posRes.json()) as { id: string; invoiceNo: string }
+    const invoiceBody = (await invoiceRes!.json()) as { sale: { id: string; invoiceNo: string } }
+    expect(posBody.invoiceNo).toBeTruthy()
+    expect(invoiceBody.sale.invoiceNo).toBeTruthy()
+    expect(posBody.invoiceNo).not.toBe(invoiceBody.sale.invoiceNo)
+
+    const salesRes = await pool.query<{ id: string; invoice_no: string }>(
+      'SELECT id, invoice_no FROM sales WHERE tenant_id = $1',
+      [fixture.tenantId],
+    )
+    expect(salesRes.rows).toHaveLength(2)
+    expect(salesRes.rows.map((r) => r.id)).toEqual(
+      expect.arrayContaining([posBody.id, invoiceBody.sale.id]),
+    )
+    expect(new Set(salesRes.rows.map((r) => r.invoice_no)).size).toBe(2)
   }, 20_000)
 
   it('layaway complete vs POS sale completes in canonical lock order without deadlock', async () => {
-    const pool = getRealPool()
+    const pool = getAdminPool()
     const fixture = await seedBaseTenant(pool)
     createdTenants.push({ tenantId: fixture.tenantId, modelIds: [], makeIds: [] })
 
@@ -541,10 +594,26 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
     expect(harness.pids.pos).not.toBe(harness.pids.invoice)
     expect(harness.pgErrors).toEqual([])
     expect([posRes.status, invoiceRes?.status]).toEqual([200, 200])
+
+    const posBody = (await posRes.json()) as { id: string; invoiceNo: string }
+    const invoiceBody = (await invoiceRes!.json()) as { sale: { id: string; invoiceNo: string } }
+    expect(posBody.invoiceNo).toBeTruthy()
+    expect(invoiceBody.sale.invoiceNo).toBeTruthy()
+    expect(posBody.invoiceNo).not.toBe(invoiceBody.sale.invoiceNo)
+
+    const salesRes = await pool.query<{ id: string; invoice_no: string }>(
+      'SELECT id, invoice_no FROM sales WHERE tenant_id = $1',
+      [fixture.tenantId],
+    )
+    expect(salesRes.rows).toHaveLength(2)
+    expect(salesRes.rows.map((r) => r.id)).toEqual(
+      expect.arrayContaining([posBody.id, invoiceBody.sale.id]),
+    )
+    expect(new Set(salesRes.rows.map((r) => r.invoice_no)).size).toBe(2)
   }, 20_000)
 
   it('vehicle-sales create vs POS sale completes in canonical lock order without deadlock', async () => {
-    const pool = getRealPool()
+    const pool = getAdminPool()
     const fixture = await seedBaseTenant(pool)
     const makeId = randomUUID()
     const modelId = randomUUID()
@@ -574,7 +643,7 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
     // outer-join FOR UPDATE.
     const { posRes, invoiceRes } = await runInterleavedPosVsInvoice(fixture, async () =>
       withTenant(fixture.tenantId, async (db) => {
-        await db.transaction(async (tx) => {
+        const insertedSale = await db.transaction(async (tx) => {
           await tx
             .select()
             .from(vehicleInventory)
@@ -598,7 +667,7 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
 
           const invoiceNo = await nextCounterNumber(tx, fixture.tenantId, 'VS')
 
-          await tx.insert(sales).values(salesInsert({
+          const [newSale] = await tx.insert(sales).values(salesInsert({
             tenantId: fixture.tenantId,
             invoiceNo,
             customerId: fixture.customerId,
@@ -614,10 +683,12 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
             paymentMethod: 'cash',
             status: 'completed',
             createdBy: fixture.userId,
-          })).returning()
+          })).returning({ id: sales.id, invoiceNo: sales.invoiceNo })
+
+          return newSale
         })
 
-        return NextResponse.json({ ok: true })
+        return NextResponse.json({ sale: insertedSale })
       }),
     )
 
@@ -626,5 +697,21 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
     expect(harness.pids.pos).not.toBe(harness.pids.invoice)
     expect(harness.pgErrors).toEqual([])
     expect([posRes.status, invoiceRes?.status]).toEqual([200, 200])
+
+    const posBody = (await posRes.json()) as { id: string; invoiceNo: string }
+    const invoiceBody = (await invoiceRes!.json()) as { sale: { id: string; invoiceNo: string } }
+    expect(posBody.invoiceNo).toBeTruthy()
+    expect(invoiceBody.sale.invoiceNo).toBeTruthy()
+    expect(posBody.invoiceNo).not.toBe(invoiceBody.sale.invoiceNo)
+
+    const salesRes = await pool.query<{ id: string; invoice_no: string }>(
+      'SELECT id, invoice_no FROM sales WHERE tenant_id = $1',
+      [fixture.tenantId],
+    )
+    expect(salesRes.rows).toHaveLength(2)
+    expect(salesRes.rows.map((r) => r.id)).toEqual(
+      expect.arrayContaining([posBody.id, invoiceBody.sale.id]),
+    )
+    expect(new Set(salesRes.rows.map((r) => r.invoice_no)).size).toBe(2)
   }, 20_000)
 })

@@ -298,22 +298,7 @@ export async function POST(
 
             // Lock order (station 1.10, F4/F6/F7): original sale -> customer
             // -> the counter -> the insert of the payment -> the usage row.
-            // The row of the customer is locked right after the sale and
-            // before any insert, so this payment and a concurrent POS sale
-            // of the same customer cannot deadlock. The lock is taken
-            // whenever the sale has a customer, not only when the payment
-            // spends credit.
             const saleCustomerId = sale.customerId
-            const [lockedCustomer] = saleCustomerId
-              ? await tx
-                  .select()
-                  .from(customers)
-                  .where(and(
-                    eq(customers.id, saleCustomerId),
-                    eq(customers.tenantId, session.user.tenantId),
-                  ))
-                  .for('update') // Row-level lock prevents concurrent credit deductions
-              : [undefined]
 
             // Calculate current balance from non-voided payments (inside transaction with lock)
             const existingPayments = await tx.query.payments.findMany({
@@ -347,6 +332,26 @@ export async function POST(
             if (!sale.customerId && (creditUsed > 0 || (addOverpaymentToCredit && overpayment > 0))) {
               throw new Error('CREDIT_REQUIRES_CUSTOMER')
             }
+
+            // The row of the customer is locked right after the sale and
+            // before any insert, so this payment and a concurrent POS sale
+            // of the same customer cannot deadlock. The lock is only as
+            // strong as the request needs: only a payment that changes the
+            // row of the customer (credit spent, or overpayment moved to the
+            // credit of the customer) locks it for update. A payment that
+            // touches neither does not lock the row at all, so it cannot
+            // block a request that writes the row of the customer.
+            const customerRowChanges = creditUsed > 0 || (overpayment > 0 && addOverpaymentToCredit)
+            const [lockedCustomer] = saleCustomerId && customerRowChanges
+              ? await tx
+                  .select()
+                  .from(customers)
+                  .where(and(
+                    eq(customers.id, saleCustomerId),
+                    eq(customers.tenantId, session.user.tenantId),
+                  ))
+                  .for('update') // Row-level lock prevents concurrent credit deductions
+              : [undefined]
 
             if (addOverpaymentToCredit && overpayment > 0) {
               const errorResponse = await requireOverpaymentAdvanceAccount(tx, session.user.tenantId)

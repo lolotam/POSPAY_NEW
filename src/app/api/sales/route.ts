@@ -1835,6 +1835,10 @@ export async function POST(request: NextRequest) {
             // before it writes its transaction, so a POS sale and a
             // redemption of the same card cannot deadlock. The balance of
             // the card is written below, where the sale exists.
+            // The card stays locked for the rest of the transaction, so a
+            // reload, an activation or a redemption of the same card waits
+            // for this transaction to finish. This is on purpose: the
+            // balance of the card is checked once, under the lock.
             let giftCardRedemption: {
               giftCardId: string
               newBalance: number

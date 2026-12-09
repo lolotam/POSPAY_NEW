@@ -208,6 +208,11 @@ export async function POST(
     // nextCounterNumber -> the insert of the sale -> the usage row. The row of
     // the customer is locked before the counter, so this invoice and a
     // concurrent POS sale of the same customer cannot deadlock.
+    // The lock is only as strong as the request needs: this invoice does not
+    // change the balance of the customer, so it locks the row for key share.
+    // A lock for update here would deadlock with PUT /api/vehicles/[id],
+    // which locks the vehicle and then inserts a row of ownership history
+    // whose foreign key takes a key share lock on the customer.
     if (order.customerId) {
       await tx
         .select({ id: customers.id })
@@ -216,7 +221,7 @@ export async function POST(
           eq(customers.id, order.customerId),
           eq(customers.tenantId, session.user.tenantId),
         ))
-        .for('update')
+        .for('key share')
     }
 
     // The invoice number comes from the per-tenant counter, taken right before the insert.

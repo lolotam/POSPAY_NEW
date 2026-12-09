@@ -28,17 +28,29 @@ function isLocalPgUrl(rawUrl: string | undefined): rawUrl is string {
   if (!rawUrl) return false
   try {
     const parsed = new URL(rawUrl)
-    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'
+    return (
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '[::1]' ||
+      parsed.hostname === '::1'
+    )
   } catch {
     return false
   }
 }
 
-const LOCAL_DATABASE_URL = isLocalPgUrl(process.env.DATABASE_URL)
-  ? process.env.DATABASE_URL
-  : null
+const RAW_DATABASE_URL = process.env.DATABASE_URL
+const RAW_ADMIN_DATABASE_URL =
+  process.env.DATABASE_PRIVILEGED_URL ||
+  process.env.DATABASE_URL_ADMIN ||
+  process.env.DATABASE_URL
 
-const describePg = LOCAL_DATABASE_URL ? describe : describe.skip
+const ALL_URLS_LOCAL = isLocalPgUrl(RAW_DATABASE_URL) && isLocalPgUrl(RAW_ADMIN_DATABASE_URL)
+
+const LOCAL_DATABASE_URL = ALL_URLS_LOCAL ? RAW_DATABASE_URL : null
+const ADMIN_DATABASE_URL = ALL_URLS_LOCAL ? RAW_ADMIN_DATABASE_URL : null
+
+const describePg = LOCAL_DATABASE_URL && ADMIN_DATABASE_URL ? describe : describe.skip
 
 type WorkerRole = 'pos' | 'payment'
 
@@ -62,6 +74,7 @@ const harness: WorkerHarness = {
 }
 
 let realPool: Pool | null = null
+let adminPool: Pool | null = null
 
 function getRealPool(): Pool {
   if (!LOCAL_DATABASE_URL) {
@@ -76,6 +89,21 @@ function getRealPool(): Pool {
     })
   }
   return realPool
+}
+
+function getAdminPool(): Pool {
+  if (!ADMIN_DATABASE_URL) {
+    throw new Error('ADMIN_DATABASE_URL is not configured')
+  }
+  if (!adminPool) {
+    adminPool = new Pool({
+      connectionString: ADMIN_DATABASE_URL,
+      max: 4,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 5_000,
+    })
+  }
+  return adminPool
 }
 
 function queryText(queryOrText: string | { text: string }): string {
@@ -129,7 +157,12 @@ function makeTestPool() {
           if (prop === 'release') {
             return (err?: boolean | Error) => {
               if (!err) {
-                void originalQuery('RESET lock_timeout; RESET statement_timeout').catch(() => {})
+                originalQuery('RESET lock_timeout; RESET statement_timeout')
+                  .catch(() => {})
+                  .finally(() => {
+                    target.release(err)
+                  })
+                return
               }
               target.release(err)
             }
@@ -319,7 +352,7 @@ describePg('F2: payment overpayment-to-credit vs POS sale lock order (real Postg
 
   afterEach(async () => {
     harness.beforeQuery = undefined
-    const pool = getRealPool()
+    const pool = getAdminPool()
     while (createdTenants.length > 0) {
       const tenantId = createdTenants.pop()!
       await cleanupTenant(pool, tenantId)
@@ -328,10 +361,14 @@ describePg('F2: payment overpayment-to-credit vs POS sale lock order (real Postg
 
   afterAll(async () => {
     await closeAllPools()
+    if (adminPool) {
+      await adminPool.end()
+      adminPool = null
+    }
   })
 
   it('overpayment-to-credit payment vs POS sale completes in canonical lock order without deadlock', async () => {
-    const pool = getRealPool()
+    const pool = getAdminPool()
     const fixture = await seedFixture(pool)
     createdTenants.push(fixture.tenantId)
 
@@ -358,6 +395,7 @@ describePg('F2: payment overpayment-to-credit vs POS sale lock order (real Postg
     let posPausedOnce = false
     let paymentInsertedPayment = false
     let paymentReleasedPos = false
+    let observedOrder: 'fixed' | 'broken' | null = null
 
     const releaseBoth = () => {
       posHoldsCustomer.resolve()
@@ -385,13 +423,15 @@ describePg('F2: payment overpayment-to-credit vs POS sale lock order (real Postg
           return
         }
         if (!paymentReleasedPos && /from\s+"customers"[\s\S]*\bfor\s+/i.test(sql)) {
-          // Covers both cases:
-          // - Current code: paymentInsertedPayment is true (payment holds tenant_usage) -> release POS right before customer lock.
-          // - Fixed code: paymentInsertedPayment is false (payment locks customer first) -> release POS so POS completes and commits.
-          if (paymentInsertedPayment || !paymentInsertedPayment) {
-            paymentReleasedPos = true
-            paymentReadyForPosUsage.resolve()
+          if (paymentInsertedPayment) {
+            // Broken order: payment already inserted payments (holds tenant_usage) before locking customers.
+            observedOrder = 'broken'
+          } else {
+            // Fixed order: payment locks customers before insert(payments).
+            observedOrder = 'fixed'
           }
+          paymentReleasedPos = true
+          paymentReadyForPosUsage.resolve()
         }
       }
     }
@@ -448,5 +488,16 @@ describePg('F2: payment overpayment-to-credit vs POS sale lock order (real Postg
     expect(harness.pids.pos).not.toBe(harness.pids.payment)
     expect(harness.pgErrors).toEqual([])
     expect([posRes.status, paymentRes.status]).toEqual([200, 200])
+    expect(posPausedOnce).toBe(true)
+    expect(paymentReleasedPos).toBe(true)
+    expect(paymentInsertedPayment).toBe(true)
+    expect(observedOrder).toBe('fixed')
+
+    // Seeded customer balance is '100.000'. POS deducts 5.000 credit, and payment overpays 15.000 on a 10.000 sale (+5.000 credit).
+    const customerRes = await pool.query<{ balance: string }>(
+      'SELECT balance FROM customers WHERE id = $1',
+      [fixture.customerId],
+    )
+    expect(customerRes.rows[0]?.balance).toBe('100.000')
   }, 20_000)
 })
