@@ -13,6 +13,7 @@ import {
   damageSeveritySchema,
   checklistResponseSchema,
   checklistItemTypeSchema,
+  recordablePaymentMethodSchema,
 } from './common'
 
 // ==================== WORK ORDERS ====================
@@ -112,7 +113,7 @@ export const updateWorkOrderServiceSchema = z.object({
 // POST /api/work-orders/[id]/invoice
 export const createWorkOrderInvoiceSchema = z.object({
   expectedUpdatedAt: z.string().optional(),
-  paymentMethod: z.string().max(50).optional(),
+  paymentMethod: recordablePaymentMethodSchema.optional(),
   paidAmount: z.coerce.number().min(0).default(0),
   creditAmount: z.coerce.number().min(0).default(0),
   reference: z.string().max(500).nullish(),

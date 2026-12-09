@@ -16,12 +16,30 @@ import { getClientIp } from '@/lib/http/client-ip'
  * The row is never locked: only the number of attempts inside the window matters.
  * On a database error the request is served anyway (fail open) and the error is logged.
  */
-export async function limitPublicRead(
-  request: NextRequest,
-  config: RateLimitConfig
-): Promise<NextResponse | null> {
+
+/**
+ * What the limiter needs to know about the caller.
+ *
+ * A route handler has a request; a page of the app has the headers of the
+ * request. Both answer the same questions, so both are accepted.
+ */
+export interface PublicReadRequest {
+  headers: { get(name: string): string | null }
+  nextUrl?: { pathname?: string }
+}
+
+/**
+ * Whether the caller has to wait.
+ *
+ * The attempt of the caller is counted here, and the answer is the one the
+ * caller needs: a page shows its own message, a route answers with a status.
+ */
+export async function exceedsPublicReadLimit(
+  request: PublicReadRequest,
+  config: RateLimitConfig,
+): Promise<boolean> {
   const ip = getClientIp((name) => request.headers.get(name))
-  if (!ip) return null
+  if (!ip) return false
 
   let attempts: number
   try {
@@ -54,12 +72,24 @@ export async function limitPublicRead(
       method: 'GET',
       path: request.nextUrl?.pathname,
     })
-    return null
+    return false
   }
 
-  if (attempts > config.maxAttempts) {
-    return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 })
-  }
+  return attempts > config.maxAttempts
+}
 
-  return null
+/**
+ * The limiter of a public read, as a route handler uses it.
+ */
+export async function limitPublicRead(
+  request: NextRequest,
+  config: RateLimitConfig,
+): Promise<NextResponse | null> {
+  const limited = await exceedsPublicReadLimit(request, config)
+  if (!limited) return null
+
+  return NextResponse.json(
+    { error: 'Too many requests. Please try again later.' },
+    { status: 429 },
+  )
 }

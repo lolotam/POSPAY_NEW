@@ -267,6 +267,22 @@ describe('the Tap connector (unit)', () => {
       await expect(gateway.createCheckout(checkoutRequest())).rejects.toThrow(/payment url/i)
     })
 
+    it('refuses a checkout of a company whose webhook url cannot be built', async () => {
+      // A company pays with its own account: its webhook is the route of that
+      // company, and never the route of the platform. A company whose webhook
+      // url cannot be built has no webhook at all.
+      const recorded: RecordedRequest[] = []
+      const gateway = createTapGateway(
+        { ...CONNECTION, ownerScope: 'tenant', webhookUrl: '' },
+        recordingFetch([createChargeFixture], recorded),
+      )
+
+      await expect(
+        gateway.createCheckout({ ...checkoutRequest(), webhookUrl: '' }),
+      ).rejects.toThrow(/webhook url/i)
+      expect(recorded).toHaveLength(0)
+    })
+
     it('refuses a key that does not belong to the environment of the connection', () => {
       expect(() =>
         createTapGateway(

@@ -3,6 +3,7 @@
 
 import { db } from '@/lib/db'
 import {
+  gatewayTransactions,
   tenants, accountTenants, subscriptions, users, tenantUsage,
   inspectionPhotos, inspectionDamageMarks, inspectionResponses, vehicleInspections,
   inspectionChecklistItems, inspectionCategories, inspectionTemplates,
@@ -29,6 +30,7 @@ import {
   lockoutEvents, storageAlerts,
 } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
+import { assertNoUnsettledOnlinePayments } from '@/lib/payments/gateways/tenant-online-payments'
 
 export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
   await db.transaction(async (tx) => {
@@ -40,6 +42,21 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     // confirmation of a payment or the approval of a deposit.
     await tx.execute(sql`SELECT id FROM subscriptions WHERE tenant_id = ${tenantId} FOR UPDATE`)
     await tx.execute(sql`SELECT id FROM tenants WHERE id = ${tenantId} FOR UPDATE`)
+
+    // The rows of the gateway of the company are locked before they are
+    // counted: a payment that is applied while the company is being deleted
+    // waits for the lock, and it finds no row when the delete is done. The
+    // count is then made on the locked rows, and a row that waits for a
+    // person blocks the deletion until a person settled it.
+    await tx.execute(
+      sql`SELECT id FROM gateway_transactions WHERE tenant_id = ${tenantId} AND owner_scope = 'tenant' FOR UPDATE`,
+    )
+
+    // A company that took money on the page of a provider and that could not
+    // apply it to a sale is not deleted: the money of the customer would
+    // disappear with the company. The rows that wait for a person block the
+    // deletion until a person settled them.
+    await assertNoUnsettledOnlinePayments(tx, tenantId)
 
     // 1. Inspection data
     await tx.delete(inspectionPhotos).where(
@@ -109,7 +126,12 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     // 10. Held sales
     await tx.delete(heldSales).where(eq(heldSales.tenantId, tenantId))
 
-    // 11. Payments, sale items, sales
+    // 11. The online payments of the company, then the payments, the sale
+    // items and the sales.
+    //
+    // The rows of the gateway come first: they name the sale and the payment
+    // they belong to, so the sale cannot go before them.
+    await tx.delete(gatewayTransactions).where(eq(gatewayTransactions.tenantId, tenantId))
     await tx.delete(payments).where(eq(payments.tenantId, tenantId))
     await tx.delete(saleItems).where(eq(saleItems.tenantId, tenantId))
     await tx.delete(sales).where(eq(sales.tenantId, tenantId))

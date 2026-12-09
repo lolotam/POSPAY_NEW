@@ -70,6 +70,34 @@ jest.mock('@/lib/db', () => {
   }
 })
 
+jest.mock('@/lib/db/tenant-context', () => {
+  const dbProxy = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        const instance = getTestDb() as unknown as Record<string | symbol, unknown>
+        const value = instance[prop]
+        return typeof value === 'function' ? value.bind(instance) : value
+      },
+    },
+  )
+
+  return {
+    db: dbProxy,
+    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+      cb(getTestDb()),
+    ),
+    withTenantTransaction: jest.fn(
+      async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+        getTestDb().transaction((tx) => cb(tx) as never),
+    ),
+    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
+    withAuthTenant: jest.fn(async () => null),
+    withAuthTenantTransaction: jest.fn(async () => null),
+    isUnauthorized: jest.fn(() => true),
+  }
+})
+
 jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
   logWarning: jest.fn(),
@@ -107,6 +135,14 @@ const TAP_CONNECTION_ID = '44444444-4444-4444-8444-444444444444'
 const UPAYMENTS_CONNECTION_ID = '55555555-5555-4555-8555-555555555555'
 const MYFATOORAH_NO_SECRET_ID = '66666666-6666-4666-8666-666666666666'
 const TENANT_TWO = '77777777-7777-4777-8777-777777777777'
+const BRANCH_ID = 'b0000000-0000-4000-8000-00000000000a'
+const SALE_ID = '66666666-6666-4666-8666-666666666666'
+const FISCAL_YEAR_ID = '99999999-9999-4999-8999-999999999991'
+const SETTINGS_ID = '99999999-9999-4999-8999-999999999990'
+const ACC_RECEIVABLE = 'a0000000-0000-4000-8000-000000000001'
+const ACC_CASH = 'a0000000-0000-4000-8000-000000000002'
+const ACC_PAYABLE = 'a0000000-0000-4000-8000-000000000003'
+const ACC_BANK = 'a0000000-0000-4000-8000-000000000004'
 
 const API_KEY = 'myfatoorah_fake_api_key_1234'
 const WEBHOOK_SECRET = 'myfatoorah_fake_webhook_secret'
@@ -193,6 +229,96 @@ beforeAll(async () => {
     currency: 'KWD',
   })
 
+  // The money of a company is applied to a sale: the fixture seeds the sale
+  // and the ledger of the company, so the webhook of the company applies the
+  // payment the way it does in production.
+  await testDb.insert(schema.activities).values({
+    id: BRANCH_ID,
+    tenantId: TENANT_ID,
+    name: 'retail',
+    businessType: 'retail',
+    isDefault: true,
+    isActive: true,
+  })
+  await testDb.insert(schema.branches).values({
+    id: BRANCH_ID,
+    tenantId: TENANT_ID,
+    activityId: BRANCH_ID,
+    name: 'Main',
+    code: 'MAIN',
+    isDefault: true,
+    isActive: true,
+  })
+  await testDb.insert(schema.sales).values({
+    id: SALE_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    invoiceNo: 'INV-CONNECTOR-1',
+    subtotal: '100.000',
+    total: '100.000',
+    paidAmount: '0.000',
+    status: 'pending',
+  })
+  await testDb.insert(schema.fiscalYears).values({
+    id: FISCAL_YEAR_ID,
+    tenantId: TENANT_ID,
+    name: '2020-2035',
+    startDate: '2020-01-01',
+    endDate: '2035-12-31',
+    isClosed: false,
+  })
+  await testDb.insert(schema.chartOfAccounts).values([
+    {
+      id: ACC_RECEIVABLE,
+      tenantId: TENANT_ID,
+      name: 'Accounts Receivable',
+      accountNumber: '1100',
+      rootType: 'asset',
+      accountType: 'receivable',
+      currency: 'KWD',
+      isActive: true,
+    },
+    {
+      id: ACC_CASH,
+      tenantId: TENANT_ID,
+      name: 'Cash',
+      accountNumber: '1200',
+      rootType: 'asset',
+      accountType: 'cash',
+      currency: 'KWD',
+      isActive: true,
+    },
+    {
+      id: ACC_PAYABLE,
+      tenantId: TENANT_ID,
+      name: 'Accounts Payable',
+      accountNumber: '2100',
+      rootType: 'liability',
+      accountType: 'payable',
+      currency: 'KWD',
+      isActive: true,
+    },
+    {
+      id: ACC_BANK,
+      tenantId: TENANT_ID,
+      name: 'Bank',
+      accountNumber: '1220',
+      rootType: 'asset',
+      accountType: 'cash',
+      currency: 'KWD',
+      isActive: true,
+    },
+  ])
+  await testDb.insert(schema.accountingSettings).values({
+    id: SETTINGS_ID,
+    tenantId: TENANT_ID,
+    defaultReceivableAccountId: ACC_RECEIVABLE,
+    defaultCashAccountId: ACC_CASH,
+    defaultPayableAccountId: ACC_PAYABLE,
+    defaultBankAccountId: ACC_BANK,
+    currentFiscalYearId: FISCAL_YEAR_ID,
+    autoPostSales: true,
+  })
   await testDb.insert(schema.paymentConnections).values({
     id: CONNECTION_ID,
     tenantId: TENANT_ID,
@@ -418,12 +544,11 @@ describe('the webhook of a company', () => {
       ownerScope: 'tenant',
       tenantId: TENANT_ID,
       connectionId: tenantConnectionId(CONNECTION_ID, 'sandbox'),
-      accountId: ACCOUNT_ID,
+      saleId: SALE_ID,
       orderRef,
       providerRef: String(invoiceId),
       amount: '10.000',
       currency: 'KWD',
-      periodMonths: 12,
       status: 'pending',
     })
 
@@ -572,12 +697,11 @@ describe('the webhook of a company with UPayments', () => {
         ownerScope: 'tenant',
         tenantId: TENANT_ID,
         connectionId: tenantConnectionId(UPAYMENTS_CONNECTION_ID, 'live'),
-        accountId: ACCOUNT_ID,
+        saleId: SALE_ID,
         orderRef,
         providerRef: TRACK_ID,
         amount: '10.000',
         currency: 'KWD',
-        periodMonths: 12,
         status: 'pending',
       })
 

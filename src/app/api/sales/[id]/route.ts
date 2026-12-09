@@ -6,7 +6,9 @@ import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { compareMoney, toDbAmount } from '@/lib/money'
+import { compareMoney, DEFAULT_CURRENCY_CODE, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postVoidToGL } from '@/lib/accounting/auto-post'
@@ -66,7 +68,31 @@ export async function GET(
         voidedAt: p.voidedAt,
       }))
 
-      return NextResponse.json({ ...sale, payments: filteredPayments })
+      // One definition decides what is paid: the payments of the sale, the
+      // payment entries that were allocated to it and the journal entries
+      // that were reconciled with it. A journal entry that was cancelled is
+      // not a payment of the sale.
+      const currency = await getTenantCurrency(db, session.user.tenantId).catch(
+        () => DEFAULT_CURRENCY_CODE,
+      )
+      const allocations = await readSalePaymentAllocations(
+        db,
+        session.user.tenantId,
+        id,
+        currency,
+      )
+      const { totalPaid, outstanding } = saleOutstanding(
+        moneyText(sale.total, currency),
+        allocations,
+        currency,
+      )
+
+      return NextResponse.json({
+        ...sale,
+        payments: filteredPayments,
+        totalPaid: String(moneyNumber(totalPaid, currency)),
+        balanceDue: String(moneyNumber(outstanding, currency)),
+      })
     })
   } catch (error) {
     logError('api/sales/[id]', error)

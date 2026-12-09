@@ -32,9 +32,9 @@ export function isGatewayProvider(value: string): value is GatewayProvider {
  * provider it is talking about.
  */
 export const PROVIDER_TRAITS: Record<GatewayProvider, GatewayConnectorTraits> = {
-  myfatoorah: { providerRefPerAttempt: false },
-  tap: { providerRefPerAttempt: false },
-  upayments: { providerRefPerAttempt: true },
+  myfatoorah: { providerRefPerAttempt: false, canLookupByOrderRef: true },
+  tap: { providerRefPerAttempt: false, canLookupByOrderRef: false },
+  upayments: { providerRefPerAttempt: true, canLookupByOrderRef: false },
 }
 
 /** The traits of one provider. */
@@ -119,6 +119,15 @@ export interface GatewayConnectorTraits {
    * MyFatoorah, the charge of Tap) keeps one reference for the whole payment.
    */
   providerRefPerAttempt: boolean
+  /**
+   * Whether the provider can look a payment up by the reference we sent
+   * with it.
+   *
+   * A provider that cannot says so with a `GatewayError` of the code
+   * `UNSUPPORTED_LOOKUP`. A path that has nothing else to ask about then
+   * answers with what it knows and asks nobody.
+   */
+  canLookupByOrderRef: boolean
 }
 
 /** The outcome of a payment, as the gateway layer reports it. */

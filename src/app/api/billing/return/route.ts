@@ -6,6 +6,7 @@ import { and, eq, isNull, lt, or, sql } from 'drizzle-orm'
 import { connectionSettlesCurrency, envConnectionSource } from '@/lib/payments/gateways/connections'
 import { createGateway } from '@/lib/payments/gateways/index'
 import { getGatewayFetchImpl } from '@/lib/payments/gateways/config'
+import { reserveProviderCheck } from '@/lib/payments/gateways/provider-check'
 import {
   applyGatewayStatus,
   type GatewayTransactionRow,
@@ -104,7 +105,7 @@ export async function GET(request: NextRequest) {
     // The throttle is reserved only when the provider is really asked: a
     // visit that asks nothing must not spend the reservation of the next one.
     const reserved = canAsk
-      ? await reserveProviderCheck(transaction.id, OWNER_RECHECK_SECONDS)
+      ? await reserveProviderCheck(db, transaction.id, OWNER_RECHECK_SECONDS)
       : false
 
     if (reserved) {
@@ -201,38 +202,6 @@ function neutralBillingUrl(baseUrl: string): string {
   return neutral.toString()
 }
 
-/**
- * Reserves the check of the provider for a row.
- *
- * The reservation is taken with one conditional write, so two visits at the
- * same moment ask the provider once: only the writer that wins the update
- * calls the provider.
- *
- * The window is counted by the clock of the database, so every writer of the
- * row agrees on it, and it is the moment of the reservation alone that holds
- * the next visit: the answer of the provider is written afterwards and never
- * opens the throttle again.
- */
-async function reserveProviderCheck(id: string, seconds: number): Promise<boolean> {
-  const reserved = await db
-    .update(gatewayTransactions)
-    .set({ lastCheckedAt: sql`now()`, updatedAt: sql`now()` })
-    .where(
-      and(
-        eq(gatewayTransactions.id, id),
-        or(
-          isNull(gatewayTransactions.lastCheckedAt),
-          lt(
-            gatewayTransactions.lastCheckedAt,
-            sql`now() - (${seconds} * interval '1 second')`,
-          ),
-        ),
-      ),
-    )
-    .returning({ id: gatewayTransactions.id })
-
-  return reserved.length > 0
-}
 
 /**
  * Where the customer goes back to: the billing page of the company, or the account.

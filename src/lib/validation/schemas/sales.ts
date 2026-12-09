@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
   uuidSchema, optionalUuid, paginatedSearchSchema,
-  cartItemSchema, paymentMethodSchema, discountTypeSchema,
+  cartItemSchema, recordablePaymentMethodSchema, discountTypeSchema,
   salesOrderStatusSchema, optimisticLockSchema,
 } from './common'
 
@@ -47,7 +47,7 @@ export const createSaleSchema = z.object({
   vehiclePlate: z.string().max(50).optional(),
   vehicleDescription: z.string().max(500).optional(),
   cartItems: z.array(saleCartItemSchema).min(1, 'Cart cannot be empty').max(200, 'Maximum 200 items'),
-  paymentMethod: paymentMethodSchema.optional(),
+  paymentMethod: recordablePaymentMethodSchema.optional(),
   subtotal: z.coerce.number(),
   discount: z.coerce.number().min(0).default(0),
   discountType: discountTypeSchema.optional(),
@@ -165,7 +165,7 @@ export const voidSaleSchema = z.object({
 // POST /api/sales/[id]/payments
 export const addSalePaymentSchema = z.object({
   amount: z.coerce.number().min(0, 'Amount cannot be negative').default(0),
-  method: paymentMethodSchema.default('cash'),
+  method: recordablePaymentMethodSchema.default('cash'),
   reference: z.string().max(255).optional(),
   creditAmount: z.coerce.number().min(0).default(0),
   addOverpaymentToCredit: z.boolean().optional().default(false),
@@ -195,4 +195,14 @@ export const createSalesInvoiceSchema = z.object({
   fulfilledQuantities: z.record(z.string().uuid(), z.coerce.number().min(0)).optional(),
   notes: z.string().max(2000).optional(),
   costCenterId: optionalUuid,
+})
+
+// POST /api/sales/[id]/payment-link
+//
+// The customer pays on the page of the provider. The provider is one of the
+// three the product knows, and the amount is the money of the sale: it is
+// read as text so that no decimal is lost on the way.
+export const createPaymentLinkSchema = z.object({
+  provider: z.enum(['myfatoorah', 'tap', 'upayments']),
+  amount: z.union([z.string(), z.number()]).optional(),
 })

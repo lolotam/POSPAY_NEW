@@ -649,7 +649,13 @@ export async function postPaymentToGL(
     paymentAccountId = modeAccount
   } else if (data.paymentMethod === 'cash') {
     paymentAccountId = config.defaultCashAccountId
-  } else if (data.paymentMethod === 'bank_transfer' || data.paymentMethod === 'card') {
+  } else if (
+    data.paymentMethod === 'bank_transfer' ||
+    data.paymentMethod === 'card' ||
+    data.paymentMethod === 'online'
+  ) {
+    // The money of an online payment arrives on the account of the company,
+    // so it is money of the bank and not money of the cash box.
     paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
   } else if (data.paymentMethod === 'gift_card' && config.defaultGiftCardLiabilityAccountId) {
     paymentAccountId = config.defaultGiftCardLiabilityAccountId

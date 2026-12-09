@@ -11,8 +11,8 @@ export const userRoleEnum = pgEnum('user_role', [
   'system_manager', 'accounts_manager', 'sales_manager', 'purchase_manager',
   'hr_manager', 'stock_manager', 'pos_user', 'report_user', 'dealer_sales'
 ])
-export const paymentMethodEnum = pgEnum('payment_method', ['cash', 'card', 'bank_transfer', 'credit', 'gift_card'])
-export type PaymentMethod = 'cash' | 'card' | 'bank_transfer' | 'credit' | 'gift_card'
+export const paymentMethodEnum = pgEnum('payment_method', ['cash', 'card', 'bank_transfer', 'credit', 'gift_card', 'online'])
+export type PaymentMethod = 'cash' | 'card' | 'bank_transfer' | 'credit' | 'gift_card' | 'online'
 export const saleStatusEnum = pgEnum('sale_status', ['pending', 'partial', 'completed', 'void'])
 export const workOrderStatusEnum = pgEnum('work_order_status', ['draft', 'confirmed', 'in_progress', 'completed', 'invoiced', 'cancelled'])
 export const appointmentStatusEnum = pgEnum('appointment_status', ['scheduled', 'confirmed', 'arrived', 'completed', 'cancelled', 'no_show'])
@@ -5439,18 +5439,33 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   // The connection the payment was started with. The webhook of a transaction is
   // verified with the secrets of this connection, never with another one.
   connectionId: varchar('connection_id', { length: 100 }).notNull(),
-  // The account and the months stay NOT NULL here: a card payment of the
-  // platform always pays for an account and for a period. The sales of the
-  // tenants (PR 3c) need a row without them, and that change comes with its own
-  // migration, which makes both of them nullable.
-  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  // The account and the months are the plan of the platform: a card payment of
+  // the platform always pays for an account and for a period. A row of a
+  // company pays for a sale instead, so it carries no account and no period.
+  // The shape of the two owners is held by the check at the end of the table.
+  accountId: uuid('account_id').references(() => accounts.id),
   subscriptionId: uuid('subscription_id').references(() => subscriptions.id),
   pendingCompanyId: uuid('pending_company_id').references(() => pendingCompanies.id),
   orderRef: varchar('order_ref', { length: 100 }).notNull().unique('gateway_transactions_order_ref_key'),
   providerRef: varchar('provider_ref', { length: 100 }),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
-  periodMonths: integer('period_months').notNull().default(12),
+  periodMonths: integer('period_months').default(12),
+  // The sale a row of a company pays for. It is the sale the payment is
+  // applied to, and the row of the payment it created is named below.
+  //
+  // The sale is named with the company on both sides of the key: a row of a
+  // company may only name a sale of its own company.
+  saleId: uuid('sale_id'),
+  // The payment this row created. It is set in the same statement that makes
+  // the row a success, so a row that is a success always names its payment.
+  paymentId: uuid('payment_id').references(() => payments.id, { onDelete: 'set null' }),
+  // The member of the company who created the link of the payment.
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  // Where the customer goes to pay. It is the url of the provider, and it is
+  // kept so that the same open link is handed out again instead of a second
+  // checkout being started for the same sale.
+  paymentUrl: text('payment_url'),
   status: gatewayTransactionStatusEnum('status').notNull().default('pending'),
   // The last event the provider sent, kept for the admin and for the audit trail.
   lastEvent: jsonb('last_event'),
@@ -5487,13 +5502,47 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   index('idx_gateway_transactions_status').on(table.status),
   index('idx_gateway_transactions_subscription').on(table.subscriptionId),
   index('idx_gateway_transactions_tenant').on(table.tenantId),
+  // The rows of a company, of one sale: the link of the sale, the payment that
+  // was applied to it and the rows that wait for a person.
+  index('idx_gateway_transactions_tenant_sale_status').on(table.tenantId, table.saleId, table.status),
   // A provider reference is unique per connection. Two merchants may reuse the same
   // invoice id, so the connection is part of the key. PostgreSQL keeps NULLs distinct,
   // so the rows that have no provider reference yet do not collide.
   uniqueIndex('gateway_transactions_provider_ref_key').on(table.connectionId, table.providerRef),
+  // One open link per sale: two checkouts of the same sale would take the money
+  // of the customer twice. The index is the guarantee, not a check that a
+  // request may lose in a race.
+  uniqueIndex('gateway_transactions_open_link_per_sale_key')
+    .on(table.saleId)
+    // The cast of the enum is written here because the database prints it:
+    // the predicate of the index has to read the same in the catalog and in
+    // the schema, or the schema drifts away from the database.
+    .where(sql`${table.status} = 'pending'::gateway_transaction_status`),
+  // One payment belongs to one row: a payment that is applied to two rows
+  // would be paid out twice.
+  uniqueIndex('gateway_transactions_payment_id_key').on(table.paymentId),
+  // The sale of a row of a company is a sale of that company: the key names
+  // the company on both sides, so a row cannot name the sale of another
+  // company.
+  foreignKey({
+    name: 'gateway_transactions_tenant_id_sale_id_fkey',
+    columns: [table.tenantId, table.saleId],
+    foreignColumns: [sales.tenantId, sales.id],
+  }).onDelete('restrict'),
   check(
     'gateway_transactions_owner_scope_tenant_check',
     sql`(${table.ownerScope} = 'platform' AND ${table.tenantId} IS NULL) OR (${table.ownerScope} = 'tenant' AND ${table.tenantId} IS NOT NULL)`,
+  ),
+  // The shape of the two owners: the platform pays for an account and for a
+  // period and never for a sale, a company pays for a sale and never for an
+  // account.
+  check(
+    'gateway_transactions_scope_shape_check',
+    sql`(
+      (${table.ownerScope} = 'platform' AND ${table.accountId} IS NOT NULL AND ${table.periodMonths} IS NOT NULL AND ${table.saleId} IS NULL AND ${table.paymentId} IS NULL)
+      OR
+      (${table.ownerScope} = 'tenant' AND ${table.saleId} IS NOT NULL AND ${table.accountId} IS NULL AND ${table.subscriptionId} IS NULL AND ${table.pendingCompanyId} IS NULL)
+    )`,
   ),
 ])
 
@@ -5503,6 +5552,9 @@ export const gatewayTransactionsRelations = relations(gatewayTransactions, ({ on
   subscription: one(subscriptions, { fields: [gatewayTransactions.subscriptionId], references: [subscriptions.id] }),
   pendingCompany: one(pendingCompanies, { fields: [gatewayTransactions.pendingCompanyId], references: [pendingCompanies.id] }),
   tenant: one(tenants, { fields: [gatewayTransactions.tenantId], references: [tenants.id] }),
+  sale: one(sales, { fields: [gatewayTransactions.saleId], references: [sales.id] }),
+  payment: one(payments, { fields: [gatewayTransactions.paymentId], references: [payments.id] }),
+  createdByUser: one(users, { fields: [gatewayTransactions.createdBy], references: [users.id] }),
 }))
 
 // Payment connections - the credentials a company enters for a payment provider.

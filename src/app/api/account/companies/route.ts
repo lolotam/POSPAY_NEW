@@ -21,6 +21,10 @@ import { isFreeSubscription } from '@/lib/billing/pricing'
 import { hasUsableCredit } from '@/lib/billing/usable-credit'
 import { getCurrentPlan } from '@/lib/billing/plan'
 import { createCompanyHierarchy } from '@/lib/branches'
+import {
+  UNSETTLED_ONLINE_PAYMENT_SQL,
+  countUnsettledOnlinePayments,
+} from '@/lib/payments/gateways/tenant-online-payments'
 
 // Length of the one free trial a new account's first company gets.
 const FREE_TRIAL_MONTHS = 1
@@ -583,15 +587,20 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Company not found', code: 'COMPANY_NOT_FOUND' }, { status: 404 })
     }
 
-    // Clean up R2 storage BEFORE deleting DB records (need tenant slug for key prefix)
-    try {
-      const deletedCount = await deleteTenantFiles(tenant.slug, tenantId)
-      if (deletedCount > 0) {
-        console.log(`[DELETE company] Cleaned up ${deletedCount} R2 files for tenant ${tenant.slug}`)
-      }
-    } catch (r2Error) {
-      console.error(`[DELETE company] R2 cleanup failed for tenant ${tenant.slug}:`, r2Error)
-      // Continue with DB deletion even if R2 cleanup fails
+    // A company that took money on the page of a provider and that could not
+    // apply it to a sale is not deleted: the money of the customer would
+    // disappear with the company.
+    const unsettled = await countUnsettledOnlinePayments(db, tenantId)
+    if (unsettled > 0) {
+      return NextResponse.json(
+        {
+          error:
+            'This company has online payments that are not settled yet. Settle them before deleting the company.',
+          code: 'UNSETTLED_ONLINE_PAYMENTS',
+          count: unsettled,
+        },
+        { status: 409 },
+      )
     }
 
     // Use admin connection with FK constraint bypass for reliable deletion
@@ -628,6 +637,35 @@ export async function DELETE(request: NextRequest) {
       if (lockedTenant.rowCount === 0) {
         await adminClient.query('ROLLBACK')
         return NextResponse.json({ error: 'Company not found', code: 'COMPANY_NOT_FOUND' }, { status: 404 })
+      }
+
+      // The rows of the gateway of the company are locked before they are
+      // counted: a payment that is applied while the company is being
+      // deleted waits for this lock, and the count below is made on rows
+      // that cannot change under it.
+      await adminClient.query(
+        `SELECT id FROM gateway_transactions WHERE tenant_id = $1 AND owner_scope = 'tenant' FOR UPDATE`,
+        [tenantId],
+      )
+
+      // The rows that wait for a person block the deletion: the money of the
+      // customer would disappear with the company.
+      const unsettledRes = await adminClient.query(
+        `SELECT count(*)::int AS count FROM gateway_transactions WHERE tenant_id = $1 AND owner_scope = 'tenant' AND (${UNSETTLED_ONLINE_PAYMENT_SQL})`,
+        [tenantId],
+      )
+      const unsettledCount = Number(unsettledRes.rows[0]?.count ?? 0)
+      if (unsettledCount > 0) {
+        await adminClient.query('ROLLBACK')
+        return NextResponse.json(
+          {
+            error:
+              'This company has online payments that are not settled yet. Settle them before deleting the company.',
+            code: 'UNSETTLED_ONLINE_PAYMENTS',
+            count: unsettledCount,
+          },
+          { status: 409 },
+        )
       }
       const subscriptionRow = subRes.rows[0] as {
         id: string
@@ -729,6 +767,19 @@ export async function DELETE(request: NextRequest) {
       throw txError
     } finally {
       adminClient.release()
+    }
+
+    // Clean up R2 storage AFTER the company is gone from the database: the
+    // files of a company that still exists are never removed, and a company
+    // that was refused keeps its files.
+    try {
+      const deletedCount = await deleteTenantFiles(tenant.slug, tenantId)
+      if (deletedCount > 0) {
+        console.log(`[DELETE company] Cleaned up ${deletedCount} R2 files for tenant ${tenant.slug}`)
+      }
+    } catch (r2Error) {
+      console.error(`[DELETE company] R2 cleanup failed for tenant ${tenant.slug}:`, r2Error)
+      // The company is already gone: the files are cleaned up later.
     }
 
     broadcastAccountChange(accountId, 'account-site', 'deleted', tenantId)

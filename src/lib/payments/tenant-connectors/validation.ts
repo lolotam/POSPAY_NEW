@@ -33,8 +33,10 @@ export const createConnectionSchema = z.object({
  */
 export const setCredentialsSchema = z.object({
   mode: connectorModeSchema,
-  apiKey: z.string().trim().min(1).max(500).optional(),
-  webhookSecret: z.string().trim().min(1).max(500).optional(),
+  // MyFatoorah's legacy API tokens are long (well over 500 characters), so the
+  // cap only guards against absurd bodies.
+  apiKey: z.string().trim().min(1).max(4096).optional(),
+  webhookSecret: z.string().trim().min(1).max(4096).optional(),
   merchantId: z.string().trim().min(1).max(200).optional(),
 })
 

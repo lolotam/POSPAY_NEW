@@ -56,6 +56,39 @@ jest.mock('@/lib/db', () => {
   }
 })
 
+/**
+ * The tenant context of the company.
+ *
+ * The money of a company is applied inside the transaction of that company,
+ * so the transaction is the PGlite transaction here.
+ */
+jest.mock('@/lib/db/tenant-context', () => {
+  const dbProxy = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        const instance = getTestDb() as unknown as Record<string | symbol, unknown>
+        const value = instance[prop]
+        return typeof value === 'function' ? value.bind(instance) : value
+      },
+    },
+  )
+
+  return {
+    db: dbProxy,
+    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+      cb(getTestDb()),
+    ),
+    withTenantTransaction: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+      getTestDb().transaction((tx) => cb(tx) as never),
+    ),
+    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
+    withAuthTenant: jest.fn(async () => null),
+    withAuthTenantTransaction: jest.fn(async () => null),
+    isUnauthorized: jest.fn(() => true),
+  }
+})
+
 jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
   logWarning: jest.fn(),
@@ -100,6 +133,21 @@ const TENANT_ID = '22222222-2222-4222-8222-222222222222'
 const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
 const PENDING_COMPANY_ID = '88888888-8888-4888-8888-888888888888'
 const TENANT_CONNECTION_ID = 'tenant:acme:myfatoorah:test'
+/**
+ * The sale of the company, and the ledger it is paid into.
+ *
+ * A row of a company names a sale, and the money of that sale is posted to
+ * the ledger of the company: the fixture seeds both, so a payment of a
+ * company is applied the way it is in production.
+ */
+const TENANT_BRANCH_ID = 'b0000000-0000-4000-8000-00000000000a'
+const TENANT_SALE_ID = '66666666-6666-4666-8666-666666666666'
+const TENANT_FISCAL_YEAR_ID = '99999999-9999-4999-8999-999999999991'
+const TENANT_SETTINGS_ID = '99999999-9999-4999-8999-999999999990'
+const TENANT_ACC_RECEIVABLE = 'a0000000-0000-4000-8000-000000000001'
+const TENANT_ACC_CASH = 'a0000000-0000-4000-8000-000000000002'
+const TENANT_ACC_PAYABLE = 'a0000000-0000-4000-8000-000000000003'
+const TENANT_ACC_BANK = 'a0000000-0000-4000-8000-000000000004'
 /**
  * The connection id of the platform connection of the test environment.
  *
@@ -432,6 +480,26 @@ async function deliverWebhook(payload: unknown, signature?: string, secret = WEB
   })
 }
 
+/** Every message of an error and of the errors under it. */
+function errorText(error: unknown): string {
+  const parts: string[] = []
+  const seen = new Set<unknown>()
+  const walk = (value: unknown, depth: number) => {
+    if (value === null || value === undefined) return
+    if (typeof value === 'string') {
+      parts.push(value)
+      return
+    }
+    if (typeof value !== 'object' || depth > 5 || seen.has(value)) return
+    seen.add(value)
+    for (const key of ['message', 'error', 'cause', 'originalError', 'detail', 'constraint']) {
+      walk((value as Record<string, unknown>)[key], depth + 1)
+    }
+  }
+  walk(error, 0)
+  return parts.join(' | ')
+}
+
 describe('the card checkout of the platform (PGlite)', () => {
   beforeAll(async () => {
     process.env.MYFATOORAH_API_KEY = API_KEY
@@ -507,6 +575,96 @@ describe('the card checkout of the platform (PGlite)', () => {
       status: 'locked',
       lockedAt: new Date(),
       lockedReason: 'The plan ran out',
+      currency: 'KWD',
+      timezone: 'Asia/Kuwait',
+    })
+
+    await testDb.insert(schema.activities).values({
+      id: TENANT_BRANCH_ID,
+      tenantId: TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.branches).values({
+      id: TENANT_BRANCH_ID,
+      tenantId: TENANT_ID,
+      activityId: TENANT_BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.sales).values({
+      id: TENANT_SALE_ID,
+      tenantId: TENANT_ID,
+      branchId: TENANT_BRANCH_ID,
+      invoiceNo: 'INV-CARD-1',
+      subtotal: '100.000',
+      total: '100.000',
+      paidAmount: '0.000',
+      status: 'pending',
+    })
+    await testDb.insert(schema.fiscalYears).values({
+      id: TENANT_FISCAL_YEAR_ID,
+      tenantId: TENANT_ID,
+      name: '2020-2035',
+      startDate: '2020-01-01',
+      endDate: '2035-12-31',
+      isClosed: false,
+    })
+    await testDb.insert(schema.chartOfAccounts).values([
+      {
+        id: TENANT_ACC_RECEIVABLE,
+        tenantId: TENANT_ID,
+        name: 'Accounts Receivable',
+        accountNumber: '1100',
+        rootType: 'asset',
+        accountType: 'receivable',
+        currency: 'KWD',
+        isActive: true,
+      },
+      {
+        id: TENANT_ACC_CASH,
+        tenantId: TENANT_ID,
+        name: 'Cash',
+        accountNumber: '1200',
+        rootType: 'asset',
+        accountType: 'cash',
+        currency: 'KWD',
+        isActive: true,
+      },
+      {
+        id: TENANT_ACC_PAYABLE,
+        tenantId: TENANT_ID,
+        name: 'Accounts Payable',
+        accountNumber: '2100',
+        rootType: 'liability',
+        accountType: 'payable',
+        currency: 'KWD',
+        isActive: true,
+      },
+      {
+        id: TENANT_ACC_BANK,
+        tenantId: TENANT_ID,
+        name: 'Bank',
+        accountNumber: '1220',
+        rootType: 'asset',
+        accountType: 'cash',
+        currency: 'KWD',
+        isActive: true,
+      },
+    ])
+    await testDb.insert(schema.accountingSettings).values({
+      id: TENANT_SETTINGS_ID,
+      tenantId: TENANT_ID,
+      defaultReceivableAccountId: TENANT_ACC_RECEIVABLE,
+      defaultCashAccountId: TENANT_ACC_CASH,
+      defaultPayableAccountId: TENANT_ACC_PAYABLE,
+      defaultBankAccountId: TENANT_ACC_BANK,
+      currentFiscalYearId: TENANT_FISCAL_YEAR_ID,
+      autoPostSales: true,
     })
 
     const standardPlan = await testDb.query.subscriptionPlans.findFirst({
@@ -1105,23 +1263,27 @@ describe('the card checkout of the platform (PGlite)', () => {
     })
 
     it('does not let a tenant row make a platform payment a duplicate', async () => {
-      // A row of a tenant that points at the subscription of the platform: it must
-      // never decide what the platform does with its own money.
-      await testDb.insert(schema.gatewayTransactions).values({
-        provider: 'myfatoorah',
-        ownerScope: 'tenant',
-        tenantId: TENANT_ID,
-        connectionId: TENANT_CONNECTION_ID,
-        accountId: ACCOUNT_ID,
-        subscriptionId: SUBSCRIPTION_ID,
-        orderRef: 'PP-TENANT-ROW',
-        providerRef: 'inv-tenant',
-        amount: '50.000',
-        currency: 'KWD',
-        periodMonths: 12,
-        status: 'success',
-        createdAt: new Date(),
-      })
+      // A row of a tenant may not point at the subscription of the platform: the
+      // check of the shape of the row refuses it, so it can never decide what
+      // the platform does with its own money.
+      const failure = await testDb
+        .insert(schema.gatewayTransactions)
+        .values({
+          provider: 'myfatoorah',
+          ownerScope: 'tenant',
+          tenantId: TENANT_ID,
+          connectionId: TENANT_CONNECTION_ID,
+          saleId: TENANT_SALE_ID,
+          subscriptionId: SUBSCRIPTION_ID,
+          orderRef: 'PP-TENANT-ROW',
+          providerRef: 'inv-tenant',
+          amount: '50.000',
+          currency: 'KWD',
+          status: 'success',
+          createdAt: new Date(),
+        })
+        .catch((error: unknown) => error)
+      expect(errorText(failure)).toMatch(/gateway_transactions_scope_shape_check/)
 
       const orderRef = await checkoutAndOrder()
       const res = await deliverWebhook(paymentEvent(orderRef))
@@ -1167,18 +1329,17 @@ describe('the card checkout of the platform (PGlite)', () => {
         },
       }
 
+      // A row of a company names its own sale and nothing else.
       await testDb.insert(schema.gatewayTransactions).values({
         provider: 'myfatoorah',
         ownerScope: 'tenant',
         tenantId: TENANT_ID,
         connectionId: TENANT_CONNECTION_ID,
-        accountId: ACCOUNT_ID,
-        subscriptionId: SUBSCRIPTION_ID,
+        saleId: TENANT_SALE_ID,
         orderRef: 'PP-TENANT-ORDER',
         providerRef: 'inv-tenant',
         amount: '50.000',
         currency: 'KWD',
-        periodMonths: 12,
         status: 'pending',
       })
 
@@ -1208,18 +1369,17 @@ describe('the card checkout of the platform (PGlite)', () => {
     })
 
     it('does not touch a tenant row from the platform route', async () => {
+      // A row of a company names its own sale and nothing else.
       await testDb.insert(schema.gatewayTransactions).values({
         provider: 'myfatoorah',
         ownerScope: 'tenant',
         tenantId: TENANT_ID,
         connectionId: TENANT_CONNECTION_ID,
-        accountId: ACCOUNT_ID,
-        subscriptionId: SUBSCRIPTION_ID,
+        saleId: TENANT_SALE_ID,
         orderRef: 'PP-TENANT-ORDER',
         providerRef: 'inv-tenant',
         amount: '50.000',
         currency: 'KWD',
-        periodMonths: 12,
         status: 'pending',
       })
 

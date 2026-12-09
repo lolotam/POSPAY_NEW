@@ -1023,6 +1023,20 @@
       "when": 1796634660613,
       "tag": "0145_salon_business_type",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1796818265298,
+      "tag": "0146_tenant_online_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1796818271031,
+      "tag": "0147_payment_method_online",
+      "breakpoints": true
     }
   ]
 }

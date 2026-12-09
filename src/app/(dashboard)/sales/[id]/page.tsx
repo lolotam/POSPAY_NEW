@@ -118,6 +118,7 @@ export default function SalesInvoiceDetailPage() {
     bank_transfer: t('paymentMethods.bankTransfer'),
     credit: t('paymentMethods.credit'),
     gift_card: t('paymentMethods.giftCard'),
+    online: t('paymentMethods.online'),
   }
   const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
     pending: { label: t('salesInvoice.statusPending'), color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
@@ -171,6 +172,12 @@ export default function SalesInvoiceDetailPage() {
     postingDate: string
     allocatedAmount: string
   }[]>([])
+  // What is paid and what is still due, as the server counts it. The server
+  // owns the definition: a journal entry that was cancelled is not a payment.
+  const [serverTotals, setServerTotals] = useState<{
+    totalPaid: string
+    balanceDue: string
+  } | null>(null)
   const [processing, setProcessing] = useState(false)
 
   // Linked SO info
@@ -387,6 +394,9 @@ export default function SalesInvoiceDetailPage() {
         const data = await res.json()
         setPaymentEntriesData(data.paymentEntries || [])
         setJeAllocationsData(data.journalEntryAllocations || [])
+        if (data.totalPaid !== undefined && data.balanceDue !== undefined) {
+          setServerTotals({ totalPaid: String(data.totalPaid), balanceDue: String(data.balanceDue) })
+        }
       }
     } catch {
       // ignore
@@ -809,8 +819,12 @@ export default function SalesInvoiceDetailPage() {
   const jeAllocatedTotal = jeAllocationsData.reduce(
     (sum, je) => sum + parseFloat(je.allocatedAmount), 0
   )
-  const computedTotalPaid = Math.round((directPaymentsTotal + peAllocatedTotal + jeAllocatedTotal) * 100) / 100
-  const balanceDue = parseFloat(sale.total) - computedTotalPaid
+  const computedTotalPaid = serverTotals
+    ? parseFloat(serverTotals.totalPaid)
+    : Math.round((directPaymentsTotal + peAllocatedTotal + jeAllocatedTotal) * 100) / 100
+  const balanceDue = serverTotals
+    ? parseFloat(serverTotals.balanceDue)
+    : parseFloat(sale.total) - computedTotalPaid
   const isVoid = sale.status === 'void'
   const canPay = !isVoid && !sale.isReturn && (sale.status === 'pending' || sale.status === 'partial')
   const canVoid = !isVoid && !sale.isReturn

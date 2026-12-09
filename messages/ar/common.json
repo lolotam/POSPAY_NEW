@@ -9,5 +9,44 @@
   "yes": "نعم",
   "no": "لا",
   "arabic": "العربية",
-  "english": "English"
+  "english": "English",
+  "publicPayment": {
+    "title": "الدفع",
+    "received": "تم استلام الدفع.",
+    "processing": "يتم معالجة الدفع.",
+    "notCompleted": "لم تكتمل عملية الدفع.",
+    "tooManyRequests": "طلبات كثيرة جدًا. يرجى المحاولة بعد قليل."
+  },
+  "onlinePayment": {
+    "title": "رابط الدفع الإلكتروني",
+    "noProvider": "لا يوجد مزوّد دفع متصل بهذه الشركة بعد. قم بالربط من الإعدادات، ثم أنشئ الرابط من هنا.",
+    "providerLabel": "مزوّد الدفع",
+    "providerDescription": "يدفع العميل في صفحة المزوّد.",
+    "chooseProvider": "اختر مزوّدًا",
+    "amountLabel": "المبلغ",
+    "amountDescription": "اتركه فارغًا لطلب كامل المبلغ المستحق: {amount}.",
+    "linkLabel": "رابط الدفع",
+    "create": "إنشاء رابط الدفع",
+    "creating": "جارٍ إنشاء الرابط...",
+    "check": "تحقق من الحالة",
+    "checking": "جارٍ سؤال المزوّد...",
+    "checkRow": "تحقق من هذه الدفعة",
+    "copy": "نسخ",
+    "copied": "تم نسخ الرابط",
+    "copyFailed": "تعذّر نسخ الرابط",
+    "linkReady": "رابط الدفع جاهز",
+    "createFailed": "تعذّر إنشاء رابط الدفع",
+    "providerUnreachable": "تعذّر سؤال المزوّد",
+    "reviewTitle": "مدفوعات تنتظر شخصًا",
+    "status": {
+      "pending": "بانتظار العميل",
+      "success": "مدفوع",
+      "failed": "فشل",
+      "cancelled": "مغلق",
+      "duplicate": "مكرر",
+      "needs_review": "يحتاج مراجعة",
+      "refunded": "مسترجع",
+      "charged_back": "تم استرداده"
+    }
+  }
 }

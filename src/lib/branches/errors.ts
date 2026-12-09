@@ -87,14 +87,35 @@ export function isLockNotAvailable(error: unknown): boolean {
  * True when the error is a unique violation of the named constraint. The
  * database settles concurrent duplicates per tenant, so the constraint name
  * decides which reason the caller gets.
+ *
+ * The error of the driver is wrapped by the query layer, so the code and the
+ * constraint are read from the whole chain of the error and not from its
+ * first link only: a writer that reads the first link only never sees the
+ * violation at all.
  */
 export function isUniqueViolation(error: unknown, constraintName: string): boolean {
-  if (!error) return false
-  const candidate = error as { code?: unknown; constraint?: unknown; message?: unknown }
-  if (candidate.code !== '23505') return false
-  if (typeof candidate.constraint === 'string') {
-    return candidate.constraint === constraintName
+  for (const link of errorChain(error)) {
+    const candidate = link as { code?: unknown; constraint?: unknown; message?: unknown }
+    if (candidate.code !== '23505') continue
+    if (typeof candidate.constraint === 'string') {
+      if (candidate.constraint === constraintName) return true
+      continue
+    }
+    const message = typeof candidate.message === 'string' ? candidate.message : ''
+    if (message.includes(constraintName)) return true
   }
-  const message = typeof candidate.message === 'string' ? candidate.message : ''
-  return message.includes(constraintName)
+  return false
+}
+
+/**
+ * The error and the errors it wraps, from the outside in.
+ */
+function errorChain(error: unknown): unknown[] {
+  const chain: unknown[] = []
+  let current = error
+  for (let depth = 0; depth < 5 && current; depth++) {
+    chain.push(current)
+    current = (current as { cause?: unknown }).cause
+  }
+  return chain
 }

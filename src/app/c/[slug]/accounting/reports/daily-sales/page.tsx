@@ -29,6 +29,7 @@ const METHOD_LABELS: Record<string, string> = {
   bank_transfer: 'Bank Transfer',
   credit: 'Credit',
   gift_card: 'Gift Card',
+  online: 'Online',
 }
 
 export default function DailySalesPage() {
@@ -81,7 +82,7 @@ export default function DailySalesPage() {
       }
     }
     // Sort with known methods first, then alphabetical for any new ones
-    const knownOrder = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card']
+    const knownOrder = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card', 'online']
     return Array.from(methods).sort((a, b) => {
       const ai = knownOrder.indexOf(a)
       const bi = knownOrder.indexOf(b)

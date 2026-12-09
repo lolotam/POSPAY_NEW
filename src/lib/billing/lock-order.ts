@@ -2,7 +2,7 @@
  * The one order every billing path locks its rows in.
  *
  *   accounts -> subscriptions -> tenants -> pending_companies ->
- *   gateway_transactions -> payment_deposits
+ *   gateway_transactions -> payment_deposits -> sales -> customers -> payments
  *
  * Two paths that take two of these locks in a different order can deadlock.
  * PostgreSQL then cancels one of the transactions: a payment that was already
@@ -21,6 +21,9 @@ export const BILLING_LOCK_ORDER = [
   'pending_companies',
   'gateway_transactions',
   'payment_deposits',
+  'sales',
+  'customers',
+  'payments',
 ] as const
 
 /** The tables of the billing lock order. */
