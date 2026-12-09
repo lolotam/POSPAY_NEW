@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
   emailSchema, passwordSchema, userRoleSchema, businessTypeSchema,
-  optimisticLockSchema,
+  optimisticLockSchema, uuidSchema,
 } from './common'
 import { MAX_COPIES, MAX_MARGIN, PAPER_SIZES, type PaperSize } from '@/lib/print/types'
 
@@ -90,6 +90,21 @@ export const testSmsSchema = z.object({
   action: z.literal('send_test'),
   testPhone: z.string().min(7).max(20),
 })
+
+// PUT /api/users/[id]/scope (station 1.9)
+//
+// The scope of a person: the mode ('company' sees every branch, 'scoped' sees
+// only the branches of the grants) and the grants themselves. An activity
+// grant covers every branch of that activity, a branch grant covers that
+// branch, and the effective set is the union of both.
+//
+// The schema is strict: a key that is not named here is refused, so a client
+// cannot set the scope of a person with a field the server does not know.
+export const updateUserScopeSchema = z.object({
+  accessMode: z.enum(['company', 'scoped']),
+  activityIds: z.array(uuidSchema).max(100).default([]),
+  branchIds: z.array(uuidSchema).max(500).default([]),
+}).strict()
 
 // PUT /api/users/[id]/warehouses
 export const updateUserWarehousesSchema = z.object({

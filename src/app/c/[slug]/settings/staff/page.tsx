@@ -11,6 +11,7 @@ import { Edit2, Eye, EyeOff, Loader2, Warehouse, Check, Clock, Mail, RefreshCw, 
 import { hasPermission, canModifyUser, type UserRole } from '@/lib/auth/roles'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import UserScopeSection from './UserScopeSection'
 
 interface User {
   id: string
@@ -774,6 +775,12 @@ export default function StaffPage() {
               <p className="text-xs text-pp-warning mt-1">You cannot change your own role</p>
             )}
           </div>
+
+          {/* Station 1.9: the branches this person may work in. The owner is
+              always company scope, and nobody changes their own scope. */}
+          {editingUser && editingUser.role !== 'owner' && editingUser.id !== session?.user?.id && (
+            <UserScopeSection key={editingUser.id} userId={editingUser.id} />
+          )}
         </form>
       </Modal>
 

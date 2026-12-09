@@ -328,5 +328,37 @@
     "payNow": "ادفع الآن",
     "saleCompleted": "اكتملت الزيارة",
     "searchPlaceholder": "ابحث عن الخدمات..."
+  },
+  "staff": {
+    "scope": {
+      "title": "أين يمكن لهذا الموظف العمل",
+      "description": "من يعمل في أنشطة أو فروع محددة يرى عمليات تلك الفروع فقط.",
+      "companyLabel": "الشركة (كل الفروع)",
+      "companyHint": "يعمل هذا الموظف في كل فروع الشركة.",
+      "activitiesLabel": "أنشطة محددة",
+      "activitiesHint": "يعمل هذا الموظف في كل فروع الأنشطة المحددة.",
+      "branchesLabel": "فروع محددة",
+      "branchesHint": "يعمل هذا الموظف في الفروع المحددة فقط.",
+      "unavailable": "حدود الفروع لم تُفعّل بعد.",
+      "activitiesHeading": "الأنشطة",
+      "branchesHeading": "الفروع",
+      "noActivities": "لا توجد أنشطة.",
+      "noBranches": "لا توجد فروع.",
+      "optionsUnavailable": "تعذّر تحميل الأنشطة والفروع.",
+      "loadError": "تعذّر تحميل نطاق هذا الموظف.",
+      "saveError": "تعذّر حفظ نطاق هذا الموظف.",
+      "saved": "تم حفظ نطاق هذا الموظف.",
+      "save": "حفظ",
+      "saving": "جارٍ الحفظ...",
+      "loading": "جارٍ تحميل النطاق...",
+      "reasons": {
+        "SCOPE_EDIT_REQUIRES_COMPANY": "المستخدم على مستوى الشركة فقط هو من يستطيع تغيير نطاق مستخدم آخر.",
+        "OWNER_ALWAYS_COMPANY": "مالك الشركة يعمل في كل فروع الشركة دائماً.",
+        "CANNOT_CHANGE_OWN_SCOPE": "لا يمكنك تغيير نطاق حسابك.",
+        "SCOPED_MODE_UNAVAILABLE": "حدود الفروع لم تُفعّل بعد.",
+        "SCOPE_GRANT_NOT_FOUND": "أحد الأنشطة أو الفروع المحددة غير موجود.",
+        "USER_NOT_FOUND": "هذا الموظف غير موجود."
+      }
+    }
   }
 }

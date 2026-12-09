@@ -328,5 +328,37 @@
     "payNow": "Pay Now",
     "saleCompleted": "Visit completed",
     "searchPlaceholder": "Search services..."
+  },
+  "staff": {
+    "scope": {
+      "title": "Where can this user work",
+      "description": "A person who works in chosen activities or branches sees the operations of those branches only.",
+      "companyLabel": "Company (all branches)",
+      "companyHint": "This person works in every branch of the company.",
+      "activitiesLabel": "Chosen activities",
+      "activitiesHint": "This person works in every branch of the chosen activities.",
+      "branchesLabel": "Chosen branches",
+      "branchesHint": "This person works in the chosen branches only.",
+      "unavailable": "Branch limits are not switched on yet.",
+      "activitiesHeading": "Activities",
+      "branchesHeading": "Branches",
+      "noActivities": "No activities found.",
+      "noBranches": "No branches found.",
+      "optionsUnavailable": "The activities and the branches could not be loaded.",
+      "loadError": "The scope of this staff member could not be loaded.",
+      "saveError": "The scope of this staff member could not be saved.",
+      "saved": "The scope of this staff member was saved.",
+      "save": "Save",
+      "saving": "Saving...",
+      "loading": "Loading the scope...",
+      "reasons": {
+        "SCOPE_EDIT_REQUIRES_COMPANY": "Only a company-wide user can change the scope of another user.",
+        "OWNER_ALWAYS_COMPANY": "The owner always works in every branch of the company.",
+        "CANNOT_CHANGE_OWN_SCOPE": "You cannot change the scope of your own account.",
+        "SCOPED_MODE_UNAVAILABLE": "Branch limits are not switched on yet.",
+        "SCOPE_GRANT_NOT_FOUND": "One or more of the selected activities or branches does not exist.",
+        "USER_NOT_FOUND": "This staff member does not exist."
+      }
+    }
   }
 }
