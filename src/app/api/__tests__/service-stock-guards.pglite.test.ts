@@ -585,6 +585,66 @@ describe('service stock guards on PO and warehouse stock routes (PGlite)', () =>
     expect(transferItems[0].itemId).toBe(PRODUCT_ID)
   })
 
+  it('PUT /api/stock-transfers/[id] action=update with notes + service item returns 400 and leaves notes and updatedAt unchanged', async () => {
+    const initialUpdatedAt = new Date('2026-01-01T00:00:00.000Z')
+    const [transfer] = await withoutTenant((tx) =>
+      tx
+        .insert(schema.stockTransfers)
+        .values({
+          tenantId: TENANT_ID,
+          transferNo: 'ST-DRAFT-NOTES-001',
+          fromWarehouseId: WAREHOUSE_ID,
+          toWarehouseId: WAREHOUSE_2_ID,
+          fromBranchId: BRANCH_ID,
+          toBranchId: BRANCH_ID,
+          status: 'draft',
+          notes: 'Original notes',
+          requestedBy: USER_ID,
+          updatedAt: initialUpdatedAt,
+        })
+        .returning()
+    )
+
+    await withoutTenant((tx) =>
+      tx.insert(schema.stockTransferItems).values({
+        tenantId: TENANT_ID,
+        transferId: transfer.id,
+        itemId: PRODUCT_ID,
+        quantity: '2.000',
+      })
+    )
+
+    const [beforeTransfer] = await withoutTenant((tx) =>
+      tx.select().from(schema.stockTransfers).where(eq(schema.stockTransfers.id, transfer.id))
+    )
+
+    const res = await updateStockTransfer(
+      makeRequest(
+        `http://localhost/api/stock-transfers/${transfer.id}`,
+        {
+          action: 'update',
+          notes: 'Mutated notes that must not persist',
+          items: [{ itemId: SERVICE_ID, quantity: 1 }],
+        },
+        'PUT'
+      ),
+      idParams(transfer.id)
+    )
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('SERVICE_ITEM')
+
+    const [persistedTransfer] = await withoutTenant((tx) =>
+      tx.select().from(schema.stockTransfers).where(eq(schema.stockTransfers.id, transfer.id))
+    )
+    expect(persistedTransfer.notes).toBe('Original notes')
+    expect(persistedTransfer.updatedAt.getTime()).toBe(beforeTransfer.updatedAt.getTime())
+
+    const transferItems = await withoutTenant((tx) => tx.select().from(schema.stockTransferItems))
+    expect(transferItems).toHaveLength(1)
+    expect(transferItems[0].itemId).toBe(PRODUCT_ID)
+  })
+
   it('POST /api/stock-adjustments/bulk skips a service with an error entry even when a stale warehouseStock row exists', async () => {
     await withoutTenant((tx) =>
       tx.insert(schema.warehouseStock).values({
@@ -733,6 +793,101 @@ describe('service stock guards on PO and warehouse stock routes (PGlite)', () =>
       ))
     )
     expect(parseFloat(serviceStock.currentStock)).toBe(0)
+
+    const [productStock] = await withoutTenant((tx) =>
+      tx.select().from(schema.warehouseStock).where(and(
+        eq(schema.warehouseStock.warehouseId, WAREHOUSE_ID),
+        eq(schema.warehouseStock.itemId, PRODUCT_ID)
+      ))
+    )
+    expect(parseFloat(productStock.currentStock)).toBe(8)
+
+    const serviceMovements = await withoutTenant((tx) =>
+      tx.select().from(schema.stockMovements).where(eq(schema.stockMovements.itemId, SERVICE_ID))
+    )
+    expect(serviceMovements).toHaveLength(0)
+
+    const productMovements = await withoutTenant((tx) =>
+      tx.select().from(schema.stockMovements).where(eq(schema.stockMovements.itemId, PRODUCT_ID))
+    )
+    expect(productMovements).toHaveLength(1)
+  })
+
+  it('POST /api/stock-takes/[id]/complete succeeds when an uncounted service item has countedQuantity null', async () => {
+    await withoutTenant((tx) =>
+      tx.insert(schema.warehouseStock).values([
+        {
+          tenantId: TENANT_ID,
+          warehouseId: WAREHOUSE_ID,
+          itemId: SERVICE_ID,
+          currentStock: '0.000',
+        },
+        {
+          tenantId: TENANT_ID,
+          warehouseId: WAREHOUSE_ID,
+          itemId: PRODUCT_ID,
+          currentStock: '10.000',
+        },
+      ])
+    )
+
+    const [stockTake] = await withoutTenant((tx) =>
+      tx
+        .insert(schema.stockTakes)
+        .values({
+          tenantId: TENANT_ID,
+          countNo: 'SC-TEST-NULL-SVC',
+          warehouseId: WAREHOUSE_ID,
+          countType: 'full',
+          status: 'in_progress',
+          totalItems: 2,
+          itemsCounted: 1,
+          varianceCount: 1,
+          createdBy: USER_ID,
+        })
+        .returning()
+    )
+
+    await withoutTenant((tx) =>
+      tx.insert(schema.stockTakeItems).values([
+        {
+          tenantId: TENANT_ID,
+          stockTakeId: stockTake.id,
+          itemId: SERVICE_ID,
+          itemName: 'Haircut',
+          expectedQuantity: '0.000',
+          countedQuantity: null,
+          variance: null,
+          costPrice: '0.000',
+        },
+        {
+          tenantId: TENANT_ID,
+          stockTakeId: stockTake.id,
+          itemId: PRODUCT_ID,
+          itemName: 'Shampoo',
+          expectedQuantity: '10.000',
+          countedQuantity: '8.000',
+          variance: '-2.000',
+          costPrice: '5.000',
+        },
+      ])
+    )
+
+    const res = mustRespond(
+      await completeStockTake(
+        makeRequest(`http://localhost/api/stock-takes/${stockTake.id}/complete`, {}),
+        idParams(stockTake.id)
+      )
+    )
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.skippedServices).toBe(1)
+    expect(body.adjustmentCount).toBe(1)
+
+    const [completedTake] = await withoutTenant((tx) =>
+      tx.select().from(schema.stockTakes).where(eq(schema.stockTakes.id, stockTake.id))
+    )
+    expect(completedTake.status).toBe('completed')
 
     const [productStock] = await withoutTenant((tx) =>
       tx.select().from(schema.warehouseStock).where(and(
