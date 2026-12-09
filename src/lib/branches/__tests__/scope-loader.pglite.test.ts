@@ -34,7 +34,15 @@ jest.mock('@/lib/db/pool', () => ({
 
 import { withoutTenant, withTenant, __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import * as schema from '@/lib/db/schema'
-import { COMPANY_SCOPE, emptyScope, getRequestScope, loadBranchScope } from '@/lib/branches/scope'
+import {
+  COMPANY_SCOPE,
+  emptyScope,
+  getRequestScope,
+  loadBranchScope,
+  scopeOf,
+  withScopeElevated,
+  type ScopeElevationClient,
+} from '@/lib/branches/scope'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
 const TENANT_B = '11111111-1111-4111-8111-111111111112'
@@ -481,5 +489,53 @@ describe('Station 1.9a: loadBranchScope fail-closed and activity expansion (PGli
     expect(getRequestScope(session)).toEqual(emptyScope())
     expect(rows).toEqual([])
   })
+  })
+
+  describe('scopeOf and withScopeElevated fail-closed behaviour (PGlite)', () => {
+    it('scopeOf throws when session carries no scope and when passed null or undefined', () => {
+      expect(() => scopeOf({})).toThrow(/was not loaded/i)
+      expect(() => scopeOf(null as unknown as object)).toThrow(/not an object/i)
+      expect(() => scopeOf(undefined as unknown as object)).toThrow(/not an object/i)
+    })
+
+    it('withScopeElevated keeps the original error when restoring app.branch_ids hits 25P02 on an aborted transaction', async () => {
+      const session = sessionFor(USER_SCOPED_ACTIVITY)
+      const executeCodes: Array<{ ok: boolean; code?: string }> = []
+      let thrown: unknown
+
+      try {
+        await withTenant(session, async (tx) => {
+          const trackedClient: ScopeElevationClient = {
+            async execute(query) {
+              try {
+                const res = await tx.execute(query)
+                executeCodes.push({ ok: true })
+                return res as { rows?: Array<Record<string, unknown>> }
+              } catch (err) {
+                const e = err as { code?: string; cause?: { code?: string } }
+                executeCodes.push({ ok: false, code: e.code ?? e.cause?.code })
+                throw err
+              }
+            },
+          }
+
+          return withScopeElevated(trackedClient, async () => {
+            await tx.execute(sql`SELECT 'not-a-uuid'::uuid`)
+          })
+        })
+      } catch (err) {
+        thrown = err
+      }
+
+      const pgErr = thrown as { code?: string; cause?: { code?: string } } | undefined
+      expect(pgErr?.code ?? pgErr?.cause?.code).toBe('22P02')
+      // Calls on trackedClient: [1] read current_setting (ok), [2] elevate to '*' (ok),
+      // [3] finally restore set_config -> real PostgreSQL 25P02 (aborted transaction), swallowed.
+      expect(executeCodes).toEqual([
+        { ok: true },
+        { ok: true },
+        { ok: false, code: '25P02' },
+      ])
+    })
   })
 })
