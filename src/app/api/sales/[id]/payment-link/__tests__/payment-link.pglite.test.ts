@@ -48,16 +48,32 @@ jest.mock('@/lib/db', () => {
     },
   )
 
+  const tenantTransaction = async (
+    tenantId: string,
+    cb: (tx: unknown) => Promise<unknown>,
+  ) =>
+    getTestDb().transaction(async (tx) => {
+      const safeTenantId = String(tenantId).replace(/[^0-9a-fA-F-]/g, '')
+      await tx.execute(`SELECT set_config('app.tenant_id', '${safeTenantId}', true)`)
+      await tx.execute('SET LOCAL ROLE pospay_tenant')
+      return cb(tx)
+    })
+
   return {
     db: dbProxy,
-    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-      cb(getTestDb()),
-    ),
-    withTenantTransaction: jest.fn(
-      async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-        getTestDb().transaction((tx) => cb(tx) as never),
-    ),
-    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
+    withTenant: jest.fn(tenantTransaction),
+    withTenantTransaction: jest.fn(tenantTransaction),
+    // The privileged read of the connections of a company runs on another
+    // connection in the product. Here it is the same one, so the role of the
+    // company is put back for the length of the read and restored after it.
+    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
+      await getTestDb().execute('RESET ROLE')
+      try {
+        return await cb(getTestDb())
+      } finally {
+        await getTestDb().execute('SET LOCAL ROLE pospay_tenant')
+      }
+    }),
   }
 })
 
@@ -73,16 +89,32 @@ jest.mock('@/lib/db/tenant-context', () => {
     },
   )
 
+  const tenantTransaction = async (
+    tenantId: string,
+    cb: (tx: unknown) => Promise<unknown>,
+  ) =>
+    getTestDb().transaction(async (tx) => {
+      const safeTenantId = String(tenantId).replace(/[^0-9a-fA-F-]/g, '')
+      await tx.execute(`SELECT set_config('app.tenant_id', '${safeTenantId}', true)`)
+      await tx.execute('SET LOCAL ROLE pospay_tenant')
+      return cb(tx)
+    })
+
   return {
     db: dbProxy,
-    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-      cb(getTestDb()),
-    ),
-    withTenantTransaction: jest.fn(
-      async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-        getTestDb().transaction((tx) => cb(tx) as never),
-    ),
-    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
+    withTenant: jest.fn(tenantTransaction),
+    withTenantTransaction: jest.fn(tenantTransaction),
+    // The privileged read of the connections of a company runs on another
+    // connection in the product. Here it is the same one, so the role of the
+    // company is put back for the length of the read and restored after it.
+    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
+      await getTestDb().execute('RESET ROLE')
+      try {
+        return await cb(getTestDb())
+      } finally {
+        await getTestDb().execute('SET LOCAL ROLE pospay_tenant')
+      }
+    }),
     withAuthTenant: jest.fn(async () => null),
     withAuthTenantTransaction: jest.fn(async () => null),
     isUnauthorized: jest.fn(() => true),
@@ -110,12 +142,34 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
 
+/**
+ * The connections of the company are read with the privileged client. The
+ * real reader is kept, and one test makes it fail on purpose: a connection
+ * that cannot be read is a loud failure, never a connection that is not
+ * configured.
+ */
+jest.mock('@/lib/payments/gateways/db-connection-source', () => {
+  const actual = jest.requireActual('@/lib/payments/gateways/db-connection-source') as {
+    loadTenantConnection: (connectionId: string, mode: 'sandbox' | 'live') => Promise<unknown>
+  }
+  return {
+    ...actual,
+    loadTenantConnection: jest.fn((connectionId: string, mode: 'sandbox' | 'live') =>
+      actual.loadTenantConnection(connectionId, mode),
+    ),
+  }
+})
+
 import { encryptSecret, paymentConnectionAad } from '@/lib/crypto/secret-box'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
 import { tenantConnectionId } from '@/lib/payments/gateways/tenant-connections'
+import { loadTenantConnection } from '@/lib/payments/gateways/db-connection-source'
 import type { GatewayFetch } from '@/lib/payments/gateways/types'
-import { POST as createPaymentLink } from '@/app/api/sales/[id]/payment-link/route'
+import {
+  POST as createPaymentLink,
+  GET as readPaymentLink,
+} from '@/app/api/sales/[id]/payment-link/route'
 import { POST as checkPaymentLink } from '@/app/api/sales/[id]/payment-link/check/route'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
@@ -124,6 +178,7 @@ const BRANCH_A = 'b0000000-0000-4000-8000-00000000000a'
 const BRANCH_B = 'b0000000-0000-4000-8000-00000000000b'
 const USER_A = '33333333-3333-4333-8333-333333333333'
 const CONN_A = '44444444-4444-4444-8444-444444444444'
+const CONN_UPAY = '4d4d4d4d-4444-4444-8444-444444444444'
 const SALE_A = '66666666-6666-4666-8666-666666666666'
 const SALE_B = '77777777-7777-4777-8777-777777777777'
 const FISCAL_YEAR_A = '88888888-8888-4888-8888-888888888888'
@@ -141,6 +196,7 @@ const FAKE_SECRETS_KEY = crypto.randomBytes(32).toString('base64')
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
+const mockLoadTenantConnection = loadTenantConnection as jest.Mock
 
 function buildSession(tenantId: string) {
   return {
@@ -165,13 +221,21 @@ function buildSession(tenantId: string) {
 /** The answer of the provider when a checkout is started. */
 /** What the provider answers about the invoice of a link. */
 let invoiceStatus = 'Paid'
+/** The currency the provider names on the invoice of a checkout, when it names one. */
+let checkoutCurrency: string | null = null
 
 const fakeCheckoutFetch: GatewayFetch = (async (url: string, options?: unknown) => {
   if (url.includes('/SendPayment')) {
     return {
       ok: true,
       status: 200,
-      json: async () => ({ Data: { InvoiceId: 5001, InvoiceURL: CHECKOUT_URL } }),
+      json: async () => ({
+        Data: {
+          InvoiceId: 5001,
+          InvoiceURL: CHECKOUT_URL,
+          ...(checkoutCurrency ? { Currency: checkoutCurrency } : {}),
+        },
+      }),
       text: async () => '{}',
     } as never
   }
@@ -321,23 +385,45 @@ beforeAll(async () => {
     role: 'owner',
   })
 
-  await testDb.insert(schema.paymentConnections).values({
-    id: CONN_A,
-    tenantId: TENANT_A,
-    provider: 'myfatoorah',
-    mode: 'sandbox',
-    baseCurrency: 'KWD',
-    sandboxSecretEnc: encryptSecret(
-      JSON.stringify({ apiKey: API_KEY, webhookSecret: WEBHOOK_SECRET }),
-      paymentConnectionAad({
-        tenantId: TENANT_A,
-        connectionId: CONN_A,
-        provider: 'myfatoorah',
-        mode: 'sandbox',
-      }),
-    ),
-    sandboxSecretLast4: '1234',
-  })
+  await testDb.insert(schema.paymentConnections).values([
+    {
+      id: CONN_A,
+      tenantId: TENANT_A,
+      provider: 'myfatoorah',
+      mode: 'sandbox',
+      baseCurrency: 'KWD',
+      sandboxSecretEnc: encryptSecret(
+        JSON.stringify({ apiKey: API_KEY, webhookSecret: WEBHOOK_SECRET }),
+        paymentConnectionAad({
+          tenantId: TENANT_A,
+          connectionId: CONN_A,
+          provider: 'myfatoorah',
+          mode: 'sandbox',
+        }),
+      ),
+      sandboxSecretLast4: '1234',
+    },
+    {
+      // A second provider of the same company: UPayments knows a payment by
+      // the track id of the attempt only, and it names the track id once the
+      // customer chose a payment method.
+      id: CONN_UPAY,
+      tenantId: TENANT_A,
+      provider: 'upayments',
+      mode: 'sandbox',
+      baseCurrency: 'KWD',
+      sandboxSecretEnc: encryptSecret(
+        JSON.stringify({ apiKey: 'upayments_fake_api_key', webhookSecret: 'upayments_fake_secret' }),
+        paymentConnectionAad({
+          tenantId: TENANT_A,
+          connectionId: CONN_UPAY,
+          provider: 'upayments',
+          mode: 'sandbox',
+        }),
+      ),
+      sandboxSecretLast4: '5678',
+    },
+  ])
 
   await testDb.insert(schema.fiscalYears).values({
     id: FISCAL_YEAR_A,
@@ -434,6 +520,7 @@ afterAll(async () => {
 beforeEach(async () => {
   jest.clearAllMocks()
   invoiceStatus = 'Paid'
+  checkoutCurrency = null
   setGatewayFetchImpl(fakeCheckoutFetch)
   mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A))
   mockResolveUserIdRequired.mockResolvedValue(USER_A)
@@ -653,3 +740,217 @@ describe('the check of the status of a link (PGlite)', () => {
     expect((await second.json()).code).toBe('CHECK_THROTTLED')
   })
 })
+
+describe('the money of the customer of a company (PGlite)', () => {
+  it('refuses the read of the links of a sale without the permission', async () => {
+    // A member of the company that may only read the reports sees no link of
+    // a sale: the link of a sale is the money of that sale.
+    const session = buildSession(TENANT_A)
+    mockAuthWithCompany.mockResolvedValue({
+      ...session,
+      user: { ...session.user, role: 'report_user' },
+    })
+
+    const response = await readPaymentLink(
+      new NextRequest(`http://localhost/api/sales/${SALE_A}/payment-link`),
+      { params: Promise.resolve({ id: SALE_A }) },
+    )
+
+    expect(response.status).toBe(403)
+  })
+
+  it('answers 503 when the connections of the company cannot be read', async () => {
+    // A connection that cannot be read is not a connection that is not
+    // configured: the screen cannot be built and it says so.
+    mockLoadTenantConnection.mockImplementationOnce(async () => {
+      throw new Error('the payment connections cannot be read right now')
+    })
+
+    const response = await readPaymentLink(
+      new NextRequest(`http://localhost/api/sales/${SALE_A}/payment-link`),
+      { params: Promise.resolve({ id: SALE_A }) },
+    )
+
+    expect(response.status).toBe(503)
+  })
+
+  it('refuses a checkout that the provider made in another currency', async () => {
+    // The invoice of the provider is in another currency: the money of the
+    // customer is not the money of this sale, and the link is closed.
+    checkoutCurrency = 'USD'
+
+    const response = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(502)
+    expect((await response.json()).code).toBe('CURRENCY_MISMATCH')
+
+    const links = await linksOf(SALE_A)
+    expect(links).toHaveLength(1)
+    expect(links[0].status).toBe('failed')
+    expect(links[0].paymentUrl).toBeNull()
+  })
+
+  it('answers the state of a row the provider cannot look up, without asking anybody', async () => {
+    // UPayments knows a payment by the track id of the attempt only, and the
+    // row carries none yet: the provider is not asked at all, and the
+    // reservation of the next ask is not spent.
+    await testDb.insert(schema.gatewayTransactions).values({
+      provider: 'upayments',
+      ownerScope: 'tenant',
+      tenantId: TENANT_A,
+      connectionId: tenantConnectionId(CONN_UPAY, 'sandbox'),
+      saleId: SALE_A,
+      createdBy: USER_A,
+      orderRef: 'S-11111111-upayupayupay',
+      providerRef: null,
+      amount: '100.000',
+      currency: 'KWD',
+      status: 'pending',
+    })
+
+    const first = await checkPaymentLink(checkRequest(SALE_A), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(first.status).toBe(200)
+    expect((await first.json()).status).toBe('pending')
+
+    // The throttle of the provider was not spent.
+    const second = await checkPaymentLink(checkRequest(SALE_A), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+    expect(second.status).toBe(200)
+  })
+
+  it('asks about the link that was closed and not the link that is open', async () => {
+    // The customer paid the first link after it was closed: the money of the
+    // customer is taken. The second link is open, and the button must not
+    // hide the first one behind it.
+    await testDb.insert(schema.gatewayTransactions).values([
+      {
+        provider: 'myfatoorah',
+        ownerScope: 'tenant',
+        tenantId: TENANT_A,
+        connectionId: tenantConnectionId(CONN_A, 'sandbox'),
+        saleId: SALE_A,
+        createdBy: USER_A,
+        orderRef: 'S-11111111-closedclo',
+        providerRef: '5001',
+        amount: '100.000',
+        currency: 'KWD',
+        status: 'cancelled',
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      {
+        provider: 'myfatoorah',
+        ownerScope: 'tenant',
+        tenantId: TENANT_A,
+        connectionId: tenantConnectionId(CONN_A, 'sandbox'),
+        saleId: SALE_A,
+        createdBy: USER_A,
+        orderRef: 'S-11111111-openope12',
+        providerRef: '5002',
+        amount: '100.000',
+        currency: 'KWD',
+        status: 'pending',
+      },
+    ])
+
+    const response = await checkPaymentLink(checkRequest(SALE_A), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as { status: string; reason?: string }
+    expect(body.status).toBe('needs_review')
+    expect(body.reason).toBe('The customer paid a link that was closed')
+
+    // The link that is open is not touched, and no money of the customer is
+    // applied.
+    const links = await linksOf(SALE_A)
+    expect(links.find((link) => link.status === 'pending')).toBeDefined()
+    expect(await testDb.select().from(schema.payments)).toHaveLength(0)
+  })
+
+  it('applies a row that waits for a person and closes its review', async () => {
+    const created = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+    expect(created.status).toBe(200)
+
+    // The money of the customer was taken, but the payment of the sale could
+    // not be written: the row waits for a person.
+    const [link] = await linksOf(SALE_A)
+    await testDb
+      .update(schema.gatewayTransactions)
+      .set({
+        status: 'needs_review',
+        reviewRequired: true,
+        reviewReason: 'The payment is more than what was due on the sale',
+        reviewFlaggedAt: new Date('2026-01-01T00:00:00Z'),
+      })
+      .where(eq(schema.gatewayTransactions.id, link.id))
+
+    const response = await checkPaymentLink(checkRequest(SALE_A), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(200)
+    expect((await response.json()).status).toBe('applied')
+
+    // The money of the customer is a payment of the sale, and the row waits
+    // for nobody.
+    const payments = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, SALE_A))
+    expect(payments).toHaveLength(1)
+
+    const [after] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.id, link.id))
+    expect(after.status).toBe('success')
+    expect(after.paymentId).toBe(payments[0].id)
+    expect(after.reviewRequired).toBe(false)
+    expect(after.reviewReason).toBeNull()
+    expect(after.reviewFlaggedAt).toBeNull()
+  })
+
+  it('shows a payment that was refunded in the list of the rows that wait for a person', async () => {
+    // The payment of the sale is a success, and the provider reported a
+    // refund afterwards: the row waits for a person, whatever its status is.
+    const created = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+    expect(created.status).toBe(200)
+
+    const [link] = await linksOf(SALE_A)
+    await testDb
+      .update(schema.gatewayTransactions)
+      .set({
+        status: 'success',
+        reviewRequired: true,
+        reviewReason: 'refund',
+        activationBlocked: true,
+      })
+      .where(eq(schema.gatewayTransactions.id, link.id))
+
+    const response = await readPaymentLink(
+      new NextRequest(`http://localhost/api/sales/${SALE_A}/payment-link`),
+      { params: Promise.resolve({ id: SALE_A }) },
+    )
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      review: Array<{ id: string; status: string; reason: string | null }>
+    }
+    expect(body.review).toHaveLength(1)
+    expect(body.review[0].id).toBe(link.id)
+    expect(body.review[0].status).toBe('success')
+    expect(body.review[0].reason).toBe('refund')
+  })
+})
+

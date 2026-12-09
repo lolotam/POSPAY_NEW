@@ -112,6 +112,7 @@ export default function SalesPage() {
     bank_transfer: t('paymentMethods.bankTransfer'),
     credit: t('paymentMethods.credit'),
     gift_card: t('paymentMethods.giftCard'),
+    online: t('paymentMethods.online'),
   }
   const { fDateTime } = useDateFormat()
   const { showExportDialog, openExport, closeExport } = useExport()

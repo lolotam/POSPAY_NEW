@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { uuidSchema, optionalUuid, paginatedSearchSchema, paymentMethodSchema } from './common'
+import { uuidSchema, optionalUuid, paginatedSearchSchema, recordablePaymentMethodSchema } from './common'
 
 // GET /api/layaways
 export const layawaysListSchema = paginatedSearchSchema.extend({
@@ -36,7 +36,7 @@ export const updateLayawaySchema = z.object({
 // POST /api/layaways/[id]/payments
 export const layawayPaymentSchema = z.object({
   amount: z.coerce.number().positive('Payment amount must be greater than zero'),
-  paymentMethod: paymentMethodSchema.default('cash'),
+  paymentMethod: recordablePaymentMethodSchema.default('cash'),
   reference: z.string().max(500).optional(),
 })
 

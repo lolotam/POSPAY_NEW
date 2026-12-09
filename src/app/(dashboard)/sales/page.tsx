@@ -19,7 +19,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { PageLoading } from '@/components/ui/loading-spinner'
 
 const paymentMethodLabels: Record<string, string> = {
-  cash: 'Cash', card: 'Card', bank_transfer: 'Bank Transfer', credit: 'Credit', gift_card: 'Gift Card',
+  cash: 'Cash', card: 'Card', bank_transfer: 'Bank Transfer', credit: 'Credit', gift_card: 'Gift Card', online: 'Online',
 }
 
 interface SaleItem {

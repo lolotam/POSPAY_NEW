@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { uuidSchema, optionalUuid, paymentMethodSchema, currencyAmountSchema, branchIdParamSchema } from './common'
+import { uuidSchema, optionalUuid, recordablePaymentMethodSchema, currencyAmountSchema, branchIdParamSchema } from './common'
 
 // GET /api/pos-opening-entries
 export const posOpeningListSchema = z.object({
@@ -9,7 +9,7 @@ export const posOpeningListSchema = z.object({
 })
 
 const openingBalanceSchema = z.object({
-  paymentMethod: paymentMethodSchema,
+  paymentMethod: recordablePaymentMethodSchema,
   amount: z.coerce.number().min(0),
 })
 
@@ -21,7 +21,7 @@ export const createPosOpeningSchema = z.object({
 })
 
 const closingAmountSchema = z.object({
-  paymentMethod: paymentMethodSchema,
+  paymentMethod: recordablePaymentMethodSchema,
   amount: currencyAmountSchema,
 })
 
@@ -161,9 +161,9 @@ export const updatePosOpeningEntrySchema = z.object({
 
 // POST /api/pos-profiles/[id]/payment-methods
 const paymentMethodEntrySchema = z.union([
-  paymentMethodSchema,
+  recordablePaymentMethodSchema,
   z.object({
-    paymentMethod: paymentMethodSchema,
+    paymentMethod: recordablePaymentMethodSchema,
     isDefault: z.boolean().optional(),
     allowInReturns: z.boolean().default(true),
   }),

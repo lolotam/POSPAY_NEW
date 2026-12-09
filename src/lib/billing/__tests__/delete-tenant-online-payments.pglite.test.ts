@@ -204,7 +204,10 @@ beforeEach(async () => {
 })
 
 /** The row of the link of a payment of the company. */
-async function insertLink(status: string) {
+async function insertLink(
+  status: string,
+  options: { reviewRequired?: boolean; reviewReason?: string } = {},
+) {
   await testDb.insert(schema.gatewayTransactions).values({
     id: LINK_ID,
     provider: 'myfatoorah',
@@ -219,16 +222,57 @@ async function insertLink(status: string) {
     amount: '100.000',
     currency: 'KWD',
     status: status as never,
+    reviewRequired: options.reviewRequired ?? false,
+    reviewReason: options.reviewReason ?? null,
   })
 }
 
-/** The deletion of the company, with the triggers of the storage usage off. */
+/**
+ * The triggers that count the rows of a company.
+ *
+ * They are off while the company is deleted: they would write a row of usage
+ * for a company that is gone, and the key of that row would break the
+ * deletion.
+ *
+ * Every other trigger stays on, and so do the keys of the rows: the step
+ * that deletes the rows of the gateway before the sales they name is really
+ * tested.
+ */
+async function setUsageTriggers(enabled: boolean) {
+  await pglite.exec(`
+    DO $$
+    DECLARE trig record;
+    BEGIN
+      FOR trig IN
+        SELECT c.relname AS table_name, t.tgname AS trigger_name
+        FROM pg_trigger t
+        JOIN pg_class c ON c.oid = t.tgrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND t.tgname LIKE 'track%'
+      LOOP
+        EXECUTE format(
+          'ALTER TABLE public.%I ' || (CASE WHEN ${enabled} THEN 'ENABLE' ELSE 'DISABLE' END) || ' TRIGGER %I',
+          trig.table_name,
+          trig.trigger_name
+        );
+      END LOOP;
+    END $$;
+  `)
+}
+
+/**
+ * The deletion of the company.
+ *
+ * The triggers of the database are on: the keys of the rows are checked, so
+ * the step that deletes the rows of the gateway before the sales they name
+ * is really tested.
+ */
 async function deleteCompany() {
-  await pglite.exec("SET session_replication_role = 'replica'")
+  await setUsageTriggers(false)
   try {
     await cascadeDeleteTenant(TENANT_ID)
   } finally {
-    await pglite.exec("SET session_replication_role = 'origin'")
+    await setUsageTriggers(true)
   }
 }
 
@@ -260,6 +304,26 @@ describe('the deletion of a company that took money online (PGlite)', () => {
       expect(tenant).toBeDefined()
     },
   )
+
+  it('refuses to delete a company whose payment was refunded', async () => {
+    // The payment of the sale is a success, and the provider reported a
+    // refund afterwards: the money of the customer came back, and nobody
+    // looked at it yet. The status of the row says nothing about that, and
+    // the flag of the review does.
+    await insertLink('success', { reviewRequired: true, reviewReason: 'refund' })
+
+    await expect(deleteCompany()).rejects.toBeInstanceOf(UnsettledOnlinePaymentsError)
+
+    // The company and its money are still there: the customer is waiting.
+    const [tenant] = await testDb
+      .select()
+      .from(schema.tenants)
+      .where(eq(schema.tenants.id, TENANT_ID))
+    expect(tenant).toBeDefined()
+    const links = await testDb.select().from(schema.gatewayTransactions)
+    expect(links).toHaveLength(1)
+    expect(links[0].reviewReason).toBe('refund')
+  })
 
   it('deletes the rows of the gateway with the company when the money is settled', async () => {
     await insertLink('success')

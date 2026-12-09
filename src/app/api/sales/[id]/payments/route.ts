@@ -9,6 +9,7 @@ import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, subMone
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postPaymentToGL, postCreditPaymentToGL } from '@/lib/accounting/auto-post'
+import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -69,9 +70,6 @@ export async function GET(
         },
       })
 
-      const activePayments = salePayments.filter(p => !p.voidedAt)
-      const directPaid = moneyNumber(sumMoney(activePayments.map(p => p.amount), currency), currency)
-
       // Fetch PE-based payment entry references for this sale
       const peRefs = await db
         .select({
@@ -116,15 +114,22 @@ export async function GET(
           )
         )
 
-      // Compute totalPaid from all three sources
-      const peAllocated = moneyNumber(sumMoney(peRefs.map(pe => pe.allocatedAmount), currency), currency)
-      const jeAllocated = moneyNumber(sumMoney(jeRefs.map(je => je.allocatedAmount), currency), currency)
-      const totalPaid = moneyNumber(sumMoney([directPaid, peAllocated, jeAllocated], currency), currency)
-      const saleTotal = moneyText(sale.total, currency)
-      const balanceDue = moneyNumber(
-        compareMoney(saleTotal, totalPaid, currency) > 0 ? subMoney(saleTotal, totalPaid, currency) : '0',
+      // One definition decides what is paid: the payments of the sale, the
+      // payment entries that were allocated to it and the journal entries
+      // that were reconciled with it. A journal entry that was cancelled is
+      // not a payment of the sale.
+      const allocations = await readSalePaymentAllocations(
+        db,
+        session.user.tenantId,
+        saleId,
         currency,
       )
+      const { totalPaid, outstanding } = saleOutstanding(
+        moneyText(sale.total, currency),
+        allocations,
+        currency,
+      )
+      const balanceDue = outstanding
 
       return NextResponse.json({
         sale: {
@@ -164,8 +169,8 @@ export async function GET(
           allocatedAmount: je.allocatedAmount,
           createdAt: je.createdAt,
         })),
-        totalPaid: String(totalPaid),
-        balanceDue: String(balanceDue),
+        totalPaid: String(moneyNumber(totalPaid, currency)),
+        balanceDue: String(moneyNumber(balanceDue, currency)),
       })
     })
   } catch (error) {

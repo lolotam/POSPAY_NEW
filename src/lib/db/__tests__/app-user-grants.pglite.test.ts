@@ -220,6 +220,61 @@ describe('app_user write grants (WSR-005)', () => {
       await pglite.query('reset role')
     }
   })
+  it('refuses a link of a company that names the sale of another company', async () => {
+    // The sale of a row of a company is a sale of that company: the key names
+    // the company on both sides, so a row cannot point at the sale of a
+    // company that is not its own, even when the row itself is its own.
+    const accountId = '77777777-1111-4111-8111-111111111111'
+    const tenantId = '88888888-2222-4222-8222-222222222222'
+    const otherTenantId = '99999999-3333-4333-8333-333333333333'
+    const branchId = 'aaaaaaa1-4444-4444-8444-444444444444'
+    const otherBranchId = 'bbbbbbb2-5555-4555-8555-555555555555'
+    const saleId = 'ccccccc3-6666-4666-8666-666666666666'
+    const otherSaleId = 'ddddddd4-7777-4777-8777-777777777777'
+
+    await pglite.query(
+      "insert into accounts (id, email, password_hash, full_name, phone) values ($1, 'composite@example.com', 'hash', 'Composite Owner', '+96550000004')",
+      [accountId],
+    )
+    await pglite.query(
+      "insert into tenants (id, name, slug, email, primary_owner_id, status) values ($1, 'Composite Tenant', 'composite-tenant', 'composite@example.com', $2, 'active'), ($3, 'Composite Other', 'composite-other', 'composite-other@example.com', $2, 'active')",
+      [tenantId, accountId, otherTenantId],
+    )
+    await pglite.query(
+      "insert into activities (id, tenant_id, name, business_type, is_default, is_active) values ($1, $2, 'retail', 'retail', true, true), ($3, $4, 'retail', 'retail', true, true)",
+      [branchId, tenantId, otherBranchId, otherTenantId],
+    )
+    await pglite.query(
+      "insert into branches (id, tenant_id, activity_id, name, code, is_default, is_active) values ($1, $2, $3, 'Main', 'MAIN', true, true), ($4, $5, $6, 'Main', 'MAIN', true, true)",
+      [branchId, tenantId, branchId, otherBranchId, otherTenantId, otherBranchId],
+    )
+    await pglite.query(
+      "insert into sales (id, tenant_id, branch_id, invoice_no, subtotal, total, paid_amount, status) values ($1, $2, $3, 'INV-COMPOSITE-1', '100.000', '100.000', '0.000', 'pending'), ($4, $5, $6, 'INV-COMPOSITE-2', '100.000', '100.000', '0.000', 'pending')",
+      [saleId, tenantId, branchId, otherSaleId, otherTenantId, otherBranchId],
+    )
+
+    await pglite.query("select set_config('app.tenant_id', $1, false)", [tenantId])
+    await pglite.query('set role app_user')
+    try {
+      // The link of the sale of the company is written by the company.
+      await expect(
+        pglite.query(
+          "insert into gateway_transactions (provider, owner_scope, tenant_id, connection_id, sale_id, order_ref, amount, currency) values ('myfatoorah', 'tenant', $1, 'tenant:composite:myfatoorah', $2, 'PP-COMPOSITE-OWN', '1.000', 'KWD')",
+          [tenantId, saleId],
+        ),
+      ).resolves.toBeDefined()
+
+      // The link of the company cannot name the sale of another company.
+      await expect(
+        pglite.query(
+          "insert into gateway_transactions (provider, owner_scope, tenant_id, connection_id, sale_id, order_ref, amount, currency) values ('myfatoorah', 'tenant', $1, 'tenant:composite:myfatoorah', $2, 'PP-COMPOSITE-FOREIGN', '1.000', 'KWD')",
+          [tenantId, otherSaleId],
+        ),
+      ).rejects.toThrow(/violates foreign key constraint "gateway_transactions_tenant_id_sale_id_fkey"/i)
+    } finally {
+      await pglite.query('reset role')
+    }
+  })
   it('defines pospay_tenant as a plain member of app_user that cannot log in until deploy sets a password', async () => {
     const res = await pglite.query<{
       rolsuper: boolean; rolbypassrls: boolean; rolcanlogin: boolean; rolcreaterole: boolean; member: boolean

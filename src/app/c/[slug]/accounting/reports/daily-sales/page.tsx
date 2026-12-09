@@ -29,6 +29,7 @@ const METHOD_LABELS: Record<string, string> = {
   bank_transfer: 'Bank Transfer',
   credit: 'Credit',
   gift_card: 'Gift Card',
+  online: 'Online',
 }
 
 export default function DailySalesPage() {

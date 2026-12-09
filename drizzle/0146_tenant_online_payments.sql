@@ -30,16 +30,16 @@ ALTER TABLE "gateway_transactions" ADD COLUMN "sale_id" uuid;--> statement-break
 ALTER TABLE "gateway_transactions" ADD COLUMN "payment_id" uuid;--> statement-breakpoint
 ALTER TABLE "gateway_transactions" ADD COLUMN "created_by" uuid;--> statement-breakpoint
 ALTER TABLE "gateway_transactions" ADD COLUMN "payment_url" text;--> statement-breakpoint
-ALTER TABLE "gateway_transactions" ADD CONSTRAINT "gateway_transactions_sale_id_sales_id_fk" FOREIGN KEY ("sale_id") REFERENCES "public"."sales"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "gateway_transactions" ADD CONSTRAINT "gateway_transactions_tenant_id_sale_id_fkey" FOREIGN KEY ("tenant_id","sale_id") REFERENCES "public"."sales"("tenant_id","id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "gateway_transactions" ADD CONSTRAINT "gateway_transactions_payment_id_payments_id_fk" FOREIGN KEY ("payment_id") REFERENCES "public"."payments"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "gateway_transactions" ADD CONSTRAINT "gateway_transactions_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "idx_gateway_transactions_tenant_sale_status" ON "gateway_transactions" USING btree ("tenant_id","sale_id","status");--> statement-breakpoint
 CREATE UNIQUE INDEX "gateway_transactions_open_link_per_sale_key" ON "gateway_transactions" USING btree ("sale_id") WHERE "gateway_transactions"."status" = 'pending'::gateway_transaction_status;--> statement-breakpoint
 CREATE UNIQUE INDEX "gateway_transactions_payment_id_key" ON "gateway_transactions" USING btree ("payment_id");--> statement-breakpoint
 ALTER TABLE "gateway_transactions" ADD CONSTRAINT "gateway_transactions_scope_shape_check" CHECK ((
-      ("gateway_transactions"."owner_scope" = 'platform' AND "gateway_transactions"."account_id" IS NOT NULL AND "gateway_transactions"."period_months" IS NOT NULL AND "gateway_transactions"."sale_id" IS NULL)
+      ("gateway_transactions"."owner_scope" = 'platform' AND "gateway_transactions"."account_id" IS NOT NULL AND "gateway_transactions"."period_months" IS NOT NULL AND "gateway_transactions"."sale_id" IS NULL AND "gateway_transactions"."payment_id" IS NULL)
       OR
-      ("gateway_transactions"."owner_scope" = 'tenant' AND "gateway_transactions"."sale_id" IS NOT NULL AND "gateway_transactions"."account_id" IS NULL)
+      ("gateway_transactions"."owner_scope" = 'tenant' AND "gateway_transactions"."sale_id" IS NOT NULL AND "gateway_transactions"."account_id" IS NULL AND "gateway_transactions"."subscription_id" IS NULL AND "gateway_transactions"."pending_company_id" IS NULL)
     ));--> statement-breakpoint
 -- The policy of 0141 was open to every role and hid the platform rows from
 -- every tenant session. The policy of a company is now explicit: app_user sees

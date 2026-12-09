@@ -693,6 +693,7 @@ export async function applyGatewayStatus(
   row: GatewayTransactionRow,
   status: GatewayStatusResult,
   event: GatewayVerifiedEvent | null = null,
+  options: { allowReviewRetry?: boolean } = {},
 ): Promise<GatewayWebhookOutcome> {
   const mismatch = findPaymentMismatch(row, status)
   if (mismatch) {
@@ -736,7 +737,9 @@ export async function applyGatewayStatus(
   // the company. The dispatch comes before any of the work of the platform,
   // because a row of a company names no account and no subscription.
   if (row.ownerScope === 'tenant') {
-    const outcome = await applyTenantSalePayment(toTenantPaymentRow(row), event, status)
+    const outcome = await applyTenantSalePayment(toTenantPaymentRow(row), event, status, {
+      allowReviewRetry: options.allowReviewRetry === true,
+    })
     switch (outcome.kind) {
       case 'applied':
         return { kind: 'applied', subscriptionId: null }

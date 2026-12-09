@@ -14,6 +14,38 @@
     "title": "Payment",
     "received": "The payment was received.",
     "processing": "The payment is being processed.",
-    "notCompleted": "The payment was not completed."
+    "notCompleted": "The payment was not completed.",
+    "tooManyRequests": "Too many requests. Please try again in a moment."
+  },
+  "onlinePayment": {
+    "title": "Online payment link",
+    "noProvider": "No payment provider is connected for this company yet. Connect one in Settings, then create the link here.",
+    "providerLabel": "Payment provider",
+    "providerDescription": "The customer pays on the page of the provider.",
+    "chooseProvider": "Choose a provider",
+    "amountLabel": "Amount",
+    "amountDescription": "Leave it empty to ask for everything that is still due: {amount}.",
+    "linkLabel": "The payment link",
+    "create": "Create payment link",
+    "creating": "Creating the link...",
+    "check": "Check status",
+    "checking": "Asking the provider...",
+    "copy": "Copy",
+    "copied": "The link was copied",
+    "copyFailed": "The link could not be copied",
+    "linkReady": "The payment link is ready",
+    "createFailed": "The payment link could not be created",
+    "providerUnreachable": "The provider could not be asked",
+    "reviewTitle": "Payments that wait for a person",
+    "status": {
+      "pending": "Waiting for the customer",
+      "success": "Paid",
+      "failed": "Failed",
+      "cancelled": "Closed",
+      "duplicate": "Duplicate",
+      "needs_review": "Needs review",
+      "refunded": "Refunded",
+      "charged_back": "Charged back"
+    }
   }
 }

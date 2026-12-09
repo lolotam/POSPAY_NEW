@@ -5453,7 +5453,10 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   periodMonths: integer('period_months').default(12),
   // The sale a row of a company pays for. It is the sale the payment is
   // applied to, and the row of the payment it created is named below.
-  saleId: uuid('sale_id').references(() => sales.id, { onDelete: 'restrict' }),
+  //
+  // The sale is named with the company on both sides of the key: a row of a
+  // company may only name a sale of its own company.
+  saleId: uuid('sale_id'),
   // The payment this row created. It is set in the same statement that makes
   // the row a success, so a row that is a success always names its payment.
   paymentId: uuid('payment_id').references(() => payments.id, { onDelete: 'set null' }),
@@ -5518,6 +5521,14 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   // One payment belongs to one row: a payment that is applied to two rows
   // would be paid out twice.
   uniqueIndex('gateway_transactions_payment_id_key').on(table.paymentId),
+  // The sale of a row of a company is a sale of that company: the key names
+  // the company on both sides, so a row cannot name the sale of another
+  // company.
+  foreignKey({
+    name: 'gateway_transactions_tenant_id_sale_id_fkey',
+    columns: [table.tenantId, table.saleId],
+    foreignColumns: [sales.tenantId, sales.id],
+  }).onDelete('restrict'),
   check(
     'gateway_transactions_owner_scope_tenant_check',
     sql`(${table.ownerScope} = 'platform' AND ${table.tenantId} IS NULL) OR (${table.ownerScope} = 'tenant' AND ${table.tenantId} IS NOT NULL)`,
@@ -5528,9 +5539,9 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   check(
     'gateway_transactions_scope_shape_check',
     sql`(
-      (${table.ownerScope} = 'platform' AND ${table.accountId} IS NOT NULL AND ${table.periodMonths} IS NOT NULL AND ${table.saleId} IS NULL)
+      (${table.ownerScope} = 'platform' AND ${table.accountId} IS NOT NULL AND ${table.periodMonths} IS NOT NULL AND ${table.saleId} IS NULL AND ${table.paymentId} IS NULL)
       OR
-      (${table.ownerScope} = 'tenant' AND ${table.saleId} IS NOT NULL AND ${table.accountId} IS NULL)
+      (${table.ownerScope} = 'tenant' AND ${table.saleId} IS NOT NULL AND ${table.accountId} IS NULL AND ${table.subscriptionId} IS NULL AND ${table.pendingCompanyId} IS NULL)
     )`,
   ),
 ])

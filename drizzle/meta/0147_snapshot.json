@@ -10218,19 +10218,6 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "gateway_transactions_sale_id_sales_id_fk": {
-          "name": "gateway_transactions_sale_id_sales_id_fk",
-          "tableFrom": "gateway_transactions",
-          "tableTo": "sales",
-          "columnsFrom": [
-            "sale_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
         "gateway_transactions_payment_id_payments_id_fk": {
           "name": "gateway_transactions_payment_id_payments_id_fk",
           "tableFrom": "gateway_transactions",
@@ -10256,6 +10243,21 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        },
+        "gateway_transactions_tenant_id_sale_id_fkey": {
+          "name": "gateway_transactions_tenant_id_sale_id_fkey",
+          "tableFrom": "gateway_transactions",
+          "tableTo": "sales",
+          "columnsFrom": [
+            "tenant_id",
+            "sale_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -10276,7 +10278,7 @@
         },
         "gateway_transactions_scope_shape_check": {
           "name": "gateway_transactions_scope_shape_check",
-          "value": "(\n      (\"gateway_transactions\".\"owner_scope\" = 'platform' AND \"gateway_transactions\".\"account_id\" IS NOT NULL AND \"gateway_transactions\".\"period_months\" IS NOT NULL AND \"gateway_transactions\".\"sale_id\" IS NULL)\n      OR\n      (\"gateway_transactions\".\"owner_scope\" = 'tenant' AND \"gateway_transactions\".\"sale_id\" IS NOT NULL AND \"gateway_transactions\".\"account_id\" IS NULL)\n    )"
+          "value": "(\n      (\"gateway_transactions\".\"owner_scope\" = 'platform' AND \"gateway_transactions\".\"account_id\" IS NOT NULL AND \"gateway_transactions\".\"period_months\" IS NOT NULL AND \"gateway_transactions\".\"sale_id\" IS NULL AND \"gateway_transactions\".\"payment_id\" IS NULL)\n      OR\n      (\"gateway_transactions\".\"owner_scope\" = 'tenant' AND \"gateway_transactions\".\"sale_id\" IS NOT NULL AND \"gateway_transactions\".\"account_id\" IS NULL AND \"gateway_transactions\".\"subscription_id\" IS NULL AND \"gateway_transactions\".\"pending_company_id\" IS NULL)\n    )"
         }
       },
       "isRLSEnabled": false

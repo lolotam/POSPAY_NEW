@@ -235,6 +235,21 @@ describe('the page the customer comes back to (PGlite)', () => {
     expect(html).not.toContain('100.000')
   })
 
+  it('says that the payment is being processed when the money was taken and the sale is not paid yet', async () => {
+    // The money of the customer was taken and the payment of the sale is not
+    // written yet: the payment is being processed, and the customer is never
+    // told that the payment did not go through.
+    await insertLink('S-11111111-needsrevi', 'needs_review')
+    const needsReview = await pageOf('S-11111111-needsrevi')
+    expect(needsReview).toContain('The payment is being processed.')
+
+    // A second payment of a sale that was paid in full is the money of the
+    // customer too: it is being processed as well.
+    await insertLink('S-11111111-duplicat', 'duplicate')
+    const duplicate = await pageOf('S-11111111-duplicat')
+    expect(duplicate).toContain('The payment is being processed.')
+  })
+
   it('shows nothing about the sale of the company', async () => {
     await insertLink('S-11111111-cccccccccccc', 'pending')
 

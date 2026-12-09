@@ -79,6 +79,8 @@ export async function readSalePaymentAllocations(
         eq(paymentEntryReferences.referenceType, 'sale'),
         eq(paymentEntryReferences.referenceId, saleId),
         isNotNull(paymentEntryReferences.sourceJeItemId),
+        // A journal entry that was cancelled is not a payment of the sale.
+        eq(journalEntries.status, 'submitted'),
       ),
     )
 

@@ -20,6 +20,10 @@ import { tenantConnectionId } from '@/lib/payments/gateways/tenant-connections'
 import { gatewayAppBaseUrl } from '@/lib/payments/gateways/app-url'
 import { tenantOrderRef } from '@/lib/payments/gateways/order-ref'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import {
+  UNSETTLED_ONLINE_PAYMENT_STATUSES,
+} from '@/lib/payments/gateways/tenant-online-payments'
+import type { GatewayConnection } from '@/lib/payments/gateways/types'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 
@@ -35,6 +39,18 @@ import { logError } from '@/lib/ai/error-logger'
  * that is still due, or a part of it. One sale has one open link at a time,
  * and the link that is open is handed out again instead of a second checkout
  * being started for the same sale.
+ *
+ * The work is in three steps, and the provider is asked in the middle one,
+ * with no transaction of the company open:
+ *
+ *   1. the sale is read and the row of the link is written, and the
+ *      transaction is committed;
+ *   2. the provider is asked for a checkout, outside of any transaction, so
+ *      a webhook that arrives before the commit finds the row and a failure
+ *      of the provider never rolls the row back under a checkout that stays
+ *      alive;
+ *   3. the address of the customer and the reference of the provider are
+ *      written on the row, in a short transaction of its own.
  */
 
 /** How long a link stays open. */
@@ -54,10 +70,20 @@ const OPEN_LINK_CONSTRAINT = 'gateway_transactions_open_link_per_sale_key'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type TenantStep = any
 
-interface LinkResult {
-  status: number
-  body: Record<string, unknown>
-}
+/** What the first step of the link decided. */
+type LinkPreparation =
+  | { kind: 'error'; status: number; body: Record<string, unknown> }
+  | {
+      kind: 'ready'
+      linkId: string
+      orderRef: string
+      amount: string
+      currency: string
+      expiresAt: string
+      connection: GatewayConnection
+      invoiceNo: string
+      customer: { name?: string; email?: string; phone?: string } | null
+    }
 
 export async function POST(
   request: NextRequest,
@@ -86,7 +112,9 @@ export async function POST(
     const quotaError = await requireQuota(tenantId, 'essential')
     if (quotaError) return quotaError
 
-    const result = await withTenant(tenantId, async (db) => {
+    // Step 1: the sale is read and the row of the link is written. The
+    // transaction is committed before the provider is asked.
+    const prepared = await withTenant(tenantId, async (db): Promise<LinkPreparation> => {
       const currency = await getTenantCurrency(db, tenantId)
 
       const [sale] = await db
@@ -94,7 +122,7 @@ export async function POST(
         .from(sales)
         .where(and(eq(sales.id, saleId), eq(sales.tenantId, tenantId)))
       if (!sale) {
-        return { status: 404, body: { error: 'Sale not found' } } satisfies LinkResult
+        return { kind: 'error', status: 404, body: { error: 'Sale not found' } }
       }
 
       const allocations = await readSalePaymentAllocations(db, tenantId, saleId, currency)
@@ -111,12 +139,13 @@ export async function POST(
         compareMoney(outstanding, '0', currency) <= 0
       ) {
         return {
+          kind: 'error',
           status: 400,
           body: {
             error: 'This sale cannot be paid online',
             code: 'SALE_NOT_PAYABLE',
           },
-        } satisfies LinkResult
+        }
       }
 
       let amount = outstanding
@@ -124,29 +153,32 @@ export async function POST(
         const parsedAmount = parseMoneyInput(toAmountText(requestedAmount), currency)
         if (!parsedAmount.ok) {
           return {
+            kind: 'error',
             status: 400,
             body: { error: 'The amount is not a valid amount', code: 'INVALID_AMOUNT' },
-          } satisfies LinkResult
+          }
         }
         amount = parsedAmount.value
       }
 
       if (compareMoney(amount, '0', currency) <= 0) {
         return {
+          kind: 'error',
           status: 400,
           body: { error: 'The amount has to be more than zero', code: 'INVALID_AMOUNT' },
-        } satisfies LinkResult
+        }
       }
 
       if (compareMoney(amount, outstanding, currency) > 0) {
         return {
+          kind: 'error',
           status: 400,
           body: {
             error: 'The amount is more than what is still due on this sale',
             code: 'AMOUNT_OVER_OUTSTANDING',
             outstanding,
           },
-        } satisfies LinkResult
+        }
       }
 
       const [connectionRow] = await db
@@ -160,47 +192,51 @@ export async function POST(
         )
       if (!connectionRow) {
         return {
+          kind: 'error',
           status: 409,
           body: {
             error: 'This provider is not connected for this company',
             code: 'CONNECTOR_NOT_READY',
           },
-        } satisfies LinkResult
+        }
       }
 
       // The secrets of the connection are read with the privileged client:
       // they are encrypted at rest and never travel through the tenant
       // session. A connection that carries no usable secret is not a
       // connection.
-      let connection
+      let connection: GatewayConnection | null
       try {
         connection = await loadTenantConnection(connectionRow.id, connectionRow.mode)
       } catch (error) {
         logError('api/sales/[id]/payment-link', error)
         return {
+          kind: 'error',
           status: 503,
           body: { error: 'The payment connections cannot be read right now' },
-        } satisfies LinkResult
+        }
       }
 
       if (!connection) {
         return {
+          kind: 'error',
           status: 409,
           body: {
             error: 'This provider is not connected for this company',
             code: 'CONNECTOR_NOT_READY',
           },
-        } satisfies LinkResult
+        }
       }
 
       if (connection.baseCurrency !== currency) {
         return {
+          kind: 'error',
           status: 400,
           body: {
             error: 'The currency of the connection is not the currency of the company',
             code: 'CURRENCY_MISMATCH',
           },
-        } satisfies LinkResult
+        }
       }
 
       // A link that is older than a day is closed before a new one is made:
@@ -266,36 +302,29 @@ export async function POST(
           )
           .limit(1)
 
+        // A link that is being created carries no address yet: the answer is
+        // that the creation is in progress, and not a link that cannot be
+        // used.
+        const openUrl = open?.paymentUrl ?? null
+
         return {
+          kind: 'error',
           status: 409,
           body: {
             error: 'This sale already has an open payment link',
             code: 'PAYMENT_IN_PROGRESS',
-            url: open?.paymentUrl ?? null,
+            url: openUrl,
+            pending: openUrl === null,
             orderRef: open?.orderRef ?? null,
             amount: open?.amount ?? null,
             expiresAt: open?.createdAt
               ? new Date(open.createdAt.getTime() + LINK_TTL_MS).toISOString()
               : null,
           },
-        } satisfies LinkResult
+        }
       }
 
       const link = inserted as unknown as { id: string; createdAt: Date }
-
-      const base = gatewayAppBaseUrl(process.env.NEXT_PUBLIC_APP_URL, connection.mode)
-      if (base === '') {
-        await db
-          .update(gatewayTransactions)
-          .set({ status: 'failed', updatedAt: new Date() })
-          .where(eq(gatewayTransactions.id, link.id))
-        return {
-          status: 503,
-          body: { error: 'The address of the application is not set up' },
-        } satisfies LinkResult
-      }
-
-      const returnUrl = base + '/pay/' + orderRef
 
       const customer = sale.customerId
         ? (
@@ -309,36 +338,85 @@ export async function POST(
           )[0]
         : undefined
 
-      const gateway = createGateway(connection, getGatewayFetchImpl())
-
-      let checkout
-      try {
-        checkout = await gateway.createCheckout({
-          amountMinor: toMinor(amount, currency),
-          currency,
-          orderRef,
-          customer: {
-            name: customer?.name ?? 'Customer',
-            email: customer?.email ?? '',
-            ...(customer?.phone ? { phone: customer.phone } : {}),
-          },
-          callbackUrl: returnUrl,
-          errorUrl: returnUrl,
-          webhookUrl: connection.webhookUrl,
-          language: 'EN',
-        })
-      } catch (error) {
-        logError('api/sales/[id]/payment-link', error)
-        await db
-          .update(gatewayTransactions)
-          .set({ status: 'failed', updatedAt: new Date() })
-          .where(eq(gatewayTransactions.id, link.id))
-        return {
-          status: 502,
-          body: { error: 'The payment provider could not be reached' },
-        } satisfies LinkResult
+      return {
+        kind: 'ready',
+        linkId: link.id,
+        orderRef,
+        amount,
+        currency,
+        expiresAt: new Date(link.createdAt.getTime() + LINK_TTL_MS).toISOString(),
+        connection,
+        invoiceNo: sale.invoiceNo,
+        customer: customer
+          ? {
+              name: customer.name ?? 'Customer',
+              email: customer.email ?? '',
+              ...(customer.phone ? { phone: customer.phone } : {}),
+            }
+          : null,
       }
+    })
 
+    if (prepared.kind === 'error') {
+      return NextResponse.json(prepared.body, { status: prepared.status })
+    }
+
+    // Step 2: the provider is asked, with no transaction of the company
+    // open. A webhook that arrives right now finds the row of the link.
+    const base = gatewayAppBaseUrl(process.env.NEXT_PUBLIC_APP_URL, prepared.connection.mode)
+    if (base === '') {
+      await markLinkFailed(tenantId, prepared.linkId)
+      return NextResponse.json(
+        { error: 'The address of the application is not set up' },
+        { status: 503 },
+      )
+    }
+
+    const returnUrl = base + '/pay/' + prepared.orderRef
+    const gateway = createGateway(prepared.connection, getGatewayFetchImpl())
+
+    let checkout
+    try {
+      checkout = await gateway.createCheckout({
+        amountMinor: toMinor(prepared.amount, prepared.currency),
+        currency: prepared.currency,
+        orderRef: prepared.orderRef,
+        customer: {
+          name: prepared.customer?.name ?? 'Customer',
+          email: prepared.customer?.email ?? '',
+          ...(prepared.customer?.phone ? { phone: prepared.customer.phone } : {}),
+        },
+        callbackUrl: returnUrl,
+        errorUrl: returnUrl,
+        webhookUrl: prepared.connection.webhookUrl,
+        language: 'EN',
+      })
+    } catch (error) {
+      logError('api/sales/[id]/payment-link', error)
+      await markLinkFailed(tenantId, prepared.linkId)
+      return NextResponse.json(
+        { error: 'The payment provider could not be reached' },
+        { status: 502 },
+      )
+    }
+
+    // The provider names the currency of the invoice when it names one: a
+    // checkout in another currency is not the payment of this sale, and the
+    // row is closed instead of being applied.
+    if (checkout.currency && checkout.currency !== prepared.currency) {
+      await markLinkFailed(tenantId, prepared.linkId)
+      return NextResponse.json(
+        {
+          error: 'The provider answered in another currency than the one of the company',
+          code: 'CURRENCY_MISMATCH',
+        },
+        { status: 502 },
+      )
+    }
+
+    // Step 3: the address of the customer and the reference of the provider
+    // are written on the row, in a short transaction of their own.
+    await withTenant(tenantId, async (db) => {
       await db
         .update(gatewayTransactions)
         .set({
@@ -346,7 +424,7 @@ export async function POST(
           paymentUrl: checkout.redirectUrl,
           updatedAt: new Date(),
         })
-        .where(eq(gatewayTransactions.id, link.id))
+        .where(eq(gatewayTransactions.id, prepared.linkId))
 
       await logActivityTx(db as never, {
         tenantId,
@@ -354,30 +432,38 @@ export async function POST(
         action: 'create',
         entityType: 'sale',
         entityId: saleId,
-        entityName: sale.invoiceNo,
-        metadata: { provider, orderRef, amount },
+        entityName: prepared.invoiceNo,
+        metadata: { provider, orderRef: prepared.orderRef, amount: prepared.amount },
       })
-
-      return {
-        status: 200,
-        body: {
-          url: checkout.redirectUrl,
-          orderRef,
-          amount,
-          expiresAt: new Date(link.createdAt.getTime() + LINK_TTL_MS).toISOString(),
-        },
-      } satisfies LinkResult
     })
 
-    if (result.status === 200) {
-      logAndBroadcast(tenantId, 'sale', 'updated', saleId)
-    }
+    logAndBroadcast(tenantId, 'sale', 'updated', saleId)
 
-    return NextResponse.json(result.body, { status: result.status })
+    return NextResponse.json({
+      url: checkout.redirectUrl,
+      orderRef: prepared.orderRef,
+      amount: prepared.amount,
+      expiresAt: prepared.expiresAt,
+    })
   } catch (error) {
     logError('api/sales/[id]/payment-link', error)
     return NextResponse.json({ error: 'Failed to create the payment link' }, { status: 500 })
   }
+}
+
+/**
+ * Closes a link whose checkout never came.
+ *
+ * The row stays in the file of the sale: the customer may still pay it, and
+ * that money waits for a person.
+ */
+async function markLinkFailed(tenantId: string, linkId: string): Promise<void> {
+  await withTenant(tenantId, async (db) => {
+    await db
+      .update(gatewayTransactions)
+      .set({ status: 'failed', updatedAt: new Date() })
+      .where(eq(gatewayTransactions.id, linkId))
+  })
 }
 
 /**
@@ -396,6 +482,11 @@ export async function GET(
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    // The link of a sale is the money of the sale: the member of the
+    // company has to be allowed to record a payment of the sale to see it.
+    const permError = requirePermission(session, 'createSales')
+    if (permError) return permError
 
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
@@ -438,6 +529,9 @@ export async function GET(
     // carries a usable secret. A hidden provider is not refused here: the
     // decision of the platform hides a provider from the offering, it never
     // breaks a connection that is already working.
+    //
+    // A connection that cannot be read is not a connection that is not
+    // configured: the answer is that the screen cannot be built right now.
     const providers = []
     for (const connectionRow of view.connectionRows) {
       let configured = false
@@ -445,6 +539,10 @@ export async function GET(
         configured = !!(await loadTenantConnection(connectionRow.id, connectionRow.mode))
       } catch (error) {
         logError('api/sales/[id]/payment-link', error)
+        return NextResponse.json(
+          { error: 'The payment connections cannot be read right now' },
+          { status: 503 },
+        )
       }
       providers.push({
         provider: connectionRow.provider,
@@ -469,9 +567,15 @@ export async function GET(
         }
       : null
 
+    // The rows that wait for a person are the rows that carry the flag of
+    // the review: a payment that was taken and was not applied, a second
+    // payment of a sale that was paid in full, and a payment that came back
+    // or was taken back, whatever the status of the row is.
     const review = view.rows
-      .filter((row) =>
-        ['needs_review', 'duplicate', 'refunded', 'charged_back'].includes(row.status),
+      .filter(
+        (row) =>
+          row.reviewRequired ||
+          (UNSETTLED_ONLINE_PAYMENT_STATUSES as readonly string[]).includes(row.status),
       )
       .map((row) => ({
         id: row.id,

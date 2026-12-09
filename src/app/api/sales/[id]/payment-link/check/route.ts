@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { and, desc, eq, inArray } from 'drizzle-orm'
+import { z } from 'zod'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { gatewayTransactions } from '@/lib/db/schema'
-import { validateParams } from '@/lib/validation/helpers'
+import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { loadTenantConnection } from '@/lib/payments/gateways/db-connection-source'
+import { parseTenantConnectionId } from '@/lib/payments/gateways/tenant-connections'
 import { createGateway } from '@/lib/payments/gateways/index'
 import { getGatewayFetchImpl } from '@/lib/payments/gateways/config'
 import { reserveTenantProviderCheck } from '@/lib/payments/gateways/provider-check'
+import { providerTraits } from '@/lib/payments/gateways/types'
 import {
   applyGatewayStatus,
   type GatewayTransactionRow,
@@ -26,11 +29,31 @@ import { logError } from '@/lib/ai/error-logger'
  *
  * The provider is asked at most once every few seconds for the same row, so
  * a button that is pressed again and again does not spend the quota of the
- * provider.
+ * provider. The reservation is taken only when the provider is really
+ * asked: a visit that asks nothing must not spend the reservation of the
+ * next one.
+ *
+ * A row that waits for a person may be applied again: a member of the
+ * company is asking about it, and the money of the customer is waiting for
+ * the sale of the company.
  */
 
 /** The states of a row that may still be asked about. */
-const CHECKABLE_STATUSES = ['pending', 'failed', 'needs_review'] as const
+const CHECKABLE_STATUSES = ['pending', 'failed', 'needs_review', 'cancelled'] as const
+
+/**
+ * The order the rows are looked at in.
+ *
+ * The money of the customer comes first: a row that waits for a person is
+ * asked about before a row that is simply open, so a closed link that was
+ * paid anyway is never hidden behind the link that was opened after it.
+ */
+const CHECK_PRIORITY = ['needs_review', 'cancelled', 'failed', 'pending'] as const
+
+/** The row the member of the company names, when they name one. */
+const checkPaymentLinkSchema = z.object({
+  linkId: z.string().uuid().optional(),
+})
 
 export async function POST(
   request: NextRequest,
@@ -49,10 +72,19 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: saleId } = paramsParsed.data
 
+    // The row the member of the company names, when they name one. A body
+    // that is not JSON is read as no row at all: the sale alone is enough.
+    let linkId: string | undefined
+    if ((request.headers.get('content-type') ?? '').includes('application/json')) {
+      const bodyParsed = await validateBody(request, checkPaymentLinkSchema)
+      if (!bodyParsed.success) return bodyParsed.response
+      linkId = bodyParsed.data.linkId
+    }
+
     const tenantId = session.user.tenantId
 
     const row = await withTenant(tenantId, async (db) => {
-      const [found] = await db
+      const rows = await db
         .select()
         .from(gatewayTransactions)
         .where(
@@ -64,8 +96,13 @@ export async function POST(
           ),
         )
         .orderBy(desc(gatewayTransactions.createdAt))
-        .limit(1)
-      return found ?? null
+
+      if (linkId) {
+        const named = rows.find((candidate) => candidate.id === linkId)
+        return named ?? null
+      }
+
+      return pickRowToCheck(rows)
     })
 
     if (!row) {
@@ -73,6 +110,53 @@ export async function POST(
         { error: 'This sale has no online payment link', code: 'NO_PAYMENT_LINK' },
         { status: 404 },
       )
+    }
+
+    // The connection is read before the reservation: a row whose connection
+    // cannot be read is not a row the provider can be asked about.
+    const connectionRef = parseTenantConnectionId(row.connectionId)
+    if (!connectionRef) {
+      return NextResponse.json(
+        {
+          error: 'The provider of this payment is not connected',
+          code: 'CONNECTOR_NOT_READY',
+        },
+        { status: 409 },
+      )
+    }
+
+    let connection
+    try {
+      connection = await loadTenantConnection(connectionRef.connectionId, connectionRef.mode)
+    } catch (error) {
+      logError('api/sales/[id]/payment-link/check', error)
+      return NextResponse.json(
+        { error: 'The payment connections cannot be read right now' },
+        { status: 503 },
+      )
+    }
+
+    if (!connection) {
+      return NextResponse.json(
+        {
+          error: 'The provider of this payment is not connected',
+          code: 'CONNECTOR_NOT_READY',
+        },
+        { status: 409 },
+      )
+    }
+
+    // The provider is asked by the reference of the payment when the row
+    // carries one, and by our own order reference when it carries none. A
+    // provider that cannot look a payment up by our reference is not asked
+    // at all: the row answers with the state it is in, and no reservation
+    // of the provider is spent.
+    const traits = providerTraits(row.provider)
+    const reference = row.providerRef ?? row.orderRef
+    const keyType = row.providerRef ? 'providerRef' : 'orderRef'
+
+    if (!row.providerRef && !traits.canLookupByOrderRef) {
+      return NextResponse.json({ status: row.status })
     }
 
     // The reservation is taken with one conditional write, so two members of
@@ -92,33 +176,7 @@ export async function POST(
       )
     }
 
-    let connection
-    try {
-      connection = await loadTenantConnection(
-        row.connectionId.replace(/^tenant:/, '').split(':')[0],
-        row.connectionId.endsWith(':live') ? 'live' : 'sandbox',
-      )
-    } catch (error) {
-      logError('api/sales/[id]/payment-link/check', error)
-      return NextResponse.json(
-        { error: 'The payment connections cannot be read right now' },
-        { status: 503 },
-      )
-    }
-
-    if (!connection) {
-      return NextResponse.json(
-        {
-          error: 'The provider of this payment is not connected',
-          code: 'CONNECTOR_NOT_READY',
-        },
-        { status: 409 },
-      )
-    }
-
     const gateway = createGateway(connection, getGatewayFetchImpl())
-    const reference = row.providerRef ?? row.orderRef
-    const keyType = row.providerRef ? 'providerRef' : 'orderRef'
 
     let status
     try {
@@ -131,7 +189,11 @@ export async function POST(
       )
     }
 
-    const outcome = await applyGatewayStatus(row as unknown as GatewayTransactionRow, status)
+    // A member of the company is asking about the row: a row that waits for
+    // a person may be applied again.
+    const outcome = await applyGatewayStatus(row as unknown as GatewayTransactionRow, status, null, {
+      allowReviewRetry: true,
+    })
 
     return NextResponse.json({
       status: outcome.kind,
@@ -141,4 +203,28 @@ export async function POST(
     logError('api/sales/[id]/payment-link/check', error)
     return NextResponse.json({ error: 'Failed to check the payment link' }, { status: 500 })
   }
+}
+
+/**
+ * The row that is asked about.
+ *
+ * The money of the customer comes first: a row that waits for a person is
+ * asked about before a row that is simply open, so a closed link that was
+ * paid anyway is never hidden behind the link that was opened after it.
+ */
+function pickRowToCheck<
+  T extends { status: string; createdAt: Date },
+>(rows: T[]): T | null {
+  if (rows.length === 0) return null
+
+  const rank = (row: T): number => {
+    const index = (CHECK_PRIORITY as readonly string[]).indexOf(row.status)
+    return index === -1 ? CHECK_PRIORITY.length : index
+  }
+
+  return [...rows].sort((left, right) => {
+    const byRank = rank(left) - rank(right)
+    if (byRank !== 0) return byRank
+    return right.createdAt.getTime() - left.createdAt.getTime()
+  })[0]
 }

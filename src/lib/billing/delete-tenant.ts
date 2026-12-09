@@ -43,6 +43,15 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     await tx.execute(sql`SELECT id FROM subscriptions WHERE tenant_id = ${tenantId} FOR UPDATE`)
     await tx.execute(sql`SELECT id FROM tenants WHERE id = ${tenantId} FOR UPDATE`)
 
+    // The rows of the gateway of the company are locked before they are
+    // counted: a payment that is applied while the company is being deleted
+    // waits for the lock, and it finds no row when the delete is done. The
+    // count is then made on the locked rows, and a row that waits for a
+    // person blocks the deletion until a person settled it.
+    await tx.execute(
+      sql`SELECT id FROM gateway_transactions WHERE tenant_id = ${tenantId} AND owner_scope = 'tenant' FOR UPDATE`,
+    )
+
     // A company that took money on the page of a provider and that could not
     // apply it to a sale is not deleted: the money of the customer would
     // disappear with the company. The rows that wait for a person block the

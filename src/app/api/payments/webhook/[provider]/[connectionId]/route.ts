@@ -30,6 +30,50 @@ const WEBHOOK_RATE_LIMIT: RateLimitConfig = {
   category: 'payment-webhook',
 }
 
+/**
+ * Reads the body of a webhook, and stops at the limit.
+ *
+ * The limit is counted in bytes and not in characters: a character of the
+ * body may be more than one byte, and a body of many such characters is
+ * bigger than the limit even when it is short in characters.
+ *
+ * The body is never read whole: the pieces are counted as they come, and
+ * the read stops at the first piece that crosses the limit.
+ */
+async function readBodyWithinLimit(
+  request: NextRequest,
+  maxBytes: number,
+): Promise<string | null> {
+  const stream = request.body
+  const decoder = new TextDecoder('utf-8')
+
+  if (!stream) {
+    const text = await request.text()
+    return new TextEncoder().encode(text).length > maxBytes ? null : text
+  }
+
+  const reader = stream.getReader()
+  let bytes = 0
+  let text = ''
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > maxBytes) {
+        await reader.cancel()
+        return null
+      }
+      text += decoder.decode(value, { stream: true })
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  return text + decoder.decode()
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ provider: string; connectionId: string }> }
@@ -67,8 +111,11 @@ export async function POST(
       return NextResponse.json({ error: 'The webhook is too large' }, { status: 413 })
     }
 
-    const rawBody = await request.text()
-    if (rawBody.length > MAX_BODY_BYTES) {
+    // The body is read in pieces and the bytes are counted as they come: a
+    // request without a Content-Length is never buffered whole, and a body
+    // of many characters that are many bytes each is refused all the same.
+    const rawBody = await readBodyWithinLimit(request, MAX_BODY_BYTES)
+    if (rawBody === null) {
       return NextResponse.json({ error: 'The webhook is too large' }, { status: 413 })
     }
 

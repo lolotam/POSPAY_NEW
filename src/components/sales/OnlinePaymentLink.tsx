@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
@@ -24,6 +25,9 @@ import { toast } from '@/components/ui/toast'
  *
  * The rows that wait for a person are shown read-only: the money of the
  * customer was taken and it is not applied to the sale yet.
+ *
+ * The words of the screen are the words of the product: the screen is read in
+ * Arabic and in English, and it says the same thing in both.
  */
 
 interface ProviderOption {
@@ -53,18 +57,6 @@ interface ReviewRow {
   createdAt: string
 }
 
-/** The words of the screen for the state of a link. */
-const STATUS_LABELS: Record<string, string> = {
-  pending: 'Waiting for the customer',
-  success: 'Paid',
-  failed: 'Failed',
-  cancelled: 'Closed',
-  duplicate: 'Duplicate',
-  needs_review: 'Needs review',
-  refunded: 'Refunded',
-  charged_back: 'Charged back',
-}
-
 export function OnlinePaymentLink({
   saleId,
   outstandingLabel,
@@ -74,6 +66,7 @@ export function OnlinePaymentLink({
   outstandingLabel: string
   canPay: boolean
 }) {
+  const t = useTranslations('common')
   const [providers, setProviders] = useState<ProviderOption[]>([])
   const [link, setLink] = useState<LinkRow | null>(null)
   const [review, setReview] = useState<ReviewRow[]>([])
@@ -81,6 +74,20 @@ export function OnlinePaymentLink({
   const [amount, setAmount] = useState('')
   const [busy, setBusy] = useState<'create' | 'check' | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  // The words of the screen for the state of a link. The states the provider
+  // knows are the ones that are named; a state nobody knows is shown as it
+  // is.
+  const statusLabels: Record<string, string> = {
+    pending: t('onlinePayment.status.pending'),
+    success: t('onlinePayment.status.success'),
+    failed: t('onlinePayment.status.failed'),
+    cancelled: t('onlinePayment.status.cancelled'),
+    duplicate: t('onlinePayment.status.duplicate'),
+    needs_review: t('onlinePayment.status.needs_review'),
+    refunded: t('onlinePayment.status.refunded'),
+    charged_back: t('onlinePayment.status.charged_back'),
+  }
 
   const load = useCallback(async () => {
     try {
@@ -100,9 +107,11 @@ export function OnlinePaymentLink({
     }
   }, [saleId])
 
+  // The link is read again when the money that is still due changes: a link
+  // that was created for one amount is not the link of another one.
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, outstandingLabel, canPay])
 
   const usable = providers.filter((entry) => entry.configured)
 
@@ -118,14 +127,14 @@ export function OnlinePaymentLink({
       })
       const payload = await res.json().catch(() => null)
       if (!res.ok) {
-        setError(payload?.error ?? 'The payment link could not be created')
+        setError(payload?.error ?? t('onlinePayment.createFailed'))
         if (payload?.code === 'PAYMENT_IN_PROGRESS') await load()
         return
       }
-      toast.success('The payment link is ready')
+      toast.success(t('onlinePayment.linkReady'))
       await load()
     } catch {
-      setError('The payment link could not be created')
+      setError(t('onlinePayment.createFailed'))
     } finally {
       setBusy(null)
     }
@@ -138,12 +147,12 @@ export function OnlinePaymentLink({
       const res = await fetch(`/api/sales/${saleId}/payment-link/check`, { method: 'POST' })
       const payload = await res.json().catch(() => null)
       if (!res.ok) {
-        setError(payload?.error ?? 'The provider could not be asked')
+        setError(payload?.error ?? t('onlinePayment.providerUnreachable'))
         return
       }
       await load()
     } catch {
-      setError('The provider could not be asked')
+      setError(t('onlinePayment.providerUnreachable'))
     } finally {
       setBusy(null)
     }
@@ -153,9 +162,9 @@ export function OnlinePaymentLink({
     if (!link?.url) return
     try {
       await navigator.clipboard.writeText(link.url)
-      toast.success('The link was copied')
+      toast.success(t('onlinePayment.copied'))
     } catch {
-      toast.error('The link could not be copied')
+      toast.error(t('onlinePayment.copyFailed'))
     }
   }
 
@@ -163,20 +172,17 @@ export function OnlinePaymentLink({
     <div className="bg-pp-surface rounded border border-pp-border">
       <div className="px-4 py-3 flex items-center justify-between border-b border-pp-border font-medium text-pp-fg">
         <span className="flex items-center gap-2">
-          <Link2 size={16} /> Online payment link
+          <Link2 size={16} /> {t('onlinePayment.title')}
         </span>
       </div>
 
       <div className="px-4 py-4 space-y-4">
         {usable.length === 0 ? (
-          <p className="text-pp-sm text-pp-fg-muted">
-            No payment provider is connected for this company yet. Connect one in
-            Settings, then create the link here.
-          </p>
+          <p className="text-pp-sm text-pp-fg-muted">{t('onlinePayment.noProvider')}</p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field>
-              <FieldLabel>Payment provider</FieldLabel>
+              <FieldLabel>{t('onlinePayment.providerLabel')}</FieldLabel>
               <Select
                 value={provider}
                 onValueChange={(value: string | null) => setProvider(value ?? '')}
@@ -185,9 +191,9 @@ export function OnlinePaymentLink({
                   label: entry.label,
                 }))}
               >
-                <SelectLabel>Payment provider</SelectLabel>
+                <SelectLabel>{t('onlinePayment.providerLabel')}</SelectLabel>
                 <SelectTrigger className="min-h-[44px] w-full rounded border border-pp-border-strong bg-pp-surface px-2.5 text-sm text-pp-fg">
-                  <SelectValue placeholder="Choose a provider" />
+                  <SelectValue placeholder={t('onlinePayment.chooseProvider')} />
                 </SelectTrigger>
                 <SelectContent>
                   {usable.map((entry) => (
@@ -197,13 +203,11 @@ export function OnlinePaymentLink({
                   ))}
                 </SelectContent>
               </Select>
-              <FieldDescription>
-                The customer pays on the page of the provider.
-              </FieldDescription>
+              <FieldDescription>{t('onlinePayment.providerDescription')}</FieldDescription>
             </Field>
 
             <Field>
-              <FieldLabel>Amount</FieldLabel>
+              <FieldLabel>{t('onlinePayment.amountLabel')}</FieldLabel>
               <Input
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
@@ -212,7 +216,7 @@ export function OnlinePaymentLink({
                 className="min-h-[44px] w-full rounded border border-pp-border-strong bg-pp-surface px-2.5 text-sm text-pp-fg"
               />
               <FieldDescription>
-                Leave it empty to ask for everything that is still due: {outstandingLabel}.
+                {t('onlinePayment.amountDescription', { amount: outstandingLabel })}
               </FieldDescription>
               <FieldError />
             </Field>
@@ -232,7 +236,7 @@ export function OnlinePaymentLink({
             disabled={!provider || busy !== null || !canPay}
             className="min-h-[44px]"
           >
-            {busy === 'create' ? 'Creating the link…' : 'Create payment link'}
+            {busy === 'create' ? t('onlinePayment.creating') : t('onlinePayment.create')}
           </Button>
         ) : null}
 
@@ -240,7 +244,7 @@ export function OnlinePaymentLink({
           <div className="space-y-2 rounded border border-pp-border bg-pp-surface-2 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-pp-sm font-medium text-pp-fg">
-                {STATUS_LABELS[link.status] ?? link.status}
+                {statusLabels[link.status] ?? link.status}
               </span>
               <span className="text-pp-xs text-pp-fg-muted">{link.orderRef}</span>
             </div>
@@ -251,7 +255,7 @@ export function OnlinePaymentLink({
                   readOnly
                   value={link.url}
                   className="min-h-[44px] w-full rounded border border-pp-border-strong bg-pp-surface px-2.5 text-sm text-pp-fg"
-                  aria-label="The payment link"
+                  aria-label={t('onlinePayment.linkLabel')}
                 />
                 <Button
                   type="button"
@@ -259,7 +263,7 @@ export function OnlinePaymentLink({
                   className="min-h-[44px] shrink-0"
                 >
                   <Copy size={14} />
-                  Copy
+                  {t('onlinePayment.copy')}
                 </Button>
               </div>
             ) : null}
@@ -271,25 +275,21 @@ export function OnlinePaymentLink({
               className="min-h-[44px]"
             >
               <RefreshCw size={14} />
-              {busy === 'check' ? 'Asking the provider…' : 'Check status'}
+              {busy === 'check' ? t('onlinePayment.checking') : t('onlinePayment.check')}
             </Button>
           </div>
         ) : null}
 
         {review.length > 0 ? (
           <div className="space-y-2">
-            <p className="text-pp-sm font-medium text-pp-fg">
-              Payments that wait for a person
-            </p>
+            <p className="text-pp-sm font-medium text-pp-fg">{t('onlinePayment.reviewTitle')}</p>
             {review.map((row) => (
               <div
                 key={row.id}
                 className="rounded border border-pp-warning bg-pp-warning-soft px-3 py-2 text-pp-sm text-pp-fg"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">
-                    {STATUS_LABELS[row.status] ?? row.status}
-                  </span>
+                  <span className="font-medium">{statusLabels[row.status] ?? row.status}</span>
                   <span>{row.amount}</span>
                 </div>
                 {row.reason ? <p className="mt-1 text-pp-xs">{row.reason}</p> : null}

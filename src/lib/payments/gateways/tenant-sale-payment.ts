@@ -1,4 +1,4 @@
-import { and, eq, notInArray, sql } from 'drizzle-orm'
+import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
 import { withTenantTransaction } from '@/lib/db/tenant-context'
 import { gatewayTransactions, payments, sales, tenants } from '@/lib/db/schema'
 import { addMoney, compareMoney, toDbAmount } from '@/lib/money'
@@ -70,6 +70,22 @@ export type TenantPaymentOutcome =
   | { kind: 'applied'; saleId: string; paymentId: string }
 
 /**
+ * What the caller of the apply may allow.
+ *
+ * The retry of a row that waits for a person is a decision of a person, so
+ * the caller has to say that a person asked. The webhook never says it: the
+ * money of the customer was taken without anybody of the company asking for
+ * it, so a row that waits for a person waits.
+ */
+export interface ApplyTenantSalePaymentOptions {
+  /**
+   * A member of the company asked about the row again, so a row that waits
+   * for a review may be applied again.
+   */
+  allowReviewRetry?: boolean
+}
+
+/**
  * The statuses a row never leaves on its own.
  *
  * A row that waits for a person is not one of them: the money was taken, so
@@ -85,12 +101,36 @@ const FINAL_ROW_STATUSES: (
 )[] = ['success', 'duplicate', 'refunded', 'charged_back', 'cancelled']
 
 /**
+ * The reason of a row whose customer paid a link that was closed.
+ *
+ * The reason is the same everywhere it is written and everywhere it is read,
+ * so the row that waits because of a closed link is found again by its
+ * reason and not by a wording that may change.
+ */
+export const CLOSED_LINK_REVIEW_REASON = 'The customer paid a link that was closed'
+
+/**
+ * The row was settled by somebody else while this apply was running.
+ *
+ * The error leaves the transaction of the company, so the payment, the sale
+ * and the ledger are rolled back together: a row that names no payment never
+ * carries one.
+ */
+class RowAlreadyFinalError extends Error {
+  constructor(readonly status: string) {
+    super('The row of the payment is already settled')
+    this.name = 'RowAlreadyFinalError'
+  }
+}
+
+/**
  * Applies a paid payment of a company to its sale.
  */
 export async function applyTenantSalePayment(
   row: TenantPaymentRow,
   event: GatewayVerifiedEvent | null,
   status: GatewayStatusResult,
+  options: ApplyTenantSalePaymentOptions = {},
 ): Promise<TenantPaymentOutcome> {
   const tenantId = row.tenantId
   if (!tenantId) {
@@ -100,7 +140,12 @@ export async function applyTenantSalePayment(
     }
   }
 
-  const outcome = await withTenantTransaction(tenantId, async (tx) => {
+  const allowReviewRetry = options.allowReviewRetry === true
+
+  let outcome: TenantPaymentOutcome
+
+  try {
+    outcome = await withTenantTransaction(tenantId, async (tx) => {
     // The row of the link comes first: it is the row that every other write
     // of this transaction belongs to.
     const [locked] = await tx
@@ -131,18 +176,71 @@ export async function applyTenantSalePayment(
       return { kind: 'already_final' as const, status: locked.status }
     }
 
-    // A link that was closed (it expired, or the company asked for a new
-    // one) that is paid anyway: the money of the customer is taken, so the
-    // row waits for a person instead of being swallowed.
-    if (locked.status === 'cancelled') {
-      const reason = 'The customer paid a link that was closed'
-      await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+    // A row that already names a payment, or that a refund or a dispute has
+    // blocked, is never applied again. The money of the customer is settled
+    // by somebody else: it waits for a person, and the event of the provider
+    // is only written down.
+    if (locked.activationBlocked || locked.paymentId) {
+      const reason = locked.paymentId
+        ? 'The payment of this link was already applied'
+        : (locked.reviewReason ?? 'The payment of this link is blocked')
+      await recordTenantEvent(tx, locked, event, 'needs_review', reason)
       return { kind: 'needs_review' as const, reason }
     }
 
     const saleId = locked.saleId
     if (!saleId) {
       const reason = 'The row of the payment names no sale'
+      await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+      return { kind: 'needs_review' as const, reason }
+    }
+
+    // A row that waits for a person waits until a person moves it. The
+    // webhook does not move it: a replay of a delivery that was already
+    // handled must never apply the money of the customer a second time.
+    if (locked.status === 'needs_review') {
+      if (!allowReviewRetry) {
+        const reason = locked.reviewReason ?? 'The row of the payment waits for a review'
+        await recordTenantEvent(tx, locked, event, 'needs_review', reason)
+        return { kind: 'needs_review' as const, reason }
+      }
+
+      // A link that was closed and was paid anyway is never applied: the
+      // money of the customer is not the money of this sale.
+      if (wasClosedLink(locked)) {
+        const reason = CLOSED_LINK_REVIEW_REASON
+        await recordTenantEvent(tx, locked, event, 'needs_review', reason)
+        return { kind: 'needs_review' as const, reason }
+      }
+
+      // Another link of the same sale is open: the money of this row belongs
+      // to the open link, and the company has to say which one it is.
+      const [otherOpen] = await tx
+        .select({ id: gatewayTransactions.id })
+        .from(gatewayTransactions)
+        .where(
+          and(
+            eq(gatewayTransactions.tenantId, tenantId),
+            eq(gatewayTransactions.ownerScope, 'tenant'),
+            eq(gatewayTransactions.saleId, saleId),
+            eq(gatewayTransactions.status, 'pending'),
+            ne(gatewayTransactions.id, locked.id),
+          ),
+        )
+        .limit(1)
+
+      if (otherOpen) {
+        const reason = 'Another payment link of this sale is still open'
+        await recordTenantEvent(tx, locked, event, 'needs_review', reason)
+        return { kind: 'needs_review' as const, reason }
+      }
+    }
+
+    // A link that was closed (it expired, or the company asked for a new
+    // one) that is paid anyway: the money of the customer is taken, so the
+    // row waits for a person instead of being swallowed.
+    if (locked.status === 'cancelled') {
+      const reason = CLOSED_LINK_REVIEW_REASON
       await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
     }
@@ -166,6 +264,15 @@ export async function applyTenantSalePayment(
     }
 
     const currency = await getTenantCurrency(tx, tenantId)
+
+    // The money of the row is the money of the locked row, never the copy the
+    // caller carried: the row is the authority on what was paid.
+    if (locked.currency !== currency) {
+      const reason = 'The currency of the payment is not the currency of the company'
+      await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+      return { kind: 'needs_review' as const, reason }
+    }
+
     const allocations = await readSalePaymentAllocations(tx, tenantId, saleId, currency)
     const { outstanding } = saleOutstanding(moneyText(sale.total, currency), allocations, currency)
 
@@ -180,7 +287,7 @@ export async function applyTenantSalePayment(
 
     // The money of the customer is more than what was due: another payment
     // came first. The money is taken, so it waits for a person.
-    if (compareMoney(row.amount, outstanding, currency) > 0) {
+    if (compareMoney(locked.amount, outstanding, currency) > 0) {
       const reason = 'The payment is more than what was due on the sale'
       await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
@@ -206,9 +313,9 @@ export async function applyTenantSalePayment(
               tenantId,
               saleId,
               branchId: sale.branchId,
-              amount: toDbAmount(row.amount, currency, { integerDigits: 11 }),
+              amount: toDbAmount(locked.amount, currency, { integerDigits: 11 }),
               method: 'online',
-              reference: row.provider + ':' + status.providerRef,
+              reference: paymentReference(locked, status),
               receivedBy: locked.createdBy,
             }),
           )
@@ -217,7 +324,7 @@ export async function applyTenantSalePayment(
         paymentId = inserted.id
 
         const total = moneyText(sale.total, currency)
-        const paid = addMoney(sale.paidAmount, row.amount, currency)
+        const paid = addMoney(sale.paidAmount, locked.amount, currency)
         const capped = compareMoney(paid, total, currency) > 0 ? total : paid
 
         await inner
@@ -238,7 +345,7 @@ export async function applyTenantSalePayment(
         const entries = await postPaymentToGL(inner, tenantId, {
           paymentId: inserted.id,
           paymentDate: paymentDateIn(status.paidAt, tenant?.timezone ?? null),
-          amount: moneyNumber(row.amount, currency),
+          amount: moneyNumber(locked.amount, currency),
           paymentMethod: 'online',
           partyType: 'customer',
           partyId: sale.customerId ?? null,
@@ -272,6 +379,11 @@ export async function applyTenantSalePayment(
           ? status.providerRef || locked.providerRef
           : locked.providerRef ?? status.providerRef,
         succeededAt: locked.succeededAt ?? status.paidAt ?? new Date(),
+        // The row that becomes a success is no longer waiting for a person:
+        // the review it carried is closed with it.
+        reviewRequired: false,
+        reviewReason: null,
+        reviewFlaggedAt: null,
         lastEvent: lastEventValue(event?.raw ?? null),
         events: appendedEvents({
           at: new Date().toISOString(),
@@ -291,11 +403,20 @@ export async function applyTenantSalePayment(
       .returning({ id: gatewayTransactions.id })
 
     if (updated.length === 0) {
-      return { kind: 'already_final' as const, status: locked.status }
+      // Somebody else settled the row while this apply was running. The
+      // payment, the sale and the ledger of this transaction are rolled back
+      // with it: a row that names no payment never carries one.
+      throw new RowAlreadyFinalError(locked.status)
     }
 
     return { kind: 'applied' as const, saleId, paymentId: paymentId as unknown as string }
-  })
+    })
+  } catch (error) {
+    if (error instanceof RowAlreadyFinalError) {
+      return { kind: 'already_final', status: error.status }
+    }
+    throw error
+  }
 
   if (outcome.kind === 'applied') {
     logAndBroadcast(tenantId, 'sale', 'updated', outcome.saleId)
@@ -309,6 +430,35 @@ export async function applyTenantSalePayment(
   }
 
   return outcome
+}
+
+/**
+ * The reference of the provider that is written on the payment of the sale.
+ *
+ * It is never empty: a connector that answers without a reference of its own
+ * gives the order reference of the row, so the payment of the sale always
+ * names the payment it came from.
+ */
+function paymentReference(locked: { provider: string; providerRef: string | null; orderRef: string }, status: GatewayStatusResult): string {
+  const reference = status.providerRef || locked.providerRef || locked.orderRef
+  return locked.provider + ':' + reference
+}
+
+/**
+ * Whether the row waits because its customer paid a link that was closed.
+ *
+ * The reason of the row is the authority, and the trail of the events is
+ * read too: the reason of a row keeps the first one, so a row that waited
+ * for another reason before it was closed still carries the closed link in
+ * its trail.
+ */
+function wasClosedLink(row: { reviewReason: string | null; events: unknown }): boolean {
+  if (row.reviewReason === CLOSED_LINK_REVIEW_REASON) return true
+  if (!Array.isArray(row.events)) return false
+  return row.events.some((entry) => {
+    if (!entry || typeof entry !== 'object') return false
+    return (entry as { reason?: unknown }).reason === CLOSED_LINK_REVIEW_REASON
+  })
 }
 
 /**
@@ -340,6 +490,7 @@ async function markTenantRow(
       providerRef: perAttempt && reference ? reference : sql`coalesce(${gatewayTransactions.providerRef}, ${reference})`,
       reviewRequired: true,
       reviewReason: sql`coalesce(${gatewayTransactions.reviewReason}, ${reason})`,
+      reviewFlaggedAt: sql`coalesce(${gatewayTransactions.reviewFlaggedAt}, now())`,
       lastEvent: lastEventValue(event?.raw ?? null),
       events: appendedEvents({
         at: new Date().toISOString(),
@@ -360,6 +511,34 @@ async function markTenantRow(
         ]),
       ),
     )
+}
+
+/**
+ * Writes the event of the provider into the trail of the row.
+ *
+ * The state of the row does not change: the event is written down, and the
+ * row stays where it is.
+ */
+async function recordTenantEvent(
+  tx: TxHandle,
+  row: { id: string },
+  event: GatewayVerifiedEvent | null,
+  outcome: string,
+  reason: string,
+): Promise<void> {
+  await tx
+    .update(gatewayTransactions)
+    .set({
+      lastEvent: lastEventValue(event?.raw ?? null),
+      events: appendedEvents({
+        at: new Date().toISOString(),
+        eventCode: event?.eventCode ?? null,
+        outcome,
+        reason,
+      }),
+      updatedAt: new Date(),
+    })
+    .where(eq(gatewayTransactions.id, row.id))
 }
 
 /**

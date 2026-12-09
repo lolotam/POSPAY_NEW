@@ -480,6 +480,26 @@ async function deliverWebhook(payload: unknown, signature?: string, secret = WEB
   })
 }
 
+/** Every message of an error and of the errors under it. */
+function errorText(error: unknown): string {
+  const parts: string[] = []
+  const seen = new Set<unknown>()
+  const walk = (value: unknown, depth: number) => {
+    if (value === null || value === undefined) return
+    if (typeof value === 'string') {
+      parts.push(value)
+      return
+    }
+    if (typeof value !== 'object' || depth > 5 || seen.has(value)) return
+    seen.add(value)
+    for (const key of ['message', 'error', 'cause', 'originalError', 'detail', 'constraint']) {
+      walk((value as Record<string, unknown>)[key], depth + 1)
+    }
+  }
+  walk(error, 0)
+  return parts.join(' | ')
+}
+
 describe('the card checkout of the platform (PGlite)', () => {
   beforeAll(async () => {
     process.env.MYFATOORAH_API_KEY = API_KEY
@@ -1243,22 +1263,27 @@ describe('the card checkout of the platform (PGlite)', () => {
     })
 
     it('does not let a tenant row make a platform payment a duplicate', async () => {
-      // A row of a tenant that points at the subscription of the platform: it must
-      // never decide what the platform does with its own money.
-      await testDb.insert(schema.gatewayTransactions).values({
-        provider: 'myfatoorah',
-        ownerScope: 'tenant',
-        tenantId: TENANT_ID,
-        connectionId: TENANT_CONNECTION_ID,
-        saleId: TENANT_SALE_ID,
-        subscriptionId: SUBSCRIPTION_ID,
-        orderRef: 'PP-TENANT-ROW',
-        providerRef: 'inv-tenant',
-        amount: '50.000',
-        currency: 'KWD',
-        status: 'success',
-        createdAt: new Date(),
-      })
+      // A row of a tenant may not point at the subscription of the platform: the
+      // check of the shape of the row refuses it, so it can never decide what
+      // the platform does with its own money.
+      const failure = await testDb
+        .insert(schema.gatewayTransactions)
+        .values({
+          provider: 'myfatoorah',
+          ownerScope: 'tenant',
+          tenantId: TENANT_ID,
+          connectionId: TENANT_CONNECTION_ID,
+          saleId: TENANT_SALE_ID,
+          subscriptionId: SUBSCRIPTION_ID,
+          orderRef: 'PP-TENANT-ROW',
+          providerRef: 'inv-tenant',
+          amount: '50.000',
+          currency: 'KWD',
+          status: 'success',
+          createdAt: new Date(),
+        })
+        .catch((error: unknown) => error)
+      expect(errorText(failure)).toMatch(/gateway_transactions_scope_shape_check/)
 
       const orderRef = await checkoutAndOrder()
       const res = await deliverWebhook(paymentEvent(orderRef))
@@ -1304,13 +1329,13 @@ describe('the card checkout of the platform (PGlite)', () => {
         },
       }
 
+      // A row of a company names its own sale and nothing else.
       await testDb.insert(schema.gatewayTransactions).values({
         provider: 'myfatoorah',
         ownerScope: 'tenant',
         tenantId: TENANT_ID,
         connectionId: TENANT_CONNECTION_ID,
         saleId: TENANT_SALE_ID,
-        subscriptionId: SUBSCRIPTION_ID,
         orderRef: 'PP-TENANT-ORDER',
         providerRef: 'inv-tenant',
         amount: '50.000',
@@ -1344,13 +1369,13 @@ describe('the card checkout of the platform (PGlite)', () => {
     })
 
     it('does not touch a tenant row from the platform route', async () => {
+      // A row of a company names its own sale and nothing else.
       await testDb.insert(schema.gatewayTransactions).values({
         provider: 'myfatoorah',
         ownerScope: 'tenant',
         tenantId: TENANT_ID,
         connectionId: TENANT_CONNECTION_ID,
         saleId: TENANT_SALE_ID,
-        subscriptionId: SUBSCRIPTION_ID,
         orderRef: 'PP-TENANT-ORDER',
         providerRef: 'inv-tenant',
         amount: '50.000',

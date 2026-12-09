@@ -80,7 +80,10 @@ jest.mock('@/lib/db', () => {
  * The tenant context of the company.
  *
  * The apply of the money of a company runs inside `withTenantTransaction`, so
- * the transaction of the company is the PGlite transaction here.
+ * the transaction of the company is the PGlite transaction here, with the
+ * company named in it and the role of the company reading and writing its
+ * rows: a row of another company is invisible, exactly as it is in the
+ * product.
  */
 jest.mock('@/lib/db/tenant-context', () => {
   const dbProxy = new Proxy(
@@ -94,15 +97,21 @@ jest.mock('@/lib/db/tenant-context', () => {
     },
   )
 
+  const tenantTransaction = async (
+    tenantId: string,
+    cb: (tx: unknown) => Promise<unknown>,
+  ) =>
+    getTestDb().transaction(async (tx) => {
+      const safeTenantId = String(tenantId).replace(/[^0-9a-fA-F-]/g, '')
+      await tx.execute(`SELECT set_config('app.tenant_id', '${safeTenantId}', true)`)
+      await tx.execute('SET LOCAL ROLE pospay_tenant')
+      return cb(tx)
+    })
+
   return {
     db: dbProxy,
-    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-      cb(getTestDb()),
-    ),
-    withTenantTransaction: jest.fn(
-      async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-        getTestDb().transaction((tx) => cb(tx) as never),
-    ),
+    withTenant: jest.fn(tenantTransaction),
+    withTenantTransaction: jest.fn(tenantTransaction),
     withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
     withAuthTenant: jest.fn(async () => null),
     withAuthTenantTransaction: jest.fn(async () => null),
@@ -240,6 +249,9 @@ async function insertLink(options: {
   providerRef?: string
   amount?: string
   status?: string
+  activationBlocked?: boolean
+  reviewRequired?: boolean
+  reviewReason?: string
 }) {
   const tenantId = options.tenantId ?? TENANT_A
   const connectionId = options.connectionId ?? CONN_A
@@ -257,6 +269,9 @@ async function insertLink(options: {
       amount: options.amount ?? '100.000',
       currency: 'KWD',
       status: (options.status ?? 'pending') as never,
+      activationBlocked: options.activationBlocked ?? false,
+      reviewRequired: options.reviewRequired ?? false,
+      reviewReason: options.reviewReason ?? null,
     })
     .returning()
   return row
@@ -892,5 +907,151 @@ describe('the paid payment of a company (PGlite)', () => {
     expect(after.status).toBe('pending')
     expect(after.paymentId).toBeNull()
     expect(await paymentsOf(SALE_B)).toHaveLength(0)
+  })
+
+  it('never applies a payment of a link that was closed, not even on a replay', async () => {
+    // The link was closed and the customer paid it anyway: the money of the
+    // customer is taken, so the row waits for a person.
+    const orderRef = 'S-11111111-444444444444'
+    const row = await insertLink({ orderRef, providerRef: '9011', status: 'cancelled' })
+
+    const payload = paymentPayload(orderRef, 9011, '100.000')
+    const headers = signedHeaders(payload.Data, MYFATOORAH_SIGNATURE_FIELDS.PAYMENT_STATUS_CHANGED)
+    const options = {
+      provider: 'myfatoorah' as const,
+      ownerScope: 'tenant' as const,
+      connectionIds: [tenantConnectionId(CONN_A, 'sandbox')],
+      fetchImpl: fakeStatusFetch(orderRef, 9011, '100.000'),
+    }
+
+    const first = await handleGatewayWebhook(
+      dbConnectionSource,
+      JSON.stringify(payload),
+      headers,
+      options,
+    )
+    expect(first.kind).toBe('needs_review')
+
+    // The same delivery again: the row waits for a person, and it stays
+    // waiting. The money of the customer is never applied twice.
+    const second = await handleGatewayWebhook(
+      dbConnectionSource,
+      JSON.stringify(payload),
+      headers,
+      options,
+    )
+    expect(second.kind).toBe('needs_review')
+
+    expect(await paymentsOf(SALE_A)).toHaveLength(0)
+
+    const [after] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.id, row.id))
+    expect(after.status).toBe('needs_review')
+    expect(after.paymentId).toBeNull()
+  })
+
+  it('never applies a payment of a row that a refund or a dispute blocked', async () => {
+    // The money of the customer came back: the row is blocked, and no money
+    // is applied to the sale.
+    const orderRef = 'S-11111111-555555555555'
+    const row = await insertLink({
+      orderRef,
+      providerRef: '9012',
+      activationBlocked: true,
+      reviewRequired: true,
+      reviewReason: 'refund',
+    })
+
+    const payload = paymentPayload(orderRef, 9012, '100.000')
+
+    const outcome = await handleGatewayWebhook(
+      dbConnectionSource,
+      JSON.stringify(payload),
+      signedHeaders(payload.Data, MYFATOORAH_SIGNATURE_FIELDS.PAYMENT_STATUS_CHANGED),
+      {
+        provider: 'myfatoorah',
+        ownerScope: 'tenant',
+        connectionIds: [tenantConnectionId(CONN_A, 'sandbox')],
+        fetchImpl: fakeStatusFetch(orderRef, 9012, '100.000'),
+      },
+    )
+
+    expect(outcome.kind).toBe('needs_review')
+    expect(await paymentsOf(SALE_A)).toHaveLength(0)
+
+    const [after] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.id, row.id))
+    expect(after.paymentId).toBeNull()
+    // The row keeps the state it had: the money of the customer is settled
+    // by somebody else.
+    expect(after.status).toBe('pending')
+  })
+
+  it('rolls the payment, the sale and the ledger back when the row was settled by somebody else', async () => {
+    // While the money is applied, the row of the link is settled by somebody
+    // else. The payment, the sale and the ledger are rolled back together: a
+    // row that names no payment never carries one.
+    await pglite.exec(`
+      CREATE OR REPLACE FUNCTION test_settle_link() RETURNS trigger AS $body$
+      BEGIN
+        UPDATE gateway_transactions
+        SET status = 'success'
+        WHERE sale_id = (SELECT sale_id FROM payments WHERE id = NEW.id)
+          AND status = 'pending';
+        RETURN NEW;
+      END;
+      $body$ LANGUAGE plpgsql;
+    `)
+    await pglite.exec(`
+      CREATE TRIGGER test_settle_link_trigger
+      AFTER INSERT ON payments
+      FOR EACH ROW EXECUTE FUNCTION test_settle_link();
+    `)
+
+    try {
+      const orderRef = 'S-11111111-666666666666'
+      const row = await insertLink({ orderRef, providerRef: '9013' })
+
+      const payload = paymentPayload(orderRef, 9013, '100.000')
+
+      const outcome = await handleGatewayWebhook(
+        dbConnectionSource,
+        JSON.stringify(payload),
+        signedHeaders(payload.Data, MYFATOORAH_SIGNATURE_FIELDS.PAYMENT_STATUS_CHANGED),
+        {
+          provider: 'myfatoorah',
+          ownerScope: 'tenant',
+          connectionIds: [tenantConnectionId(CONN_A, 'sandbox')],
+          fetchImpl: fakeStatusFetch(orderRef, 9013, '100.000'),
+        },
+      )
+
+      expect(outcome).toEqual({ kind: 'already_final', status: 'pending' })
+
+      // Nothing of the money of the customer is left behind.
+      expect(await paymentsOf(SALE_A)).toHaveLength(0)
+      expect(await testDb.select().from(schema.glEntries)).toHaveLength(0)
+
+      const [sale] = await testDb
+        .select()
+        .from(schema.sales)
+        .where(eq(schema.sales.id, SALE_A))
+      expect(sale.paidAmount).toBe('0.000')
+      expect(sale.status).toBe('pending')
+
+      const [after] = await testDb
+        .select()
+        .from(schema.gatewayTransactions)
+        .where(eq(schema.gatewayTransactions.id, row.id))
+      expect(after.paymentId).toBeNull()
+      expect(after.status).toBe('pending')
+    } finally {
+      await pglite.exec('DROP TRIGGER IF EXISTS test_settle_link_trigger ON payments')
+      await pglite.exec('DROP FUNCTION IF EXISTS test_settle_link()')
+    }
   })
 })
