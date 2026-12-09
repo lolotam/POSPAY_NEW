@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
-import { purchaseOrders, purchaseOrderItems, warehouseStock, stockMovements, purchaseReceipts, purchaseReceiptItems } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { purchaseOrders, purchaseOrderItems, warehouseStock, stockMovements, purchaseReceipts, purchaseReceiptItems, items } from '@/lib/db/schema'
+import { eq, and, sql, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
@@ -102,6 +102,27 @@ export async function POST(
 
     if (orderItems.length === 0) {
       return { error: NextResponse.json({ error: 'Purchase order has no items' }, { status: 400 }) }
+    }
+
+    // Salon station 4.2: a service is something the company performs, not a
+    // good it keeps, so it can never be received into a stock location.
+    const linkedItemIds = orderItems.map(item => item.itemId).filter((value): value is string => Boolean(value))
+    if (linkedItemIds.length > 0) {
+      const serviceItems = await tx
+        .select({ id: items.id, name: items.name })
+        .from(items)
+        .where(and(
+          eq(items.tenantId, session.user.tenantId),
+          inArray(items.id, linkedItemIds),
+          eq(items.kind, 'service')
+        ))
+
+      if (serviceItems.length > 0) {
+        return { error: NextResponse.json({
+          error: `Cannot receive a service into a stock location: ${serviceItems.map(item => item.name).join(', ')}.`,
+          code: 'SERVICE_ITEM',
+        }, { status: 400 }) }
+      }
     }
 
     // Build a map of order items for quick lookup

@@ -13,6 +13,7 @@ import { itemsListSchema, createItemSchema } from '@/lib/validation/schemas/item
 import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
+import { resolveItemKind, isItemKindCheckViolation } from '@/lib/items/item-kind'
 
 // GET all items for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
 
     const parsed = validateSearchParams(request, itemsListSchema)
     if (!parsed.success) return parsed.response
-    const { search, categoryId, warehouseId, expiringBefore, storageTemp, availableNow, includeInactive, inStockOnly, page, pageSize, all, ids } = parsed.data
+    const { search, categoryId, warehouseId, expiringBefore, storageTemp, availableNow, includeInactive, inStockOnly, kind, page, pageSize, all, ids } = parsed.data
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
@@ -56,6 +57,10 @@ export async function GET(request: NextRequest) {
       }
       if (categoryId) {
         conditions.push(eq(items.categoryId, categoryId))
+      }
+      // Salon station 4.2: the kind filter of the catalog.
+      if (kind) {
+        conditions.push(eq(items.kind, kind))
       }
       if (expiringBefore) {
         conditions.push(and(isNotNull(items.expiryDate), lte(items.expiryDate, expiringBefore)))
@@ -349,6 +354,8 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const {
       name, sku, barcode, categoryId, costPrice, sellingPrice, currentStock, minStock, unit, trackStock, trackBatches, trackSerialNumbers,
+      // Salon station 4.2
+      kind, durationMinutes,
       // Auto parts fields
       oemPartNumber, alternatePartNumbers, brand, condition, reorderQty, binLocation,
       supplierId, supplierPartNumber, leadTimeDays, weight, dimensions, warrantyMonths, imageUrl, supersededBy,
@@ -361,6 +368,24 @@ export async function POST(request: NextRequest) {
       // Tax template
       taxTemplateId,
     } = parsed.data
+
+    // Salon station 4.2: a service has a duration and is never stock-tracked.
+    // The rules are checked before anything is written.
+    const kindResult = resolveItemKind({
+      kind,
+      durationMinutes,
+      trackStock,
+      trackBatches,
+      trackSerialNumbers,
+      currentStock,
+      minStock,
+      reorderQty,
+      binLocation,
+    })
+    if (!kindResult.ok) {
+      return NextResponse.json({ error: kindResult.error }, { status: 400 })
+    }
+    const isService = kindResult.kind === 'service'
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
@@ -440,9 +465,13 @@ export async function POST(request: NextRequest) {
           costPrice: costPriceAmount ? toDbAmount(costPriceAmount.value, currency, { integerDigits: 11 }) : '0',
           sellingPrice: toDbAmount(sellingPriceAmount.value, currency, { integerDigits: 11 }),
           unit: unit || 'pcs',
-          trackStock: trackStock !== undefined ? trackStock : true,
-          trackBatches: trackBatches || false,
-          trackSerialNumbers: trackSerialNumbers || false,
+          // A service is never stock-tracked, so the three flags are forced off.
+          trackStock: isService ? false : (trackStock !== undefined ? trackStock : true),
+          trackBatches: isService ? false : (trackBatches || false),
+          trackSerialNumbers: isService ? false : (trackSerialNumbers || false),
+          // Salon station 4.2
+          kind: kindResult.kind,
+          durationMinutes: kindResult.durationMinutes,
           isActive: true,
           // Auto parts fields
           oemPartNumber: oemPartNumber || null,
@@ -484,7 +513,7 @@ export async function POST(request: NextRequest) {
         const initialReorderQty = reorderQty || null
         const initialBinLocation = binLocation || null
 
-        if (initialStock > 0 || initialMinStock > 0 || initialReorderQty || initialBinLocation) {
+        if (!isService && (initialStock > 0 || initialMinStock > 0 || initialReorderQty || initialBinLocation)) {
           // Find the default warehouse
           const defaultWarehouse = await tx.query.warehouses.findFirst({
             where: and(
@@ -521,6 +550,14 @@ export async function POST(request: NextRequest) {
     // A price that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
       return NextResponse.json({ error: error.message }, { status: 400 })
+    }
+
+    // The check constraints of the service rules are the backstop of the
+    // route, so their refusal is a bad request as well.
+    if (isItemKindCheckViolation(error)) {
+      return NextResponse.json({
+        error: 'The item breaks the rules of a service: it needs a duration and cannot be stock-tracked.',
+      }, { status: 400 })
     }
 
     // Handle specific race condition errors

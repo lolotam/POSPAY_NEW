@@ -13,6 +13,7 @@ export interface EntityFieldConfig {
   required?: boolean       // For import validation
   unique?: boolean         // For update-mode matching (sku, barcode, email)
   enumValues?: string[]    // Valid values for enum fields
+  enumAliases?: Record<string, string>  // Extra labels (lower-cased) that mean one of the enum values
   lookup?: {
     entity: string         // e.g., 'categories'
     matchField: string     // e.g., 'name' — what the user types
@@ -56,6 +57,19 @@ const itemFields: EntityFieldConfig[] = [
   { key: 'sellingPrice', label: 'Selling Price', type: 'decimal', required: true },
   { key: 'unit', label: 'Unit', type: 'string', defaultValue: 'pcs' },
   { key: 'trackStock', label: 'Track Stock', type: 'boolean', defaultValue: 'true' },
+  // Salon station 4.2: the catalog holds products and services. The kind is
+  // written in English or in Arabic, and a service carries its duration.
+  { key: 'kind', label: 'Kind', type: 'enum', enumValues: ['product', 'service'], enumAliases: {
+    'product': 'product',
+    'products': 'product',
+    'service': 'service',
+    'services': 'service',
+    'منتج': 'product',
+    'منتجات': 'product',
+    'خدمة': 'service',
+    'خدمات': 'service',
+  } },
+  { key: 'durationMinutes', label: 'Duration (min)', type: 'number' },
   { key: 'isActive', label: 'Active', type: 'boolean', defaultValue: 'true' },
   { key: 'brand', label: 'Brand', type: 'string' },
   { key: 'oemPartNumber', label: 'OEM Part Number', type: 'string', businessTypes: ['auto_service'] },

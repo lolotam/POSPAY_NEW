@@ -413,7 +413,12 @@ export function validateRows(
           break
         }
         case 'enum': {
-          if (field.enumValues && !field.enumValues.includes(transformedValue)) {
+          // A field with aliases accepts the labels of the two languages and
+          // stores the value of the database.
+          const alias = field.enumAliases?.[transformedValue.toLowerCase()]
+          if (alias) {
+            data[field.key] = alias
+          } else if (field.enumValues && !field.enumValues.includes(transformedValue)) {
             errors.push({
               row: rowIndex,
               column: field.label,

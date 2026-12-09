@@ -13,6 +13,8 @@ import { SupplierModal } from './SupplierModal'
 import { toast } from '@/components/ui/toast'
 import { isValidPositiveNumber } from '@/lib/utils/validation'
 import { Package, Tag, DollarSign, Boxes, Truck, Ruler, Leaf, Snowflake, Car, Plus, X, Loader2, Upload, Image as ImageIcon, History, ArrowRight } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import { Pagination } from '@/components/ui/pagination'
 import { useTerminology, useSmartWarnings } from '@/hooks'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -69,6 +71,10 @@ interface Item {
   trackStock: boolean
   trackBatches: boolean
   trackSerialNumbers: boolean
+  // Salon station 4.2: a product is a good the company keeps, a service is
+  // something the company performs and lasts a number of minutes.
+  kind?: 'product' | 'service'
+  durationMinutes?: number | null
   // Auto parts fields
   oemPartNumber: string | null
   alternatePartNumbers: string[] | null
@@ -113,6 +119,7 @@ interface ItemFormModalProps {
 export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormModalProps) {
   const { currency } = useCurrency()
   const t = useTerminology()
+  const tc = useTranslations('catalog')
   const company = useCompanyOptional()
   const businessType = company?.businessType
   const isAutoService = businessType === 'auto_service' || businessType === 'dealership'
@@ -171,6 +178,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
     trackStock: true,
     trackBatches: false,
     trackSerialNumbers: false,
+    // Salon station 4.2
+    kind: 'product' as 'product' | 'service',
+    durationMinutes: '',
     // Auto parts fields
     oemPartNumber: '',
     alternatePartNumbers: '',
@@ -322,6 +332,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
           trackStock: editItem.trackStock,
           trackBatches: editItem.trackBatches || false,
           trackSerialNumbers: editItem.trackSerialNumbers || false,
+          // Salon station 4.2
+          kind: editItem.kind || 'product',
+          durationMinutes: editItem.durationMinutes?.toString() || '',
           oemPartNumber: editItem.oemPartNumber || '',
           alternatePartNumbers: editItem.alternatePartNumbers?.join(', ') || '',
           brand: editItem.brand || '',
@@ -394,6 +407,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
       trackStock: true,
       trackBatches: false,
       trackSerialNumbers: false,
+      // Salon station 4.2
+      kind: 'product',
+      durationMinutes: '',
       oemPartNumber: '',
       alternatePartNumbers: '',
       brand: '',
@@ -538,6 +554,15 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
       return
     }
 
+    // Salon station 4.2: a service always states how long it takes.
+    if (formData.kind === 'service') {
+      const duration = parseInt(formData.durationMinutes, 10)
+      if (!Number.isFinite(duration) || duration < 1 || duration > 1440) {
+        setError(tc('errors.durationRequired'))
+        return
+      }
+    }
+
     // AI Smart Warnings for price changes on existing items
     if (editItem && !warningBypassed) {
       const oldCost = parseFloat(editItem.costPrice || '0')
@@ -575,6 +600,11 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
           trackStock: formData.trackStock,
           trackBatches: formData.trackBatches,
           trackSerialNumbers: formData.trackSerialNumbers,
+          // Salon station 4.2: the kind of the item and the duration of a
+          // service. A product never carries a duration, so the field is left
+          // out of the request for it.
+          kind: formData.kind,
+          durationMinutes: formData.kind === 'service' ? parseInt(formData.durationMinutes, 10) : undefined,
           oemPartNumber: formData.oemPartNumber || null,
           alternatePartNumbers: formData.alternatePartNumbers
             ? formData.alternatePartNumbers.split(',').map(s => s.trim()).filter(Boolean)
@@ -696,6 +726,51 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   </div>
                 </div>
 
+                {/* Salon station 4.2: the kind of the item and the duration of a service */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <FormLabel>{tc('kind.label')}</FormLabel>
+                    <SegmentedControl
+                      aria-label={tc('kind.label')}
+                      value={formData.kind}
+                      onValueChange={(value) => {
+                        const kind = value === 'service' ? 'service' : 'product'
+                        setFormData((prev) => ({
+                          ...prev,
+                          kind,
+                          durationMinutes: kind === 'service' ? prev.durationMinutes : '',
+                          // A service is never stock-tracked.
+                          trackStock: kind === 'service' ? false : prev.trackStock,
+                          trackBatches: kind === 'service' ? false : prev.trackBatches,
+                          trackSerialNumbers: kind === 'service' ? false : prev.trackSerialNumbers,
+                        }))
+                      }}
+                      className="w-full"
+                    >
+                      <SegmentedControlIndicator />
+                      <SegmentedControlItem value="product" className="max-xl:min-h-[44px]">
+                        {tc('kind.product')}
+                      </SegmentedControlItem>
+                      <SegmentedControlItem value="service" className="max-xl:min-h-[44px]">
+                        {tc('kind.service')}
+                      </SegmentedControlItem>
+                    </SegmentedControl>
+                  </div>
+                  {formData.kind === 'service' && (
+                    <div>
+                      <FormLabel required>{tc('duration.label')}</FormLabel>
+                      <FormInput
+                        type="number"
+                        min={1}
+                        max={1440}
+                        value={formData.durationMinutes}
+                        onChange={(e) => setFormData({ ...formData, durationMinutes: e.target.value })}
+                        placeholder={tc('duration.placeholder')}
+                      />
+                    </div>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <div>
                     <FormLabel>{t.category}</FormLabel>
@@ -783,6 +858,10 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
 
                 {/* Options */}
                 <div className="flex flex-wrap gap-6 pt-4 border-t">
+                  {/* Salon station 4.2: a service is never stock-tracked, so the
+                      stock options are not offered for it. */}
+                  {formData.kind === 'product' && (
+                  <>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
@@ -823,6 +902,8 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                         </span>
                       </label>
                     </>
+                  )}
+                  </>
                   )}
                   <label className={`flex items-center gap-2 ${editItem !== null ? 'opacity-60' : 'cursor-pointer'}`}>
                     <input

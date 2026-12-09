@@ -248,6 +248,17 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
               }
             }
 
+            // Salon station 4.2: the import writes straight to the database,
+            // so the rules of a service are applied here, before the write.
+            if (isItemsImport) {
+              const kindError = applyItemKindRules(values, parsedRow.data.kind, mode)
+              if (kindError) {
+                errors.push({ row: parsedRow.rowIndex, message: kindError })
+                skipped++
+                return { values: null, compatRaw: '' }
+              }
+            }
+
             return { values, compatRaw }
           }
 
@@ -438,6 +449,63 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
     broadcastProgress('error', { errorMessage: message })
     logError('import-job', err, { errorSource: 'system', context: { jobId, entityName } })
   }
+}
+
+/**
+ * Salon station 4.2: the rules of a service, applied to a row of an import
+ * before it is written.
+ *
+ * An empty kind means a product in an insert and leaves the kind of the row
+ * alone in an update. A service needs a duration in minutes and is never
+ * stock-tracked. A product never carries a duration.
+ *
+ * Returns the message of the rule the row breaks, or null when the row is
+ * ready to be written.
+ */
+function applyItemKindRules(
+  values: Record<string, unknown>,
+  kindRaw: unknown,
+  mode: 'insert' | 'update'
+): string | null {
+  const named = kindRaw === undefined || kindRaw === null ? '' : String(kindRaw).trim().toLowerCase()
+
+  if (named === '') {
+    if (mode === 'insert') {
+      values.kind = 'product'
+      delete values.durationMinutes
+    }
+    return null
+  }
+
+  if (named !== 'product' && named !== 'service') {
+    return `Kind must be product or service, got "${kindRaw}"`
+  }
+
+  values.kind = named
+
+  if (named === 'service') {
+    const duration = Number(values.durationMinutes)
+    if (!values.durationMinutes || !Number.isFinite(duration) || duration < 1 || duration > 1440) {
+      return 'A service needs a duration in minutes (1-1440)'
+    }
+    values.durationMinutes = Math.round(duration)
+    // A service is never stock-tracked.
+    values.trackStock = false
+    values.trackBatches = false
+    values.trackSerialNumbers = false
+    return null
+  }
+
+  // A product never carries a duration.
+  if (values.durationMinutes !== undefined && values.durationMinutes !== null && values.durationMinutes !== '') {
+    return 'Only a service can have a duration'
+  }
+  delete values.durationMinutes
+  if (mode === 'update') {
+    // A service that becomes a product loses its duration.
+    values.durationMinutes = null
+  }
+  return null
 }
 
 function parseCompatibleModels(raw: string): { makeName: string; modelName?: string; yearFrom?: number; yearTo?: number }[] {

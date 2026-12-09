@@ -46,6 +46,11 @@ interface Item {
   trackStock: boolean
   trackBatches: boolean
   trackSerialNumbers: boolean
+  // Salon station 4.2: the kind of the item and the duration of a service. The
+  // legacy screen has no filter and no column for them, but the shared form
+  // needs to know the kind of the item it edits.
+  kind?: 'product' | 'service'
+  durationMinutes?: number | null
   category: Category | null
   // Auto parts fields
   oemPartNumber: string | null

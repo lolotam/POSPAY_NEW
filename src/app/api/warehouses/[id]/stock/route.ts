@@ -183,6 +183,15 @@ export async function POST(
         return NextResponse.json({ error: 'Item not found' }, { status: 404 })
       }
 
+      // Salon station 4.2: a service is something the company performs, not a
+      // good it keeps, so it can never be given a stock.
+      if (item.kind === 'service') {
+        return NextResponse.json({
+          error: `"${item.name}" is a service and cannot be given a stock.`,
+          code: 'SERVICE_ITEM',
+        }, { status: 400 })
+      }
+
       // Get or create stock record with FOR UPDATE lock
       const [existingStock] = await tx
         .select()
