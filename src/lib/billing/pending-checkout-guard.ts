@@ -6,6 +6,7 @@ import {
   cancelSupersededCheckouts,
   listPendingGatewayCheckouts,
   listPendingLegacyCheckouts,
+  listTargetGatewayCheckouts,
   listUnappliedMoneyCheckouts,
   pendingCheckoutAnswer,
   type PendingCheckoutTarget,
@@ -192,13 +193,19 @@ export async function guardPendingCheckout(
     }
 
     if (rows.length > 0) {
+      // The state of every row of the target is remembered before the
+      // provider is asked: a row that took the money of the customer while the
+      // provider was asked is a row that changed or appeared in between, and
+      // the new checkout would take the money of the customer twice.
+      const known = await listTargetGatewayCheckouts(tx, request.target)
+
       // The read is over: the transaction ends here and the provider is asked
       // outside of it. A network call never holds the lock of the account.
       //
       // Every open row is asked about, not only the ones that hold the
       // customer: a row that no longer holds the customer may still carry a
       // payment the provider knows about, and it is never closed on a guess.
-      return { kind: 'ask' as const, legacy, rows, blocking }
+      return { kind: 'ask' as const, legacy, rows, blocking, known }
     }
 
     // Nothing is open at all: the order is written in the same transaction,
@@ -212,7 +219,7 @@ export async function guardPendingCheckout(
 
   // A legacy PayHere row keeps holding the customer exactly as it did before:
   // the pipeline of the legacy table is not the pipeline of the gateway.
-  if (first.legacy.length > 0) {
+  if (first.kind === 'blocked') {
     return { kind: 'in_progress', retryAfterSeconds: expirySeconds(first.rows, first.legacy) }
   }
 
@@ -301,24 +308,33 @@ export async function guardPendingCheckout(
       if (settled.applied) return { kind: 'already_received' as const }
       if (settled.moneyTaken) return { kind: 'payment_received_unapplied' as const }
 
+      // The money of the customer that was taken by another order of the same
+      // plan while the provider was asked: a concurrent retry superseded the
+      // order and its own order was paid. The money is there, so nothing is
+      // written at all and the customer is told that a payment arrived.
+      const arrived = moneyTakenSince(
+        first.known,
+        await listTargetGatewayCheckouts(tx, request.target),
+      )
+      if (arrived.applied) return { kind: 'already_received' as const }
+      if (arrived.moneyTaken) return { kind: 'payment_received_unapplied' as const }
+
       // A row that was not asked about holds the customer: nothing is closed.
       if (blocking.some((row) => !closable.has(row.id))) {
         return { kind: 'in_progress' as const, retryAfterSeconds: expirySeconds(rows, legacy) }
       }
 
       // The rows that are replaced are closed and the new order is written in
-      // the same transaction. The ids are one set: a row that is both in the
-      // answer of the provider and no longer holding the customer is closed
-      // once, and a row that was settled in the meantime is not closed at all
-      // (the check above found it before this write).
-      const toClose = Array.from(new Set(
-        rows.filter((row) => closable.has(row.id)).map((row) => row.id),
-      ))
+      // the same transaction. The ids are the ones the provider said can no
+      // longer be paid, and not the ones the rows have now: a row that left
+      // 'pending' between the two transactions was closed or settled by
+      // somebody else, and a stale answer never closes a row of somebody else.
+      const toClose = Array.from(closable)
       const closed = await cancelSupersededCheckouts(tx, toClose)
       if (closed.length !== toClose.length) {
-        // Somebody settled one of the rows while the provider was asked. The
-        // money may already be there, so the transaction is rolled back: the
-        // refusal commits no cancellation at all.
+        // Somebody settled or closed one of the rows while the provider was
+        // asked. The money may already be there, so the transaction is rolled
+        // back: the refusal commits no cancellation at all.
         throw new SupersedeConflictError()
       }
 
@@ -479,15 +495,58 @@ async function settledByUs(
   let applied = false
   let moneyTaken = false
   for (const row of rows) {
-    if (row.status === 'success' || row.status === 'duplicate') {
-      applied = true
-      moneyTaken = true
-      continue
-    }
-    // A failed row that was flagged for a review took the money of the
-    // customer and granted nothing for it.
-    if (MONEY_TAKEN_STATUSES.has(row.status)) moneyTaken = true
-    if (row.status === 'failed' && row.reviewRequired) moneyTaken = true
+    if (!takesMoney(row)) continue
+    // A success and a duplicate are money that reached the plan.
+    if (row.status === 'success' || row.status === 'duplicate') applied = true
+    moneyTaken = true
+  }
+  return { applied, moneyTaken }
+}
+
+/**
+ * Whether a row carries money of the customer that was taken.
+ *
+ * A row that waits for a person, a row whose money came back and a row whose
+ * money was taken back all carry money that was taken: the customer paid, and
+ * a person has to settle what happened to it. A success and a duplicate are
+ * money that reached the plan.
+ *
+ * A failed row that was flagged for a review took the money of the customer
+ * and granted nothing for it.
+ */
+function takesMoney(row: { status: string; reviewRequired: boolean }): boolean {
+  if (row.status === 'success' || row.status === 'duplicate') return true
+  if (MONEY_TAKEN_STATUSES.has(row.status)) return true
+  return row.status === 'failed' && row.reviewRequired
+}
+
+/**
+ * The money of the customer that was taken while the provider was asked.
+ *
+ * The state of the rows of the target before and after the provider was asked
+ * is compared: a row that took the money in between is a payment that arrived
+ * while the guard was away, and a new checkout would take the money of the
+ * customer twice.
+ *
+ * A row that already carried the money before the provider was asked is not a
+ * payment that arrived in between: a plan that was paid for yesterday does not
+ * stop the customer from paying for it again today.
+ */
+function moneyTakenSince(
+  before: ReadonlyArray<{ id: string; status: string; reviewRequired: boolean }>,
+  after: ReadonlyArray<{ id: string; status: string; reviewRequired: boolean }>,
+): { applied: boolean; moneyTaken: boolean } {
+  const known = new Map(before.map((row) => [row.id, row]))
+  let applied = false
+  let moneyTaken = false
+  for (const row of after) {
+    const was = known.get(row.id)
+    // The row carried the money before the provider was asked: nothing arrived.
+    if (was && takesMoney(was)) continue
+    if (!takesMoney(row)) continue
+    // The money reached the plan: the customer has paid.
+    if (row.status === 'success' || row.status === 'duplicate') applied = true
+    moneyTaken = true
   }
   return { applied, moneyTaken }
 }

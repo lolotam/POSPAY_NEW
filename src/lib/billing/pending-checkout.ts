@@ -275,6 +275,10 @@ export async function cancelSupersededCheckouts(tx: Tx, ids: string[]): Promise<
  * person, and while it waits the customer may not pay a second time for the
  * same plan: the money is already theirs.
  *
+ * A duplicate is one of those rows: the money of the customer was taken twice
+ * for the same plan, so the second payment is the money of the customer and
+ * nobody applied it.
+ *
  * The rows are the ones of the target inside the window of the guard, the
  * same window every other answer of the guard uses.
  */
@@ -299,6 +303,9 @@ export async function listUnappliedMoneyCheckouts(
       // customer and failed to grant the plan for it.
       or(
         eq(gatewayTransactions.status, 'needs_review'),
+        // The money was taken twice for the same plan: the second payment is
+        // the money of the customer, and nobody applied it.
+        eq(gatewayTransactions.status, 'duplicate'),
         and(
           eq(gatewayTransactions.status, 'failed'),
           eq(gatewayTransactions.reviewRequired, true),
@@ -307,3 +314,34 @@ export async function listUnappliedMoneyCheckouts(
       sql`${gatewayTransactions.createdAt} > now() - make_interval(hours => ${PENDING_CHECKOUT_WINDOW_HOURS}::int)`,
     ))
 }
+
+/**
+ * The rows of a target, whatever their status is.
+ *
+ * The guard compares the state of the rows before and after it asked the
+ * provider: a row that took the money of the customer in between is a payment
+ * that arrived while the guard was away, and a new checkout would take the
+ * money of the customer twice.
+ *
+ * The rows of every status are listed, and not only the pending ones: a row
+ * that was paid while the provider was asked is a row that is not pending any
+ * more.
+ */
+export async function listTargetGatewayCheckouts(
+  tx: Tx,
+  target: PendingCheckoutTarget,
+): Promise<Array<{ id: string; status: string; reviewRequired: boolean }>> {
+  const subscriptionId = target.subscriptionId ?? null
+  const pendingCompanyId = target.pendingCompanyId ?? null
+  if (!subscriptionId && !pendingCompanyId) return []
+
+  return await tx
+    .select({
+      id: gatewayTransactions.id,
+      status: gatewayTransactions.status,
+      reviewRequired: gatewayTransactions.reviewRequired,
+    })
+    .from(gatewayTransactions)
+    .where(gatewayTargetCondition(target))
+}
+

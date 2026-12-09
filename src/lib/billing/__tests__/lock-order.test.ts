@@ -107,7 +107,10 @@ function withoutComments(source: string): string {
 const HELPER_LOCKS: ReadonlyArray<{ pattern: RegExp; table: BillingTable }> = [
   { pattern: /\blockAccount\s*\(/g, table: 'accounts' },
   {
-    pattern: /\blistPendingGatewayCheckouts\([\s\S]{0,200}?lock:\s*true\s*\)/g,
+    // The helper locks the orders of the gateway when it is asked to lock
+    // them: the call carries the options of the lock, so the pattern has to
+    // read the whole call and not only its first argument.
+    pattern: /\blistPendingGatewayCheckouts\([\s\S]{0,200}?lock:\s*true\s*\}\s*\)/g,
     table: 'gateway_transactions',
   },
 ]
@@ -199,6 +202,30 @@ describe('the lock order of the billing paths', () => {
       BILLING_LOCK_ORDER: readonly string[]
     }
     expect([...lockOrder.BILLING_LOCK_ORDER]).toEqual([...EXPECTED_LOCK_ORDER])
+  })
+
+  it('sees the lock of the orders of the gateway in the guard of the checkout', () => {
+    // The guard of the checkout reads the open orders under a lock before it
+    // writes the new order: the answer of the provider is stale by then, and
+    // the lock is what makes the read and the write one thing. A guard that
+    // lost that lock would close an order somebody else settled.
+    //
+    // The test has to see the lock: a lock the test cannot see says nothing
+    // about the order of the locks.
+    const source = fs.readFileSync(
+      path.join(process.cwd(), 'src/lib/billing/pending-checkout-guard.ts'),
+      'utf8',
+    )
+    // The order of the customer is written twice: once when nothing holds
+    // the customer, and once when the provider said that the old order can
+    // no longer be paid. The second one is the transaction that closes the
+    // old orders, and it is the one that has to lock them.
+    const writers = transactionBlocks(source).filter((block) =>
+      block.includes('insert(gatewayTransactions)'),
+    )
+    expect(writers.length).toBeGreaterThan(0)
+    const writer = writers[writers.length - 1]
+    expect(lockedTables(writer)).toContain('gateway_transactions')
   })
 
   test.each(LOCKED_PATHS)('$what locks the tables in the one order ($file)', ({ file }) => {

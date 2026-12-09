@@ -1702,6 +1702,113 @@ describe('the card checkout of the platform (PGlite)', () => {
         delete process.env.TAP_BASE_CURRENCY
       }
     })
+
+    it('refuses the slow retry when the fast one superseded the order and was paid', async () => {
+      // Two retries of the same plan run at the same time. The faster one
+      // supersedes the stuck order and opens an order of its own, and the
+      // customer pays that one. The slower one still holds the answer of the
+      // provider about the old order, and it must not open a second order:
+      // the money of the customer is already there.
+      await insertStuckCheckout('PP-SLOW-RETRY-STUCK', String(INVOICE_ID))
+      setFailedStatus('PP-SLOW-RETRY-STUCK')
+      setCheckoutInvoice(300099)
+
+      // The slow retry asks the provider and waits for the answer.
+      gatedStatusCall = 0
+      const slow = checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      await waitForTheGate()
+
+      // The faster retry supersedes the stuck order and opens its own order.
+      const fast = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      expect(fast.status).toBe(200)
+      const fastBody = (await fast.json()) as { orderRef: string }
+
+      // The customer pays the order of the faster retry.
+      const [newRow] = await testDb
+        .select()
+        .from(schema.gatewayTransactions)
+        .where(eq(schema.gatewayTransactions.orderRef, fastBody.orderRef))
+      setPaidStatus(fastBody.orderRef, newRow!.providerRef!)
+      const webhookRes = await deliverWebhook(
+        paymentEvent(fastBody.orderRef, newRow!.providerRef!),
+      )
+      expect(webhookRes.status).toBe(200)
+
+      // The answer of the provider reaches the slow retry.
+      openStatusGate!()
+      const slowRes = await slow
+      expect(slowRes.status).toBe(409)
+      const body = (await slowRes.json()) as { code?: string }
+      expect(body.code).toBe('PAYMENT_ALREADY_RECEIVED')
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      // The stuck order was closed by the faster retry, and the order of the
+      // faster retry was paid.
+      expect(rows.find((row) => row.orderRef === 'PP-SLOW-RETRY-STUCK')?.status).toBe(
+        'cancelled',
+      )
+      expect(rows.find((row) => row.orderRef === fastBody.orderRef)?.status).toBe('success')
+      // The slow retry opened no order of its own.
+      expect(rows).toHaveLength(2)
+      expect(rows.filter((row) => row.status === 'pending')).toHaveLength(0)
+    })
+
+    it('refuses the slow retry when the fast one superseded the order', async () => {
+      // The faster retry superseded the stuck order and opened an order of its
+      // own, and the payment of that order failed. The slow retry still holds
+      // the answer of the provider about the old order, and the old order is
+      // not pending any more: the slow retry must not open a second order.
+      await insertStuckCheckout('PP-SLOW-RETRY-STUCK', String(INVOICE_ID))
+      setFailedStatus('PP-SLOW-RETRY-STUCK')
+      setCheckoutInvoice(300099)
+
+      gatedStatusCall = 0
+      const slow = checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      await waitForTheGate()
+
+      const fast = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      expect(fast.status).toBe(200)
+      const fastBody = (await fast.json()) as { orderRef: string }
+
+      // The payment of the order of the faster retry failed, so that row is
+      // not open any more.
+      await testDb
+        .update(schema.gatewayTransactions)
+        .set({ status: 'failed' })
+        .where(eq(schema.gatewayTransactions.orderRef, fastBody.orderRef))
+
+      openStatusGate!()
+      const slowRes = await slow
+      expect(slowRes.status).toBe(409)
+      const body = (await slowRes.json()) as { code?: string }
+      expect(body.code).toBe('PAYMENT_IN_PROGRESS')
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      // The slow retry opened no order of its own, and it closed nothing.
+      expect(rows).toHaveLength(2)
+      expect(rows.filter((row) => row.status === 'pending')).toHaveLength(0)
+    })
+
+    it('refuses a new checkout while a duplicate payment waits for a person', async () => {
+      // The money of the customer was taken twice for this plan: the second
+      // payment granted nothing, so a person has to settle it, and the
+      // customer may not pay a third time.
+      await insertStuckCheckout('PP-DUPLICATE-BLOCKS', String(INVOICE_ID))
+      await testDb
+        .update(schema.gatewayTransactions)
+        .set({ status: 'duplicate' })
+        .where(eq(schema.gatewayTransactions.orderRef, 'PP-DUPLICATE-BLOCKS'))
+
+      const res = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      expect(res.status).toBe(409)
+      const body = (await res.json()) as { code?: string }
+      expect(body.code).toBe('PAYMENT_ALREADY_RECEIVED')
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      // No new order was opened.
+      expect(rows).toHaveLength(1)
+      expect(rows[0].status).toBe('duplicate')
+    })
   })
 
   describe('POST /api/billing/webhook/[provider]', () => {
