@@ -8,6 +8,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { purchaseOrderBulkActionSchema } from '@/lib/validation/schemas/purchases'
 import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { BranchRowNotFoundError, BranchScopeError } from '@/lib/branches/errors'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Valid status transitions (same as single PO route)
@@ -45,6 +46,15 @@ export async function POST(request: NextRequest) {
     })
       .from(purchaseOrders)
       .where(inArray(purchaseOrders.id, orderIds))
+
+    // Station 1.9b (spec 4.6, backlog 2): every order of the batch is a row of
+    // a branch, so the branch it carries has to be inside the scope of the
+    // person BEFORE the first order of the batch is written or broadcast. A
+    // refusal rolls the whole batch back and answers 403, and the answer never
+    // names the order it refused.
+    for (const order of orders) {
+      assertRowInScope(scopeOf(session), order)
+    }
 
     let processed = 0
     const errors: string[] = []
@@ -125,7 +135,13 @@ export async function POST(request: NextRequest) {
         })
 
         processed++
-      } catch {
+      } catch (error) {
+        // Station 1.9b (spec 4.6, backlog 2): a scope refusal is never a
+        // per-row message. It rolls the whole batch back and answers 403, so
+        // the order number of a row of another branch never leaks.
+        if (error instanceof BranchScopeError || error instanceof BranchRowNotFoundError) {
+          throw error
+        }
         errors.push(`${order.orderNo}: action failed`)
       }
     }

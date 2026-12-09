@@ -5,6 +5,7 @@ import { withTenant } from '@/lib/db'
 import { eq, and } from 'drizzle-orm'
 import { notificationTemplates } from '@/lib/db/schema'
 import { sendSmsWithLogging, sendEmailWithLogging, renderTemplate, companyCountry, recipientCountry } from '@/lib/notifications'
+import { COMPANY_SCOPE } from '@/lib/branches/scope'
 import type { GccCountryCode } from '@/lib/utils/countries'
 import type { SendNotificationResult } from '@/lib/notifications/types'
 import { logError } from '@/lib/ai/error-logger'
@@ -65,15 +66,15 @@ export async function POST(request: Request) {
       }
 
       if (template.smsContent && (channel === 'sms' || channel === 'both')) {
-        finalSmsContent = await renderTemplate(template.smsContent, renderContext)
+        finalSmsContent = await renderTemplate(COMPANY_SCOPE, template.smsContent, renderContext)
       }
 
       if (template.emailSubject && (channel === 'email' || channel === 'both')) {
-        finalEmailSubject = await renderTemplate(template.emailSubject, renderContext)
+        finalEmailSubject = await renderTemplate(COMPANY_SCOPE, template.emailSubject, renderContext)
       }
 
       if (template.emailBody && (channel === 'email' || channel === 'both')) {
-        finalEmailBody = await renderTemplate(template.emailBody, renderContext)
+        finalEmailBody = await renderTemplate(COMPANY_SCOPE, template.emailBody, renderContext)
       }
     }
 

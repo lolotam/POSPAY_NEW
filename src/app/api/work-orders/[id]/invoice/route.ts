@@ -474,7 +474,7 @@ export async function POST(
 
             if (availableSerials.length > 0) {
               pickedSerialIds = availableSerials.map(s => s.id)
-              await allocateSerials(tx, {
+              await allocateSerials(scopeOf(session), tx, {
                 tenantId: session.user.tenantId,
                 serialNumberIds: pickedSerialIds,
                 newStatus: 'sold',
@@ -707,15 +707,15 @@ export async function POST(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500. The mapping is the first statement of the catch.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
-
-    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
-    // reason, and an access refusal of the resolver is a 403.
-    const hierarchyResponse = hierarchyErrorResponse(error)
-    if (hierarchyResponse) return hierarchyResponse
 
     logError('api/work-orders/[id]/invoice', error)
 

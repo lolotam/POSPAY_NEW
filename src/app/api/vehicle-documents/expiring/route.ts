@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { vehicleDocuments } from '@/lib/db/schema'
-import { and, or, lte, gte, sql, isNotNull } from 'drizzle-orm'
+import { vehicleDocuments, vehicleInventory, warehouses } from '@/lib/db/schema'
+import { and, or, eq, lte, gte, sql, isNotNull, inArray } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { vehicleDocumentsExpiringSchema } from '@/lib/validation/schemas/vehicles'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET documents expiring within N days (or already expired)
 export async function GET(request: NextRequest) {
@@ -34,19 +36,40 @@ export async function GET(request: NextRequest) {
       // Get documents that:
       // 1. Have an expiry date AND expiry date is within the range (now to now+days)
       // 2. OR are already expired (expiryDate < now OR isExpired = true)
-      const result = await db.query.vehicleDocuments.findMany({
-        where: and(
-          isNotNull(vehicleDocuments.expiryDate),
-          or(
-            // Expiring within N days (between now and future)
-            and(
-              gte(vehicleDocuments.expiryDate, nowStr),
-              lte(vehicleDocuments.expiryDate, futureStr)
-            ),
-            // Already expired
-            lte(vehicleDocuments.expiryDate, nowStr)
-          )
+      const conditions = [
+        isNotNull(vehicleDocuments.expiryDate),
+        or(
+          // Expiring within N days (between now and future)
+          and(
+            gte(vehicleDocuments.expiryDate, nowStr),
+            lte(vehicleDocuments.expiryDate, futureStr)
+          ),
+          // Already expired
+          lte(vehicleDocuments.expiryDate, nowStr)
         ),
+      ]
+
+      // Station 1.9b, disposition W (B1a): a document belongs to the branch
+      // of the stock location of its vehicle. A document without a vehicle
+      // belongs to no branch, so only a company-wide person sees it. The
+      // totals below are counted on the filtered rows (B10).
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) {
+        conditions.push(
+          inArray(
+            vehicleDocuments.id,
+            db
+              .select({ id: vehicleDocuments.id })
+              .from(vehicleDocuments)
+              .leftJoin(vehicleInventory, eq(vehicleDocuments.vehicleInventoryId, vehicleInventory.id))
+              .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+              .where(scoped)
+          )
+        )
+      }
+
+      const result = await db.query.vehicleDocuments.findMany({
+        where: and(...conditions),
         with: {
           vehicleInventory: true,
           vehicleImport: true,
@@ -67,6 +90,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-documents/expiring', error)
     return NextResponse.json({ error: 'Failed to fetch expiring documents' }, { status: 500 })
   }

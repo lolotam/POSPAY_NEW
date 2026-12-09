@@ -3,7 +3,9 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { warehouseStock, warehouses, items } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -37,15 +39,30 @@ export async function GET(
         return NextResponse.json({ error: 'Item not found' }, { status: 404 })
       }
 
+      // Station 1.9b: a scoped person sees the stock of the stock locations
+      // of their own branches only. The helper holds the rule, so it is
+      // never written by hand here.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      const visibleWarehouses = () => db
+        .select({ id: warehouses.id })
+        .from(warehouses)
+        .where(scoped)
+
       // Get all warehouses for the tenant (RLS scopes)
       const allWarehouses = await db.query.warehouses.findMany({
-        where: eq(warehouses.isActive, true),
+        where: and(
+          eq(warehouses.isActive, true),
+          scoped ? inArray(warehouses.id, visibleWarehouses()) : undefined
+        ),
         orderBy: (warehouses, { asc }) => [asc(warehouses.name)],
       })
 
       // Get stock entries for this item (RLS scopes)
       const stockEntries = await db.query.warehouseStock.findMany({
-        where: eq(warehouseStock.itemId, id),
+        where: and(
+          eq(warehouseStock.itemId, id),
+          scoped ? inArray(warehouseStock.warehouseId, visibleWarehouses()) : undefined
+        ),
       })
 
       // Create a map of stock by warehouse
@@ -87,6 +104,10 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/items/[id]/warehouse-stock', error)
     return NextResponse.json({ error: 'Failed to fetch warehouse stock' }, { status: 500 })
   }

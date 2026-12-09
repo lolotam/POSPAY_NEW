@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { itemBatches, warehouses, suppliers } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateItemBatchSchema } from '@/lib/validation/schemas/items'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET - Single batch detail
 export async function GET(
@@ -40,7 +42,12 @@ export async function GET(
       .from(itemBatches)
       .leftJoin(warehouses, eq(itemBatches.warehouseId, warehouses.id))
       .leftJoin(suppliers, eq(itemBatches.supplierId, suppliers.id))
-      .where(eq(itemBatches.id, id))
+      .where(and(
+        eq(itemBatches.id, id),
+        // Station 1.9b: a batch of a stock location of another branch is
+        // answered like a batch that does not exist.
+        warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      ))
 
     if (!batch) return { notFound: true }
     return { data: batch }
@@ -56,6 +63,7 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -68,11 +76,20 @@ export async function PUT(
     const permError = requirePermission(session, 'manageItems')
     if (permError) return { error: permError }
 
-    const [existing] = await tx.select()
+    const [existing] = await tx.select({
+      id: itemBatches.id,
+      branchId: warehouses.branchId,
+    })
       .from(itemBatches)
+      .leftJoin(warehouses, eq(itemBatches.warehouseId, warehouses.id))
       .where(eq(itemBatches.id, id))
 
     if (!existing) return { error: NextResponse.json({ error: 'Batch not found' }, { status: 404 }) }
+
+    // Station 1.9b: a scoped person may change only the batches of the stock
+    // locations of their own branches. A batch without a stock location
+    // belongs to no branch, so only a company-wide person may change it.
+    requireBranchAccess(scopeOf(session), existing.branchId)
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const updates: Record<string, any> = { updatedAt: new Date() }
@@ -93,4 +110,11 @@ export async function PUT(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }

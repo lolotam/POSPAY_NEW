@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { insuranceEstimates, insuranceEstimateItems, insuranceEstimateRevisions } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { insuranceEstimates, insuranceEstimateItems, insuranceEstimateRevisions, warehouses } from '@/lib/db/schema'
+import { and, eq } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -14,6 +14,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST create a revision of the estimate (for resubmission after rejection/partial approval)
 export async function POST(
@@ -56,6 +58,21 @@ export async function POST(
       if (!estimate) {
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
       }
+
+      // Station 1.9b: a scoped person may revise only the estimates of the
+      // stock locations of their own branches. An estimate without a stock
+      // location belongs to no branch, so only a company-wide person may
+      // revise it.
+      const [estimateWarehouse] = estimate.warehouseId
+        ? await db.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, estimate.warehouseId),
+              eq(warehouses.tenantId, session.user.tenantId)
+            ))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
       // Validate current status - can only revise rejected or partially_approved estimates
       if (!['rejected', 'partially_approved'].includes(estimate.status)) {
@@ -192,6 +209,10 @@ export async function POST(
       return NextResponse.json(updatedEstimate)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]/revise', error)
     // An amount that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {

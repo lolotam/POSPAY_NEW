@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { insuranceEstimates, insuranceEstimateItems, insuranceEstimateAttachments, customers, vehicles, insuranceCompanies, insuranceAssessors, workOrders, workOrderParts, warehouseStock, heldSales, stockTransfers, stockTransferItems } from '@/lib/db/schema'
+import { insuranceEstimates, insuranceEstimateItems, insuranceEstimateAttachments, customers, vehicles, insuranceCompanies, insuranceAssessors, workOrders, workOrderParts, warehouseStock, heldSales, stockTransfers, stockTransferItems, warehouses } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteEstimateAttachmentFiles } from '@/lib/utils/file-cleanup'
@@ -11,6 +11,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateInsuranceEstimateSchema } from '@/lib/validation/schemas/insurance'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // E12: Valid status transitions for estimates
 // Issue 10: Allow cancellation from more statuses
@@ -45,8 +47,24 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: an estimate belongs to the branch of its stock
+      // location. A scoped person sees only the estimates of the stock
+      // locations of their own branches; an estimate of another branch is
+      // answered like an estimate that does not exist.
+      const conditions = [eq(insuranceEstimates.id, id)]
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) {
+        conditions.push(inArray(
+          insuranceEstimates.id,
+          db.select({ id: insuranceEstimates.id })
+            .from(insuranceEstimates)
+            .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+            .where(scoped)
+        ))
+      }
+
       const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, id),
+        where: and(...conditions),
         with: {
           customer: true,
           vehicle: true,
@@ -92,9 +110,11 @@ export async function GET(
             currentStock: warehouseStock.currentStock,
           })
           .from(warehouseStock)
+          .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
           .where(and(
             eq(warehouseStock.warehouseId, warehouseId),
-            inArray(warehouseStock.itemId, stockItemIds)
+            inArray(warehouseStock.itemId, stockItemIds),
+            warehouseBranchFilter(scopeOf(session), warehouses.branchId)
           ))
         for (const s of stockData) {
           currentStockMap.set(s.itemId, parseFloat(s.currentStock))
@@ -106,7 +126,11 @@ export async function GET(
             totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
           })
           .from(warehouseStock)
-          .where(inArray(warehouseStock.itemId, stockItemIds))
+          .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+          .where(and(
+            inArray(warehouseStock.itemId, stockItemIds),
+            warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+          ))
           .groupBy(warehouseStock.itemId)
         for (const s of stockData) {
           currentStockMap.set(s.itemId, parseFloat(s.totalStock))
@@ -115,16 +139,14 @@ export async function GET(
 
       // 2. Reservations from work orders
       const reservedMap = new Map<string, number>()
-      const woReservedWhere = warehouseId
-        ? and(
-            inArray(workOrderParts.itemId, stockItemIds),
-            sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
-            eq(workOrders.warehouseId, warehouseId)
-          )
-        : and(
-            inArray(workOrderParts.itemId, stockItemIds),
-            sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`
-          )
+      const woReservedWhere = and(
+        inArray(workOrderParts.itemId, stockItemIds),
+        sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
+        warehouseId ? eq(workOrders.warehouseId, warehouseId) : undefined,
+        // Station 1.9b: a scoped person sees the reservations of their own
+        // branches only.
+        branchFilter(scopeOf(session), workOrders.branchId)
+      )
       const woReserved = await db
         .select({
           itemId: workOrderParts.itemId,
@@ -139,9 +161,11 @@ export async function GET(
       }
 
       // 3. Reservations from held sales
-      const heldSalesWhere = warehouseId
-        ? and(eq(heldSales.warehouseId, warehouseId), sql`${heldSales.expiresAt} > NOW()`)
-        : sql`${heldSales.expiresAt} > NOW()`
+      const heldSalesWhere = and(
+        warehouseId ? eq(heldSales.warehouseId, warehouseId) : undefined,
+        sql`${heldSales.expiresAt} > NOW()`,
+        branchFilter(scopeOf(session), heldSales.branchId)
+      )
       const heldSalesData = await db.query.heldSales.findMany({ where: heldSalesWhere })
       for (const held of heldSalesData) {
         const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
@@ -155,20 +179,23 @@ export async function GET(
       }
 
       // 4. Reservations from OTHER estimates with holdStock (excluding this one)
-      const estReservedWhere = warehouseId
-        ? and(
-            inArray(insuranceEstimateItems.itemId, stockItemIds),
-            eq(insuranceEstimates.holdStock, true),
-            eq(insuranceEstimates.warehouseId, warehouseId),
-            sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-            sql`${insuranceEstimates.id} != ${id}`
-          )
-        : and(
-            inArray(insuranceEstimateItems.itemId, stockItemIds),
-            eq(insuranceEstimates.holdStock, true),
-            sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-            sql`${insuranceEstimates.id} != ${id}`
-          )
+      const estReservedWhere = and(
+        inArray(insuranceEstimateItems.itemId, stockItemIds),
+        eq(insuranceEstimates.holdStock, true),
+        warehouseId ? eq(insuranceEstimates.warehouseId, warehouseId) : undefined,
+        sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
+        sql`${insuranceEstimates.id} != ${id}`,
+        // Station 1.9b: the other estimates are warehouse-derived rows too.
+        scoped
+          ? inArray(
+              insuranceEstimates.id,
+              db.select({ id: insuranceEstimates.id })
+                .from(insuranceEstimates)
+                .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+                .where(scoped)
+            )
+          : undefined
+      )
       const estReserved = await db
         .select({
           itemId: insuranceEstimateItems.itemId,
@@ -219,6 +246,10 @@ export async function GET(
       return NextResponse.json({ ...estimate, items: enrichedItems })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch insurance estimate' }, { status: 500 })
   }
@@ -315,6 +346,21 @@ export async function PUT(
         if (!currentEstimate) {
           throw new Error('NOT_FOUND')
         }
+
+        // Station 1.9b: a scoped person may change only the estimates of the
+        // stock locations of their own branches. An estimate without a stock
+        // location belongs to no branch, so only a company-wide person may
+        // change it.
+        const [estimateWarehouse] = currentEstimate.warehouseId
+          ? await tx.select({ branchId: warehouses.branchId })
+              .from(warehouses)
+              .where(and(
+                eq(warehouses.id, currentEstimate.warehouseId),
+                eq(warehouses.tenantId, session.user.tenantId)
+              ))
+              .limit(1)
+          : []
+        requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
         // Optimistic locking - check if record was modified since client fetched it
         if (expectedUpdatedAt) {
@@ -585,6 +631,10 @@ export async function PUT(
       return NextResponse.json(result.updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -651,6 +701,21 @@ export async function DELETE(
           throw new Error('NOT_FOUND')
         }
 
+        // Station 1.9b: a scoped person may delete only the estimates of the
+        // stock locations of their own branches. An estimate without a stock
+        // location belongs to no branch, so only a company-wide person may
+        // delete it.
+        const [estimateWarehouse] = estimate.warehouseId
+          ? await tx.select({ branchId: warehouses.branchId })
+              .from(warehouses)
+              .where(and(
+                eq(warehouses.id, estimate.warehouseId),
+                eq(warehouses.tenantId, session.user.tenantId)
+              ))
+              .limit(1)
+          : []
+        requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
+
         if (estimate.status !== 'draft') {
           throw new Error('NOT_DRAFT')
         }
@@ -680,6 +745,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]', error)
     const message = error instanceof Error ? error.message : ''
 

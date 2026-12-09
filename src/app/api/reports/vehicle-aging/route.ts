@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { warehouses } from '@/lib/db/schema'
+import { warehouseBranchFilter, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { sql } from 'drizzle-orm'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
@@ -26,8 +29,19 @@ export async function GET(request: NextRequest) {
     const asOfDate = searchParams.get('asOfDate') || new Date().toISOString().split('T')[0]
 
     return await withTenant(session, async (db) => {
+      // The scope of the person decides the branches of the report
+      // (station 1.9b, B2).
+      const scope = scopeOf(session)
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
+      // The stock location of the vehicle carries its branch, so the scope of
+      // the person is the filter of the rows (station 1.9b, B2 and B1a). The
+      // condition is always true for a company-wide person, so their answer
+      // stays the same.
+      const warehouseScope = warehouseBranchFilter(scope, warehouses.branchId) ?? sql`true`
+
+      // The difference of two dates is the number of days between them, so
+      // the statement asks for the difference itself.
       const rows = await db.execute(sql`
         SELECT
           vi.id,
@@ -41,14 +55,16 @@ export async function GET(request: NextRequest) {
           vi.purchase_date AS "acquiredDate",
           CAST(vi.asking_price AS numeric) AS "listPrice",
           CAST(vi.purchase_price AS numeric) AS "purchasePrice",
-          EXTRACT(DAY FROM (${asOfDate}::date - vi.purchase_date::date)) AS "daysInInventory"
+          (${asOfDate}::date - vi.purchase_date::date) AS "daysInInventory"
         FROM vehicle_inventory vi
         LEFT JOIN vehicle_makes vm ON vm.id = vi.make_id
         LEFT JOIN vehicle_models vmod ON vmod.id = vi.model_id
+        LEFT JOIN warehouses ON warehouses.id = vi.warehouse_id
         WHERE vi.tenant_id = ${session.user.tenantId}
           AND vi.status != 'sold'
           AND vi.is_active = true
           AND vi.purchase_date IS NOT NULL
+          AND ${warehouseScope}
         ORDER BY "daysInInventory" DESC NULLS LAST
       `)
 
@@ -113,6 +129,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reports/vehicle-aging', error)
     return NextResponse.json({ error: 'Failed to generate report' }, { status: 500 })
   }

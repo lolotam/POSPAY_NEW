@@ -19,6 +19,11 @@ import { cn } from '@/lib/utils'
 // branches of some activities, or in some branches. The server owns the rule:
 // it refuses a scoped mode while the coverage gate is closed, and the section
 // shows the scoped options as disabled until then.
+//
+// Station 1.9b part i covered every read path of the company (the
+// UNFILTERED_READ_ALLOWLIST is empty), but the gate itself stays closed until
+// part iii: the branch policies of the operational tables, the numbering and
+// the realtime part have to land before the first scoped person is created.
 
 interface ActivityOption {
   id: string

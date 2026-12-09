@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { itemSupplierCosts, items, purchases } from '@/lib/db/schema'
-import { eq, and, sql, desc, ilike, or } from 'drizzle-orm'
+import { eq, and, sql, desc, ilike, inArray, or } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams, validateSearchParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { z } from 'zod'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
 
 const searchParamsSchema = z.object({
   page: z.coerce.number().min(1).default(1),
@@ -34,12 +36,25 @@ export async function GET(
     const { page, pageSize, search } = qsParsed.data
 
     return await withTenant(session, async (db) => {
-      const whereClause = search
-        ? and(
-            eq(itemSupplierCosts.supplierId, supplierId),
-            or(ilike(items.name, `%${search}%`), ilike(items.sku, `%${search}%`))
-          )
-        : eq(itemSupplierCosts.supplierId, supplierId)
+      // Station 1.9b, disposition F: a cost row carries no branch of its own,
+      // so it is filtered by the branch of the invoice it comes from. The
+      // count carries the same filter as the rows (B10).
+      const scope = scopeOf(session)
+      const purchaseScope = branchFilter(scope, purchases.branchId)
+
+      const conditions = [eq(itemSupplierCosts.supplierId, supplierId)]
+      if (purchaseScope) {
+        const visiblePurchases = await db
+          .select({ id: purchases.id })
+          .from(purchases)
+          .where(purchaseScope)
+        conditions.push(inArray(itemSupplierCosts.lastPurchaseId, visiblePurchases.map(row => row.id)))
+      }
+      if (search) {
+        conditions.push(or(ilike(items.name, `%${search}%`), ilike(items.sku, `%${search}%`))!)
+      }
+
+      const whereClause = and(...conditions)
 
       const [countResult] = await db
         .select({ count: sql<number>`count(*)::int` })
@@ -78,6 +93,10 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/suppliers/[id]/item-costs', error)
     return NextResponse.json({ error: 'Failed to fetch supplier item costs' }, { status: 500 })
   }

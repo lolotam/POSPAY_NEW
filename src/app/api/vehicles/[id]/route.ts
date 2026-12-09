@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateVehicleSchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET single vehicle
 export async function GET(
@@ -179,6 +181,9 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicles/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -218,6 +223,11 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b, disposition C (B11): the check for the work orders of
+      // the vehicle spans every branch. A scoped person cannot see the work
+      // orders of the other branches, so it must not delete the vehicle at all.
+      requireCompanyScreen(scopeOf(session!))
+
       // Check if vehicle is used in any work orders (RLS scopes the query)
       const workOrderUsingVehicle = await db.query.workOrders.findFirst({
         where: eq(workOrders.vehicleId, id),
@@ -244,6 +254,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicles/[id]', error)
     return NextResponse.json({ error: 'Failed to delete vehicle' }, { status: 500 })
   }

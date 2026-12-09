@@ -4,6 +4,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { itemSerialNumbers, items, warehouses } from '@/lib/db/schema'
 import { eq, and, sql, ilike, desc } from 'drizzle-orm'
+import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
@@ -30,6 +32,11 @@ export async function GET(request: NextRequest) {
         ilike(itemSerialNumbers.serialNumber, `%${escapeLikePattern(search)}%`),
       ]
 
+      // Station 1.9b: a scoped person searches only the serial numbers of the
+      // stock locations of their own branches.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) conditions.push(scoped)
+
       if (status) {
         conditions.push(
           eq(itemSerialNumbers.status, status)
@@ -42,6 +49,7 @@ export async function GET(request: NextRequest) {
       const [{ count: totalCount }] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(itemSerialNumbers)
+        .leftJoin(warehouses, eq(itemSerialNumbers.warehouseId, warehouses.id))
         .where(whereClause)
 
       const limit = Math.min(pageSize, 100)
@@ -82,6 +90,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/serial-numbers/search', error)
     return NextResponse.json(
       { error: 'Failed to search serial numbers' },

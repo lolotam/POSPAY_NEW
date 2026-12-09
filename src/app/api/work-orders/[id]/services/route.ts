@@ -15,7 +15,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addWorkOrderServiceSchema, updateWorkOrderServiceSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { assertRowInScope, COMPANY_SCOPE, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 // Helper function to recalculate work order totals with per-item tax templates
 async function recalculateWorkOrderTotals(db: TenantDb, workOrderId: string, tenantId: string, scope: BranchScope) {
@@ -148,6 +148,11 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
     }
 
+    // Station 1.9, K6: the work order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before a service is
+    // written.
+    assertRowInScope(scopeOf(session), workOrder)
+
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {
       return { error: NextResponse.json({ error: 'Cannot modify invoiced or cancelled work orders' }, { status: 400 }) }
@@ -212,7 +217,7 @@ export async function POST(
       where: eq(workOrderServices.workOrderId, workOrderId),
     })
     const laborTotal = allServices.reduce((sum, s) => sum + parseFloat(s.amount || '0'), 0)
-    checkWorkOrderAnomalies(session.user.tenantId, {
+    checkWorkOrderAnomalies(COMPANY_SCOPE, session.user.tenantId, {
       id: workOrderId,
       workOrderNo: workOrder.orderNo || workOrderId,
       laborTotal,
@@ -293,6 +298,11 @@ export async function PUT(
     if (!workOrder) {
       return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
     }
+
+    // Station 1.9, K6: the work order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before a service is
+    // written.
+    assertRowInScope(scopeOf(session), workOrder)
 
     // Optimistic locking (checked after lock)
     if (expectedUpdatedAt) {
@@ -412,6 +422,11 @@ export async function DELETE(
     if (!workOrder) {
       return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
     }
+
+    // Station 1.9, K6: the work order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before a service is
+    // written.
+    assertRowInScope(scopeOf(session), workOrder)
 
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {

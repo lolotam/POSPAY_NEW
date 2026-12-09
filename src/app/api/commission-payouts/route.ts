@@ -13,6 +13,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { commissionPayoutsListSchema, createCommissionPayoutSchema } from '@/lib/validation/schemas/commissions'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all commission payouts for the tenant (with pagination and filters)
 export async function GET(request: NextRequest) {
@@ -175,6 +177,10 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       // Verify user exists
@@ -248,6 +254,11 @@ export async function POST(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const err = error as Error
     if (err.message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

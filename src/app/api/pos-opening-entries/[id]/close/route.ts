@@ -53,6 +53,12 @@ export async function POST(
     if (quotaError) return quotaError
 
     // Pre-validate accounting config before starting transaction
+    //
+    // Station 1.9b (B6): this is the only use of the privileged handle in
+    // this route. The check reads the tenant-wide `accounting_settings` row
+    // (a table without a branch dimension), so no branch data is read
+    // through it. Every read and every write of the shift below runs on the
+    // tenant handle of the request.
     const acctError = await requireAccountingConfig(rawDb, session.user.tenantId, 'pos_shift_close')
     if (acctError) return acctError
 

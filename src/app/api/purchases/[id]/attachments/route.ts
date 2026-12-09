@@ -1,16 +1,23 @@
 import { createAttachmentHandler } from '@/lib/api/attachment-handler'
 import { purchases } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { assertRowInScope } from '@/lib/branches/scope'
 
+// Station 1.9b, disposition P: the attachment reaches a branch through the
+// purchase invoice it is attached to, so the invoice is read with its
+// branch stamp and checked against the scope of the person.
 const handler = createAttachmentHandler({
   entityType: 'purchase',
   broadcastEntityType: 'purchase',
   permission: 'managePurchases',
-  validateEntity: async (db, id) => {
-    const [record] = await db.select({ id: purchases.id })
+  hiddenParentOnRead: 'not-found',
+  validateEntity: async (db, id, scope) => {
+    const [record] = await db.select({ id: purchases.id, branchId: purchases.branchId })
       .from(purchases)
       .where(eq(purchases.id, id))
-    return !!record
+    if (!record) return false
+    assertRowInScope(scope, record)
+    return true
   },
 })
 

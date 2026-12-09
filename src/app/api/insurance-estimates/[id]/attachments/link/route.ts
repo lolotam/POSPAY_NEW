@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { insuranceEstimates, files } from '@/lib/db/schema'
+import { insuranceEstimates, files, warehouses } from '@/lib/db/schema'
 import { eq, and, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -10,6 +10,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { linkAttachmentsSchema } from '@/lib/validation/schemas/insurance'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST link existing attachments to this estimate
 export async function POST(
@@ -43,6 +45,19 @@ export async function POST(
       if (!estimate) {
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
       }
+
+      // Station 1.9b: a scoped person may link a file only to the estimates
+      // of the stock locations of their own branches.
+      const [estimateWarehouse] = estimate.warehouseId
+        ? await db.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, estimate.warehouseId),
+              eq(warehouses.tenantId, session.user.tenantId)
+            ))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
       // Fetch source files
       const sourceFiles = await db.query.files.findMany({
@@ -108,6 +123,10 @@ export async function POST(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]/attachments/link', error)
     return NextResponse.json({ error: 'Failed to link attachments' }, { status: 500 })
   }

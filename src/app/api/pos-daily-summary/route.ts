@@ -6,6 +6,8 @@ import { resolveBranchFilter } from '@/lib/branches'
 import { posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
 import { and, eq, gte, inArray, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
 import { addMoney, subMoney, sumMoney } from '@/lib/money'
@@ -37,9 +39,19 @@ export async function GET(request: NextRequest) {
     const dayEnd = new Date(dateStr + 'T23:59:59.999')
 
     return await withTenant(session, async (db) => {
-      const branch = await resolveBranchFilter(db, session.user.tenantId, branchParam)
+      // Station 1.9b (B4): the branch filter of the summary is the scope of
+      // the person. The scope is a required argument, never an optional one.
+      const branch = await resolveBranchFilter(
+        db,
+        session.user.tenantId,
+        branchParam,
+        scopeOf(session)
+      )
       if (!branch.ok) {
-        return NextResponse.json({ error: branch.error }, { status: branch.status ?? 400 })
+        return NextResponse.json(
+          { error: branch.error, ...(branch.reason ? { reason: branch.reason } : {}) },
+          { status: branch.status ?? 400 }
+        )
       }
       const currency = await getTenantCurrency(db, session.user.tenantId)
       // Get all closing entries for the date
@@ -50,8 +62,10 @@ export async function GET(request: NextRequest) {
           eq(posClosingEntries.tenantId, session.user.tenantId),
           gte(posClosingEntries.closingTime, dayStart),
           lte(posClosingEntries.closingTime, dayEnd),
-          // The branch the shift was closed at (station 1.8).
-          branch.branchId ? eq(posClosingEntries.branchId, branch.branchId) : undefined,
+          // The branch the shift was closed at (station 1.8). The filter
+          // is the scope of the person: a scoped person sees the summary of
+          // their own branches only.
+          branch.branchIds ? inArray(posClosingEntries.branchId, branch.branchIds) : undefined,
         ),
         with: {
           posProfile: true,
@@ -184,6 +198,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-daily-summary', error)
     return NextResponse.json({ error: 'Failed to fetch daily summary' }, { status: 500 })
   }

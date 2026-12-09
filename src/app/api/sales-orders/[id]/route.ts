@@ -10,6 +10,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { addMoney, mulMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // Valid status transitions
 const validTransitions: Record<string, string[]> = {
@@ -25,11 +27,18 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b, B1a: a sales order reaches a branch through its stock
+    // location, so an order of another branch does not exist for a scoped
+    // person: the answer is the answer of an order that does not exist.
+    const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+    const whereClause = scoped ? and(eq(salesOrders.id, id), scoped) : eq(salesOrders.id, id)
+
     // Get sales order with joins (RLS filters by tenant)
     const [order] = await db
       .select({
@@ -63,7 +72,7 @@ export async function GET(
       .from(salesOrders)
       .leftJoin(warehouses, eq(salesOrders.warehouseId, warehouses.id))
       .leftJoin(users, eq(salesOrders.createdBy, users.id))
-      .where(eq(salesOrders.id, id))
+      .where(whereClause)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Sales order not found' }, { status: 404 }) }
@@ -116,6 +125,14 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
+    throw error
+  }
 }
 
 // PUT update sales order
@@ -123,6 +140,7 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -162,6 +180,28 @@ export async function PUT(
 
     if (!currentOrder) {
       return { error: NextResponse.json({ error: 'Sales order not found' }, { status: 404 }) }
+    }
+
+    // Station 1.9b: the order belongs to the branch of its stock location, so
+    // that branch has to be inside the scope of the person. The check runs
+    // before the first write of this handler.
+    const scope = scopeOf(session)
+    const [orderWarehouse] = await tx
+      .select({ branchId: warehouses.branchId })
+      .from(warehouses)
+      .where(eq(warehouses.id, currentOrder.warehouseId))
+
+    requireBranchAccess(scope, orderWarehouse?.branchId)
+
+    // A new stock location moves the order to another branch, so that branch
+    // has to be inside the scope of the person too.
+    if (warehouseId !== undefined && warehouseId !== currentOrder.warehouseId) {
+      const [newWarehouse] = await tx
+        .select({ branchId: warehouses.branchId })
+        .from(warehouses)
+        .where(eq(warehouses.id, warehouseId))
+
+      requireBranchAccess(scope, newWarehouse?.branchId)
     }
 
     // Optimistic locking check
@@ -445,6 +485,14 @@ export async function PUT(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
+    throw error
+  }
 }
 
 // DELETE sales order
@@ -452,6 +500,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -469,6 +518,16 @@ export async function DELETE(
     if (!currentOrder) {
       return { error: NextResponse.json({ error: 'Sales order not found' }, { status: 404 }) }
     }
+
+    // Station 1.9b: the order belongs to the branch of its stock location, so
+    // that branch has to be inside the scope of the person. The check runs
+    // before the first write of this handler.
+    const [orderWarehouse] = await tx
+      .select({ branchId: warehouses.branchId })
+      .from(warehouses)
+      .where(eq(warehouses.id, currentOrder.warehouseId))
+
+    requireBranchAccess(scopeOf(session), orderWarehouse?.branchId)
 
     // Can only delete draft orders
     if (currentOrder.status !== 'draft') {
@@ -495,4 +554,12 @@ export async function DELETE(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
+    throw error
+  }
 }

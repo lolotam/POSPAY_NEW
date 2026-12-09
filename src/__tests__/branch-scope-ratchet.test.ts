@@ -10,10 +10,16 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import {
+  BRANCH_CHILD_TABLES,
+  BRANCH_STAMPED_TABLES,
+  HANDLER_DISPOSITIONS,
+  PRIVILEGED_DB_REASONS,
+  SCOPE_AWARE_LIBRARIES,
   SCOPED_MODE_AVAILABLE,
   SYSTEM_PATH_ALLOWLIST,
   UNFILTERED_READ_ALLOWLIST,
 } from '@/lib/branches/scope-coverage'
+import { enumerateHandlers, type EnumeratedHandler } from '@/lib/branches/handler-enumeration'
 
 const REPO_ROOT = path.resolve(__dirname, '../..')
 const SRC_ROOT = path.join(REPO_ROOT, 'src')
@@ -147,18 +153,12 @@ describe('Station 1.9a: branch scope ratchets (K2) and gate consistency (K10)', 
   // ==================== 9. GATE CONSISTENCY ====================
 
   describe('9. scope-coverage.ts gate consistency', () => {
-    it('keeps SCOPED_MODE_AVAILABLE false while UNFILTERED_READ_ALLOWLIST is non-empty (K10)', () => {
-      // Station 1.9, fix round 1, item 12: the flag is bound to the
-      // UNFILTERED_READ_ALLOWLIST only. The SYSTEM_PATH_ALLOWLIST holds the
-      // system paths (the audit runner, the activity log, the tenant
-      // transaction itself), and K1 makes them permanent: they have no
-      // session of a person, so they never carry a branch scope and can
-      // never be closed. The gate would never open if they counted.
-      if (UNFILTERED_READ_ALLOWLIST.length > 0) {
-        expect(SCOPED_MODE_AVAILABLE).toBe(false)
-      } else {
-        expect(SCOPED_MODE_AVAILABLE).toBe(true)
-      }
+    it('keeps SCOPED_MODE_AVAILABLE false (station 1.9b, part i)', () => {
+      // Station 1.9b part i empties the UNFILTERED_READ_ALLOWLIST without
+      // flipping the flag: the gate opens in part iii, when the branch
+      // policies of the operational tables, the numbering and the realtime
+      // part have landed (B30, B31).
+      expect(SCOPED_MODE_AVAILABLE).toBe(false)
     })
 
     it('contains only existing files on disk in SYSTEM_PATH_ALLOWLIST and UNFILTERED_READ_ALLOWLIST', () => {
@@ -196,6 +196,7 @@ describe('Station 1.9a: branch scope ratchets (K2) and gate consistency (K10)', 
       expect(missing).toEqual([])
     })
 
+
     it('every route file under src/app/api writing to the five money tables is registered in branch-writers-ratchet.test.ts', () => {
       const ratchetSource = fs.readFileSync(
         path.join(REPO_ROOT, 'src', '__tests__', 'branch-writers-ratchet.test.ts'),
@@ -207,5 +208,165 @@ describe('Station 1.9a: branch scope ratchets (K2) and gate consistency (K10)', 
       const missingFromRatchet = moneyWriterRoutes.filter((route) => !ratchetSource.includes(route))
       expect(missingFromRatchet).toEqual([])
     })
+  })
+})
+
+/**
+ * Station 1.9b, section 4.5: the manifest of the handlers and the rules that
+ * prove it.
+ */
+describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
+  const branchTables = new Set<string>([...BRANCH_STAMPED_TABLES, ...BRANCH_CHILD_TABLES])
+  const handlers: EnumeratedHandler[] = enumerateHandlers(REPO_ROOT, branchTables)
+  const byKey = new Map(handlers.map((handler) => [handler.key, handler]))
+
+  /**
+   * The markers a disposition requires in the closure of its handler.
+   *
+   * The spec lists `visibleRow` for D and P only. Station 1.9a already ships
+   * writes that check the branch with `visibleRow` (the two POS shift routes),
+   * and a W detail hides a warehouse-derived row with the same call, so W and B
+   * accept it too: it is the same kind of check, a row of another branch is not
+   * visible to the person.
+   */
+  const MARKERS_BY_DISPOSITION: Record<string, readonly string[]> = {
+    F: ['branchFilter', 'branchFilterAny', 'resolveBranchFilter'],
+    D: ['visibleRow'],
+    P: ['visibleRow', 'branchFilter', 'branchFilterAny', 'assertRowFoundInScope', 'assertRowInScope'],
+    W: ['warehouseBranchFilter', 'requireBranchAccess', 'visibleRow'],
+    B: [
+      'requireBranchAccess',
+      'requireAnyBranchAccess',
+      'assertRowInScope',
+      'assertRowFoundInScope',
+      'visibleRow',
+    ],
+    C: ['requireCompanyScope', 'requireCompanyScreen'],
+    T: [],
+  }
+
+  /** The files of the manifest, read once. */
+  const fileCache = new Map<string, string>()
+  function readFile(relPath: string): string {
+    const cached = fileCache.get(relPath)
+    if (cached !== undefined) return cached
+    const content = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8')
+    fileCache.set(relPath, content)
+    return content
+  }
+
+  /** True when the file imports a reader of a scope-aware library. */
+  function importsScopeAwareLibrary(relPath: string): boolean {
+    const content = readFile(relPath)
+    return SCOPE_AWARE_LIBRARIES.some((module) => content.includes(`from '${module}'`))
+  }
+
+  /** The number of arguments of every call of a function in a file. */
+  function callArgumentCounts(content: string, name: string): number[] {
+    const counts: number[] = []
+    const pattern = new RegExp(`\\b${name}\\s*\\(`, 'g')
+    let match: RegExpExecArray | null
+    while ((match = pattern.exec(content)) !== null) {
+      let depth = 0
+      let commas = 0
+      let seenArgument = false
+      let index = match.index + match[0].length - 1
+      for (; index < content.length; index += 1) {
+        const char = content[index]
+        if (char === '(' || char === '[' || char === '{') depth += 1
+        else if (char === ')' || char === ']' || char === '}') {
+          depth -= 1
+          if (depth === 0) break
+        } else if (char === ',' && depth === 1) {
+          commas += 1
+          seenArgument = true
+        } else if (depth === 1 && !/\s/.test(char)) {
+          seenArgument = true
+        }
+      }
+      counts.push(seenArgument ? commas + 1 : 0)
+    }
+    return counts
+  }
+
+  it('1. every enumerated handler has a manifest entry and every entry names a handler that exists', () => {
+    const missing = handlers
+      .filter((handler) => handler.touchesBranchData && !HANDLER_DISPOSITIONS[handler.key])
+      .map((handler) => handler.key)
+    const stale = Object.keys(HANDLER_DISPOSITIONS).filter((key) => !byKey.has(key))
+
+    expect(missing).toEqual([])
+    expect(stale).toEqual([])
+  })
+
+  it('2. the closure of a handler names a marker of the kind its disposition requires', () => {
+    const violations: string[] = []
+
+    for (const [key, entry] of Object.entries(HANDLER_DISPOSITIONS)) {
+      const handler = byKey.get(key)
+      if (!handler) continue
+
+      const required = MARKERS_BY_DISPOSITION[entry.d]
+      if (!required) {
+        violations.push(`${key}: unknown disposition "${entry.d}"`)
+        continue
+      }
+
+      if (entry.d === 'T') {
+        if (!entry.reason || entry.reason.trim().length === 0) {
+          violations.push(`${key}: a T disposition needs a written reason`)
+        }
+        continue
+      }
+
+      const hasMarker = required.some((marker) => handler.markers.includes(marker))
+      // A handler that filters inside a library passes the scope to it (B5).
+      const passesScopeToLibrary =
+        entry.d !== 'C' &&
+        handler.markers.includes('scopeOf') &&
+        importsScopeAwareLibrary(handler.file)
+
+      if (!hasMarker && !passesScopeToLibrary) {
+        violations.push(`${key}: disposition ${entry.d} needs one of ${required.join(', ')}`)
+      }
+    }
+
+    expect(violations).toEqual([])
+  })
+
+  it('3. no call of resolveBranchFilter with three arguments', () => {
+    const violations: string[] = []
+
+    for (const filePath of collectAllFiles(SRC_ROOT)) {
+      const relPath = path.relative(REPO_ROOT, filePath).replace(/\\/g, '/')
+      if (isTestFile(relPath)) continue
+      if (relPath === 'src/lib/branches/report-filter.ts') continue
+
+      const counts = callArgumentCounts(fs.readFileSync(filePath, 'utf8'), 'resolveBranchFilter')
+      if (counts.some((count) => count === 3)) {
+        violations.push(`${relPath}: resolveBranchFilter called with three arguments`)
+      }
+    }
+
+    expect(violations).toEqual([])
+  })
+
+  it('4. no manifest file imports the privileged db without a reason', () => {
+    const violations: string[] = []
+    const files = new Set(Object.keys(HANDLER_DISPOSITIONS).map((key) => key.split('#')[0]))
+
+    for (const relPath of files) {
+      const content = readFile(relPath)
+      const importsPrivilegedDb = /import\s*\{[^}]*\bdb\b[^}]*\}\s*from\s*['"]@\/lib\/db['"]/.test(content)
+      if (importsPrivilegedDb && !PRIVILEGED_DB_REASONS[relPath]) {
+        violations.push(relPath)
+      }
+    }
+
+    expect(violations).toEqual([])
+  })
+
+  it('5. UNFILTERED_READ_ALLOWLIST is empty', () => {
+    expect([...UNFILTERED_READ_ALLOWLIST]).toEqual([])
   })
 })

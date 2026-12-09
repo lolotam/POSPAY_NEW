@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { tradeInVehicles, vehicleInventory } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { tradeInVehicles, vehicleInventory, warehouses } from '@/lib/db/schema'
+import { eq, and, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { updateTradeInSchema } from '@/lib/validation/schemas/dealership'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET single trade-in
 export async function GET(
@@ -27,8 +29,28 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition W (B1a): a trade-in belongs to the branch of
+      // the stock location of the vehicle it was added to the inventory of. A
+      // trade-in of another branch (and a trade-in that was not added to the
+      // inventory) is answered like a trade-in that does not exist.
+      const conditions = [eq(tradeInVehicles.id, id)]
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) {
+        conditions.push(
+          inArray(
+            tradeInVehicles.id,
+            db
+              .select({ id: tradeInVehicles.id })
+              .from(tradeInVehicles)
+              .leftJoin(vehicleInventory, eq(tradeInVehicles.addedToInventoryId, vehicleInventory.id))
+              .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+              .where(scoped)
+          )
+        )
+      }
+
       const tradeIn = await db.query.tradeInVehicles.findFirst({
-        where: eq(tradeInVehicles.id, id),
+        where: and(...conditions),
       })
 
       if (!tradeIn) {
@@ -38,6 +60,11 @@ export async function GET(
       return NextResponse.json(tradeIn)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/trade-ins/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch trade-in' }, { status: 500 })
   }
@@ -81,6 +108,21 @@ export async function PUT(
         if (!current) {
           throw new Error('NOT_FOUND')
         }
+
+        // Station 1.9b, disposition W: a trade-in belongs to the branch of the
+        // stock location of the vehicle it was added to the inventory of, so
+        // that branch has to be inside the scope of the person before the
+        // write (B15). A trade-in without a vehicle belongs to no branch, so
+        // only a company-wide person may change it.
+        const [vehicleWarehouse] = current.addedToInventoryId
+          ? await tx
+              .select({ branchId: warehouses.branchId })
+              .from(vehicleInventory)
+              .innerJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+              .where(eq(vehicleInventory.id, current.addedToInventoryId))
+              .limit(1)
+          : []
+        requireBranchAccess(scopeOf(session), vehicleWarehouse?.branchId ?? null)
 
         // Build update data
         const updateData: Record<string, unknown> = {
@@ -152,6 +194,11 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/trade-ins/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -191,6 +238,21 @@ export async function DELETE(
         return NextResponse.json({ error: 'Trade-in not found' }, { status: 404 })
       }
 
+      // Station 1.9b, disposition W: a trade-in belongs to the branch of the
+      // stock location of the vehicle it was added to the inventory of, so
+      // that branch has to be inside the scope of the person before the
+      // write (B15). A trade-in without a vehicle belongs to no branch, so
+      // only a company-wide person may delete it.
+      const [vehicleWarehouse] = tradeIn.addedToInventoryId
+        ? await db
+            .select({ branchId: warehouses.branchId })
+            .from(vehicleInventory)
+            .innerJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+            .where(eq(vehicleInventory.id, tradeIn.addedToInventoryId))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), vehicleWarehouse?.branchId ?? null)
+
       if (tradeIn.status === 'added_to_inventory') {
         return NextResponse.json({
           error: 'Cannot delete trade-in that has been added to inventory',
@@ -211,6 +273,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/trade-ins/[id]', error)
     return NextResponse.json({ error: 'Failed to delete trade-in' }, { status: 500 })
   }

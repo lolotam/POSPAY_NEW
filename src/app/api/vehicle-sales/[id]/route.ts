@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateVehicleSaleDetailSchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 export async function GET(
   _request: NextRequest,
@@ -39,6 +41,7 @@ export async function GET(
           saleInvoiceNo: sales.invoiceNo,
           saleTotal: sales.total,
           saleStatus: sales.status,
+          saleBranchId: sales.branchId,
           saleDate: sales.createdAt,
           customerName: customers.name,
           customerPhone: customers.phone,
@@ -59,6 +62,13 @@ export async function GET(
       }
 
       const r = result[0]
+
+      // Station 1.9b, disposition P: the vehicle sale detail is a child of the
+      // sale, and the sale carries the branch. A vehicle sale of another
+      // branch is answered like a vehicle sale that does not exist.
+      if (!visibleRow(scopeOf(session), { branchId: r.saleBranchId })) {
+        return NextResponse.json({ error: 'Vehicle sale not found' }, { status: 404 })
+      }
       return NextResponse.json({
         ...r.vehicleSale,
         vehicleMake: r.vehicleMakeName,
@@ -80,6 +90,11 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-sales/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch vehicle sale' }, { status: 500 })
   }
@@ -104,11 +119,17 @@ export async function PUT(
     return await withTenant(session!, async (db) => {
       const existing = await db.query.vehicleSaleDetails.findFirst({
         where: eq(vehicleSaleDetails.id, id),
+        with: { sale: true },
       })
 
       if (!existing) {
         return NextResponse.json({ error: 'Vehicle sale not found' }, { status: 404 })
       }
+
+      // Station 1.9b, disposition P: the write is on a child of the sale, so
+      // the branch of the sale has to be inside the scope of the person
+      // before the write (B15). A missing or hidden sale is refused.
+      assertRowFoundInScope(scopeOf(session!), existing.sale)
 
       const updateData: Record<string, unknown> = { updatedAt: new Date() }
 
@@ -130,6 +151,11 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-sales/[id]', error)
     return NextResponse.json({ error: 'Failed to update vehicle sale' }, { status: 500 })
   }
@@ -158,6 +184,11 @@ export async function DELETE(
         return NextResponse.json({ error: 'Vehicle sale not found' }, { status: 404 })
       }
 
+      // Station 1.9b, disposition P: the write is on a child of the sale, so
+      // the branch of the sale has to be inside the scope of the person
+      // before the write (B15). A missing or hidden sale is refused.
+      assertRowFoundInScope(scopeOf(session!), existing.sale)
+
       // Only allow deletion of draft/pending sales
       if (existing.sale && existing.sale.status === 'completed') {
         return NextResponse.json(
@@ -173,6 +204,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-sales/[id]', error)
     return NextResponse.json({ error: 'Failed to delete vehicle sale' }, { status: 500 })
   }

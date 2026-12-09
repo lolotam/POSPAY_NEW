@@ -5,10 +5,12 @@ import {
   purchases, suppliers, appointments, glEntries, reservations, restaurantTables,
   restaurantOrders, users, loyaltyPrograms, loyaltyTransactions, stockMovements,
   payments, employeeProfiles, vehicleInventory, testDrives, moduleAccess,
+  warehouses,
 } from '@/lib/db/schema'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type * as schema from '@/lib/db/schema'
 import type { Permission } from '@/lib/auth/roles'
+import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 
 type DB = NodePgDatabase<typeof schema>
 
@@ -18,7 +20,13 @@ export interface ChatTool {
   category: string
   /** Permission the caller must hold to run this tool; null = any authenticated company user (static help only). */
   requiredPermission: Permission | null
-  execute: (db: DB, params?: Record<string, string>) => Promise<string>
+  /**
+   * Station 1.9b, B5: the tool takes the scope of the person and filters the
+   * rows it reads by the branch they carry. A table that carries no branch
+   * (the items, the customers, the suppliers, the tables of the restaurant,
+   * the ledger) has nothing to filter on.
+   */
+  execute: (scope: BranchScope, db: DB, params?: Record<string, string>) => Promise<string>
 }
 
 /** Available tools the AI can call to query the database */
@@ -29,13 +37,17 @@ export const chatTools: ChatTool[] = [
     description: 'Get today\'s total sales amount and transaction count',
     category: 'sales',
     requiredPermission: 'viewReports',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const today = new Date()
       today.setHours(0, 0, 0, 0)
       const [result] = await db.select({
         total: sql<number>`COALESCE(SUM(${sales.total}::numeric), 0)::float`,
         count: sql<number>`count(*)::int`,
-      }).from(sales).where(and(gte(sales.createdAt, today), eq(sales.status, 'completed')))
+      }).from(sales).where(and(
+        gte(sales.createdAt, today),
+        eq(sales.status, 'completed'),
+        branchFilter(scope, sales.branchId),
+      ))
       return `Today's sales: ${(result.total || 0).toLocaleString()} from ${result.count || 0} transactions`
     },
   },
@@ -44,7 +56,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get sales summary for this week and month',
     category: 'sales',
     requiredPermission: 'viewReports',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const now = new Date()
       const weekAgo = new Date(now.getTime() - 7 * 86400000)
       const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -52,12 +64,20 @@ export const chatTools: ChatTool[] = [
       const [weekResult] = await db.select({
         total: sql<number>`COALESCE(SUM(${sales.total}::numeric), 0)::float`,
         count: sql<number>`count(*)::int`,
-      }).from(sales).where(and(gte(sales.createdAt, weekAgo), eq(sales.status, 'completed')))
+      }).from(sales).where(and(
+        gte(sales.createdAt, weekAgo),
+        eq(sales.status, 'completed'),
+        branchFilter(scope, sales.branchId),
+      ))
 
       const [monthResult] = await db.select({
         total: sql<number>`COALESCE(SUM(${sales.total}::numeric), 0)::float`,
         count: sql<number>`count(*)::int`,
-      }).from(sales).where(and(gte(sales.createdAt, monthStart), eq(sales.status, 'completed')))
+      }).from(sales).where(and(
+        gte(sales.createdAt, monthStart),
+        eq(sales.status, 'completed'),
+        branchFilter(scope, sales.branchId),
+      ))
 
       return `This week: ${(weekResult.total || 0).toLocaleString()} (${weekResult.count} sales)\nThis month: ${(monthResult.total || 0).toLocaleString()} (${monthResult.count} sales)`
     },
@@ -67,7 +87,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get the top 10 selling items this month by revenue',
     category: 'sales',
     requiredPermission: 'viewReports',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
       const results = await db.select({
         name: items.name,
@@ -76,7 +96,11 @@ export const chatTools: ChatTool[] = [
       }).from(saleItems)
         .innerJoin(items, eq(saleItems.itemId, items.id))
         .innerJoin(sales, eq(saleItems.saleId, sales.id))
-        .where(and(gte(sales.createdAt, monthStart), eq(sales.status, 'completed')))
+        .where(and(
+          gte(sales.createdAt, monthStart),
+          eq(sales.status, 'completed'),
+          branchFilter(scope, sales.branchId),
+        ))
         .groupBy(items.name)
         .orderBy(desc(sql`SUM(${saleItems.total}::numeric)`))
         .limit(10)
@@ -92,7 +116,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get sales breakdown by payment method for today',
     category: 'sales',
     requiredPermission: 'viewReports',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const today = new Date()
       today.setHours(0, 0, 0, 0)
       const results = await db.select({
@@ -101,7 +125,12 @@ export const chatTools: ChatTool[] = [
         count: sql<number>`count(*)::int`,
       }).from(payments)
         .innerJoin(sales, eq(payments.saleId, sales.id))
-        .where(and(gte(sales.createdAt, today), eq(sales.status, 'completed')))
+        .where(and(
+          gte(sales.createdAt, today),
+          eq(sales.status, 'completed'),
+          branchFilter(scope, payments.branchId),
+          branchFilter(scope, sales.branchId),
+        ))
         .groupBy(payments.method)
 
       if (results.length === 0) return 'No payment data today.'
@@ -117,7 +146,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get items that are running low on stock (below minimum)',
     category: 'inventory',
     requiredPermission: 'manageInventory',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const results = await db.select({
         name: items.name,
         sku: items.sku,
@@ -125,7 +154,11 @@ export const chatTools: ChatTool[] = [
         minStock: sql<number>`COALESCE(${warehouseStock.minStock}, 5)::int`,
       }).from(warehouseStock)
         .innerJoin(items, eq(warehouseStock.itemId, items.id))
-        .where(sql`${warehouseStock.currentStock}::numeric <= COALESCE(${warehouseStock.minStock}, 5) AND ${items.isActive} = true`)
+        .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+        .where(and(
+          sql`${warehouseStock.currentStock}::numeric <= COALESCE(${warehouseStock.minStock}, 5) AND ${items.isActive} = true`,
+          warehouseBranchFilter(scope, warehouses.branchId),
+        ))
         .orderBy(sql`${warehouseStock.currentStock}::numeric`)
         .limit(15)
 
@@ -140,7 +173,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get total count of active items and categories',
     category: 'inventory',
     requiredPermission: 'manageInventory',
-    execute: async (db) => {
+    execute: async (_scope, db) => {
       const [itemResult] = await db.select({
         count: sql<number>`count(*)::int`,
       }).from(items).where(eq(items.isActive, true))
@@ -155,13 +188,17 @@ export const chatTools: ChatTool[] = [
     description: 'Get total inventory stock value across all warehouses',
     category: 'inventory',
     requiredPermission: 'manageInventory',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const [result] = await db.select({
         totalValue: sql<number>`COALESCE(SUM(${warehouseStock.currentStock}::numeric * COALESCE(${items.costPrice}::numeric, 0)), 0)::float`,
         totalItems: sql<number>`count(DISTINCT ${items.id})::int`,
       }).from(warehouseStock)
         .innerJoin(items, eq(warehouseStock.itemId, items.id))
-        .where(sql`${warehouseStock.currentStock}::numeric > 0 AND ${items.isActive} = true`)
+        .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+        .where(and(
+          sql`${warehouseStock.currentStock}::numeric > 0 AND ${items.isActive} = true`,
+          warehouseBranchFilter(scope, warehouses.branchId),
+        ))
       return `Total stock value: ${(result.totalValue || 0).toLocaleString()}\nItems in stock: ${result.totalItems}`
     },
   },
@@ -170,7 +207,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get stock movements summary for today (in, out, adjustments)',
     category: 'inventory',
     requiredPermission: 'manageInventory',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const today = new Date()
       today.setHours(0, 0, 0, 0)
       const results = await db.select({
@@ -178,7 +215,10 @@ export const chatTools: ChatTool[] = [
         count: sql<number>`count(*)::int`,
         totalQty: sql<number>`COALESCE(SUM(ABS(${stockMovements.quantity}::numeric)), 0)::int`,
       }).from(stockMovements)
-        .where(gte(stockMovements.createdAt, today))
+        .where(and(
+          gte(stockMovements.createdAt, today),
+          branchFilter(scope, stockMovements.branchId),
+        ))
         .groupBy(stockMovements.type)
 
       if (results.length === 0) return 'No stock movements today.'
@@ -194,7 +234,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get top 10 customers by total spending this month',
     category: 'customers',
     requiredPermission: 'manageCustomers',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
       const results = await db.select({
         name: customers.name,
@@ -202,7 +242,11 @@ export const chatTools: ChatTool[] = [
         count: sql<number>`count(*)::int`,
       }).from(sales)
         .innerJoin(customers, eq(sales.customerId, customers.id))
-        .where(and(gte(sales.createdAt, monthStart), eq(sales.status, 'completed')))
+        .where(and(
+          gte(sales.createdAt, monthStart),
+          eq(sales.status, 'completed'),
+          branchFilter(scope, sales.branchId),
+        ))
         .groupBy(customers.name)
         .orderBy(desc(sql`SUM(${sales.total}::numeric)`))
         .limit(10)
@@ -218,7 +262,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get total count of customers',
     category: 'customers',
     requiredPermission: 'manageCustomers',
-    execute: async (db) => {
+    execute: async (_scope, db) => {
       const [result] = await db.select({
         count: sql<number>`count(*)::int`,
       }).from(customers)
@@ -232,7 +276,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get purchase summary for this week and month',
     category: 'purchases',
     requiredPermission: 'managePurchases',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const now = new Date()
       const weekAgo = new Date(now.getTime() - 7 * 86400000)
       const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -240,12 +284,20 @@ export const chatTools: ChatTool[] = [
       const [weekResult] = await db.select({
         total: sql<number>`COALESCE(SUM(${purchases.total}::numeric), 0)::float`,
         count: sql<number>`count(*)::int`,
-      }).from(purchases).where(and(gte(purchases.createdAt, weekAgo), sql`${purchases.status} NOT IN ('cancelled', 'draft')`))
+      }).from(purchases).where(and(
+        gte(purchases.createdAt, weekAgo),
+        sql`${purchases.status} NOT IN ('cancelled', 'draft')`,
+        branchFilter(scope, purchases.branchId),
+      ))
 
       const [monthResult] = await db.select({
         total: sql<number>`COALESCE(SUM(${purchases.total}::numeric), 0)::float`,
         count: sql<number>`count(*)::int`,
-      }).from(purchases).where(and(gte(purchases.createdAt, monthStart), sql`${purchases.status} NOT IN ('cancelled', 'draft')`))
+      }).from(purchases).where(and(
+        gte(purchases.createdAt, monthStart),
+        sql`${purchases.status} NOT IN ('cancelled', 'draft')`,
+        branchFilter(scope, purchases.branchId),
+      ))
 
       return `Purchases this week: ${(weekResult.total || 0).toLocaleString()} (${weekResult.count})\nPurchases this month: ${(monthResult.total || 0).toLocaleString()} (${monthResult.count})`
     },
@@ -255,14 +307,17 @@ export const chatTools: ChatTool[] = [
     description: 'Get count and list of pending/draft purchase orders',
     category: 'purchases',
     requiredPermission: 'managePurchases',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const results = await db.select({
         id: purchases.id,
         supplierInvoiceNo: purchases.supplierInvoiceNo,
         status: purchases.status,
         total: sql<number>`${purchases.total}::float`,
       }).from(purchases)
-        .where(sql`${purchases.status} IN ('draft', 'pending')`)
+        .where(and(
+          sql`${purchases.status} IN ('draft', 'pending')`,
+          branchFilter(scope, purchases.branchId),
+        ))
         .orderBy(desc(purchases.createdAt))
         .limit(10)
 
@@ -277,7 +332,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get top suppliers by purchase volume this month',
     category: 'purchases',
     requiredPermission: 'managePurchases',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
       const results = await db.select({
         name: suppliers.name,
@@ -285,7 +340,11 @@ export const chatTools: ChatTool[] = [
         count: sql<number>`count(*)::int`,
       }).from(purchases)
         .innerJoin(suppliers, eq(purchases.supplierId, suppliers.id))
-        .where(and(gte(purchases.createdAt, monthStart), sql`${purchases.status} NOT IN ('cancelled', 'draft')`))
+        .where(and(
+          gte(purchases.createdAt, monthStart),
+          sql`${purchases.status} NOT IN ('cancelled', 'draft')`,
+          branchFilter(scope, purchases.branchId),
+        ))
         .groupBy(suppliers.name)
         .orderBy(desc(sql`SUM(${purchases.total}::numeric)`))
         .limit(10)
@@ -301,7 +360,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get total count of active suppliers',
     category: 'purchases',
     requiredPermission: 'managePurchases',
-    execute: async (db) => {
+    execute: async (_scope, db) => {
       const [result] = await db.select({
         count: sql<number>`count(*)::int`,
       }).from(suppliers).where(eq(suppliers.isActive, true))
@@ -315,7 +374,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get today\'s total revenue (income) and expenses from GL entries',
     category: 'accounting',
     requiredPermission: 'viewAccounting',
-    execute: async (db) => {
+    execute: async (_scope, db) => {
       const todayStr = new Date().toISOString().slice(0, 10) // YYYY-MM-DD
       const results = await db.select({
         rootType: sql<string>`(SELECT root_type FROM chart_of_accounts WHERE id = ${glEntries.accountId})`,
@@ -336,12 +395,16 @@ export const chatTools: ChatTool[] = [
     description: 'Get total outstanding accounts receivable amount',
     category: 'accounting',
     requiredPermission: 'viewAccounting',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const results = await db.select({
         total: sql<number>`COALESCE(SUM(${sales.total}::numeric - COALESCE(${sales.paidAmount}::numeric, 0)), 0)::float`,
         count: sql<number>`count(*)::int`,
       }).from(sales)
-        .where(and(eq(sales.status, 'completed'), sql`${sales.total}::numeric > COALESCE(${sales.paidAmount}::numeric, 0)`))
+        .where(and(
+          eq(sales.status, 'completed'),
+          sql`${sales.total}::numeric > COALESCE(${sales.paidAmount}::numeric, 0)`,
+          branchFilter(scope, sales.branchId),
+        ))
       return `Outstanding receivables: ${(results[0]?.total || 0).toLocaleString()} across ${results[0]?.count || 0} invoices`
     },
   },
@@ -350,12 +413,16 @@ export const chatTools: ChatTool[] = [
     description: 'Get total outstanding accounts payable amount to suppliers',
     category: 'accounting',
     requiredPermission: 'viewAccounting',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const results = await db.select({
         total: sql<number>`COALESCE(SUM(${purchases.total}::numeric - COALESCE(${purchases.paidAmount}::numeric, 0)), 0)::float`,
         count: sql<number>`count(*)::int`,
       }).from(purchases)
-        .where(and(sql`${purchases.status} NOT IN ('cancelled', 'draft')`, sql`${purchases.total}::numeric > COALESCE(${purchases.paidAmount}::numeric, 0)`))
+        .where(and(
+          sql`${purchases.status} NOT IN ('cancelled', 'draft')`,
+          sql`${purchases.total}::numeric > COALESCE(${purchases.paidAmount}::numeric, 0)`,
+          branchFilter(scope, purchases.branchId),
+        ))
       return `Outstanding payables: ${(results[0]?.total || 0).toLocaleString()} across ${results[0]?.count || 0} purchase invoices`
     },
   },
@@ -366,14 +433,17 @@ export const chatTools: ChatTool[] = [
     description: 'Get count and list of pending/in-progress work orders',
     category: 'work_orders',
     requiredPermission: 'manageWorkOrders',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const results = await db.select({
         id: workOrders.id,
         orderNo: workOrders.orderNo,
         status: workOrders.status,
         createdAt: workOrders.createdAt,
       }).from(workOrders)
-        .where(sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress')`)
+        .where(and(
+          sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress')`,
+          branchFilter(scope, workOrders.branchId),
+        ))
         .orderBy(desc(workOrders.createdAt))
         .limit(10)
 
@@ -388,11 +458,12 @@ export const chatTools: ChatTool[] = [
     description: 'Get work order counts by status',
     category: 'work_orders',
     requiredPermission: 'manageWorkOrders',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const results = await db.select({
         status: workOrders.status,
         count: sql<number>`count(*)::int`,
       }).from(workOrders)
+        .where(branchFilter(scope, workOrders.branchId))
         .groupBy(workOrders.status)
 
       if (results.length === 0) return 'No work orders found.'
@@ -408,7 +479,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get today\'s scheduled appointments',
     category: 'appointments',
     requiredPermission: 'manageAppointments',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const todayStr = new Date().toISOString().slice(0, 10)
 
       const results = await db.select({
@@ -418,7 +489,8 @@ export const chatTools: ChatTool[] = [
       }).from(appointments)
         .where(and(
           eq(appointments.scheduledDate, todayStr),
-          sql`${appointments.status} != 'cancelled'`
+          sql`${appointments.status} != 'cancelled'`,
+          branchFilter(scope, appointments.branchId),
         ))
         .orderBy(appointments.scheduledDate)
 
@@ -433,7 +505,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get upcoming appointments for the next 7 days',
     category: 'appointments',
     requiredPermission: 'manageAppointments',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const today = new Date()
       const todayStr = today.toISOString().slice(0, 10)
       const weekLater = new Date(today.getTime() + 7 * 86400000)
@@ -446,7 +518,8 @@ export const chatTools: ChatTool[] = [
         .where(and(
           gte(appointments.scheduledDate, todayStr),
           sql`${appointments.scheduledDate} <= ${weekLaterStr}`,
-          sql`${appointments.status} != 'cancelled'`
+          sql`${appointments.status} != 'cancelled'`,
+          branchFilter(scope, appointments.branchId),
         ))
         .orderBy(appointments.scheduledDate)
         .limit(15)
@@ -464,7 +537,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get current restaurant table occupancy status',
     category: 'restaurant',
     requiredPermission: 'manageRestaurantOrders',
-    execute: async (db) => {
+    execute: async (_scope, db) => {
       const results = await db.select({
         status: restaurantTables.status,
         count: sql<number>`count(*)::int`,
@@ -484,7 +557,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get today\'s restaurant reservations',
     category: 'restaurant',
     requiredPermission: 'manageRestaurantOrders',
-    execute: async (db) => {
+    execute: async (_scope, db) => {
       const todayStr = new Date().toISOString().slice(0, 10)
       const tomorrow = new Date()
       tomorrow.setDate(tomorrow.getDate() + 1)
@@ -514,7 +587,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get loyalty program summary - total points issued and redeemed',
     category: 'loyalty',
     requiredPermission: 'manageCustomers',
-    execute: async (db) => {
+    execute: async (_scope, db) => {
       const [programResult] = await db.select({
         count: sql<number>`count(*)::int`,
       }).from(loyaltyPrograms).where(eq(loyaltyPrograms.status, 'active'))
@@ -541,7 +614,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get count of active users/staff by role',
     category: 'users',
     requiredPermission: 'manageUsers',
-    execute: async (db) => {
+    execute: async (_scope, db) => {
       const results = await db.select({
         role: users.role,
         count: sql<number>`count(*)::int`,
@@ -561,7 +634,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get sales performance by staff member this month',
     category: 'users',
     requiredPermission: 'manageUsers',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
       const results = await db.select({
         name: users.fullName,
@@ -569,7 +642,11 @@ export const chatTools: ChatTool[] = [
         count: sql<number>`count(*)::int`,
       }).from(sales)
         .innerJoin(users, eq(sales.createdBy, users.id))
-        .where(and(gte(sales.createdAt, monthStart), eq(sales.status, 'completed')))
+        .where(and(
+          gte(sales.createdAt, monthStart),
+          eq(sales.status, 'completed'),
+          branchFilter(scope, sales.branchId),
+        ))
         .groupBy(users.fullName)
         .orderBy(desc(sql`SUM(${sales.total}::numeric)`))
         .limit(10)
@@ -587,7 +664,7 @@ export const chatTools: ChatTool[] = [
     description: 'Find a page or feature in the system by keyword',
     category: 'navigation',
     requiredPermission: null,
-    execute: async (_db, params) => {
+    execute: async (_scope, _db, params) => {
       const { searchPages } = await import('./system-knowledge') as {
         searchPages: (query: string, businessType?: string, userRole?: string) => Array<{ name: string; path: string; description: string }>
       }
@@ -605,7 +682,7 @@ export const chatTools: ChatTool[] = [
     description: 'Find how to perform a task or workflow',
     category: 'navigation',
     requiredPermission: null,
-    execute: async (_db, params) => {
+    execute: async (_scope, _db, params) => {
       const { searchWorkflows } = await import('./system-knowledge') as {
         searchWorkflows: (query: string) => Array<{ name: string; steps: string[]; relatedPages: string[] }>
       }
@@ -625,7 +702,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get current company name, business type, plan, and settings',
     category: 'system',
     requiredPermission: null,
-    execute: async (_db, params) => {
+    execute: async (_scope, _db, params) => {
       if (!params?.companyName) return 'Company information unavailable.'
       return `Company: ${params.companyName}\nBusiness Type: ${params.businessType || 'Not set'}\nPlan: ${params.plan || 'free'}\nCurrency: ${params.currency || 'Not set'}\nSlug: ${params.slug || ''}`
     },
@@ -635,7 +712,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get which modules are enabled or disabled for different roles',
     category: 'system',
     requiredPermission: 'manageModuleAccess',
-    execute: async (db) => {
+    execute: async (_scope, db) => {
       const results = await db.select({
         moduleKey: moduleAccess.moduleKey,
         role: moduleAccess.role,
@@ -657,7 +734,7 @@ export const chatTools: ChatTool[] = [
     description: 'Search for items by name, SKU, or barcode',
     category: 'search',
     requiredPermission: 'manageItems',
-    execute: async (db, params) => {
+    execute: async (_scope, db, params) => {
       const query = params?.query || ''
       if (!query) return 'Please provide a search term.'
       const escaped = escapeLikePattern(query)
@@ -683,7 +760,7 @@ export const chatTools: ChatTool[] = [
     description: 'Search for customers by name, email, or phone number',
     category: 'search',
     requiredPermission: 'manageCustomers',
-    execute: async (db, params) => {
+    execute: async (_scope, db, params) => {
       const query = params?.query || ''
       if (!query) return 'Please provide a search term.'
       const escaped = escapeLikePattern(query)
@@ -709,7 +786,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get total employee count and breakdown',
     category: 'hr',
     requiredPermission: 'manageEmployees',
-    execute: async (db) => {
+    execute: async (_scope, db) => {
       const [result] = await db.select({
         total: sql<number>`count(*)::int`,
         active: sql<number>`count(*) FILTER (WHERE ${employeeProfiles.employmentStatus} = 'active')::int`,
@@ -724,12 +801,14 @@ export const chatTools: ChatTool[] = [
     description: 'Get vehicle inventory summary - counts by status and total value',
     category: 'dealership',
     requiredPermission: 'manageDealers',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const results = await db.select({
         status: vehicleInventory.status,
         count: sql<number>`count(*)::int`,
         totalValue: sql<number>`COALESCE(SUM(${vehicleInventory.askingPrice}::numeric), 0)::float`,
       }).from(vehicleInventory)
+        .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+        .where(warehouseBranchFilter(scope, warehouses.branchId))
         .groupBy(vehicleInventory.status)
 
       if (results.length === 0) return 'No vehicles in inventory.'
@@ -745,12 +824,17 @@ export const chatTools: ChatTool[] = [
     description: 'Get upcoming and pending test drive appointments',
     category: 'dealership',
     requiredPermission: 'manageDealers',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const results = await db.select({
         status: testDrives.status,
         count: sql<number>`count(*)::int`,
       }).from(testDrives)
-        .where(sql`${testDrives.status} IN ('scheduled', 'confirmed')`)
+        .leftJoin(vehicleInventory, eq(testDrives.vehicleInventoryId, vehicleInventory.id))
+        .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+        .where(and(
+          sql`${testDrives.status} IN ('scheduled', 'confirmed')`,
+          warehouseBranchFilter(scope, warehouses.branchId),
+        ))
         .groupBy(testDrives.status)
 
       if (results.length === 0) return 'No pending test drives.'
@@ -767,7 +851,7 @@ export const chatTools: ChatTool[] = [
     description: 'Get this month profit and loss (income vs expenses)',
     category: 'accounting',
     requiredPermission: 'viewAccounting',
-    execute: async (db) => {
+    execute: async (_scope, db) => {
       const now = new Date()
       const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
       const results = await db.select({
@@ -793,14 +877,17 @@ export const chatTools: ChatTool[] = [
     description: 'Get today restaurant order count and breakdown by type',
     category: 'restaurant',
     requiredPermission: 'manageRestaurantOrders',
-    execute: async (db) => {
+    execute: async (scope, db) => {
       const today = new Date()
       today.setHours(0, 0, 0, 0)
       const results = await db.select({
         orderType: restaurantOrders.orderType,
         count: sql<number>`count(*)::int`,
       }).from(restaurantOrders)
-        .where(gte(restaurantOrders.createdAt, today))
+        .where(and(
+          gte(restaurantOrders.createdAt, today),
+          branchFilter(scope, restaurantOrders.branchId),
+        ))
         .groupBy(restaurantOrders.orderType)
 
       if (results.length === 0) return 'No restaurant orders today.'

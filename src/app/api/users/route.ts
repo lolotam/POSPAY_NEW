@@ -11,6 +11,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation'
 import { createInviteSchema } from '@/lib/validation/schemas/users'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET all users for the tenant with optional role filter
 // Query params:
@@ -61,6 +63,19 @@ export async function GET(request: NextRequest) {
       // Include warehouse assignments if requested (RLS scopes the query)
       if (includeWarehouses && result.length > 0) {
         const userIds = result.map(u => u.id)
+
+        // Station 1.9b, B13: the stock locations of a person reach a branch
+        // through the warehouse, so a scoped person only reads the stock
+        // locations of their own branches. A company-wide person reads every
+        // stock location: the filter is empty for them, so the answer stays
+        // exactly the same as before.
+        const assignmentConditions: ReturnType<typeof eq>[] = [
+          eq(userWarehouses.isActive, true),
+          inArray(userWarehouses.userId, userIds),
+        ]
+        const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+        if (scoped) assignmentConditions.push(scoped)
+
         const warehouseAssignments = await db
           .select({
             userId: userWarehouses.userId,
@@ -71,12 +86,7 @@ export async function GET(request: NextRequest) {
           })
           .from(userWarehouses)
           .innerJoin(warehouses, eq(userWarehouses.warehouseId, warehouses.id))
-          .where(
-            and(
-              eq(userWarehouses.isActive, true),
-              inArray(userWarehouses.userId, userIds)
-            )
-          )
+          .where(and(...assignmentConditions))
 
         // Group by user
         const assignmentsByUser = new Map<string, Array<{ warehouseId: string; warehouse: { id: string; name: string; code: string; isDefault: boolean } }>>()
@@ -107,6 +117,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/users', error)
     return NextResponse.json({ error: 'Failed to fetch users' }, { status: 500 })
   }
@@ -161,7 +176,10 @@ export async function POST(request: NextRequest) {
     // Every email goes through the invite flow, whether or not a global account
     // exists. This keeps the response identical (no account enumeration) and
     // means nobody is added to a tenant without the invitee's own consent.
-    // Check for an existing pending invite to the same email for this tenant
+    // Check for an existing pending invite to the same email for this tenant.
+    // Station 1.9b, B6: the privileged handle reads the global invite table
+    // (staff_invites). That table has no branch dimension and no tenant
+    // column, so it cannot be read through the tenant handle of the request.
     const existingInvite = await db.query.staffInvites.findFirst({
       where: and(
         eq(staffInvites.email, normalizedEmail),
@@ -175,7 +193,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'An invitation has already been sent to this email' }, { status: 400 })
     }
 
-    // Get tenant name for the email
+    // Get tenant name for the email.
+    // Station 1.9b, B6: the privileged handle reads the company row itself
+    // (tenants), a table without a branch dimension.
     const tenant = await db.query.tenants.findFirst({
       where: eq(tenants.id, session.user.tenantId),
     })
@@ -185,6 +205,9 @@ export async function POST(request: NextRequest) {
     const expiresAt = new Date()
     expiresAt.setDate(expiresAt.getDate() + 7)
 
+    // Station 1.9b, B6: the privileged handle writes the global invite table
+    // (staff_invites), a table without a branch dimension and without a
+    // tenant column.
     const [invite] = await db.insert(staffInvites).values({
       email: normalizedEmail,
       token,

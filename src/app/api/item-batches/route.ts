@@ -3,6 +3,8 @@ import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { itemBatches, items, warehouses, suppliers } from '@/lib/db/schema'
 import { eq, and, or, ilike, desc, sql, lte } from 'drizzle-orm'
+import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation'
@@ -20,6 +22,13 @@ export async function GET(request: NextRequest) {
       if (permError) return { error: permError }
 
       const conditions = []
+
+      // Station 1.9b: a scoped person sees only the batches of the stock
+      // locations of their own branches. The helper holds the rule (a batch
+      // without a stock location belongs to no branch), so it is never
+      // written by hand here.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) conditions.push(scoped)
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -40,6 +49,7 @@ export async function GET(request: NextRequest) {
         .select({ count: sql<number>`count(*)::int` })
         .from(itemBatches)
         .leftJoin(items, eq(itemBatches.itemId, items.id))
+        .leftJoin(warehouses, eq(itemBatches.warehouseId, warehouses.id))
         .where(whereClause)
 
       const data = await db
@@ -84,6 +94,10 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/item-batches', error)
     return NextResponse.json({ error: 'Failed to fetch item batches' }, { status: 500 })
   }

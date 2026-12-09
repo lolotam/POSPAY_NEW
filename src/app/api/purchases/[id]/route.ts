@@ -19,7 +19,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET single purchase with items
@@ -27,6 +27,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -36,6 +37,7 @@ export async function GET(
     const [purchase] = await db
       .select({
         id: purchases.id,
+        branchId: purchases.branchId,
         purchaseNo: purchases.purchaseNo,
         purchaseOrderId: purchases.purchaseOrderId,
         purchaseOrderNo: purchaseOrders.orderNo,
@@ -70,7 +72,9 @@ export async function GET(
       .leftJoin(purchaseOrders, eq(purchases.purchaseOrderId, purchaseOrders.id))
       .where(eq(purchases.id, id))
 
-    if (!purchase) {
+    // Station 1.9b, disposition D: an invoice of a branch outside the scope of
+    // the person answers like an invoice that does not exist.
+    if (!visibleRow(scopeOf(session), purchase)) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
     }
 
@@ -118,6 +122,12 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // PUT update purchase
@@ -706,7 +716,7 @@ export async function PUT(
 
               if (parsedSerials.length > 0) {
                 // Check for duplicates
-                const duplicates = await checkDuplicateSerials(tx, item.itemId, parsedSerials)
+                const duplicates = await checkDuplicateSerials(scopeOf(session), tx, item.itemId, parsedSerials)
                 if (duplicates.length > 0) {
                   throw new Error(`DUPLICATE_SERIALS:Duplicate serial numbers for ${item.itemName || item.itemId}: ${duplicates.join(', ')}`)
                 }

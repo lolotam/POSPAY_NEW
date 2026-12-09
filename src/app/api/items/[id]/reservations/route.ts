@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { workOrderParts, items, insuranceEstimateItems, warehouseStock, heldSales } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { workOrderParts, items, insuranceEstimateItems, warehouseStock, heldSales, workOrders, insuranceEstimates, warehouses } from '@/lib/db/schema'
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { branchFilter, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -37,9 +39,26 @@ export async function GET(
         return NextResponse.json({ error: 'Item not found' }, { status: 404 })
       }
 
+      // Station 1.9b: a scoped person sees the reservations of their own
+      // branches only: the work orders and the holds of their branches, and
+      // the estimates of the stock locations of their branches. The helpers
+      // hold the rules, so they are never written by hand here.
+      const scope = scopeOf(session)
+
+      const workOrderScope = branchFilter(scope, workOrders.branchId)
+      const workOrderPartsWhere = workOrderScope
+        ? and(
+            eq(workOrderParts.itemId, itemId),
+            inArray(
+              workOrderParts.workOrderId,
+              db.select({ id: workOrders.id }).from(workOrders).where(workOrderScope)
+            )
+          )
+        : eq(workOrderParts.itemId, itemId)
+
       // 1. Get reservations from draft work orders (RLS scopes)
       const workOrderReservations = await db.query.workOrderParts.findMany({
-        where: eq(workOrderParts.itemId, itemId),
+        where: workOrderPartsWhere,
         with: {
           workOrder: {
             with: {
@@ -74,8 +93,9 @@ export async function GET(
         })
 
       // 2. Get reservations from non-expired held sales (RLS scopes)
+      const heldSalesScope = branchFilter(scope, heldSales.branchId)
       const heldSalesData = await db.query.heldSales.findMany({
-        where: sql`${heldSales.expiresAt} > NOW()`,
+        where: and(sql`${heldSales.expiresAt} > NOW()`, heldSalesScope),
         with: {
           customer: true,
         },
@@ -114,8 +134,22 @@ export async function GET(
       }
 
       // 3. Get reservations from estimates with holdStock enabled (RLS scopes)
+      const estimateScope = warehouseBranchFilter(scope, warehouses.branchId)
+      const estimateItemsWhere = estimateScope
+        ? and(
+            eq(insuranceEstimateItems.itemId, itemId),
+            inArray(
+              insuranceEstimateItems.estimateId,
+              db.select({ id: insuranceEstimates.id })
+                .from(insuranceEstimates)
+                .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+                .where(estimateScope)
+            )
+          )
+        : eq(insuranceEstimateItems.itemId, itemId)
+
       const estimateReservations = await db.query.insuranceEstimateItems.findMany({
-        where: eq(insuranceEstimateItems.itemId, itemId),
+        where: estimateItemsWhere,
         with: {
           estimate: {
             with: {
@@ -168,7 +202,11 @@ export async function GET(
           totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
         })
         .from(warehouseStock)
-        .where(eq(warehouseStock.itemId, itemId))
+        .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+        .where(and(
+          eq(warehouseStock.itemId, itemId),
+          warehouseBranchFilter(scope, warehouses.branchId)
+        ))
       const currentStock = stockData?.totalStock || '0'
 
       return NextResponse.json({
@@ -185,6 +223,10 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/items/[id]/reservations', error)
     return NextResponse.json({ error: 'Failed to fetch reservations' }, { status: 500 })
   }

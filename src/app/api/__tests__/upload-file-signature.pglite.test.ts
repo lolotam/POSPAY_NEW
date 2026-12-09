@@ -173,6 +173,15 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
+// Station 1.9b: the attachment routes and the inspection photos ask for the
+// branch scope of the request inside the tenant callback. This test mocks
+// `withTenant`, so no scope is ever loaded; the company scope is the answer
+// of a company user, so every row of the fixtures stays visible.
+jest.mock('@/lib/branches/scope', () => ({
+  ...jest.requireActual('@/lib/branches/scope'),
+  scopeOf: jest.fn(() => ({ mode: 'company' })),
+}))
+
 import { uploadToR2 } from '@/lib/files/r2'
 import { htmlBytes, ooxmlZip, pngBytes, utf8Bytes } from '@/test-utils/file-fixtures'
 import { POST as uploadFile } from '@/app/api/files/route'

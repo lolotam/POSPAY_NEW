@@ -13,6 +13,8 @@ import { dealersListSchema, createDealerSchema } from '@/lib/validation/schemas/
 import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -24,6 +26,11 @@ export async function GET(request: NextRequest) {
     const { search, status, type, page, pageSize, all } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition W: a dealer belongs to the branch of its
+      // warehouse, so a scoped person sees only the dealers of the warehouses
+      // of their own branches. A dealer without a warehouse belongs to no
+      // branch and stays invisible to a scoped person.
+      const scope = scopeOf(session)
       const conditions = []
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -36,11 +43,14 @@ export async function GET(request: NextRequest) {
       }
       if (status) conditions.push(eq(dealers.status, status))
       if (type) conditions.push(eq(dealers.type, type))
+      const scoped = warehouseBranchFilter(scope, warehouses.branchId)
+      if (scoped) conditions.push(scoped)
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined
 
       const [{ count: totalCount }] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(dealers)
+        .leftJoin(warehouses, eq(dealers.warehouseId, warehouses.id))
         .where(whereClause)
 
       const limit = all ? 1000 : Math.min(pageSize, 100)
@@ -67,6 +77,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('GET /api/dealers', error)
     return NextResponse.json({ error: 'Failed to fetch dealers' }, { status: 500 })
   }
@@ -85,6 +98,23 @@ export async function POST(request: NextRequest) {
     const body = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition W: a dealer belongs to the branch of its
+      // warehouse. A scoped person may only create a dealer in a warehouse of
+      // their own branches, and never a dealer without a warehouse: a dealer
+      // without a warehouse belongs to no branch (B1a), so only a company-wide
+      // person may create one.
+      const scope = scopeOf(session)
+      let warehouseBranchId: string | null = null
+      if (body.warehouseId) {
+        const [warehouse] = await db
+          .select({ branchId: warehouses.branchId })
+          .from(warehouses)
+          .where(eq(warehouses.id, body.warehouseId))
+          .limit(1)
+        warehouseBranchId = warehouse?.branchId ?? null
+      }
+      requireBranchAccess(scope, warehouseBranchId)
+
       // The currency of the tenant decides the number of decimals of the credit limit.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -138,6 +168,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(dealer, { status: 201 })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('POST /api/dealers', error)
     // A credit limit that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {

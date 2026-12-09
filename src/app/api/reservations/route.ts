@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { reservationsListSchema, createReservationSchema } from '@/lib/validation/schemas/restaurant'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 function generateConfirmationCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // Exclude confusing chars (0,O,1,I)
@@ -33,6 +35,10 @@ export async function GET(request: NextRequest) {
     const { status, tableId, date, fromDate, toDate, search, page, pageSize, all } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company
+      // screen: a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Build where conditions
       const conditions = []
 
@@ -106,6 +112,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reservations', error)
     return NextResponse.json({ error: 'Failed to fetch reservations' }, { status: 500 })
   }
@@ -145,6 +156,10 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company
+      // screen: a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Validate table if provided
       if (tableId) {
         const table = await db.query.restaurantTables.findFirst({
@@ -205,6 +220,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newReservation)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

@@ -1,13 +1,16 @@
 import { NextResponse } from 'next/server'
-import { auth } from '@/lib/auth'
+import { authWithCompany } from '@/lib/auth'
+import { withTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateText, isAIEnabledForTenant } from '@/lib/ai/gemini'
 import { validateBody } from '@/lib/validation/helpers'
 import { rewriteBugReportSchema } from '@/lib/validation/schemas/ai'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function POST(request: Request) {
-  const session = await auth()
-  if (!session?.user) {
+  const session = await authWithCompany()
+  if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
@@ -19,6 +22,13 @@ export async function POST(request: Request) {
   }
 
   try {
+    // Station 1.9b, disposition C (B7): the AI tools are company-wide (OD-3),
+    // so a scoped person is refused before the request reaches the model.
+    // The scope is loaded by this transaction and kept on the session.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     const parsed = await validateBody(request, rewriteBugReportSchema)
     if (!parsed.success) return parsed.response
     const { title, description, severity, url } = parsed.data
@@ -85,6 +95,9 @@ Return a JSON object with exactly these fields:
       })
     }
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     console.error('AI rewrite error:', error)
     return NextResponse.json({ error: 'Failed to rewrite bug report' }, { status: 500 })
   }

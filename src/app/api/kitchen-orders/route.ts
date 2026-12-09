@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { kitchenOrders } from '@/lib/db/schema'
-import { eq, and, desc, asc, or } from 'drizzle-orm'
+import { kitchenOrders, restaurantOrders } from '@/lib/db/schema'
+import { eq, and, desc, asc, or, inArray } from 'drizzle-orm'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { kitchenOrdersListSchema } from '@/lib/validation/schemas/restaurant'
@@ -38,6 +40,20 @@ export async function GET(request: NextRequest) {
             eq(kitchenOrders.status, 'pending'),
             eq(kitchenOrders.status, 'preparing'),
             eq(kitchenOrders.status, 'ready')
+          )
+        )
+      }
+
+      // Station 1.9, K9: a kitchen order belongs to the branch of its
+      // restaurant order, so the list only holds the orders of the branches
+      // inside the scope of the person. A company-wide person sees every
+      // kitchen order.
+      const scoped = branchFilter(scopeOf(session), restaurantOrders.branchId)
+      if (scoped) {
+        conditions.push(
+          inArray(
+            kitchenOrders.restaurantOrderId,
+            db.select({ id: restaurantOrders.id }).from(restaurantOrders).where(scoped)
           )
         )
       }
@@ -108,6 +124,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(transformedResult)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/kitchen-orders', error)
     return NextResponse.json({ error: 'Failed to fetch kitchen orders' }, { status: 500 })
   }

@@ -15,7 +15,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, branchOfDefault, assertStampsAgree } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 // A-C6: Helper to validate date/time is not in the past
 // 8L: Uses configurable tenant timezone instead of hardcoded offset
@@ -61,6 +61,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -76,11 +77,14 @@ export async function GET(
       },
     })
 
-    if (!appointment) {
+    // Station 1.9, K9: an appointment of another branch is answered like an
+    // appointment that does not exist.
+    const visible = visibleRow(scopeOf(session), appointment)
+    if (!visible) {
       return { error: NextResponse.json({ error: 'Appointment not found' }, { status: 404 }) }
     }
 
-    return { data: appointment }
+    return { data: visible }
   })
 
   if (!result) {
@@ -90,6 +94,13 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }
 
 // PUT update appointment
@@ -305,6 +316,11 @@ export async function PUT(
       return { error: NextResponse.json({ error: 'Appointment not found' }, { status: 404 }) }
     }
 
+    // Station 1.9, K6: the appointment is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person. The check runs before
+    // every other read and before every write of this handler.
+    assertRowInScope(scopeOf(session), currentAppointment)
+
     // 8L: Fetch tenant timezone for past-date validation
     const tenant = await db.query.tenants.findFirst({
       where: eq(tenants.id, session.user.tenantId),
@@ -487,10 +503,6 @@ export async function PUT(
       updateData.cancellationReason = cancellationReason || null
       updateData.cancelledAt = new Date()
     }
-
-    // Station 1.9, K6: the appointment is a row of a branch, so the branch it
-    // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), currentAppointment)
 
     const [updated] = await db.update(appointments)
       .set(updateData)

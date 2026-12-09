@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { purchaseReceipts, purchaseReceiptItems, purchaseOrderItems, purchaseOrders, warehouseStock, stockMovements, users } from '@/lib/db/schema'
+import { purchaseReceipts, purchaseReceiptItems, purchaseOrderItems, purchaseOrders, warehouseStock, stockMovements, warehouses, users } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -10,18 +10,29 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET - Single purchase receipt detail
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
+    const conditions = [eq(purchaseReceipts.id, id)]
+
+    // Station 1.9b, disposition W: a receipt carries a stock location and no
+    // branch of its own, so it is visible only when the branch of that stock
+    // location is inside the scope of the person (B1a). A receipt of another
+    // branch answers like a receipt that does not exist.
+    const scope = scopeOf(session)
+    const scopedReceipt = warehouseBranchFilter(scope, warehouses.branchId)
+    if (scopedReceipt) conditions.push(scopedReceipt)
+
     const [receipt] = await db
       .select({
         id: purchaseReceipts.id,
@@ -43,7 +54,8 @@ export async function GET(
       })
       .from(purchaseReceipts)
       .leftJoin(users, eq(purchaseReceipts.receivedBy, users.id))
-      .where(eq(purchaseReceipts.id, id))
+      .leftJoin(warehouses, eq(purchaseReceipts.warehouseId, warehouses.id))
+      .where(and(...conditions))
 
     if (!receipt) return { notFound: true }
 
@@ -69,6 +81,12 @@ export async function GET(
   if ('notFound' in result) return NextResponse.json({ error: 'Receipt not found' }, { status: 404 })
 
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // DELETE - Cancel a purchase receipt (reverses stock and receivedQuantity)
@@ -148,6 +166,11 @@ export async function DELETE(
       throw error
     }
 
+    // Station 1.9, K6: the reversal lands in the branch of the stock location
+    // of the receipt, so that branch has to be inside the scope of the person
+    // BEFORE the first row is written.
+    requireBranchAccess(scopeOf(session), reversalBranchId)
+
     if (receipt.status === 'cancelled') {
       return { error: NextResponse.json({ error: 'Receipt is already cancelled' }, { status: 400 }) }
     }
@@ -190,10 +213,6 @@ export async function DELETE(
         }
 
         // Create reversal stock movement
-        // Station 1.9, K6: the reversal lands in the branch of the receipt
-        // it undoes, so that branch has to be inside the scope of the person.
-        requireBranchAccess(scopeOf(session), reversalBranchId)
-
         await tx.insert(stockMovements).values(stockMovementInsert({
           tenantId: session.user.tenantId,
           warehouseId: receipt.warehouseId,

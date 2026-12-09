@@ -13,7 +13,7 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addPurchaseItemSchema, updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 /**
@@ -78,17 +78,20 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
     const [order] = await db
-      .select({ id: purchaseOrders.id })
+      .select({ id: purchaseOrders.id, branchId: purchaseOrders.branchId })
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
 
-    if (!order) {
+    // Station 1.9b, disposition P: the items are the children of the order, so
+    // the parent is checked first and a hidden parent answers like a missing one.
+    if (!visibleRow(scopeOf(session), order)) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
     }
 
@@ -121,6 +124,12 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // POST add item to purchase order

@@ -12,7 +12,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { warehousesListSchema, createWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { getDefaultBranch, hierarchyConflictResponse, lockHierarchy } from '@/lib/branches'
 import { warehouseInsert } from '@/lib/branches/inserts'
-import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all warehouses for the tenant (with pagination support)
@@ -31,6 +31,13 @@ export async function GET(request: NextRequest) {
     return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
+
+      // Station 1.9b: a stock location sits on a branch, so a scoped person
+      // only reads the stock locations of their own branches. A company-wide
+      // person reads every stock location: the filter is empty for them, so
+      // the answer stays exactly the same as before.
+      const scoped = branchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) conditions.push(scoped)
 
       if (search) {
         const escaped = escapeLikePattern(search)

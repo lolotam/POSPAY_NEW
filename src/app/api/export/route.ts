@@ -4,13 +4,62 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { getEntityConfig, getExportFields } from '@/lib/import-export/entity-config'
 import { generateCsv, generateXlsx, flattenParentChildRows } from '@/lib/import-export/export-utils'
-import { sql, ilike, and, or, gte, lte } from 'drizzle-orm'
+import { sql, ilike, and, or, gte, lte, inArray, type SQL, type SQLWrapper } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import * as schema from '@/lib/db/schema'
 import { logError } from '@/lib/ai/error-logger'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { branchFilter, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const MAX_EXPORT_ROWS = 5000
+
+/**
+ * The scope of every dataset of the export (station 1.9b, B8).
+ *
+ * A dataset of a branch-stamped table is filtered on the branch stamp of the
+ * table. A dataset that reaches a branch through a stock location is filtered
+ * on the branch of that stock location. A dataset with no branch dimension at
+ * all (the master data of the company and the log of the activity) is a
+ * company screen: a scoped person is refused with a 403, and the answer is
+ * never an empty file.
+ */
+type ExportDatasetScope = 'branch' | 'warehouse' | 'company'
+
+const EXPORT_DATASET_SCOPES: Record<string, ExportDatasetScope> = {
+  // Master data every branch shares: no branch dimension at all.
+  'items': 'company',
+  'customers': 'company',
+  'suppliers': 'company',
+  'categories': 'company',
+  'vehicles': 'company',
+  'service-types': 'company',
+  'activity-logs': 'company',
+  'waste-log': 'company',
+  // Branch-stamped tables: the filter is the stamp of the table.
+  'sales': 'branch',
+  'purchases': 'branch',
+  'purchase-orders': 'branch',
+  'work-orders': 'branch',
+  'stock-movements': 'branch',
+  'appointments': 'branch',
+  'restaurant-orders': 'branch',
+  'refunds': 'branch',
+  // A stock location: the filter is the branch of the stock location.
+  'sales-orders': 'warehouse',
+}
+
+/** The branch stamp of the table of a branch-stamped dataset. */
+const EXPORT_BRANCH_COLUMNS: Record<string, SQLWrapper> = {
+  'sales': schema.sales.branchId,
+  'purchases': schema.purchases.branchId,
+  'purchase-orders': schema.purchaseOrders.branchId,
+  'work-orders': schema.workOrders.branchId,
+  'stock-movements': schema.stockMovements.branchId,
+  'appointments': schema.appointments.branchId,
+  'restaurant-orders': schema.restaurantOrders.branchId,
+  'refunds': schema.refunds.branchId,
+}
 
 // Map entity names to their Drizzle table + query config
 function getEntityQuery(entityName: string) {
@@ -210,6 +259,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: `Export not supported for: ${entityName}` }, { status: 400 })
     }
 
+    // Station 1.9b (B8): the scope of the dataset decides the filter of the
+    // export. The scope of a dataset the export does not know is unknown, so
+    // an unknown dataset is a company screen (the scope fails closed).
+    const datasetScope = EXPORT_DATASET_SCOPES[entityName]
+    const branchColumn = EXPORT_BRANCH_COLUMNS[entityName]
+
     // Determine which fields to export
     const businessType = session.user.businessType || undefined
     let exportFields = getExportFields(entityConfig, businessType)
@@ -220,8 +275,41 @@ export async function GET(request: NextRequest) {
 
     // Execute query with RLS
     const result = await withTenant(session, async (db) => {
+      // Station 1.9b (B8): the scope of the person decides the dataset.
+      const scope = scopeOf(session)
+
+      // A dataset with no branch dimension is a company screen: the refusal
+      // runs before any read, so the answer is never an empty file.
+      if (datasetScope !== 'branch' && datasetScope !== 'warehouse') {
+        requireCompanyScreen(scope)
+      }
+
+      // The filter of the scope of the dataset, on its own: the total of the
+      // dataset carries it too (B10).
+      const scopeConditions: (SQL | undefined)[] = []
+      if (datasetScope === 'branch') {
+        const scoped = branchColumn ? branchFilter(scope, branchColumn) : undefined
+        if (scoped) scopeConditions.push(scoped)
+      } else if (datasetScope === 'warehouse') {
+        // The rows of a stock location of another branch are not read: the
+        // helper of the scope holds the rule of the stock location without
+        // a branch, so it is never written by hand here.
+        const scoped = warehouseBranchFilter(scope, schema.warehouses.branchId)
+        if (scoped) {
+          scopeConditions.push(
+            inArray(
+              schema.salesOrders.warehouseId,
+              db
+                .select({ id: schema.warehouses.id })
+                .from(schema.warehouses)
+                .where(scoped)
+            )
+          )
+        }
+      }
+
       // Build where conditions
-      const conditions = []
+      const conditions: (SQL | undefined)[] = [...scopeConditions]
 
       // Search filter
       if (search && queryConfig.searchFields.length > 0) {
@@ -286,9 +374,13 @@ export async function GET(request: NextRequest) {
       // Total count (unfiltered) for "X of Y" display
       let totalCount = count
       if (countOnly && whereClause) {
+        // The total of the dataset carries the scope of the person too, so
+        // the number never counts the rows of another branch (B10).
+        const scopeWhere = scopeConditions.length > 0 ? and(...scopeConditions) : undefined
         const [{ total }] = await db
           .select({ total: sql<number>`count(*)::int` })
           .from(queryConfig.table)
+          .where(scopeWhere)
         totalCount = total
       }
 
@@ -569,6 +661,11 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/export', error)
     return NextResponse.json({ error: 'Export failed' }, { status: 500 })
   }

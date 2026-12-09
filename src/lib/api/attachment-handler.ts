@@ -9,13 +9,34 @@ import type { EntityType } from '@/lib/websocket/events'
 import { validateFile, storeFile, computeFileHash, deleteStoredFile } from '@/lib/files'
 import { invalidateStorageCache, requireQuota } from '@/lib/db/storage-quota'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
+import { scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { BranchScopeError } from '@/lib/branches/errors'
 
 interface AttachmentHandlerOptions {
   entityType: string // The attachedToType value in files table
   broadcastEntityType: EntityType
   permission: Permission
-  // Validator to confirm the parent entity exists
-  validateEntity: (db: Parameters<Parameters<typeof withTenant>[1]>[0], entityId: string) => Promise<boolean>
+  /**
+   * Confirms the parent entity exists and that the person may reach it.
+   *
+   * Returns false for an entity that does not exist, and throws a
+   * BranchScopeError for one the person may not reach. Station 1.9b: the
+   * parent carries the branch, so the check of the parent is the check of
+   * the attachment.
+   */
+  validateEntity: (
+    db: Parameters<Parameters<typeof withTenant>[1]>[0],
+    entityId: string,
+    scope: BranchScope
+  ) => Promise<boolean>
+  /**
+   * What a parent the person may not reach answers on a read.
+   *
+   * A row hidden by the branch scope answers like a missing id (disposition
+   * P); a screen with no branch dimension answers 403 (disposition C).
+   */
+  hiddenParentOnRead: 'not-found' | 'forbidden'
 }
 
 export function createAttachmentHandler(options: AttachmentHandlerOptions) {
@@ -33,7 +54,17 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
       const { id } = await params
 
       return await withTenant(session, async (db) => {
-        const exists = await options.validateEntity(db, id)
+        const scope = scopeOf(session)
+        let exists: boolean
+        try {
+          exists = await options.validateEntity(db, id, scope)
+        } catch (error) {
+          // A parent outside the scope answers like a missing id on a read.
+          if (error instanceof BranchScopeError && options.hiddenParentOnRead === 'not-found') {
+            return NextResponse.json({ error: 'Not found' }, { status: 404 })
+          }
+          throw error
+        }
         if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
         const fileRecords = await db.query.files.findMany({
@@ -60,6 +91,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         })))
       })
     } catch (error) {
+      const refusal = hierarchyErrorResponse(error)
+      if (refusal) return refusal
       console.error(`Error fetching ${options.entityType} attachments:`, error)
       return NextResponse.json({ error: 'Failed to fetch attachments' }, { status: 500 })
     }
@@ -108,7 +141,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
       }
 
       return await withTenant(session, async (db) => {
-        const exists = await options.validateEntity(db, id)
+        const scope = scopeOf(session)
+        const exists = await options.validateEntity(db, id, scope)
         if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
         const contentHash = computeFileHash(buffer)
@@ -169,6 +203,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         })
       })
     } catch (error) {
+      const refusal = hierarchyErrorResponse(error)
+      if (refusal) return refusal
       console.error(`Error uploading ${options.entityType} attachment:`, error)
       return NextResponse.json({ error: 'Failed to upload attachment' }, { status: 500 })
     }
@@ -192,6 +228,12 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
       if (!attachmentId) return NextResponse.json({ error: 'Attachment ID required' }, { status: 400 })
 
       return await withTenant(session, async (db) => {
+        // B15: the parent is checked before the attachment is read and before
+        // any write, so a refusal leaves nothing behind.
+        const scope = scopeOf(session)
+        const exists = await options.validateEntity(db, entityId, scope)
+        if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+
         const attachment = await db.query.files.findFirst({
           where: and(
             eq(files.id, attachmentId),
@@ -219,6 +261,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         return NextResponse.json({ success: true })
       })
     } catch (error) {
+      const refusal = hierarchyErrorResponse(error)
+      if (refusal) return refusal
       console.error(`Error deleting ${options.entityType} attachment:`, error)
       return NextResponse.json({ error: 'Failed to delete attachment' }, { status: 500 })
     }

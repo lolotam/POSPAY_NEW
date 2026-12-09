@@ -3,9 +3,12 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
+import { scopeOf } from '@/lib/branches/scope'
+import { scopeForBranchParam } from '@/lib/reports/branch-scope'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { getCategorySales } from '@/lib/reports/business-specific'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(request: NextRequest) {
   try {
@@ -33,20 +36,29 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session, async (db) => {
-      const branch = await resolveBranchFilter(db, session.user.tenantId, branchParam)
+      // The scope of the person decides the branches of the report, and the
+      // branch the request names narrows it further (station 1.9b, B4).
+      const scope = scopeOf(session)
+      const branch = await resolveBranchFilter(db, session.user.tenantId, branchParam, scope)
       if (!branch.ok) {
-        return NextResponse.json({ error: branch.error }, { status: branch.status ?? 400 })
+        return NextResponse.json({ error: branch.error, reason: branch.reason }, { status: branch.status ?? 400 })
       }
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const result = await getCategorySales(
         db,
         session.user.tenantId,
-        { fromDate, toDate, branchId: branch.branchId },
-        currency
+        { fromDate, toDate },
+        currency,
+        scopeForBranchParam(scope, branch.branchIds)
       )
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reports/category-sales', error)
     return NextResponse.json({ error: 'Failed to fetch category sales report' }, { status: 500 })
   }

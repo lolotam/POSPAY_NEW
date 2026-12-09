@@ -3,6 +3,7 @@
 
 import { eq, and, sql, gte, lte, desc, ne } from 'drizzle-orm'
 import { items, warehouseStock, warehouses, stockMovements, purchases, sales, saleItems, categories, suppliers, journalEntryItems, journalEntries, paymentEntryReferences } from '@/lib/db/schema'
+import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, compareMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 
@@ -12,18 +13,21 @@ type DbInstance = any
 export async function getStockBalance(
   db: DbInstance,
   tenantId: string,
-  filters: { categoryId?: string; belowReorder?: boolean; branchId?: string | null },
-  currency: string
+  filters: { categoryId?: string; belowReorder?: boolean },
+  currency: string,
+  scope: BranchScope
 ) {
   const conditions = [eq(items.tenantId, tenantId), eq(items.trackStock, true)]
 
+  // The current stock of a branch is the stock of its stock locations, so
+  // the branch of the stock location is the filter here (station 1.8). The
+  // scope of the person narrows it (station 1.9b, B2): the helper turns the
+  // left join into an inner join for a scoped person.
+  const scoped = warehouseBranchFilter(scope, warehouses.branchId)
+  if (scoped) conditions.push(scoped)
+
   if (filters.categoryId) {
     conditions.push(eq(items.categoryId, filters.categoryId))
-  }
-  if (filters.branchId) {
-    // The current stock of a branch is the stock of its stock locations, so
-    // the branch of the stock location is the filter here (station 1.8).
-    conditions.push(eq(warehouses.branchId, filters.branchId))
   }
 
   const data = await db.select({
@@ -39,7 +43,9 @@ export async function getStockBalance(
     .from(items)
     .leftJoin(warehouseStock, and(eq(warehouseStock.itemId, items.id), eq(warehouseStock.tenantId, tenantId)))
     // The current stock of a branch is the stock of its stock locations, so
-    // the branch of the stock location is the filter here (station 1.8).
+    // the branch of the stock location is the filter here (station 1.8). The
+    // join is a left join, so a company-wide person keeps every item; the
+    // helper turns it into an inner join for a scoped person (B1a).
     .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
     .leftJoin(categories, eq(items.categoryId, categories.id))
     .where(and(...conditions))
@@ -78,7 +84,8 @@ export async function getStockBalance(
 export async function getStockMovement(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; itemId?: string; movementType?: string; branchId?: string | null }
+  filters: { fromDate: string; toDate: string; itemId?: string; movementType?: string },
+  scope: BranchScope
 ) {
   const conditions = [
     eq(stockMovements.tenantId, tenantId),
@@ -86,13 +93,14 @@ export async function getStockMovement(
     lte(stockMovements.createdAt, new Date(filters.toDate + 'T23:59:59')),
   ]
 
+  // The branch the movement happened at, not the branch of the stock
+  // location of today (station 1.8). The scope of the person narrows it
+  // (station 1.9b, B2).
+  const scoped = branchFilter(scope, stockMovements.branchId)
+  if (scoped) conditions.push(scoped)
+
   if (filters.itemId) {
     conditions.push(eq(stockMovements.itemId, filters.itemId))
-  }
-  if (filters.branchId) {
-    // The branch the movement happened at, not the branch of the stock
-    // location of today (station 1.8).
-    conditions.push(eq(stockMovements.branchId, filters.branchId))
   }
   if (filters.movementType) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -137,7 +145,8 @@ export async function getPurchaseSummary(
   db: DbInstance,
   tenantId: string,
   filters: { fromDate: string; toDate: string; groupBy?: 'supplier' | 'month' },
-  currency: string
+  currency: string,
+  scope: BranchScope
 ) {
   const { fromDate, toDate, groupBy = 'month' } = filters
 
@@ -153,6 +162,9 @@ export async function getPurchaseSummary(
       gte(purchases.createdAt, new Date(fromDate)),
       lte(purchases.createdAt, new Date(toDate + 'T23:59:59')),
       sql`${purchases.status} NOT IN ('cancelled', 'draft')`,
+      // The purchase carries the branch it was made at, so the scope of the
+      // person is the filter of the rows (station 1.9b, B2).
+      branchFilter(scope, purchases.branchId),
     ))
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -179,6 +191,9 @@ export async function getPurchaseSummary(
       gte(purchases.createdAt, new Date(fromDate)),
       lte(purchases.createdAt, new Date(toDate + 'T23:59:59')),
       sql`${purchases.status} NOT IN ('cancelled', 'draft')`,
+      // The purchase carries the branch it was made at, so the scope of the
+      // person is the filter of the rows (station 1.9b, B2).
+      branchFilter(scope, purchases.branchId),
     ))
     .groupBy(groupExpr)
     .orderBy(groupExpr)
@@ -206,7 +221,8 @@ export async function getPurchaseBySupplier(
   db: DbInstance,
   tenantId: string,
   filters: { fromDate: string; toDate: string },
-  currency: string
+  currency: string,
+  scope: BranchScope
 ) {
   const data = await db.select({
     supplierId: purchases.supplierId,
@@ -222,6 +238,9 @@ export async function getPurchaseBySupplier(
       gte(purchases.createdAt, new Date(filters.fromDate)),
       lte(purchases.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${purchases.status} NOT IN ('cancelled', 'draft')`,
+      // The purchase carries the branch it was made at, so the scope of the
+      // person is the filter of the rows (station 1.9b, B2).
+      branchFilter(scope, purchases.branchId),
     ))
     .groupBy(purchases.supplierId)
     .orderBy(sql`SUM(CASE WHEN ${purchases.isReturn} = false THEN CAST(${purchases.total} AS numeric) ELSE 0 END) DESC`)
@@ -241,7 +260,8 @@ export async function getItemProfitability(
   db: DbInstance,
   tenantId: string,
   filters: { fromDate: string; toDate: string; categoryId?: string },
-  currency: string
+  currency: string,
+  scope: BranchScope
 ) {
   const conditions = [
     eq(saleItems.tenantId, tenantId),
@@ -249,6 +269,9 @@ export async function getItemProfitability(
     lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
     sql`${sales.status} != 'void'`,
     eq(sales.isReturn, false),
+    // The sale carries the branch it was made at, so the scope of the person
+    // is the filter of the rows (station 1.9b, B2).
+    branchFilter(scope, sales.branchId),
   ]
   if (filters.categoryId) {
     conditions.push(eq(items.categoryId, filters.categoryId))
@@ -320,7 +343,8 @@ export async function getAgedPayables(
   db: DbInstance,
   tenantId: string,
   filters: { asOfDate?: string },
-  currency: string
+  currency: string,
+  scope: BranchScope
 ) {
   const asOf = filters.asOfDate ? new Date(filters.asOfDate) : new Date()
   const asOfStr = asOf.toISOString().slice(0, 10)
@@ -345,6 +369,9 @@ export async function getAgedPayables(
       ne(purchases.status, 'paid'),
       ne(purchases.status, 'draft'),
       lte(purchases.createdAt, new Date(asOfStr + 'T23:59:59')),
+      // The purchase carries the branch it was made at, so the scope of the
+      // person is the filter of the rows (station 1.9b, B2).
+      branchFilter(scope, purchases.branchId),
     ))
     .orderBy(purchases.createdAt)
 
@@ -386,23 +413,27 @@ export async function getAgedPayables(
     }
   }
 
-  // Include JE-based payables (credit to AP for suppliers)
-  const jePayables = await db.select({
-    jeItemId: journalEntryItems.id,
-    credit: journalEntryItems.credit,
-    partyId: journalEntryItems.partyId,
-    entryNumber: journalEntries.entryNumber,
-    postingDate: journalEntries.postingDate,
-  })
-    .from(journalEntryItems)
-    .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
-    .where(and(
-      eq(journalEntryItems.tenantId, tenantId),
-      eq(journalEntryItems.partyType, 'supplier'),
-      eq(journalEntries.status, 'submitted'),
-      sql`CAST(${journalEntryItems.credit} AS numeric) > 0`,
-      sql`${journalEntries.postingDate} <= ${asOfStr}`,
-    ))
+  // Include JE-based payables (credit to AP for suppliers). A journal entry
+  // carries no branch, so a scoped person may not read it: it would tell
+  // them about the payables of the other branches (fail closed, 1.9b).
+  const jePayables = scope.mode === 'company'
+    ? await db.select({
+        jeItemId: journalEntryItems.id,
+        credit: journalEntryItems.credit,
+        partyId: journalEntryItems.partyId,
+        entryNumber: journalEntries.entryNumber,
+        postingDate: journalEntries.postingDate,
+      })
+      .from(journalEntryItems)
+      .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
+      .where(and(
+        eq(journalEntryItems.tenantId, tenantId),
+        eq(journalEntryItems.partyType, 'supplier'),
+        eq(journalEntries.status, 'submitted'),
+        sql`CAST(${journalEntryItems.credit} AS numeric) > 0`,
+        sql`${journalEntries.postingDate} <= ${asOfStr}`,
+      ))
+    : []
 
   for (const je of jePayables) {
     if (!je.partyId) continue
@@ -477,13 +508,19 @@ export async function getReorderSuggestions(
   db: DbInstance,
   tenantId: string,
   filters: { warehouseId?: string; supplierId?: string },
-  currency: string
+  currency: string,
+  scope: BranchScope
 ) {
   const conditions = [
     eq(warehouseStock.tenantId, tenantId),
     sql`CAST(${warehouseStock.currentStock} AS numeric) <= CAST(${warehouseStock.minStock} AS numeric)`,
     sql`CAST(${warehouseStock.minStock} AS numeric) > 0`,
   ]
+
+  // The stock row reaches its branch through its stock location, so the
+  // branch of the stock location is the filter (station 1.9b, B2 and B1a).
+  const scoped = warehouseBranchFilter(scope, warehouses.branchId)
+  if (scoped) conditions.push(scoped)
 
   if (filters.warehouseId) {
     conditions.push(eq(warehouseStock.warehouseId, filters.warehouseId))
@@ -505,6 +542,9 @@ export async function getReorderSuggestions(
   })
     .from(warehouseStock)
     .innerJoin(items, eq(warehouseStock.itemId, items.id))
+    // The stock location of the stock row carries its branch, so the join is
+    // the way to the branch of the row (station 1.9b, B1a).
+    .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
     .leftJoin(categories, eq(items.categoryId, categories.id))
     .leftJoin(suppliers, eq(items.supplierId, suppliers.id))
     .where(and(...conditions))

@@ -2,13 +2,37 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { vehicleExpenses, vehicleInventory } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { vehicleExpenses, vehicleInventory, warehouses } from '@/lib/db/schema'
+import { and, eq, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateVehicleExpenseSchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+
+// The branch of a vehicle expense is the branch of the stock location of
+// its vehicle. A vehicle without a stock location belongs to no branch, so the
+// answer is null and only a company-wide person may write the expense.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function vehicleBranchId(db: any, vehicleInventoryId: string): Promise<string | null> {
+  const [vehicle] = await db
+    .select({ warehouseId: vehicleInventory.warehouseId })
+    .from(vehicleInventory)
+    .where(eq(vehicleInventory.id, vehicleInventoryId))
+    .limit(1)
+
+  if (!vehicle?.warehouseId) return null
+
+  const [warehouse] = await db
+    .select({ branchId: warehouses.branchId })
+    .from(warehouses)
+    .where(eq(warehouses.id, vehicle.warehouseId))
+    .limit(1)
+
+  return warehouse?.branchId ?? null
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function recalcTotalExpenses(db: any, vehicleInventoryId: string) {
@@ -33,11 +57,26 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
-      const [record] = await db.select().from(vehicleExpenses).where(eq(vehicleExpenses.id, id))
+      // Station 1.9b, disposition W (B1a): the expense belongs to the branch
+      // of the stock location of its vehicle. An expense of another branch
+      // (and an expense of a vehicle without a stock location) is answered
+      // like an expense that does not exist.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      const [record] = await db
+        .select({ expense: vehicleExpenses })
+        .from(vehicleExpenses)
+        .leftJoin(vehicleInventory, eq(vehicleExpenses.vehicleInventoryId, vehicleInventory.id))
+        .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+        .where(and(eq(vehicleExpenses.id, id), scoped))
       if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-      return NextResponse.json(record)
+      return NextResponse.json(record.expense)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('GET /api/vehicle-expenses/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch expense' }, { status: 500 })
   }
@@ -63,6 +102,11 @@ export async function PUT(
       const [existing] = await db.select().from(vehicleExpenses).where(eq(vehicleExpenses.id, id))
       if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
+      // Station 1.9b, disposition W: the expense belongs to the branch of the
+      // stock location of its vehicle, so that branch has to be inside the
+      // scope of the person before the write (B15).
+      requireBranchAccess(scopeOf(session), await vehicleBranchId(db, existing.vehicleInventoryId))
+
       const updateData: Record<string, unknown> = { updatedAt: new Date() }
       if (body.category !== undefined) updateData.category = body.category
       if (body.description !== undefined) updateData.description = body.description || null
@@ -86,6 +130,11 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('PUT /api/vehicle-expenses/[id]', error)
     return NextResponse.json({ error: 'Failed to update expense' }, { status: 500 })
   }
@@ -108,6 +157,11 @@ export async function DELETE(
       const [existing] = await db.select().from(vehicleExpenses).where(eq(vehicleExpenses.id, id))
       if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
+      // Station 1.9b, disposition W: the expense belongs to the branch of the
+      // stock location of its vehicle, so that branch has to be inside the
+      // scope of the person before the write (B15).
+      requireBranchAccess(scopeOf(session), await vehicleBranchId(db, existing.vehicleInventoryId))
+
       await db.delete(vehicleExpenses).where(eq(vehicleExpenses.id, id))
       await recalcTotalExpenses(db, existing.vehicleInventoryId)
 
@@ -119,6 +173,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('DELETE /api/vehicle-expenses/[id]', error)
     return NextResponse.json({ error: 'Failed to delete expense' }, { status: 500 })
   }

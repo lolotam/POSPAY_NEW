@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { kitchenOrders, kitchenOrderItems, restaurantOrderItems } from '@/lib/db/schema'
+import { kitchenOrders, kitchenOrderItems, restaurantOrderItems, restaurantOrders } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
+import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -96,6 +98,14 @@ export async function PUT(
           throw new Error('KITCHEN_ORDER_NOT_FOUND')
         }
 
+        // Station 1.9, K9: the item belongs to the kitchen order, which belongs
+        // to the restaurant order of a branch: that branch has to be inside the
+        // scope of the person before anything is written.
+        const parentOrder = await tx.query.restaurantOrders.findFirst({
+          where: eq(restaurantOrders.id, kitchenOrder.restaurantOrderId),
+        })
+        assertRowFoundInScope(scopeOf(session), parentOrder)
+
         // Lock and get the item
         const [currentItem] = await tx
           .select()
@@ -152,6 +162,11 @@ export async function PUT(
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/kitchen-orders/[id]/items/[itemId]', error)
     const message = error instanceof Error ? error.message : ''
 

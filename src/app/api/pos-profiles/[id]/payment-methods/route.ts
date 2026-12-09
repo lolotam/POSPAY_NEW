@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { posProfiles, posProfilePaymentMethods } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -11,6 +11,8 @@ import { validateBody } from '@/lib/validation'
 import { posProfilePaymentMethodsSchema } from '@/lib/validation/schemas/pos'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET payment methods for a POS profile
 export async function GET(
@@ -28,23 +30,42 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
-      // Verify profile exists
+      // The stamped parent is loaded first (station 1.9b, P).
       const profile = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, id),
+        where: and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ),
       })
 
       if (!profile) {
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
 
+      // A register of another branch is invisible to a scoped person, so it
+      // is answered like a register that does not exist: the same body as a
+      // missing id.
+      const visible = visibleRow(scopeOf(session), profile)
+      if (!visible) {
+        return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
+      }
+
       const paymentMethods = await db.query.posProfilePaymentMethods.findMany({
-        where: eq(posProfilePaymentMethods.posProfileId, id),
+        where: and(
+          eq(posProfilePaymentMethods.posProfileId, id),
+          eq(posProfilePaymentMethods.tenantId, session.user.tenantId),
+        ),
         orderBy: (pm, { asc }) => [asc(pm.sortOrder)],
       })
 
       return NextResponse.json(paymentMethods)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-profiles/[id]/payment-methods', error)
     return NextResponse.json({ error: 'Failed to fetch payment methods' }, { status: 500 })
   }
@@ -75,18 +96,29 @@ export async function POST(
     const { paymentMethods } = parsed.data
 
     return await withTenant(session, async (db) => {
-      // Verify profile exists
+      // The stamped parent is loaded first (station 1.9b, P).
       const profile = await db.query.posProfiles.findFirst({
-        where: eq(posProfiles.id, id),
+        where: and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ),
       })
 
       if (!profile) {
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
 
+      // The write of a child row needs the register itself to be inside the
+      // scope of the person (station 1.9b, P): the register is not hidden by
+      // a branch RLS, so the refusal is a 403.
+      assertRowFoundInScope(scopeOf(session), profile)
+
       // withTenant already wraps in a transaction — no nested db.transaction() which resets SET LOCAL RLS context.
       await db.delete(posProfilePaymentMethods)
-        .where(eq(posProfilePaymentMethods.posProfileId, id))
+        .where(and(
+          eq(posProfilePaymentMethods.posProfileId, id),
+          eq(posProfilePaymentMethods.tenantId, session.user.tenantId),
+        ))
 
       if (paymentMethods.length > 0) {
         const pmValues = paymentMethods.map((pm, index) => ({
@@ -102,7 +134,10 @@ export async function POST(
 
       // Fetch updated
       const updated = await db.query.posProfilePaymentMethods.findMany({
-        where: eq(posProfilePaymentMethods.posProfileId, id),
+        where: and(
+          eq(posProfilePaymentMethods.posProfileId, id),
+          eq(posProfilePaymentMethods.tenantId, session.user.tenantId),
+        ),
         orderBy: (pm, { asc }) => [asc(pm.sortOrder)],
       })
 
@@ -111,6 +146,11 @@ export async function POST(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-profiles/[id]/payment-methods', error)
     return NextResponse.json({ error: 'Failed to update payment methods' }, { status: 500 })
   }

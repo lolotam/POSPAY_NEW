@@ -7,6 +7,8 @@ import { eq, and, desc, ne } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
 
 // W25: GET service history for a vehicle
 export async function GET(
@@ -44,7 +46,10 @@ export async function GET(
         where: and(
           eq(workOrders.vehicleId, vehicleId),
           // Optionally exclude current work order
-          excludeWorkOrderId ? ne(workOrders.id, excludeWorkOrderId) : undefined
+          excludeWorkOrderId ? ne(workOrders.id, excludeWorkOrderId) : undefined,
+          // Station 1.9b, disposition F: the work orders of the branches
+          // outside the scope of the person are not read.
+          branchFilter(scopeOf(session), workOrders.branchId)
         ),
       with: {
         services: {
@@ -83,6 +88,9 @@ export async function GET(
       return NextResponse.json(history)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicles/[id]/service-history', error)
     return NextResponse.json({ error: 'Failed to fetch service history' }, { status: 500 })
   }

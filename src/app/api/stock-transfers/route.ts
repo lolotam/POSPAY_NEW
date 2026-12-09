@@ -13,7 +13,7 @@ import { stockTransfersListSchema, createStockTransferSchema } from '@/lib/valid
 import { resolveBranch } from '@/lib/branches/operations'
 import { stockTransferInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilterAny, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET all stock transfers (with pagination)
@@ -32,6 +32,14 @@ export async function GET(request: NextRequest) {
     return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
+
+      // Station 1.9b, B3: a transfer belongs to the branch it leaves from and
+      // to the branch it goes to, so it is visible when ONE of the two ends is
+      // inside the scope of the person. A company-wide person sees every
+      // transfer: the filter is empty for them, so the answer stays exactly
+      // the same as before.
+      const scoped = branchFilterAny(scopeOf(session), stockTransfers.fromBranchId, stockTransfers.toBranchId)
+      if (scoped) conditions.push(scoped)
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -91,6 +99,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/stock-transfers', error)
     return NextResponse.json({ error: 'Failed to fetch stock transfers' }, { status: 500 })
   }

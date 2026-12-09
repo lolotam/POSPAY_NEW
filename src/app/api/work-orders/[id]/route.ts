@@ -20,7 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -78,7 +78,9 @@ export async function GET(
         },
       })
 
-      if (!workOrder) {
+      // Station 1.9, K9: a work order of another branch is answered like a
+      // work order that does not exist.
+      if (!workOrder || !visibleRow(scopeOf(session), workOrder)) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
 
@@ -232,6 +234,11 @@ export async function GET(
       return NextResponse.json({ ...workOrder, parts: enrichedParts })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/work-orders/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch work order' }, { status: 500 })
   }
@@ -374,7 +381,7 @@ export async function PUT(
         sale = linkedSale
       }
       const saleAlreadyVoided = sale?.status === 'void'
-      const { creditReversal } = sale && !saleAlreadyVoided ? await prepareSaleVoid(tx, sale, currency) : { creditReversal: null }
+      const { creditReversal } = sale && !saleAlreadyVoided ? await prepareSaleVoid(scopeOf(session), tx, sale, currency) : { creditReversal: null }
 
       // Build update data
       const updateData: Record<string, unknown> = {

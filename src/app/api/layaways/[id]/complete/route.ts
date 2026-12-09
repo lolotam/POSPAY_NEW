@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db as rawDb, withAuthTenantTransaction } from '@/lib/db'
+import { withAuthTenantTransaction } from '@/lib/db'
 import { layaways, layawayItems, sales, saleItems, payments, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates, customers } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, sql } from 'drizzle-orm'
@@ -59,8 +59,12 @@ export async function POST(
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  // Pre-validate accounting config before starting transaction
-  const acctError = await requireAccountingConfig(rawDb, preSession.user.tenantId, 'sale')
+  // Pre-validate accounting config before starting transaction.
+  // Station 1.9b (B6): the check reads only the accounting settings of the
+  // tenant, a table without a branch stamp, and it runs on its own tenant
+  // handle (the handle of the request is not open yet), so this route needs no
+  // privileged connection.
+  const acctError = await requireAccountingConfig(null, preSession.user.tenantId, 'sale')
   if (acctError) return acctError
 
   result = await withAuthTenantTransaction(async (session, tx) => {

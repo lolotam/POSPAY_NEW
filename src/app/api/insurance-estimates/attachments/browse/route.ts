@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { files } from '@/lib/db/schema'
-import { eq, and, ne, desc } from 'drizzle-orm'
+import { files, insuranceEstimates, warehouses } from '@/lib/db/schema'
+import { eq, and, ne, desc, inArray } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { browseAttachmentsSchema } from '@/lib/validation/schemas/insurance'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 interface GroupedResult {
   estimateId: string
@@ -45,6 +47,20 @@ export async function GET(request: NextRequest) {
       const conditions = [eq(files.attachedToType, 'estimate')]
       if (excludeEstimateId) {
         conditions.push(ne(files.attachedToId, excludeEstimateId))
+      }
+
+      // Station 1.9b: the attachments of an estimate belong to the branch of
+      // the stock location of that estimate. A scoped person browses only the
+      // estimates of the stock locations of their own branches.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) {
+        conditions.push(inArray(
+          files.attachedToId,
+          db.select({ id: insuranceEstimates.id })
+            .from(insuranceEstimates)
+            .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+            .where(scoped)
+        ))
       }
 
       const attachmentFiles = await db.query.files.findMany({
@@ -116,6 +132,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/attachments/browse', error)
     return NextResponse.json({ error: 'Failed to browse attachments' }, { status: 500 })
   }

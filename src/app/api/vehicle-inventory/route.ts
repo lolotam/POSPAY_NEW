@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { vehicleInventory, vehicleMakes, vehicleModels } from '@/lib/db/schema'
+import { vehicleInventory, vehicleMakes, vehicleModels, warehouses } from '@/lib/db/schema'
 import { eq, and, or, ilike, desc, sql } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleInventoryListSchema, createVehicleInventorySchema } from '@/lib/validation/schemas/vehicles'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET all vehicle inventory for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -27,6 +29,14 @@ export async function GET(request: NextRequest) {
     return await withTenant(session, async (db) => {
       // Build where clause (tenantId filter handled by RLS)
       const conditions = []
+
+      // Station 1.9b, disposition W (B1a): a vehicle belongs to the branch of
+      // its stock location. A vehicle without a stock location belongs to no
+      // branch, so only a company-wide person sees it. The count and the rows
+      // carry the same filter (B10).
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) conditions.push(scoped)
+
       if (search) {
         const escaped = escapeLikePattern(search)
         conditions.push(
@@ -51,6 +61,7 @@ export async function GET(request: NextRequest) {
       const [{ count: totalCount }] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(vehicleInventory)
+        .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
         .where(whereClause)
 
       // Calculate pagination
@@ -67,6 +78,7 @@ export async function GET(request: NextRequest) {
         .from(vehicleInventory)
         .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
         .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
+        .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
         .where(whereClause)
         .orderBy(desc(vehicleInventory.createdAt))
         .limit(limit)
@@ -94,6 +106,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-inventory', error)
     return NextResponse.json({ error: 'Failed to fetch vehicle inventory' }, { status: 500 })
   }
@@ -141,6 +158,20 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // Station 1.9b, disposition W: the vehicle belongs to the branch of
+      // its stock location, so that branch has to be inside the scope of the
+      // person. A vehicle without a stock location belongs to no branch, so
+      // only a company-wide person may create it. The check runs before the
+      // first write of this handler (B15).
+      const [vehicleWarehouse] = warehouseId
+        ? await db
+            .select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(eq(warehouses.id, warehouseId))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session!), vehicleWarehouse?.branchId ?? null)
+
       const [newVehicle] = await db.insert(vehicleInventory).values({
         tenantId: session!.user.tenantId,
         stockNo: stockNo ? stockNo.trim() : null,
@@ -179,6 +210,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newVehicle)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-inventory', error)
     return NextResponse.json({ error: 'Failed to create vehicle inventory record' }, { status: 500 })
   }

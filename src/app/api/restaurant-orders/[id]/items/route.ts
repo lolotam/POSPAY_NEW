@@ -16,7 +16,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { assertRowInScope, scopeOf, visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all items for a restaurant order
@@ -40,7 +40,12 @@ export async function GET(
         where: eq(restaurantOrders.id, orderId),
       })
 
-      if (!order) {
+      // Station 1.9b: the lines belong to the order, so an order of a
+      // branch outside the scope of the person is answered like an order
+      // that does not exist (P).
+      const visibleOrder = visibleRow(scopeOf(session), order)
+
+      if (!visibleOrder) {
         return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })
       }
 
@@ -198,6 +203,11 @@ export async function POST(
         if (!order) {
           throw new Error('NOT_FOUND')
         }
+
+        // Station 1.9, K6: the order is a row of a branch, so the branch it
+        // carries has to be inside the scope of the person BEFORE the lines
+        // are written (B15).
+        assertRowInScope(scopeOf(session), order)
 
         if (order.status !== 'open') {
           throw new Error('ORDER_NOT_OPEN')

@@ -2,6 +2,7 @@ import { withTenant } from '@/lib/db'
 import { aiAlerts, sales, tenants } from '@/lib/db/schema'
 import { and, eq, gte, sql } from 'drizzle-orm'
 import { broadcastChange } from '@/lib/websocket/broadcast'
+import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 import { generateText } from './gemini'
 import { SYSTEM_PROMPTS, formatAnomalyForPrompt } from './prompts'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
@@ -32,8 +33,14 @@ async function getTenantCurrency(tenantId: string): Promise<string> {
 /**
  * Check a completed sale for anomalies.
  * Fire-and-forget — call after sale creation.
+ *
+ * Station 1.9b, B5: every entry point of this module takes the scope of the
+ * person. This module is a system path: it runs for the company, so its
+ * callers pass COMPANY_SCOPE by name. The check reads no table of a branch,
+ * so the scope has nothing to filter here.
  */
 export function checkSaleAnomalies(
+  _scope: BranchScope,
   tenantId: string,
   sale: {
     id: string
@@ -142,6 +149,7 @@ async function _checkSaleAsync(
  * Fire-and-forget — call after work order service/part changes.
  */
 export function checkWorkOrderAnomalies(
+  _scope: BranchScope,
   tenantId: string,
   workOrder: {
     id: string
@@ -200,6 +208,7 @@ async function _checkWorkOrderAsync(
  * Check stock adjustment for anomalies.
  */
 export function checkStockAnomalies(
+  _scope: BranchScope,
   tenantId: string,
   movement: {
     id: string
@@ -261,6 +270,7 @@ async function _checkStockAsync(
  * Fire-and-forget — call after refund creation.
  */
 export function checkRefundAnomalies(
+  _scope: BranchScope,
   tenantId: string,
   refund: {
     id: string
@@ -355,6 +365,7 @@ async function _checkRefundAsync(
  * Fire-and-forget — call after purchase creation/update.
  */
 export function checkPurchaseAnomalies(
+  _scope: BranchScope,
   tenantId: string,
   purchase: {
     id: string
@@ -434,6 +445,7 @@ async function _checkPurchaseAsync(
  * Fire-and-forget — call after item price update.
  */
 export function checkPriceChangeAnomalies(
+  _scope: BranchScope,
   tenantId: string,
   change: {
     itemId: string
@@ -526,8 +538,14 @@ async function _checkPriceChangeAsync(
 /**
  * Check for potential duplicate transaction.
  * Fire-and-forget — call after sale creation.
+ *
+ * Station 1.9b, B5: the entry point takes the scope of the person and the
+ * sales it reads are filtered by the branch they carry. This module is a
+ * system path: it runs for the company, so its callers pass COMPANY_SCOPE by
+ * name.
  */
 export function checkDuplicateTransaction(
+  scope: BranchScope,
   tenantId: string,
   sale: {
     id: string
@@ -537,12 +555,13 @@ export function checkDuplicateTransaction(
     createdAt: Date
   }
 ): void {
-  _checkDuplicateAsync(tenantId, sale).catch(err => {
+  _checkDuplicateAsync(scope, tenantId, sale).catch(err => {
     console.error('[Anomaly] Duplicate check failed:', err)
   })
 }
 
 async function _checkDuplicateAsync(
+  scope: BranchScope,
   tenantId: string,
   sale: {
     id: string
@@ -569,7 +588,8 @@ async function _checkDuplicateAsync(
           sql`${sales.id} != ${sale.id}`,
           gte(sales.createdAt, tenMinutesAgo),
           sql`ABS(CAST(${sales.total} AS float) - ${sale.totalAmount}) < ${tolerance}`,
-          eq(sales.status, 'completed')
+          eq(sales.status, 'completed'),
+          branchFilter(scope, sales.branchId)
         )
       )
       .limit(1)

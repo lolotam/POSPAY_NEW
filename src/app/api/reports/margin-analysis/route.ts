@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { sales } from '@/lib/db/schema'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { sql } from 'drizzle-orm'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
@@ -28,7 +31,15 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session, async (db) => {
+      // The scope of the person decides the branches of the report
+      // (station 1.9b, B2).
+      const scope = scopeOf(session)
       const currency = await getTenantCurrency(db, session.user.tenantId)
+
+      // The sale carries the branch it was made at, so the scope of the person
+      // is the filter of the rows (station 1.9b, B2). The condition is
+      // always true for a company-wide person, so their answer is the same.
+      const salesScope = branchFilter(scope, sales.branchId) ?? sql`true`
 
       let rows
 
@@ -40,14 +51,15 @@ export async function GET(request: NextRequest) {
             SUM(CAST(si.quantity AS numeric) * CAST(COALESCE(i.cost_price, '0') AS numeric)) AS "totalCost",
             SUM(CAST(si.quantity AS numeric)) AS "unitsSold"
           FROM sale_items si
-          JOIN sales s ON s.id = si.sale_id
+          JOIN sales ON sales.id = si.sale_id
           LEFT JOIN items i ON i.id = si.item_id
           LEFT JOIN categories c ON c.id = i.category_id
           WHERE si.tenant_id = ${session.user.tenantId}
-            AND s.created_at >= ${fromDate}::date
-            AND s.created_at < (${toDate}::date + interval '1 day')
-            AND s.status != 'void'
-            AND s.is_return = false
+            AND sales.created_at >= ${fromDate}::date
+            AND sales.created_at < (${toDate}::date + interval '1 day')
+            AND sales.status != 'void'
+            AND sales.is_return = false
+            AND ${salesScope}
           GROUP BY c.name
           ORDER BY "totalRevenue" DESC
         `)
@@ -60,13 +72,14 @@ export async function GET(request: NextRequest) {
             SUM(CAST(si.quantity AS numeric) * CAST(COALESCE(i.cost_price, '0') AS numeric)) AS "totalCost",
             SUM(CAST(si.quantity AS numeric)) AS "unitsSold"
           FROM sale_items si
-          JOIN sales s ON s.id = si.sale_id
+          JOIN sales ON sales.id = si.sale_id
           LEFT JOIN items i ON i.id = si.item_id
           WHERE si.tenant_id = ${session.user.tenantId}
-            AND s.created_at >= ${fromDate}::date
-            AND s.created_at < (${toDate}::date + interval '1 day')
-            AND s.status != 'void'
-            AND s.is_return = false
+            AND sales.created_at >= ${fromDate}::date
+            AND sales.created_at < (${toDate}::date + interval '1 day')
+            AND sales.status != 'void'
+            AND sales.is_return = false
+            AND ${salesScope}
           GROUP BY COALESCE(i.name, si.item_name), i.sku
           ORDER BY "totalRevenue" DESC
         `)
@@ -119,6 +132,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reports/margin-analysis', error)
     return NextResponse.json({ error: 'Failed to generate report' }, { status: 500 })
   }

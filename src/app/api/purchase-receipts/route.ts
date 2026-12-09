@@ -7,6 +7,8 @@ import { escapeLikePattern } from '@/lib/utils/sql'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { purchaseReceiptsListSchema } from '@/lib/validation/schemas/purchases'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET - List purchase receipts with pagination
 export async function GET(request: NextRequest) {
@@ -20,6 +22,13 @@ export async function GET(request: NextRequest) {
       if (permError) return { error: permError }
 
       const conditions = []
+
+      // Station 1.9b, disposition W: a receipt carries a stock location and no
+      // branch of its own, so it is filtered by the branch of that stock
+      // location (B1a). The count carries the same filter as the rows (B10).
+      const scope = scopeOf(session)
+      const scopedReceipts = warehouseBranchFilter(scope, warehouses.branchId)
+      if (scopedReceipts) conditions.push(scopedReceipts)
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -40,6 +49,7 @@ export async function GET(request: NextRequest) {
         .select({ count: sql<number>`count(*)::int` })
         .from(purchaseReceipts)
         .leftJoin(suppliers, eq(purchaseReceipts.supplierId, suppliers.id))
+        .leftJoin(warehouses, eq(purchaseReceipts.warehouseId, warehouses.id))
         .where(whereClause)
 
       const data = await db
@@ -85,6 +95,10 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/purchase-receipts', error)
     return NextResponse.json({ error: 'Failed to fetch purchase receipts' }, { status: 500 })
   }

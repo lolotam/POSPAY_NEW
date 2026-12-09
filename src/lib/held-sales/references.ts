@@ -7,9 +7,10 @@
  * `PUT /api/held-sales/[id]`, so a new hold and a re-held sale are checked the same way.
  */
 
-import { and, eq } from 'drizzle-orm'
+import { and, eq, type SQL } from 'drizzle-orm'
 import { customers, vehicles, warehouses } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
+import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 
 /** The expiration of a hold in hours, when the request asks for nothing else. */
 export const DEFAULT_EXPIRATION_HOURS = 24
@@ -46,8 +47,14 @@ export type HeldSaleReferenceCheck =
  *
  * Every query filters on `tenantId` explicitly, so a row of another tenant is never
  * accepted, not even when the row is readable (WSR-012).
+ *
+ * Station 1.9b, B5: the check takes the scope of the person. The customer and
+ * the vehicle carry no branch at all, so there is no column to filter them on.
+ * The stock location of the hold carries one: a hold may only name a stock
+ * location of a branch inside the scope of the person.
  */
 export async function resolveHeldSaleReferences(
+  scope: BranchScope,
   db: TenantDb,
   tenantId: string,
   references: HeldSaleReferences,
@@ -89,13 +96,17 @@ export async function resolveHeldSaleReferences(
   }
 
   if (references.warehouseId) {
+    const conditions: SQL[] = [
+      eq(warehouses.id, references.warehouseId),
+      eq(warehouses.tenantId, tenantId),
+    ]
+    const scoped = branchFilter(scope, warehouses.branchId)
+    if (scoped) conditions.push(scoped)
+
     const [row] = await db
       .select({ id: warehouses.id })
       .from(warehouses)
-      .where(and(
-        eq(warehouses.id, references.warehouseId),
-        eq(warehouses.tenantId, tenantId),
-      ))
+      .where(and(...conditions))
       .limit(1)
 
     if (!row) return { ok: false, error: 'Invalid warehouse' }

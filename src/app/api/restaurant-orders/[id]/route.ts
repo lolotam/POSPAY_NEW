@@ -18,7 +18,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
@@ -78,13 +78,22 @@ export async function GET(
         },
       })
 
-      if (!order) {
+      // Station 1.9b: an order of a branch outside the scope of the person
+      // is answered like an order that does not exist.
+      const visibleOrder = visibleRow(scopeOf(session), order)
+
+      if (!visibleOrder) {
         return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })
       }
 
-      return NextResponse.json(order)
+      return NextResponse.json(visibleOrder)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch restaurant order' }, { status: 500 })
   }
@@ -813,13 +822,14 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
-    logError('api/restaurant-orders/[id]', error)
-    const message = error instanceof Error ? error.message : ''
-
     // Station 1.9: a refusal of the branch scope and a missing row are
-    // answered with their own status, never with a 500.
+    // answered with their own status, never with a 500. The mapping comes
+    // before the log (B14, station 1.9b backlog item 4).
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
+
+    logError('api/restaurant-orders/[id]', error)
+    const message = error instanceof Error ? error.message : ''
 
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })

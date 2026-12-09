@@ -10,6 +10,8 @@ import { postGiftCardBreakageToGL } from '@/lib/accounting/auto-post'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateGiftCardSchema } from '@/lib/validation/schemas/gift-cards'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single gift card with transactions
 export async function GET(
@@ -191,6 +193,10 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
       // Check if the gift card exists
       const card = await db.query.giftCards.findFirst({
         where: eq(giftCards.id, id),
@@ -228,6 +234,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/gift-cards/[id]', error)
     return NextResponse.json({ error: 'Failed to delete gift card' }, { status: 500 })
   }

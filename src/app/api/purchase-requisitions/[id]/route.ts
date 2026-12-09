@@ -7,16 +7,24 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseRequisitionSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b, disposition C: this screen has no branch dimension, so it
+    // is reserved for company-wide users (OD-3). The check runs before any
+    // read and before any cache lookup (B7).
+    requireCompanyScreen(scopeOf(session))
+
     const [requisition] = await db.select({
       id: purchaseRequisitions.id,
       requisitionNo: purchaseRequisitions.requisitionNo,
@@ -78,6 +86,12 @@ export async function GET(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('notFound' in result) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 export async function PUT(

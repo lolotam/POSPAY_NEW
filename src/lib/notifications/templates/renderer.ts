@@ -1,5 +1,5 @@
 import { db } from '@/lib/db'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import {
   tenants,
   customers,
@@ -9,9 +9,11 @@ import {
   sales,
   insuranceEstimates,
   insuranceCompanies,
+  warehouses,
 } from '@/lib/db/schema'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 
 /**
  * Template Renderer
@@ -33,10 +35,14 @@ export interface RenderContext {
 
 /**
  * Render a template string with the given context
+ *
+ * Station 1.9b, B5: the reader takes the scope of the person and the rows it
+ * reads are filtered by the branch they carry. This module is a system path:
+ * it runs for the company, so its callers pass COMPANY_SCOPE by name.
  */
-export async function renderTemplate(template: string, context: RenderContext): Promise<string> {
+export async function renderTemplate(scope: BranchScope, template: string, context: RenderContext): Promise<string> {
   // Build the variables object from context
-  const variables = await buildVariables(context)
+  const variables = await buildVariables(scope, context)
 
   // Replace all {{variable_name}} placeholders
   return template.replace(/\{\{(\w+)\}\}/g, (match, key) => {
@@ -47,7 +53,7 @@ export async function renderTemplate(template: string, context: RenderContext): 
 /**
  * Build variables object from context
  */
-async function buildVariables(context: RenderContext): Promise<Record<string, string>> {
+async function buildVariables(scope: BranchScope, context: RenderContext): Promise<Record<string, string>> {
   const variables: Record<string, string> = {}
 
   // Start with any directly provided variables
@@ -108,7 +114,7 @@ async function buildVariables(context: RenderContext): Promise<Record<string, st
 
   // Load work order info
   if (context.workOrderId) {
-    const workOrder = await loadWorkOrder(context.workOrderId)
+    const workOrder = await loadWorkOrder(scope, context.workOrderId)
     if (workOrder) {
       variables.work_order_no = workOrder.orderNo
       variables.work_order_status = formatStatus(workOrder.status)
@@ -140,7 +146,7 @@ async function buildVariables(context: RenderContext): Promise<Record<string, st
 
   // Load appointment info
   if (context.appointmentId) {
-    const appointment = await loadAppointment(context.appointmentId)
+    const appointment = await loadAppointment(scope, context.appointmentId)
     if (appointment) {
       variables.appointment_date = appointment.scheduledDate ? formatDate(new Date(appointment.scheduledDate)) : ''
       variables.appointment_time = appointment.scheduledTime ? formatTime12h(appointment.scheduledTime) : ''
@@ -173,7 +179,7 @@ async function buildVariables(context: RenderContext): Promise<Record<string, st
 
   // Load sale info
   if (context.saleId) {
-    const sale = await loadSale(context.saleId)
+    const sale = await loadSale(scope, context.saleId)
     if (sale) {
       variables.invoice_no = sale.invoiceNo || ''
       variables.sale_total = formatCurrencyWithSymbol(parseFloat(sale.total || '0'), currency)
@@ -203,7 +209,7 @@ async function buildVariables(context: RenderContext): Promise<Record<string, st
 
   // Load estimate info
   if (context.estimateId) {
-    const estimate = await loadEstimate(context.estimateId)
+    const estimate = await loadEstimate(scope, context.estimateId)
     if (estimate) {
       variables.estimate_no = estimate.estimateNo
       variables.estimate_status = formatStatus(estimate.status)
@@ -256,23 +262,42 @@ async function loadVehicle(id: string) {
   return result
 }
 
-async function loadWorkOrder(id: string) {
-  const [result] = await db.select().from(workOrders).where(eq(workOrders.id, id))
+async function loadWorkOrder(scope: BranchScope, id: string) {
+  const [result] = await db.select().from(workOrders)
+    .where(and(eq(workOrders.id, id), branchFilter(scope, workOrders.branchId)))
   return result
 }
 
-async function loadAppointment(id: string) {
-  const [result] = await db.select().from(appointments).where(eq(appointments.id, id))
+async function loadAppointment(scope: BranchScope, id: string) {
+  const [result] = await db.select().from(appointments)
+    .where(and(eq(appointments.id, id), branchFilter(scope, appointments.branchId)))
   return result
 }
 
-async function loadSale(id: string) {
-  const [result] = await db.select().from(sales).where(eq(sales.id, id))
+async function loadSale(scope: BranchScope, id: string) {
+  const [result] = await db.select().from(sales)
+    .where(and(eq(sales.id, id), branchFilter(scope, sales.branchId)))
   return result
 }
 
-async function loadEstimate(id: string) {
-  const [result] = await db.select().from(insuranceEstimates).where(eq(insuranceEstimates.id, id))
+async function loadEstimate(scope: BranchScope, id: string) {
+  // An estimate carries no branch of its own: it belongs to the branch of its
+  // stock location, so the stock locations are joined and filtered.
+  const [result] = await db
+    .select({
+      id: insuranceEstimates.id,
+      estimateNo: insuranceEstimates.estimateNo,
+      status: insuranceEstimates.status,
+      originalTotal: insuranceEstimates.originalTotal,
+      approvedTotal: insuranceEstimates.approvedTotal,
+      claimNumber: insuranceEstimates.claimNumber,
+      insuranceCompanyId: insuranceEstimates.insuranceCompanyId,
+      customerId: insuranceEstimates.customerId,
+      vehicleId: insuranceEstimates.vehicleId,
+    })
+    .from(insuranceEstimates)
+    .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+    .where(and(eq(insuranceEstimates.id, id), warehouseBranchFilter(scope, warehouses.branchId)))
   return result
 }
 

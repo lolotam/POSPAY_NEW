@@ -11,6 +11,8 @@ import { dealerStatementSchema } from '@/lib/validation/schemas/dealership'
 import { addMoney, formatMoneyPlain, subMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { scopeOf, visibleRow } from '@/lib/branches/scope'
 
 // GET dealer statement (all payments with running balance)
 export async function GET(
@@ -40,9 +42,17 @@ export async function GET(
       // Validate dealer exists
       const dealer = await db.query.dealers.findFirst({
         where: eq(dealers.id, id),
+        with: { warehouse: true },
       })
 
       if (!dealer) {
+        return NextResponse.json({ error: 'Dealer not found' }, { status: 404 })
+      }
+
+      // Station 1.9b, disposition W: a dealer belongs to the branch of its
+      // warehouse. A dealer of a warehouse outside the scope of the person
+      // answers like a dealer that does not exist.
+      if (!visibleRow(scopeOf(session), { branchId: dealer.warehouse?.branchId ?? null })) {
         return NextResponse.json({ error: 'Dealer not found' }, { status: 404 })
       }
 
@@ -129,6 +139,9 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/dealers/[id]/statement', error)
     return NextResponse.json({ error: 'Failed to fetch dealer statement' }, { status: 500 })
   }

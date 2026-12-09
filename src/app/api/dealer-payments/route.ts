@@ -14,6 +14,8 @@ import { dealerPaymentsListSchema, createDealerPaymentSchema } from '@/lib/valid
 import { addMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET all dealer payments for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -28,6 +30,10 @@ export async function GET(request: NextRequest) {
     const { dealerId, type, direction, status, startDate, endDate, search, page, pageSize, all } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the dealer payments have no branch dimension, so
+      // a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = []
       if (dealerId) {
         conditions.push(eq(dealerPayments.dealerId, dealerId))
@@ -98,6 +104,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/dealer-payments', error)
     return NextResponse.json({ error: 'Failed to fetch dealer payments' }, { status: 500 })
   }
@@ -125,6 +134,10 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the dealer payments have no branch dimension, so
+      // a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const parsedAmount = parseMoneyInput(toAmountText(amount), currency)
       if (!parsedAmount.ok) {
@@ -204,6 +217,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result.payment)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     const err = error as Error
     if (err.message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

@@ -45,6 +45,7 @@ const KNOWN_HIERARCHY_REASONS: ReadonlySet<string> = new Set<HierarchyReason>([
 const KNOWN_BRANCH_SCOPE_REASONS: ReadonlySet<string> = new Set<BranchScopeReason>([
   'BRANCH_OUT_OF_SCOPE',
   'RETURN_ORIGIN_NOT_ASSIGNED',
+  'COMPANY_SCOPE_REQUIRED',
 ])
 
 /**

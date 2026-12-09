@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { vehicleWarranties, vehicleInventory, vehicleMakes, vehicleModels } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { vehicleWarranties, vehicleInventory, vehicleMakes, vehicleModels, warehouses } from '@/lib/db/schema'
+import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateVehicleWarrantySchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET single vehicle warranty
 export async function GET(
@@ -27,6 +29,11 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition W (B1a): the warranty belongs to the branch
+      // of the stock location of its vehicle. A warranty of another branch
+      // (and a warranty of a vehicle without a stock location) is answered
+      // like a warranty that does not exist.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
       const result = await db
         .select({
           warranty: vehicleWarranties,
@@ -40,7 +47,8 @@ export async function GET(
         .leftJoin(vehicleInventory, eq(vehicleWarranties.vehicleInventoryId, vehicleInventory.id))
         .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
         .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
-        .where(eq(vehicleWarranties.id, id))
+        .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+        .where(and(eq(vehicleWarranties.id, id), scoped))
         .limit(1)
 
       if (result.length === 0) {
@@ -59,6 +67,11 @@ export async function GET(
       return NextResponse.json(data)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-warranties/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch warranty' }, { status: 500 })
   }
@@ -103,6 +116,19 @@ export async function PUT(
           throw new Error('NOT_FOUND')
         }
 
+        // Station 1.9b, disposition W: the warranty belongs to the branch of
+        // the stock location of its vehicle, so that branch has to be inside
+        // the scope of the person before the write (B15). A vehicle without a
+        // stock location belongs to no branch, so only a company-wide person
+        // may change the warranty.
+        const [vehicleWarehouse] = await tx
+          .select({ branchId: warehouses.branchId })
+          .from(vehicleInventory)
+          .innerJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+          .where(eq(vehicleInventory.id, current.vehicleInventoryId))
+          .limit(1)
+        requireBranchAccess(scopeOf(session), vehicleWarehouse?.branchId ?? null)
+
         // Build update data
         const updateData: Record<string, unknown> = {
           updatedAt: new Date(),
@@ -133,6 +159,11 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-warranties/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -163,6 +194,27 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition W: the warranty belongs to the branch of the
+      // stock location of its vehicle, so that branch has to be inside the
+      // scope of the person before the write (B15).
+      const [current] = await db
+        .select({ vehicleInventoryId: vehicleWarranties.vehicleInventoryId })
+        .from(vehicleWarranties)
+        .where(eq(vehicleWarranties.id, id))
+        .limit(1)
+
+      if (!current) {
+        return NextResponse.json({ error: 'Warranty not found' }, { status: 404 })
+      }
+
+      const [vehicleWarehouse] = await db
+        .select({ branchId: warehouses.branchId })
+        .from(vehicleInventory)
+        .innerJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+        .where(eq(vehicleInventory.id, current.vehicleInventoryId))
+        .limit(1)
+      requireBranchAccess(scopeOf(session), vehicleWarehouse?.branchId ?? null)
+
       const [deleted] = await db.delete(vehicleWarranties)
         .where(eq(vehicleWarranties.id, id))
         .returning()
@@ -177,6 +229,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-warranties/[id]', error)
     return NextResponse.json({ error: 'Failed to delete warranty' }, { status: 500 })
   }

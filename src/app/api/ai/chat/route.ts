@@ -12,205 +12,226 @@ import { aiChatMessages, tenants } from '@/lib/db/schema'
 import { validateBody } from '@/lib/validation/helpers'
 import { aiChatSchema } from '@/lib/validation/schemas/ai'
 import { requireQuota } from '@/lib/db/storage-quota'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { BranchRowNotFoundError, BranchScopeError } from '@/lib/branches/errors'
 
 export async function POST(request: NextRequest) {
-  const session = await authWithCompany()
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-
-  const quotaError = await requireQuota(session.user.tenantId, 'standard')
-  if (quotaError) return quotaError
-
-  if (!isAIEnabledForTenant(session)) {
-    return NextResponse.json({
-      response: 'AI features are not enabled for this company. An admin can enable AI in Settings.',
-    })
-  }
-
-  const parsed = await validateBody(request, aiChatSchema)
-  if (!parsed.success) return parsed.response
-  const { message, context } = parsed.data
-
-  const tenantId = session.user.tenantId
-  const userId = session.user.id
-  // No role => no permissions (never fall back to a real role)
-  const userRole = session.user.role || ''
-  const customRoleId = (session.user as unknown as Record<string, unknown>)?.customRoleId as string | undefined
-  const businessType = session.user.businessType || 'retail'
-  const userName = session.user.name || 'User'
-  const tenantSlug = session.user.tenantSlug || ''
-
-  // Fetch company info (tenants table has no RLS, use raw db)
-  let companyInfo = { name: session.user.tenantName || '', currency: '', plan: '', country: '' }
   try {
-    const [tenant] = await rawDb.select({
-      name: tenants.name,
-      currency: tenants.currency,
-      plan: tenants.plan,
-      country: tenants.country,
-    }).from(tenants).where(eq(tenants.id, tenantId))
-    if (tenant) {
-      companyInfo = {
-        name: tenant.name || '',
-        currency: tenant.currency || '',
-        plan: tenant.plan || '',
-        country: tenant.country || '',
-      }
+    const session = await authWithCompany()
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-  } catch { /* silent */ }
 
-  // Build user permissions list
-  const userPermissions: string[] = []
-  for (const perm of Object.keys(ROLE_PERMISSIONS)) {
-    if (hasPermission(userRole, perm as Permission)) {
-      userPermissions.push(perm)
-    }
-  }
+    const quotaError = await requireQuota(session.user.tenantId, 'standard')
+    if (quotaError) return quotaError
 
-  return await withTenant(session, async (db) => {
-    // Fetch conversation history (last 10 messages)
-    let conversationHistory: { role: string; content: string }[] = []
-    try {
-      const history = await db.select({
-        role: aiChatMessages.role,
-        content: aiChatMessages.content,
-      }).from(aiChatMessages)
-        .where(eq(aiChatMessages.userId, userId))
-        .orderBy(desc(aiChatMessages.createdAt))
-        .limit(10)
-
-      conversationHistory = history.reverse()
-    } catch { /* table might not exist yet */ }
-
-    // Save user message
-    try {
-      await db.insert(aiChatMessages).values({
-        tenantId,
-        userId,
-        role: 'user',
-        content: message,
-        metadata: { page: context?.page, businessType },
+    if (!isAIEnabledForTenant(session)) {
+      return NextResponse.json({
+        response: 'AI features are not enabled for this company. An admin can enable AI in Settings.',
       })
+    }
+
+    const parsed = await validateBody(request, aiChatSchema)
+    if (!parsed.success) return parsed.response
+    const { message, context } = parsed.data
+
+    const tenantId = session.user.tenantId
+    const userId = session.user.id
+    // No role => no permissions (never fall back to a real role)
+    const userRole = session.user.role || ''
+    const customRoleId = (session.user as unknown as Record<string, unknown>)?.customRoleId as string | undefined
+    const businessType = session.user.businessType || 'retail'
+    const userName = session.user.name || 'User'
+    const tenantSlug = session.user.tenantSlug || ''
+
+    // Fetch company info (tenants table has no RLS, use raw db)
+  // Station 1.9b, B6: this is the only privileged read of the route and it
+  // reads the `tenants` table alone. That table has no branch column and no
+  // row of a branch: it is the company row itself (name, currency, plan,
+  // country). Every read of branch data runs on the tenant handle below.
+    let companyInfo = { name: session.user.tenantName || '', currency: '', plan: '', country: '' }
+    try {
+      const [tenant] = await rawDb.select({
+        name: tenants.name,
+        currency: tenants.currency,
+        plan: tenants.plan,
+        country: tenants.country,
+      }).from(tenants).where(eq(tenants.id, tenantId))
+      if (tenant) {
+        companyInfo = {
+          name: tenant.name || '',
+          currency: tenant.currency || '',
+          plan: tenant.plan || '',
+          country: tenant.country || '',
+        }
+      }
     } catch { /* silent */ }
 
-    // Prepare params for navigation/system tools
-    const toolParams: Record<string, string> = {
-      query: message,
-      businessType,
-      userRole,
-      companyName: companyInfo.name,
-      plan: companyInfo.plan,
-      currency: companyInfo.currency,
-      slug: tenantSlug,
-    }
-
-    // Only tools the caller's role may use are offered to the LLM and eligible to run
-    const allowedTools = getAllowedTools(
-      (permission) => hasPermission(userRole, permission, tenantId, customRoleId)
-    )
-
-    // Step 1: Use LLM to select relevant tools, fallback to keyword matching
-    let selectedTools = await selectToolsWithLLM(message, businessType, conversationHistory, allowedTools)
-
-    if (selectedTools.length === 0) {
-      selectedTools = findRelevantToolsByKeyword(message)
-    }
-
-    // Enforce permissions again before execution (keyword matching ignores the catalog)
-    selectedTools = selectedTools.filter(tool => allowedTools.includes(tool))
-
-    // Step 2: Execute selected tools in parallel
-    const toolPromises = selectedTools.map(async (tool) => {
-      try {
-        const result = await tool.execute(db, toolParams)
-        return `[${tool.name}]: ${result}`
-      } catch (err) {
-        logError('api/ai/chat', err)
-        return null
+    // Build user permissions list
+    const userPermissions: string[] = []
+    for (const perm of Object.keys(ROLE_PERMISSIONS)) {
+      if (hasPermission(userRole, perm as Permission)) {
+        userPermissions.push(perm)
       }
-    })
-    const toolResults = (await Promise.all(toolPromises)).filter(Boolean) as string[]
-
-    // Step 3: Build enhanced prompt with full context
-    const contextParts: string[] = []
-    contextParts.push(`Company: ${companyInfo.name}`)
-    contextParts.push(`Business type: ${businessType}`)
-    contextParts.push(`Currency: ${companyInfo.currency || 'Not configured'}`)
-    contextParts.push(`Plan: ${companyInfo.plan || 'free'}`)
-
-    contextParts.push(`\nUser: ${userName}`)
-    contextParts.push(`Role: ${userRole}`)
-    contextParts.push(`Permissions: ${userPermissions.join(', ')}`)
-
-    if (context?.page) {
-      contextParts.push(`\nCurrent page: ${context.page}`)
     }
 
-    if (conversationHistory.length > 0) {
-      contextParts.push('\nRecent conversation:')
-      conversationHistory.forEach(msg => {
-        contextParts.push(`${msg.role === 'user' ? 'User' : 'Assistant'}: ${msg.content.slice(0, 300)}`)
-      })
-    }
+    return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the AI chat screen has no
+      // branch dimension, so a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
 
-    if (toolResults.length > 0) {
-      contextParts.push(`\nData from database:\n${toolResults.join('\n\n')}`)
-    }
+      // Fetch conversation history (last 10 messages)
+      let conversationHistory: { role: string; content: string }[] = []
+      try {
+        const history = await db.select({
+          role: aiChatMessages.role,
+          content: aiChatMessages.content,
+        }).from(aiChatMessages)
+          .where(eq(aiChatMessages.userId, userId))
+          .orderBy(desc(aiChatMessages.createdAt))
+          .limit(10)
 
-    const prompt = contextParts.join('\n') + `\n\nUser question: ${message}`
+        conversationHistory = history.reverse()
+      } catch { /* table might not exist yet */ }
 
-    const aiResponse = await generateText(prompt, {
-      systemPrompt: SYSTEM_PROMPTS.chatAssistant,
-      maxTokens: 800,
-      temperature: 0.7,
-    })
+      // Save user message
+      try {
+        await db.insert(aiChatMessages).values({
+          tenantId,
+          userId,
+          role: 'user',
+          content: message,
+          metadata: { page: context?.page, businessType },
+        })
+      } catch { /* silent */ }
 
-    if (!aiResponse) {
-      if (toolResults.length > 0) {
-        const fallbackText = toolResults.map(r => r.replace(/^\[.*?\]:\s*/, '')).join('\n\n')
+      // Prepare params for navigation/system tools
+      const toolParams: Record<string, string> = {
+        query: message,
+        businessType,
+        userRole,
+        companyName: companyInfo.name,
+        plan: companyInfo.plan,
+        currency: companyInfo.currency,
+        slug: tenantSlug,
+      }
+
+      // Only tools the caller's role may use are offered to the LLM and eligible to run
+      const allowedTools = getAllowedTools(
+        (permission) => hasPermission(userRole, permission, tenantId, customRoleId)
+      )
+
+      // Step 1: Use LLM to select relevant tools, fallback to keyword matching
+      let selectedTools = await selectToolsWithLLM(message, businessType, conversationHistory, allowedTools)
+
+      if (selectedTools.length === 0) {
+        selectedTools = findRelevantToolsByKeyword(message)
+      }
+
+      // Enforce permissions again before execution (keyword matching ignores the catalog)
+      selectedTools = selectedTools.filter(tool => allowedTools.includes(tool))
+
+      // Step 2: Execute selected tools in parallel
+      const toolPromises = selectedTools.map(async (tool) => {
         try {
-          await db.insert(aiChatMessages).values({
-            tenantId, userId, role: 'assistant', content: fallbackText,
-            toolsUsed: selectedTools.map(t => t.name),
-          })
-        } catch { /* silent */ }
-        return NextResponse.json({
-          response: fallbackText,
-          toolsUsed: selectedTools.map(t => t.name),
-          aiFallback: true,
+          const result = await tool.execute(scopeOf(session), db, toolParams)
+          return `[${tool.name}]: ${result}`
+        } catch (err) {
+          // Station 1.9b, B14: a scope refusal is never swallowed: the tool
+          // error is rethrown so the outer catch answers it with its own status.
+          if (err instanceof BranchScopeError || err instanceof BranchRowNotFoundError) throw err
+          logError('api/ai/chat', err)
+          return null
+        }
+      })
+      const toolResults = (await Promise.all(toolPromises)).filter(Boolean) as string[]
+
+      // Step 3: Build enhanced prompt with full context
+      const contextParts: string[] = []
+      contextParts.push(`Company: ${companyInfo.name}`)
+      contextParts.push(`Business type: ${businessType}`)
+      contextParts.push(`Currency: ${companyInfo.currency || 'Not configured'}`)
+      contextParts.push(`Plan: ${companyInfo.plan || 'free'}`)
+
+      contextParts.push(`\nUser: ${userName}`)
+      contextParts.push(`Role: ${userRole}`)
+      contextParts.push(`Permissions: ${userPermissions.join(', ')}`)
+
+      if (context?.page) {
+        contextParts.push(`\nCurrent page: ${context.page}`)
+      }
+
+      if (conversationHistory.length > 0) {
+        contextParts.push('\nRecent conversation:')
+        conversationHistory.forEach(msg => {
+          contextParts.push(`${msg.role === 'user' ? 'User' : 'Assistant'}: ${msg.content.slice(0, 300)}`)
         })
       }
 
-      // lastError is process-wide (shared by all tenants): only classify it, never echo it
-      const errorHint = getLastError()
-      const isQuota = errorHint?.includes('429') || errorHint?.includes('quota')
-      const isRateLimit = errorHint?.includes('Rate limit')
-      return NextResponse.json({
-        response: isQuota
-          ? 'AI quota limit reached. Please try again in a few minutes.'
-          : isRateLimit
-          ? 'Too many requests. Please wait a moment and try again.'
-          : "I'm unable to process your request right now. Please try again in a moment.",
-      })
-    }
+      if (toolResults.length > 0) {
+        contextParts.push(`\nData from database:\n${toolResults.join('\n\n')}`)
+      }
 
-    // Save AI response
-    try {
-      await db.insert(aiChatMessages).values({
-        tenantId, userId, role: 'assistant', content: aiResponse.text,
+      const prompt = contextParts.join('\n') + `\n\nUser question: ${message}`
+
+      const aiResponse = await generateText(prompt, {
+        systemPrompt: SYSTEM_PROMPTS.chatAssistant,
+        maxTokens: 800,
+        temperature: 0.7,
+      })
+
+      if (!aiResponse) {
+        if (toolResults.length > 0) {
+          const fallbackText = toolResults.map(r => r.replace(/^\[.*?\]:\s*/, '')).join('\n\n')
+          try {
+            await db.insert(aiChatMessages).values({
+              tenantId, userId, role: 'assistant', content: fallbackText,
+              toolsUsed: selectedTools.map(t => t.name),
+            })
+          } catch { /* silent */ }
+          return NextResponse.json({
+            response: fallbackText,
+            toolsUsed: selectedTools.map(t => t.name),
+            aiFallback: true,
+          })
+        }
+
+        // lastError is process-wide (shared by all tenants): only classify it, never echo it
+        const errorHint = getLastError()
+        const isQuota = errorHint?.includes('429') || errorHint?.includes('quota')
+        const isRateLimit = errorHint?.includes('Rate limit')
+        return NextResponse.json({
+          response: isQuota
+            ? 'AI quota limit reached. Please try again in a few minutes.'
+            : isRateLimit
+            ? 'Too many requests. Please wait a moment and try again.'
+            : "I'm unable to process your request right now. Please try again in a moment.",
+        })
+      }
+
+      // Save AI response
+      try {
+        await db.insert(aiChatMessages).values({
+          tenantId, userId, role: 'assistant', content: aiResponse.text,
+          toolsUsed: selectedTools.map(t => t.name),
+        })
+      } catch { /* silent */ }
+
+      // Clean up old messages (keep last 100 per user, fire-and-forget)
+      cleanupOldMessages(db, userId).catch(() => {})
+
+      return NextResponse.json({
+        response: aiResponse.text,
         toolsUsed: selectedTools.map(t => t.name),
       })
-    } catch { /* silent */ }
-
-    // Clean up old messages (keep last 100 per user, fire-and-forget)
-    cleanupOldMessages(db, userId).catch(() => {})
-
-    return NextResponse.json({
-      response: aiResponse.text,
-      toolsUsed: selectedTools.map(t => t.name),
     })
-  })
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 async function selectToolsWithLLM(

@@ -17,7 +17,7 @@ import {
   resolveBranchForNewProfile,
   resolveEffectiveProfileBranch,
 } from '@/lib/branches'
-import { assertRowInScope, requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, requireBranchAccess, requireCompanyScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 // GET a single POS profile
 export async function GET(
@@ -64,9 +64,22 @@ export async function GET(
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
 
-      return NextResponse.json(profile)
+      // Station 1.9b (D): a register of another branch is invisible to a
+      // scoped person, so it is answered like a register that does not exist:
+      // the same body as a missing id.
+      const visible = visibleRow(scopeOf(session), profile)
+      if (!visible) {
+        return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
+      }
+
+      return NextResponse.json(visible)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/pos-profiles/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch POS profile' }, { status: 500 })
   }
@@ -251,6 +264,11 @@ export async function PUT(
         // Station 1.9, K6: the other default registers are unset here, so the
         // branch of this register has to be inside the scope of the person.
         requireBranchAccess(scopeOf(session), existing.branchId)
+
+        // Station 1.9b (the backlog of 1.9a, item 7): the reset of the
+        // company-wide default register touches the registers of every
+        // branch, so it is a company action a scoped person may not run.
+        requireCompanyScope(scopeOf(session))
 
         await db.update(posProfiles)
           .set({ isDefault: false })

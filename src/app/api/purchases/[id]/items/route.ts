@@ -13,7 +13,7 @@ import { addMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
@@ -77,6 +77,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -84,11 +85,14 @@ export async function GET(
   const result = await withAuthTenant(async (session, db) => {
     // Verify purchase exists (RLS filters by tenant)
     const [purchase] = await db
-      .select({ id: purchases.id })
+      .select({ id: purchases.id, branchId: purchases.branchId })
       .from(purchases)
       .where(eq(purchases.id, id))
 
-    if (!purchase) {
+    // Station 1.9b, disposition P: the items are the children of the invoice,
+    // so the parent is checked first and a hidden parent answers like a
+    // missing one.
+    if (!visibleRow(scopeOf(session), purchase)) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
     }
 
@@ -121,6 +125,12 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // POST add item to purchase

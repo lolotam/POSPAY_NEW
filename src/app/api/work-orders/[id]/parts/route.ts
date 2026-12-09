@@ -279,6 +279,11 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
     }
 
+    // Station 1.9, K6: the work order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before a part is
+    // written.
+    assertRowInScope(scopeOf(session), workOrder)
+
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {
       return { error: NextResponse.json({ error: 'Cannot modify invoiced or cancelled work orders' }, { status: 400 }) }
@@ -440,6 +445,11 @@ export async function PUT(
       return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
     }
 
+    // Station 1.9, K6: the work order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before a part is
+    // written.
+    assertRowInScope(scopeOf(session), workOrder)
+
     // Optimistic locking (checked after lock)
     if (expectedUpdatedAt) {
       const clientUpdatedAt = new Date(expectedUpdatedAt).getTime()
@@ -568,6 +578,11 @@ export async function DELETE(
     if (!workOrder) {
       return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
     }
+
+    // Station 1.9, K6: the work order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before a part is
+    // written.
+    assertRowInScope(scopeOf(session), workOrder)
 
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {

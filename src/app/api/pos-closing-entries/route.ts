@@ -6,6 +6,8 @@ import { resolveBranchFilter } from '@/lib/branches'
 import { posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
 import { eq, desc, and, inArray, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation'
 import { posClosingListSchema } from '@/lib/validation/schemas/pos'
 import { subMoney, sumMoney } from '@/lib/money'
@@ -33,9 +35,19 @@ export async function GET(request: NextRequest) {
         : parsed.data.branchId
 
     return await withTenant(session, async (db) => {
-      const branch = await resolveBranchFilter(db, session.user.tenantId, branchParam)
+      // Station 1.9b (B4): the branch filter of the list is the scope of the
+      // person. The scope is a required argument, never an optional one.
+      const branch = await resolveBranchFilter(
+        db,
+        session.user.tenantId,
+        branchParam,
+        scopeOf(session)
+      )
       if (!branch.ok) {
-        return NextResponse.json({ error: branch.error }, { status: branch.status ?? 400 })
+        return NextResponse.json(
+          { error: branch.error, ...(branch.reason ? { reason: branch.reason } : {}) },
+          { status: branch.status ?? 400 }
+        )
       }
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -52,9 +64,11 @@ export async function GET(request: NextRequest) {
       if (userId) {
         where = and(where, eq(posClosingEntries.userId, userId))
       }
-      if (branch.branchId) {
-        // The branch the shift was closed at (station 1.8).
-        where = and(where, eq(posClosingEntries.branchId, branch.branchId))
+      if (branch.branchIds) {
+        // The branch the shift was closed at (station 1.8). The filter is the
+        // scope of the person: a scoped person sees the closings of their own
+        // branches, and never a branch outside their scope.
+        where = and(where, inArray(posClosingEntries.branchId, branch.branchIds))
       }
 
       const entries = await db.query.posClosingEntries.findMany({
@@ -135,6 +149,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-closing-entries', error)
     return NextResponse.json({ error: 'Failed to fetch closing entries' }, { status: 500 })
   }

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { dealershipInspections, vehicleInventory } from '@/lib/db/schema'
-import { eq, and, desc, sql, or, ilike } from 'drizzle-orm'
+import { dealershipInspections, vehicleInventory, warehouses } from '@/lib/db/schema'
+import { eq, and, desc, sql, or, ilike, inArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -10,6 +10,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleInspectionsListSchema, createVehicleInspectionSchema } from '@/lib/validation/schemas/vehicles'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET all vehicle inspections for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -25,6 +27,26 @@ export async function GET(request: NextRequest) {
 
     return await withTenant(session, async (db) => {
       const conditions = []
+
+      // Station 1.9b, disposition W (B1a): an inspection belongs to the branch
+      // of the stock location of its vehicle. An inspection without a vehicle
+      // belongs to no branch, so only a company-wide person sees it. The
+      // count and the rows carry the same filter (B10).
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) {
+        conditions.push(
+          inArray(
+            dealershipInspections.id,
+            db
+              .select({ id: dealershipInspections.id })
+              .from(dealershipInspections)
+              .leftJoin(vehicleInventory, eq(dealershipInspections.vehicleInventoryId, vehicleInventory.id))
+              .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+              .where(scoped)
+          )
+        )
+      }
+
       if (vehicleInventoryId) {
         conditions.push(eq(dealershipInspections.vehicleInventoryId, vehicleInventoryId))
       }
@@ -80,6 +102,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-inspections', error)
     return NextResponse.json({ error: 'Failed to fetch vehicle inspections' }, { status: 500 })
   }
@@ -114,6 +141,7 @@ export async function POST(request: NextRequest) {
 
     return await withTenant(session, async (db) => {
       // Validate vehicleInventoryId if provided
+      let vehicleWarehouseId: string | null = null
       if (vehInvId) {
         const vehicle = await db.query.vehicleInventory.findFirst({
           where: eq(vehicleInventory.id, vehInvId),
@@ -121,7 +149,22 @@ export async function POST(request: NextRequest) {
         if (!vehicle) {
           return NextResponse.json({ error: 'Vehicle inventory not found' }, { status: 404 })
         }
+        vehicleWarehouseId = vehicle.warehouseId
       }
+
+      // Station 1.9b, disposition W: the inspection belongs to the branch of
+      // the stock location of its vehicle, so that branch has to be inside
+      // the scope of the person before the write (B15). An inspection without
+      // a vehicle belongs to no branch, so only a company-wide person may
+      // write it.
+      const [vehicleWarehouse] = vehicleWarehouseId
+        ? await db
+            .select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(eq(warehouses.id, vehicleWarehouseId))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), vehicleWarehouse?.branchId ?? null)
 
       const [inspection] = await db.insert(dealershipInspections).values({
         tenantId: session.user.tenantId,
@@ -146,6 +189,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(inspection)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

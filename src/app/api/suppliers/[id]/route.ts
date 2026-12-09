@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateSupplierSchema } from '@/lib/validation/schemas/suppliers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET single supplier
 export async function GET(
@@ -126,6 +128,13 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B11): the checks below look for the
+      // references of the supplier in the whole company, and a scoped person
+      // cannot see the references of the other branches. Deleting master
+      // data therefore stays a company-wide action (OD-4): the check runs
+      // before any read and before the delete.
+      requireCompanyScreen(scopeOf(session))
+
       // Check if supplier has items (RLS scopes the query)
       const itemsFromSupplier = await db.query.items.findFirst({
         where: eq(items.supplierId, id),
@@ -182,6 +191,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/suppliers/[id]', error)
     return NextResponse.json({ error: 'Failed to delete supplier' }, { status: 500 })
   }

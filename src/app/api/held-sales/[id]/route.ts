@@ -18,7 +18,7 @@ import { branchIdOf, lockBoundShift, resolveBranch } from '@/lib/branches/operat
 import { assertStampsAgree } from '@/lib/branches/writers'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single held sale (for recall)
@@ -51,9 +51,22 @@ export async function GET(
         return NextResponse.json({ error: 'Held sale not found' }, { status: 404 })
       }
 
-      return NextResponse.json(heldSale)
+      // Station 1.9b (D): a hold of another branch is invisible to a scoped
+      // person, so it is answered like a hold that does not exist: the same
+      // body as a missing id.
+      const visible = visibleRow(scopeOf(session), heldSale)
+      if (!visible) {
+        return NextResponse.json({ error: 'Held sale not found' }, { status: 404 })
+      }
+
+      return NextResponse.json(visible)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/held-sales/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch held sale' }, { status: 500 })
   }
@@ -246,6 +259,7 @@ export async function PUT(
         // here with an explicit tenant filter (WSR-012), inside the transaction that
         // writes the hold.
         const references = await resolveHeldSaleReferences(
+          scopeOf(session),
           tx as unknown as TenantDb,
           session.user.tenantId,
           { customerId, vehicleId, warehouseId: effectiveWarehouseId },

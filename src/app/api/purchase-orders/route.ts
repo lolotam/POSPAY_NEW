@@ -18,7 +18,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { purchaseOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { purchaseOrdersListSchema, createPurchaseOrderSchema } from '@/lib/validation/schemas/purchases'
 
 /**
@@ -41,6 +41,12 @@ export async function GET(request: NextRequest) {
     const result = await withAuthTenant(async (session, db) => {
       // Build where conditions - RLS handles tenant filtering
       const conditions: ReturnType<typeof eq>[] = []
+
+      // Station 1.9b, disposition F: the list is filtered by the branches of
+      // the person, on the count as well as on the rows (B10).
+      const scope = scopeOf(session)
+      const scopedOrders = branchFilter(scope, purchaseOrders.branchId)
+      if (scopedOrders) conditions.push(scopedOrders)
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -172,6 +178,10 @@ export async function GET(request: NextRequest) {
     }
     return NextResponse.json({ data: result.data, pagination: result.pagination })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/purchase-orders', error)
     return NextResponse.json(
       { error: 'Failed to fetch purchase orders' },

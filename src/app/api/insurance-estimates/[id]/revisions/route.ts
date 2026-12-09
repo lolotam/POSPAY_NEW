@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { insuranceEstimates, insuranceEstimateRevisions } from '@/lib/db/schema'
-import { eq, desc } from 'drizzle-orm'
+import { insuranceEstimates, insuranceEstimateRevisions, warehouses } from '@/lib/db/schema'
+import { and, eq, desc, inArray } from 'drizzle-orm'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -28,9 +30,24 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: an estimate belongs to the branch of its stock
+      // location. The revisions of an estimate of another branch are
+      // answered like the revisions of an estimate that does not exist.
+      const conditions = [eq(insuranceEstimates.id, id)]
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) {
+        conditions.push(inArray(
+          insuranceEstimates.id,
+          db.select({ id: insuranceEstimates.id })
+            .from(insuranceEstimates)
+            .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+            .where(scoped)
+        ))
+      }
+
       // Verify estimate exists (RLS scopes to tenant)
       const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, id),
+        where: and(...conditions),
       })
 
       if (!estimate) {
@@ -51,6 +68,10 @@ export async function GET(
       return NextResponse.json(revisions)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]/revisions', error)
     return NextResponse.json({ error: 'Failed to fetch revisions' }, { status: 500 })
   }

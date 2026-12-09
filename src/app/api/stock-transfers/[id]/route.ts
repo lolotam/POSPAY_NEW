@@ -16,7 +16,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireAnyBranchAccess, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { requireAnyBranchAccess, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
@@ -55,6 +55,19 @@ export async function GET(
       })
 
       if (!transfer) {
+        return NextResponse.json({ error: 'Stock transfer not found' }, { status: 404 })
+      }
+
+      // Station 1.9b, B3: a transfer belongs to the branch it leaves from and
+      // to the branch it goes to, so it is visible when ONE of the two ends is
+      // inside the scope of the person. A transfer outside the scope does not
+      // exist for the person, so the answer is the answer of a transfer that
+      // does not exist.
+      const scope = scopeOf(session)
+      const visible =
+        visibleRow(scope, { branchId: transfer.fromBranchId }) !== null ||
+        visibleRow(scope, { branchId: transfer.toBranchId }) !== null
+      if (!visible) {
         return NextResponse.json({ error: 'Stock transfer not found' }, { status: 404 })
       }
 
@@ -292,6 +305,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/stock-transfers/[id]', error)
     return NextResponse.json({ error: 'Failed to delete stock transfer' }, { status: 500 })
   }
@@ -648,7 +666,7 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
 
         if (availableSerials.length > 0) {
           const serialIds = availableSerials.map((s: { id: string }) => s.id)
-          await transferSerials(tx, {
+          await transferSerials(scopeOf(session), tx, {
             tenantId: session.user.tenantId,
             serialNumberIds: serialIds,
             toWarehouseId: transfer.toWarehouseId,
@@ -1039,7 +1057,7 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
         // Serial number tracking: transfer serials back to source warehouse using stored IDs
         const storedSerialIds = item.serialNumberIds as string[] | null
         if (storedSerialIds?.length) {
-          await transferSerials(tx, {
+          await transferSerials(scopeOf(session), tx, {
             tenantId: session.user.tenantId,
             serialNumberIds: storedSerialIds,
             toWarehouseId: transfer.fromWarehouseId,

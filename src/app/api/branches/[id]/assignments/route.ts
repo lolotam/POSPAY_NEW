@@ -9,7 +9,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchAssignmentsSchema } from '@/lib/validation/schemas/branches'
-import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
 import {
   assertAssignmentAgreement,
   assertBranchActive,
@@ -45,6 +45,13 @@ export async function GET(
         return NextResponse.json({ error: 'Branch not found' }, { status: 404 })
       }
 
+      // Station 1.9b (F): the branch of the request has to be inside the
+      // scope of the person (the branch parameter is a branch of the
+      // company), and the stock locations and the registers of the other
+      // branches are absent from the answer.
+      const scope = scopeOf(session)
+      requireBranchAccess(scope, id.toLowerCase())
+
       const warehouseRows = await db
         .select({
           id: warehouses.id,
@@ -54,7 +61,10 @@ export async function GET(
           isActive: warehouses.isActive,
         })
         .from(warehouses)
-        .where(eq(warehouses.tenantId, tenantId))
+        .where(and(
+          eq(warehouses.tenantId, tenantId),
+          branchFilter(scope, warehouses.branchId),
+        ))
         .orderBy(asc(warehouses.name), asc(warehouses.id))
 
       const profileRows = await db
@@ -67,7 +77,10 @@ export async function GET(
           status: posProfiles.status,
         })
         .from(posProfiles)
-        .where(eq(posProfiles.tenantId, tenantId))
+        .where(and(
+          eq(posProfiles.tenantId, tenantId),
+          branchFilter(scope, posProfiles.branchId),
+        ))
         .orderBy(asc(posProfiles.name), asc(posProfiles.id))
 
       const branchNames = new Map<string, string>()
@@ -115,6 +128,11 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/branches/[id]/assignments', error)
     return NextResponse.json({ error: 'Failed to fetch assignments' }, { status: 500 })
   }

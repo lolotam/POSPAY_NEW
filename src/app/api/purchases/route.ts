@@ -21,7 +21,7 @@ import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, COMPANY_SCOPE, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET all purchases for the tenant (with pagination support)
@@ -34,6 +34,12 @@ export async function GET(request: NextRequest) {
     const result = await withAuthTenant(async (session, db) => {
       // Build where conditions - RLS handles tenant filtering
       const conditions: ReturnType<typeof eq>[] = []
+
+      // Station 1.9b, disposition F: the list is filtered by the branches of
+      // the person, on the count as well as on the rows (B10).
+      const scope = scopeOf(session)
+      const scopedPurchases = branchFilter(scope, purchases.branchId)
+      if (scopedPurchases) conditions.push(scopedPurchases)
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -172,6 +178,10 @@ export async function GET(request: NextRequest) {
     }
     return NextResponse.json({ data: result.data, pagination: result.pagination })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/purchases', error)
     return NextResponse.json(
       { error: 'Failed to fetch purchases' },
@@ -380,7 +390,7 @@ export async function POST(request: NextRequest) {
 
     // AI: Purchase anomaly detection (fire-and-forget)
     if (items && items.length > 0) {
-      checkPurchaseAnomalies(result.tenantId, {
+      checkPurchaseAnomalies(COMPANY_SCOPE, result.tenantId, {
         id: result.data.id,
         purchaseNo: result.data.purchaseNo,
         total: result.total,

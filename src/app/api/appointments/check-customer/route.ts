@@ -5,9 +5,12 @@ import { eq, and, inArray, gte } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation/helpers'
 import { checkCustomerAppointmentsSchema } from '@/lib/validation/schemas/dealership'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST check for vehicle's existing scheduled/confirmed appointments
 export async function POST(request: NextRequest) {
+  try {
   const parsed = await validateBody(request, checkCustomerAppointmentsSchema)
   if (!parsed.success) return parsed.response
   const { vehicleId, excludeAppointmentId } = parsed.data
@@ -24,11 +27,16 @@ export async function POST(request: NextRequest) {
     const today = new Date().toISOString().split('T')[0]
 
     // Find upcoming scheduled/confirmed appointments for this vehicle (RLS filters by tenant)
+    //
+    // Station 1.9, K9: the appointments of the branches outside the scope of
+    // the person are not read. A company-wide person sees every appointment.
+    const scoped = branchFilter(scopeOf(session), appointments.branchId)
     const existing = await db.query.appointments.findMany({
       where: and(
         eq(appointments.vehicleId, vehicleId),
         inArray(appointments.status, ['scheduled', 'confirmed']),
-        gte(appointments.scheduledDate, today)
+        gte(appointments.scheduledDate, today),
+        scoped
       ),
       with: {
         customer: true,
@@ -65,4 +73,11 @@ export async function POST(request: NextRequest) {
   }
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }

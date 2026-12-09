@@ -17,7 +17,7 @@ import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branche
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { restaurantOrderInsert } from '@/lib/branches/inserts'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET all restaurant orders for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -35,6 +35,12 @@ export async function GET(request: NextRequest) {
       // Build where conditions (the tenant is filtered explicitly, WSR-012)
       const conditions = []
       conditions.push(eq(restaurantOrders.tenantId, session.user.tenantId))
+
+      // Station 1.9b: the orders of the branches outside the scope of the
+      // person are not visible. The filter goes into the conditions, so the
+      // count and the rows carry the same filter (B10).
+      const scoped = branchFilter(scopeOf(session), restaurantOrders.branchId)
+      if (scoped) conditions.push(scoped)
 
       if (status && status !== 'all') {
         conditions.push(eq(restaurantOrders.status, status))
@@ -121,6 +127,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders', error)
     return NextResponse.json({ error: 'Failed to fetch restaurant orders' }, { status: 500 })
   }

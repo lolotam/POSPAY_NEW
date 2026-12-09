@@ -3,6 +3,8 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { getChartKeys, fetchChartData } from '@/lib/workspace/metrics'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET chart data for a given chart key
 export async function GET(request: NextRequest) {
@@ -23,13 +25,20 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session, async (db) => {
-      const data = await fetchChartData(db, key)
+      // Station 1.9b, disposition C (B7): the workspace screens have no branch
+      // dimension, so a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
+      const data = await fetchChartData(scopeOf(session), db, key)
       if (!data) {
         return NextResponse.json({ error: 'Chart data not found' }, { status: 404 })
       }
       return NextResponse.json(data)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/workspace/chart-data', error)
     return NextResponse.json({ error: 'Failed to fetch chart data' }, { status: 500 })
   }

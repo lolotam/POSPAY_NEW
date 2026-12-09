@@ -2,14 +2,34 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { vehicleDocuments } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { vehicleDocuments, vehicleInventory, warehouses } from '@/lib/db/schema'
+import { and, eq, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateVehicleDocumentSchema } from '@/lib/validation/schemas/vehicles'
 import { deleteFromR2, keyFromUrl } from '@/lib/files'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+
+// The branch of a vehicle document is the branch of the stock location of
+// its vehicle. A document without a vehicle (a document of an import or of
+// a dealer) belongs to no branch, so the answer is null and only a
+// company-wide person may write the document.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function vehicleBranchId(db: any, vehicleInventoryId: string | null): Promise<string | null> {
+  if (!vehicleInventoryId) return null
+
+  const [vehicleWarehouse] = await db
+    .select({ branchId: warehouses.branchId })
+    .from(vehicleInventory)
+    .innerJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+    .where(eq(vehicleInventory.id, vehicleInventoryId))
+    .limit(1)
+
+  return vehicleWarehouse?.branchId ?? null
+}
 
 // GET single vehicle document
 export async function GET(
@@ -27,8 +47,28 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition W (B1a): a document belongs to the branch
+      // of the stock location of its vehicle. A document of another branch
+      // (and a document without a vehicle) is answered like a document that
+      // does not exist.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      const conditions = [eq(vehicleDocuments.id, id)]
+      if (scoped) {
+        conditions.push(
+          inArray(
+            vehicleDocuments.id,
+            db
+              .select({ id: vehicleDocuments.id })
+              .from(vehicleDocuments)
+              .leftJoin(vehicleInventory, eq(vehicleDocuments.vehicleInventoryId, vehicleInventory.id))
+              .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+              .where(scoped)
+          )
+        )
+      }
+
       const document = await db.query.vehicleDocuments.findFirst({
-        where: eq(vehicleDocuments.id, id),
+        where: and(...conditions),
         with: {
           vehicleInventory: true,
           vehicleImport: true,
@@ -44,6 +84,11 @@ export async function GET(
       return NextResponse.json(document)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-documents/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch vehicle document' }, { status: 500 })
   }
@@ -78,6 +123,13 @@ export async function PUT(
       if (!existing) {
         return NextResponse.json({ error: 'Document not found' }, { status: 404 })
       }
+
+      // Station 1.9b, disposition W: the document belongs to the branch of
+      // the stock location of its vehicle, so that branch has to be inside
+      // the scope of the person before the write (B15). A document without a
+      // vehicle belongs to no branch, so only a company-wide person may
+      // change it.
+      requireBranchAccess(scopeOf(session), await vehicleBranchId(db, existing.vehicleInventoryId))
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const updateData: Record<string, any> = {
@@ -115,6 +167,11 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
@@ -151,6 +208,13 @@ export async function DELETE(
         return NextResponse.json({ error: 'Document not found' }, { status: 404 })
       }
 
+      // Station 1.9b, disposition W: the document belongs to the branch of
+      // the stock location of its vehicle, so that branch has to be inside
+      // the scope of the person before the write (B15). A document without a
+      // vehicle belongs to no branch, so only a company-wide person may
+      // delete it.
+      requireBranchAccess(scopeOf(session), await vehicleBranchId(db, existing.vehicleInventoryId))
+
       await db.delete(vehicleDocuments)
         .where(eq(vehicleDocuments.id, id))
 
@@ -171,6 +235,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

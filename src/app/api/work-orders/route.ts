@@ -19,7 +19,7 @@ import { workOrdersListSchema, createWorkOrderSchema } from '@/lib/validation/sc
 import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // Helper function to get available stock (current - reserved from draft work orders)
 // Requires RLS-aware db connection to be passed in
@@ -97,6 +97,11 @@ export async function GET(request: NextRequest) {
           )
         )
       }
+      // Station 1.9, K9: the work orders of the branches outside the scope of
+      // the person are not read. A company-wide person sees every work order.
+      const scoped = branchFilter(scopeOf(session), workOrders.branchId)
+      if (scoped) conditions.push(scoped)
+
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined
 
       // Get total count for pagination
@@ -203,6 +208,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/work-orders', error)
     return NextResponse.json({ error: 'Failed to fetch work orders' }, { status: 500 })
   }

@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { insuranceEstimates, files } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { insuranceEstimates, files, warehouses } from '@/lib/db/schema'
+import { eq, and, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateFile, storeFile, computeFileHash, deleteStoredFile } from '@/lib/files'
 import { logError } from '@/lib/ai/error-logger'
@@ -11,6 +11,8 @@ import { requireQuota, invalidateStorageCache } from '@/lib/db/storage-quota'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // E23: Photo attachments API for estimates (backed by unified files table)
 
@@ -30,8 +32,23 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: an estimate belongs to the branch of its stock
+      // location. A scoped person sees only the attachments of the estimates
+      // of the stock locations of their own branches.
+      const conditions = [eq(insuranceEstimates.id, id)]
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) {
+        conditions.push(inArray(
+          insuranceEstimates.id,
+          db.select({ id: insuranceEstimates.id })
+            .from(insuranceEstimates)
+            .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+            .where(scoped)
+        ))
+      }
+
       const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, id),
+        where: and(...conditions),
       })
 
       if (!estimate) {
@@ -69,6 +86,10 @@ export async function GET(
       return NextResponse.json(attachments)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]/attachments', error)
     return NextResponse.json({ error: 'Failed to fetch attachments' }, { status: 500 })
   }
@@ -129,6 +150,19 @@ export async function POST(
       if (!estimate) {
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
       }
+
+      // Station 1.9b: a scoped person may attach a file only to the
+      // estimates of the stock locations of their own branches.
+      const [estimateWarehouse] = estimate.warehouseId
+        ? await db.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, estimate.warehouseId),
+              eq(warehouses.tenantId, session.user.tenantId)
+            ))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
       // Check for duplicate in same estimate
       const duplicateInEstimate = await db.query.files.findFirst({
@@ -220,6 +254,10 @@ export async function POST(
       return NextResponse.json(response)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]/attachments', error)
     return NextResponse.json({ error: 'Failed to upload attachment' }, { status: 500 })
   }
@@ -258,6 +296,19 @@ export async function DELETE(
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
       }
 
+      // Station 1.9b: a scoped person may remove a file only from the
+      // estimates of the stock locations of their own branches.
+      const [estimateWarehouse] = estimate.warehouseId
+        ? await db.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, estimate.warehouseId),
+              eq(warehouses.tenantId, session.user.tenantId)
+            ))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
+
       const attachment = await db.query.files.findFirst({
         where: and(
           eq(files.id, attachmentId),
@@ -290,6 +341,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]/attachments', error)
     return NextResponse.json({ error: 'Failed to delete attachment' }, { status: 500 })
   }

@@ -4,6 +4,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
 import { itemSerialNumbers, serialNumberMovements, warehouses, items as itemsTable } from '@/lib/db/schema'
 import { eq, and, sql, ilike, desc } from 'drizzle-orm'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -39,6 +41,13 @@ export async function GET(
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = [eq(itemSerialNumbers.itemId, itemId)]
 
+      // Station 1.9b: a scoped person sees only the serial numbers of the
+      // stock locations of their own branches. The helper holds the rule (a
+      // serial number without a stock location belongs to no branch), so it
+      // is never written by hand here.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) conditions.push(scoped)
+
       if (search) {
         const escaped = escapeLikePattern(search)
         conditions.push(ilike(itemSerialNumbers.serialNumber, `%${escaped}%`))
@@ -61,6 +70,7 @@ export async function GET(
       const [{ count: totalCount }] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(itemSerialNumbers)
+        .leftJoin(warehouses, eq(itemSerialNumbers.warehouseId, warehouses.id))
         .where(whereClause)
 
       const limit = all ? 10000 : Math.min(pageSize, 100)
@@ -107,6 +117,10 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/items/[id]/serial-numbers', error)
     return NextResponse.json(
       { error: 'Failed to fetch serial numbers' },
@@ -174,8 +188,21 @@ export async function POST(
         ), { status: 400 })
       }
 
+      // Station 1.9b: the serial numbers land in the stock location of the
+      // request, so that location has to be inside the scope of the person
+      // BEFORE the insert. A serial number without a stock location belongs
+      // to no branch, so only a company-wide person may create one.
+      const serialWarehouseId = body.warehouseId || null
+      const [serialWarehouse] = serialWarehouseId
+        ? await tx.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(eq(warehouses.id, serialWarehouseId), eq(warehouses.tenantId, session!.user.tenantId)))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session!), serialWarehouse?.branchId ?? null)
+
       // Check for duplicate serial numbers within this item
-      const duplicates = await checkDuplicateSerials(tx, itemId, parsedSerials)
+      const duplicates = await checkDuplicateSerials(scopeOf(session!), tx, itemId, parsedSerials)
       if (duplicates.length > 0) {
         return NextResponse.json(
           {
@@ -192,7 +219,7 @@ export async function POST(
         itemId,
         serialNumber: sn,
         status: 'available' as const,
-        warehouseId: body.warehouseId || null,
+        warehouseId: serialWarehouseId,
         warrantyStartDate: body.warrantyStartDate || null,
         warrantyEndDate: body.warrantyEndDate || null,
         warrantyNotes: body.warrantyNotes || null,
@@ -212,7 +239,7 @@ export async function POST(
         fromStatus: null,
         toStatus: 'available' as const,
         fromWarehouseId: null,
-        toWarehouseId: body.warehouseId || null,
+        toWarehouseId: serialWarehouseId,
         referenceType: 'manual_entry',
         referenceId: null,
         changedBy: userId,
@@ -237,6 +264,10 @@ export async function POST(
       )
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/items/[id]/serial-numbers', error)
     return NextResponse.json(
       { error: 'Failed to create serial numbers' },

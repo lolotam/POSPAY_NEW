@@ -1,8 +1,10 @@
-import { auth } from '@/lib/auth'
+import { authWithCompany } from '@/lib/auth'
 import Link from 'next/link'
-import { db } from '@/lib/db'
-import { sales, customers, items, workOrders, appointments, insuranceEstimates, warehouseStock, tenants } from '@/lib/db/schema'
+import { db, withTenant } from '@/lib/db'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { sales, customers, items, workOrders, appointments, insuranceEstimates, warehouseStock, warehouses, tenants } from '@/lib/db/schema'
 import { eq, and, gte, sql, or } from 'drizzle-orm'
+import { branchFilter, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { displayMoney } from '@/lib/utils/money-values'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import {
@@ -22,14 +24,18 @@ import {
   Clock
 } from 'lucide-react'
 
-async function getDashboardStats(tenantId: string) {
+async function getDashboardStats(tenantDb: TenantDb, tenantId: string, scope: BranchScope) {
   const today = new Date()
   today.setHours(0, 0, 0, 0)
 
   const monthStart = new Date(today.getFullYear(), today.getMonth(), 1)
 
+  // Station 1.9b, disposition F: the totals of the dashboard count the branches
+  // of the person only.
+  const scopedSales = branchFilter(scope, sales.branchId)
+
   // Get today's sales
-  const [todayStats] = await db
+  const [todayStats] = await tenantDb
     .select({
       total: sql<string>`COALESCE(SUM(${sales.total}), 0)`,
       count: sql<number>`COUNT(*)`,
@@ -38,11 +44,12 @@ async function getDashboardStats(tenantId: string) {
     .where(and(
       eq(sales.tenantId, tenantId),
       gte(sales.createdAt, today),
-      eq(sales.status, 'completed')
+      eq(sales.status, 'completed'),
+      ...(scopedSales ? [scopedSales] : [])
     ))
 
   // Get this month's sales
-  const [monthStats] = await db
+  const [monthStats] = await tenantDb
     .select({
       total: sql<string>`COALESCE(SUM(${sales.total}), 0)`,
       count: sql<number>`COUNT(*)`,
@@ -51,11 +58,12 @@ async function getDashboardStats(tenantId: string) {
     .where(and(
       eq(sales.tenantId, tenantId),
       gte(sales.createdAt, monthStart),
-      eq(sales.status, 'completed')
+      eq(sales.status, 'completed'),
+      ...(scopedSales ? [scopedSales] : [])
     ))
 
-  // Get customer count
-  const [customerCount] = await db
+  // Get customer count (the customers are master data every branch shares)
+  const [customerCount] = await tenantDb
     .select({ count: sql<number>`COUNT(*)` })
     .from(customers)
     .where(eq(customers.tenantId, tenantId))
@@ -64,15 +72,20 @@ async function getDashboardStats(tenantId: string) {
   // Wrapped in try-catch in case warehouse_stock table doesn't exist yet
   let lowStockCount = { count: 0 }
   try {
-    const [result] = await db
+    // Station 1.9b, disposition W: the stock of a branch is the stock of its
+    // stock locations, so the warehouses are joined and filtered by the scope.
+    const scopedWarehouses = warehouseBranchFilter(scope, warehouses.branchId)
+    const [result] = await tenantDb
       .select({ count: sql<number>`COUNT(DISTINCT ${warehouseStock.itemId})` })
       .from(warehouseStock)
       .innerJoin(items, eq(items.id, warehouseStock.itemId))
+      .innerJoin(warehouses, eq(warehouses.id, warehouseStock.warehouseId))
       .where(and(
         eq(warehouseStock.tenantId, tenantId),
         eq(items.isActive, true),
         eq(items.trackStock, true),
-        sql`CAST(${warehouseStock.currentStock} AS DECIMAL) <= CAST(${warehouseStock.minStock} AS DECIMAL)`
+        sql`CAST(${warehouseStock.currentStock} AS DECIMAL) <= CAST(${warehouseStock.minStock} AS DECIMAL)`,
+        ...(scopedWarehouses ? [scopedWarehouses] : [])
       ))
     if (result) lowStockCount = result
   } catch {
@@ -90,11 +103,19 @@ async function getDashboardStats(tenantId: string) {
 }
 
 // X2: Get pending items for dashboard widgets
-async function getPendingItems(tenantId: string, isAutoService: boolean) {
+async function getPendingItems(tenantDb: TenantDb, tenantId: string, scope: BranchScope, isAutoService: boolean) {
   const today = new Date().toISOString().split('T')[0]
 
+  // Station 1.9b: the widgets count the branches of the person only.
+  const scopedAppointments = branchFilter(scope, appointments.branchId)
+  const scopedWorkOrders = branchFilter(scope, workOrders.branchId)
+  // The estimates carry a stock location and no branch stamp: the warehouses are
+  // joined on the left so a company person keeps the estimates without one, and
+  // the helper drops them for a scoped person.
+  const scopedEstimateWarehouses = warehouseBranchFilter(scope, warehouses.branchId)
+
   // Today's appointments count
-  const [todayAppointments] = await db
+  const [todayAppointments] = await tenantDb
     .select({ count: sql<number>`COUNT(*)` })
     .from(appointments)
     .where(and(
@@ -104,32 +125,36 @@ async function getPendingItems(tenantId: string, isAutoService: boolean) {
         eq(appointments.status, 'scheduled'),
         eq(appointments.status, 'confirmed'),
         eq(appointments.status, 'arrived')
-      )
+      ),
+      ...(scopedAppointments ? [scopedAppointments] : [])
     ))
 
   // Draft work orders count
-  const [draftWorkOrders] = await db
+  const [draftWorkOrders] = await tenantDb
     .select({ count: sql<number>`COUNT(*)` })
     .from(workOrders)
     .where(and(
       eq(workOrders.tenantId, tenantId),
-      eq(workOrders.status, 'draft')
+      eq(workOrders.status, 'draft'),
+      ...(scopedWorkOrders ? [scopedWorkOrders] : [])
     ))
 
   // Pending estimates count (submitted or under_review)
-  const [pendingEstimates] = await db
+  const [pendingEstimates] = await tenantDb
     .select({ count: sql<number>`COUNT(*)` })
     .from(insuranceEstimates)
+    .leftJoin(warehouses, eq(warehouses.id, insuranceEstimates.warehouseId))
     .where(and(
       eq(insuranceEstimates.tenantId, tenantId),
       or(
         eq(insuranceEstimates.status, 'submitted'),
         eq(insuranceEstimates.status, 'under_review')
-      )
+      ),
+      ...(scopedEstimateWarehouses ? [scopedEstimateWarehouses] : [])
     ))
 
   // Get today's appointment details
-  const todayAppointmentsList = isAutoService ? await db.query.appointments.findMany({
+  const todayAppointmentsList = isAutoService ? await tenantDb.query.appointments.findMany({
     where: and(
       eq(appointments.tenantId, tenantId),
       eq(appointments.scheduledDate, today),
@@ -137,7 +162,8 @@ async function getPendingItems(tenantId: string, isAutoService: boolean) {
         eq(appointments.status, 'scheduled'),
         eq(appointments.status, 'confirmed'),
         eq(appointments.status, 'arrived')
-      )
+      ),
+      ...(scopedAppointments ? [scopedAppointments] : [])
     ),
     orderBy: (a, { asc }) => [asc(a.scheduledTime)],
     limit: 5,
@@ -183,10 +209,18 @@ interface RecentWorkOrder {
   vehicleInfo: string | null
 }
 
-async function getRecentActivity(tenantId: string, isAutoService: boolean) {
+async function getRecentActivity(tenantDb: TenantDb, tenantId: string, scope: BranchScope, isAutoService: boolean) {
+  // Station 1.9b, disposition F: the recent rows are the rows of the branches of
+  // the person.
+  const scopedSales = branchFilter(scope, sales.branchId)
+  const scopedWorkOrders = branchFilter(scope, workOrders.branchId)
+
   // Get recent sales (last 5)
-  const recentSales = await db.query.sales.findMany({
-    where: eq(sales.tenantId, tenantId),
+  const recentSales = await tenantDb.query.sales.findMany({
+    where: and(
+      eq(sales.tenantId, tenantId),
+      ...(scopedSales ? [scopedSales] : [])
+    ),
     orderBy: (sales, { desc }) => [desc(sales.createdAt)],
     limit: 5,
     with: {
@@ -210,8 +244,11 @@ async function getRecentActivity(tenantId: string, isAutoService: boolean) {
   // Get recent work orders (last 5) if auto_service
   let formattedWorkOrders: RecentWorkOrder[] = []
   if (isAutoService) {
-    const recentWorkOrders = await db.query.workOrders.findMany({
-      where: eq(workOrders.tenantId, tenantId),
+    const recentWorkOrders = await tenantDb.query.workOrders.findMany({
+      where: and(
+        eq(workOrders.tenantId, tenantId),
+        ...(scopedWorkOrders ? [scopedWorkOrders] : [])
+      ),
       orderBy: (workOrders, { desc }) => [desc(workOrders.createdAt)],
       limit: 5,
       with: {
@@ -243,29 +280,39 @@ async function getRecentActivity(tenantId: string, isAutoService: boolean) {
 }
 
 export default async function DashboardPage() {
-  const session = await auth()
+  const session = await authWithCompany()
   const tenantSlug = session?.user?.tenantSlug || ''
   const isAutoService = session?.user?.businessType === 'auto_service'
 
-  // Get tenant currency
+  // Get tenant currency. The `tenants` row carries no branch and no tenant scope,
+  // so it stays on the privileged handle (station 1.9b, B6).
   let currencyCode = DEFAULT_CURRENCY_CODE
   if (session?.user?.tenantId) {
     const [tenant] = await db.select({ currency: tenants.currency }).from(tenants).where(eq(tenants.id, session.user.tenantId))
     if (tenant) currencyCode = tenant.currency
   }
 
-  const stats = session?.user?.tenantId
-    ? await getDashboardStats(session.user.tenantId)
-    : { todaySales: 0, todayTransactions: 0, monthSales: 0, monthTransactions: 0, customerCount: 0, lowStockCount: 0 }
+  // Station 1.9b, B6: the branch data of the dashboard is read on the tenant
+  // handle of the request, under the branch scope of the person.
+  const data = session
+    ? await withTenant(session, async (tenantDb) => {
+        const scope = scopeOf(session)
+        return {
+          stats: await getDashboardStats(tenantDb, session.user.tenantId, scope),
+          activity: await getRecentActivity(tenantDb, session.user.tenantId, scope, isAutoService),
+          pending: await getPendingItems(tenantDb, session.user.tenantId, scope, isAutoService),
+        }
+      })
+    : null
 
-  const activity = session?.user?.tenantId
-    ? await getRecentActivity(session.user.tenantId, isAutoService)
-    : { recentSales: [], recentWorkOrders: [] }
+  const stats = data?.stats
+    ?? { todaySales: 0, todayTransactions: 0, monthSales: 0, monthTransactions: 0, customerCount: 0, lowStockCount: 0 }
+
+  const activity = data?.activity ?? { recentSales: [], recentWorkOrders: [] }
 
   // X2: Fetch pending items for widgets
-  const pending = session?.user?.tenantId
-    ? await getPendingItems(session.user.tenantId, isAutoService)
-    : { todayAppointmentsCount: 0, draftWorkOrdersCount: 0, pendingEstimatesCount: 0, todayAppointmentsList: [] }
+  const pending = data?.pending
+    ?? { todayAppointmentsCount: 0, draftWorkOrdersCount: 0, pendingEstimatesCount: 0, todayAppointmentsList: [] }
 
   return (
     <div className="space-y-6">

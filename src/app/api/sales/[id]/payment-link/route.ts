@@ -28,6 +28,8 @@ import {
 import type { GatewayConnection } from '@/lib/payments/gateways/types'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { scopeOf, visibleRow } from '@/lib/branches/scope'
 
 /**
  * POST /api/sales/[id]/payment-link - the link the customer pays on.
@@ -134,11 +136,13 @@ export async function POST(
         .select()
         .from(sales)
         .where(and(eq(sales.id, saleId), eq(sales.tenantId, tenantId)))
-      if (!sale) {
+      // Station 1.9b, disposition P: the link is a child of the sale, so the
+      // parent is checked first and a hidden parent answers like a missing one.
+      if (!visibleRow(scopeOf(session), sale)) {
         return { kind: 'error', status: 404, body: { error: 'Sale not found' } }
       }
 
-      const allocations = await readSalePaymentAllocations(db, tenantId, saleId, currency)
+      const allocations = await readSalePaymentAllocations(scopeOf(session), db, tenantId, saleId, currency)
       const { outstanding } = saleOutstanding(
         moneyText(sale.total, currency),
         allocations,
@@ -546,6 +550,10 @@ export async function POST(
       expiresAt: prepared.expiresAt,
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/sales/[id]/payment-link', error)
     return NextResponse.json({ error: 'Failed to create the payment link' }, { status: 500 })
   }
@@ -624,10 +632,12 @@ export async function GET(
 
     const view = await withTenant(session, async (db) => {
       const [sale] = await db
-        .select({ id: sales.id, total: sales.total })
+        .select({ id: sales.id, total: sales.total, branchId: sales.branchId })
         .from(sales)
         .where(and(eq(sales.id, saleId), eq(sales.tenantId, tenantId)))
-      if (!sale) return null
+      // Station 1.9b, disposition P: a sale outside the scope answers like a
+      // sale that does not exist.
+      if (!visibleRow(scopeOf(session), sale)) return null
 
       const connectionRows = await db
         .select()
@@ -716,6 +726,10 @@ export async function GET(
 
     return NextResponse.json({ providers, link, review })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/sales/[id]/payment-link', error)
     return NextResponse.json({ error: 'Failed to read the payment links' }, { status: 500 })
   }

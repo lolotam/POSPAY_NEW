@@ -3,6 +3,8 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { itemSupplierCosts, suppliers, purchases } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -28,6 +30,13 @@ export async function GET(
 
     return await withTenant(session, async (db) => {
       const conditions = [eq(itemSupplierCosts.itemId, id)]
+
+      // Station 1.9b: the purchase behind a cost belongs to a branch, so a
+      // scoped person sees only the costs of the purchases of their own
+      // branches.
+      const scoped = branchFilter(scopeOf(session), purchases.branchId)
+      if (scoped) conditions.push(scoped)
+
       if (supplierId) {
         conditions.push(eq(itemSupplierCosts.supplierId, supplierId))
       }
@@ -55,6 +64,10 @@ export async function GET(
       return NextResponse.json(costs)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/items/[id]/supplier-costs', error)
     return NextResponse.json({ error: 'Failed to fetch supplier costs' }, { status: 500 })
   }

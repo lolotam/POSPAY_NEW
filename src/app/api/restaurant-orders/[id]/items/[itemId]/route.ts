@@ -196,6 +196,12 @@ export async function PUT(
           throw new Error('ORDER_NOT_FOUND')
         }
 
+        // Station 1.9, K6: the order is a row of a branch, so the branch it
+        // carries has to be inside the scope of the person BEFORE the line is
+        // written. The check runs on every PUT, not only when the quantity
+        // changes (station 1.9b backlog item 3).
+        assertRowInScope(scopeOf(session), order)
+
         // Get the item
         const [currentItem] = await tx
           .select()
@@ -344,6 +350,11 @@ export async function DELETE(
         if (!order) {
           throw new Error('ORDER_NOT_FOUND')
         }
+
+        // Station 1.9, K6: the order is a row of a branch, so the branch it
+        // carries has to be inside the scope of the person BEFORE the lines
+        // are deleted (B15).
+        assertRowInScope(scopeOf(session), order)
 
         if (order.status !== 'open') {
           throw new Error('ORDER_NOT_OPEN')

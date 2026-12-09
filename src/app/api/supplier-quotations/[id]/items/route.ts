@@ -11,11 +11,14 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { addMoney, mulMoney, roundMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -25,6 +28,11 @@ export async function POST(
   const body = parsed.data
 
   const result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b, disposition C: this screen has no branch dimension, so it
+    // is reserved for company-wide users (OD-3). The check runs before any
+    // read and before any cache lookup (B7).
+    requireCompanyScreen(scopeOf(session))
+
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -91,4 +99,10 @@ export async function POST(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data, { status: 201 })
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

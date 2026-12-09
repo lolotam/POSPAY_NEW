@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { insuranceEstimates, insuranceEstimateItems, customers, vehicles, insuranceCompanies, insuranceAssessors } from '@/lib/db/schema'
-import { eq, desc, sql, and, or, ilike } from 'drizzle-orm'
+import { insuranceEstimates, insuranceEstimateItems, customers, vehicles, insuranceCompanies, insuranceAssessors, warehouses } from '@/lib/db/schema'
+import { eq, desc, sql, and, or, ilike, inArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
@@ -16,6 +16,8 @@ import { MoneyRangeError, MoneyScaleError, mulMoney, parseMoneyInput, toDbAmount
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET all insurance estimates for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -33,6 +35,23 @@ export async function GET(request: NextRequest) {
     return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
+
+      // Station 1.9b: an estimate belongs to the branch of its stock location.
+      // A scoped person sees only the estimates of the stock locations of
+      // their own branches. The helper holds the rule (an estimate without a
+      // stock location belongs to no branch), so it is never written by hand
+      // here. The count and the rows carry the same filter.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) {
+        conditions.push(inArray(
+          insuranceEstimates.id,
+          db.select({ id: insuranceEstimates.id })
+            .from(insuranceEstimates)
+            .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+            .where(scoped)
+        ))
+      }
+
       if (customerId) {
         conditions.push(eq(insuranceEstimates.customerId, customerId))
       }
@@ -104,6 +123,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates', error)
     return NextResponse.json({ error: 'Failed to fetch insurance estimates' }, { status: 500 })
   }
@@ -252,6 +275,19 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // Station 1.9b: the estimate lands in the stock location of the
+      // request, so that location has to be inside the scope of the person
+      // BEFORE anything is written. An estimate without a stock location
+      // belongs to no branch, so only a company-wide person may create one.
+      const estimateWarehouseId = warehouseId || null
+      const [estimateWarehouse] = estimateWarehouseId
+        ? await db.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(eq(warehouses.id, estimateWarehouseId), eq(warehouses.tenantId, session.user.tenantId)))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
+
       // Create estimate in transaction with atomic number generation and race condition prevention
       const result = await db.transaction(async (tx) => {
         // Re-verify claim number uniqueness inside transaction to prevent race conditions (RLS scopes)
@@ -285,7 +321,7 @@ export async function POST(request: NextRequest) {
         estimateType: estimateType as 'insurance' | 'direct',
         customerId: customerId || null,
         vehicleId: vehicleId || null,
-        warehouseId: warehouseId || null,
+        warehouseId: estimateWarehouseId,
         insuranceCompanyId: insuranceCompanyId || null,
         policyNumber: policyNumber || null,
         claimNumber: claimNumber || null,
@@ -353,6 +389,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     const message = error instanceof Error ? error.message : String(error)
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

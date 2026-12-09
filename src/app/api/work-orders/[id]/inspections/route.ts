@@ -10,6 +10,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createInspectionSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET inspections for a work order
 export async function GET(
@@ -33,7 +35,9 @@ export async function GET(
         where: eq(workOrders.id, workOrderId),
       })
 
-      if (!workOrder) {
+      // Station 1.9, K9: the inspections of a work order of another branch are
+      // answered like the inspections of a work order that does not exist.
+      if (!visibleRow(scopeOf(session), workOrder)) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
 
@@ -65,6 +69,11 @@ export async function GET(
       return NextResponse.json(inspections)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/work-orders/[id]/inspections', error)
     return NextResponse.json({ error: 'Failed to fetch inspections' }, { status: 500 })
   }
@@ -112,6 +121,11 @@ export async function POST(
       if (!workOrder) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
+
+      // Station 1.9, K9: the inspection is a child of the work order, so the
+      // branch of that work order has to be inside the scope of the person
+      // before the inspection is written.
+      assertRowFoundInScope(scopeOf(session), workOrder)
 
       if (!workOrder.vehicleId) {
         return NextResponse.json({ error: 'Work order has no vehicle assigned' }, { status: 400 })
@@ -239,6 +253,11 @@ export async function POST(
       return NextResponse.json(createdInspection)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/work-orders/[id]/inspections', error)
     return NextResponse.json({ error: 'Failed to create inspection' }, { status: 500 })
   }

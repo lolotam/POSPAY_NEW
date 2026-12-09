@@ -13,6 +13,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation'
 import { createOpeningBalancesSchema } from '@/lib/validation/schemas/accounting'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(_request: NextRequest) {
   try {
@@ -27,6 +29,10 @@ export async function GET(_request: NextRequest) {
     const tenantId = session.user.tenantId
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the opening balances screen has no
+      // branch dimension, so a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
       // Check if any opening balance GL entries exist
       const [openingCheck] = await db
         .select({ count: sql<number>`count(*)::int` })
@@ -110,6 +116,9 @@ export async function GET(_request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/opening-balances', error)
     return NextResponse.json({ error: 'Failed to fetch opening balances' }, { status: 500 })
   }
@@ -132,6 +141,10 @@ export async function POST(request: NextRequest) {
 
     // Prevent duplicate opening balance postings
     const existingCheck = await withTenant(session!, async (db) => {
+      // Station 1.9b, disposition C (B7): the opening balances screen has no
+      // branch dimension, so a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session!))
+
       const [check] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(glEntries)
@@ -400,6 +413,9 @@ export async function POST(request: NextRequest) {
       glEntryIds: result,
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     const err = error as Error
     if (err.message === 'SETTINGS_NOT_FOUND') {
       return NextResponse.json(

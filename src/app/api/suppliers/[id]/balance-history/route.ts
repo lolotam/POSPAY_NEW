@@ -2,16 +2,19 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { supplierBalanceAudit, suppliers, users, purchases, purchasePayments } from '@/lib/db/schema'
-import { eq, desc, sql, inArray } from 'drizzle-orm'
+import { and, eq, desc, or, sql, inArray } from 'drizzle-orm'
 import { validateSearchParams, validateParams } from '@/lib/validation/helpers'
 import { supplierBalanceHistorySchema } from '@/lib/validation/schemas/suppliers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
 
 // GET balance audit history for a supplier with pagination
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -35,11 +38,42 @@ export async function GET(
       return { error: NextResponse.json({ error: 'Supplier not found' }, { status: 404 }) }
     }
 
+    // Station 1.9b, disposition F: an audit row carries no branch of its own,
+    // so it is filtered by the branch of the invoice (or of the payment) it
+    // refers to. The count carries the same filter as the rows (B10).
+    const scope = scopeOf(session)
+    const purchaseScope = branchFilter(scope, purchases.branchId)
+
+    const auditConditions = [eq(supplierBalanceAudit.supplierId, id)]
+    if (purchaseScope) {
+      const visiblePurchases = await db
+        .select({ id: purchases.id })
+        .from(purchases)
+        .where(purchaseScope)
+      const visiblePayments = await db
+        .select({ id: purchasePayments.id })
+        .from(purchasePayments)
+        .innerJoin(purchases, eq(purchasePayments.purchaseId, purchases.id))
+        .where(purchaseScope)
+
+      auditConditions.push(or(
+        and(
+          eq(supplierBalanceAudit.referenceType, 'purchase'),
+          inArray(supplierBalanceAudit.referenceId, visiblePurchases.map(row => row.id)),
+        ),
+        and(
+          eq(supplierBalanceAudit.referenceType, 'purchase_payment'),
+          inArray(supplierBalanceAudit.referenceId, visiblePayments.map(row => row.id)),
+        ),
+      )!)
+    }
+    const auditWhere = and(...auditConditions)
+
     // Get total count
     const [countResult] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(supplierBalanceAudit)
-      .where(eq(supplierBalanceAudit.supplierId, id))
+      .where(auditWhere)
 
     const total = countResult?.count || 0
     const totalPages = Math.ceil(total / pageSize)
@@ -61,7 +95,7 @@ export async function GET(
       })
       .from(supplierBalanceAudit)
       .leftJoin(users, eq(supplierBalanceAudit.createdBy, users.id))
-      .where(eq(supplierBalanceAudit.supplierId, id))
+      .where(auditWhere)
       .orderBy(desc(supplierBalanceAudit.createdAt))
       .limit(pageSize)
       .offset(offset)
@@ -141,4 +175,10 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

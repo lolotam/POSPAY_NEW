@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { suppliers } from '@/lib/db/schema'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
+import { suppliers, purchaseOrders, purchases } from '@/lib/db/schema'
 import { sql, and, eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
 
@@ -24,14 +26,24 @@ export async function GET(request: NextRequest) {
     const toDate = searchParams.get('to')
 
     const result = await withTenant(session, async (db) => {
+      // The scope of the person decides the branches of the report
+      // (station 1.9b, B2).
+      const scope = scopeOf(session)
       const currency = await getTenantCurrency(db, session.user.tenantId)
+
+      // The purchase order and the purchase carry the branch they were made
+      // at, so the scope of the person is the filter of the rows (station
+      // 1.9b, B2). The condition is always true for a company-wide person,
+      // so their answer stays the same.
+      const poScope = branchFilter(scope, purchaseOrders.branchId) ?? sql`true`
+      const purchaseScope = branchFilter(scope, purchases.branchId) ?? sql`true`
 
       // Build date conditions for purchase orders (raw SQL aliases for subqueries)
       const poDateCondition = fromDate || toDate
         ? sql`AND ${and(
             ...[
-              ...(fromDate ? [sql`po.created_at >= ${new Date(fromDate)}`] : []),
-              ...(toDate ? [sql`po.created_at <= ${new Date(toDate + 'T23:59:59')}`] : []),
+              ...(fromDate ? [sql`purchase_orders.created_at >= ${new Date(fromDate)}`] : []),
+              ...(toDate ? [sql`purchase_orders.created_at <= ${new Date(toDate + 'T23:59:59')}`] : []),
             ]
           )}`
         : sql``
@@ -40,8 +52,8 @@ export async function GET(request: NextRequest) {
       const purchaseDateCondition = fromDate || toDate
         ? sql`AND ${and(
             ...[
-              ...(fromDate ? [sql`p.created_at >= ${new Date(fromDate)}`] : []),
-              ...(toDate ? [sql`p.created_at <= ${new Date(toDate + 'T23:59:59')}`] : []),
+              ...(fromDate ? [sql`purchases.created_at >= ${new Date(fromDate)}`] : []),
+              ...(toDate ? [sql`purchases.created_at <= ${new Date(toDate + 'T23:59:59')}`] : []),
             ]
           )}`
         : sql``
@@ -51,41 +63,46 @@ export async function GET(request: NextRequest) {
         id: suppliers.id,
         name: suppliers.name,
         totalOrders: sql<number>`COALESCE((
-          SELECT count(*) FROM purchase_orders po
-          WHERE po.supplier_id = ${suppliers.id}
-          AND po.tenant_id = ${suppliers.tenantId}
-          AND po.status NOT IN ('cancelled', 'draft')
+          SELECT count(*) FROM purchase_orders
+          WHERE purchase_orders.supplier_id = ${suppliers.id}
+          AND purchase_orders.tenant_id = ${suppliers.tenantId}
+          AND purchase_orders.status NOT IN ('cancelled', 'draft')
           ${poDateCondition}
+          AND ${poScope}
         ), 0)`,
         totalOrderValue: sql<string>`COALESCE((
-          SELECT SUM(po.total::numeric) FROM purchase_orders po
-          WHERE po.supplier_id = ${suppliers.id}
-          AND po.tenant_id = ${suppliers.tenantId}
-          AND po.status NOT IN ('cancelled', 'draft')
+          SELECT SUM(purchase_orders.total::numeric) FROM purchase_orders
+          WHERE purchase_orders.supplier_id = ${suppliers.id}
+          AND purchase_orders.tenant_id = ${suppliers.tenantId}
+          AND purchase_orders.status NOT IN ('cancelled', 'draft')
           ${poDateCondition}
+          AND ${poScope}
         ), 0)`,
         totalInvoices: sql<number>`COALESCE((
-          SELECT count(*) FROM purchases p
-          WHERE p.supplier_id = ${suppliers.id}
-          AND p.tenant_id = ${suppliers.tenantId}
-          AND p.status NOT IN ('cancelled', 'draft')
-          AND p.is_return = false
+          SELECT count(*) FROM purchases
+          WHERE purchases.supplier_id = ${suppliers.id}
+          AND purchases.tenant_id = ${suppliers.tenantId}
+          AND purchases.status NOT IN ('cancelled', 'draft')
+          AND purchases.is_return = false
           ${purchaseDateCondition}
+          AND ${purchaseScope}
         ), 0)`,
         totalPurchased: sql<string>`COALESCE((
-          SELECT SUM(p.total::numeric) FROM purchases p
-          WHERE p.supplier_id = ${suppliers.id}
-          AND p.tenant_id = ${suppliers.tenantId}
-          AND p.status NOT IN ('cancelled', 'draft')
-          AND p.is_return = false
+          SELECT SUM(purchases.total::numeric) FROM purchases
+          WHERE purchases.supplier_id = ${suppliers.id}
+          AND purchases.tenant_id = ${suppliers.tenantId}
+          AND purchases.status NOT IN ('cancelled', 'draft')
+          AND purchases.is_return = false
           ${purchaseDateCondition}
+          AND ${purchaseScope}
         ), 0)`,
         outstandingBalance: sql<string>`COALESCE((
-          SELECT SUM((p.total::numeric - p.paid_amount::numeric)) FROM purchases p
-          WHERE p.supplier_id = ${suppliers.id}
-          AND p.tenant_id = ${suppliers.tenantId}
-          AND p.status NOT IN ('cancelled', 'draft')
-          AND p.is_return = false
+          SELECT SUM((purchases.total::numeric - purchases.paid_amount::numeric)) FROM purchases
+          WHERE purchases.supplier_id = ${suppliers.id}
+          AND purchases.tenant_id = ${suppliers.tenantId}
+          AND purchases.status NOT IN ('cancelled', 'draft')
+          AND purchases.is_return = false
+          AND ${purchaseScope}
         ), 0)`,
       })
         .from(suppliers)
@@ -108,6 +125,11 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reports/supplier-performance', error)
     return NextResponse.json({ error: 'Failed to generate report' }, { status: 500 })
   }

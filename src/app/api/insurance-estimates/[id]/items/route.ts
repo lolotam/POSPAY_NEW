@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, TenantDb } from '@/lib/db'
-import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderParts, items, heldSales, warehouseStock, stockTransfers, stockTransferItems } from '@/lib/db/schema'
+import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderParts, items, heldSales, warehouseStock, stockTransfers, stockTransferItems, warehouses } from '@/lib/db/schema'
 import { eq, and, sql, max } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -13,6 +13,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addEstimateItemSchema, updateEstimateItemSchema } from '@/lib/validation/schemas/insurance'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // Helper function to get available stock for a specific warehouse
 async function getAvailableStock(db: TenantDb, itemId: string, warehouseId: string | null, excludeEstimateId?: string): Promise<number> {
@@ -189,6 +191,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
@@ -283,6 +286,21 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Estimate not found' }, { status: 404 }) }
     }
 
+      // Station 1.9b: a scoped person may change only the estimates of the
+      // stock locations of their own branches. An estimate without a stock
+      // location belongs to no branch, so only a company-wide person may
+      // change it.
+      const [estimateWarehouse] = estimate.warehouseId
+        ? await db.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, estimate.warehouseId),
+              eq(warehouses.tenantId, session.user.tenantId)
+            ))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
+
     if (!['draft', 'rejected', 'partially_approved'].includes(estimate.status)) {
       return { error: NextResponse.json({ error: 'Cannot modify estimate in current status' }, { status: 400 }) }
     }
@@ -366,6 +384,13 @@ export async function POST(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }
 
 // PUT update item in estimate
@@ -373,6 +398,7 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
@@ -437,6 +463,21 @@ export async function PUT(
     if (!estimate) {
       return { error: NextResponse.json({ error: 'Estimate not found' }, { status: 404 }) }
     }
+
+      // Station 1.9b: a scoped person may change only the estimates of the
+      // stock locations of their own branches. An estimate without a stock
+      // location belongs to no branch, so only a company-wide person may
+      // change it.
+      const [estimateWarehouse] = estimate.warehouseId
+        ? await db.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, estimate.warehouseId),
+              eq(warehouses.tenantId, session.user.tenantId)
+            ))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
     // Issue #56: Optimistic locking - check parent estimate hasn't been modified
     if (expectedUpdatedAt) {
@@ -602,6 +643,13 @@ export async function PUT(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }
 
 // DELETE remove item from estimate
@@ -609,6 +657,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
@@ -630,6 +679,21 @@ export async function DELETE(
     if (!estimate) {
       return { error: NextResponse.json({ error: 'Estimate not found' }, { status: 404 }) }
     }
+
+      // Station 1.9b: a scoped person may change only the estimates of the
+      // stock locations of their own branches. An estimate without a stock
+      // location belongs to no branch, so only a company-wide person may
+      // change it.
+      const [estimateWarehouse] = estimate.warehouseId
+        ? await db.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, estimate.warehouseId),
+              eq(warehouses.tenantId, session.user.tenantId)
+            ))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
     if (!['draft', 'rejected', 'partially_approved'].includes(estimate.status)) {
       return { error: NextResponse.json({ error: 'Cannot modify estimate in current status' }, { status: 400 }) }
@@ -698,4 +762,11 @@ export async function DELETE(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }

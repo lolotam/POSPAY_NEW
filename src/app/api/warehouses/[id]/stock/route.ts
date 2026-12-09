@@ -17,7 +17,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { COMPANY_SCOPE, requireBranchAccess, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET warehouse stock (with pagination)
@@ -46,6 +46,15 @@ export async function GET(
         return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 })
       }
 
+      // Station 1.9b: the stock of a stock location belongs to the branch of
+      // that stock location, so a stock location of another branch does not
+      // exist for a scoped person: the answer is the answer of a stock
+      // location that does not exist.
+      const scope = scopeOf(session)
+      if (!visibleRow(scope, warehouse)) {
+        return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 })
+      }
+
       const qsParsed = validateSearchParams(request, warehouseStockListSchema)
       if (!qsParsed.success) return qsParsed.response
       const { page, pageSize, search, all, lowStockOnly } = qsParsed.data
@@ -55,6 +64,13 @@ export async function GET(
         eq(warehouseStock.tenantId, session.user.tenantId),
         eq(warehouseStock.warehouseId, warehouseId),
       ]
+
+      // Station 1.9b, B1a: the stock rows reach a branch through the stock
+      // location, so they are filtered with the branch of that stock location.
+      // A company-wide person reads every stock row: the filter is empty for
+      // them, so the answer stays exactly the same as before.
+      const scoped = warehouseBranchFilter(scope, warehouses.branchId)
+      if (scoped) conditions.push(scoped)
 
       if (lowStockOnly) {
         conditions.push(sql`${warehouseStock.currentStock} <= ${warehouseStock.minStock}`)
@@ -67,6 +83,7 @@ export async function GET(
         .select({ count: sql<number>`count(*)` })
         .from(warehouseStock)
         .innerJoin(items, eq(warehouseStock.itemId, items.id))
+        .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
         .where(and(
           whereClause,
           search ? ilike(items.name, `%${escapeLikePattern(search)}%`) : sql`1=1`
@@ -100,6 +117,7 @@ export async function GET(
         })
         .from(warehouseStock)
         .innerJoin(items, eq(warehouseStock.itemId, items.id))
+        .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
         .where(and(
           whereClause,
           search ? ilike(items.name, `%${escapeLikePattern(search)}%`) : sql`1=1`
@@ -118,6 +136,11 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/warehouses/[id]/stock', error)
     return NextResponse.json({ error: 'Failed to fetch warehouse stock' }, { status: 500 })
   }
@@ -135,7 +158,10 @@ export async function POST(
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    // Pre-validate accounting config before starting transaction
+    // Pre-validate accounting config before starting transaction.
+    // Station 1.9b, B6: the privileged handle reads nothing but the
+    // tenant-level accounting settings (accounting_settings), a table
+    // without a branch dimension. The helper opens its own tenant context.
     const acctError = await requireAccountingConfig(rawDb, session!.user.tenantId, 'stock_adjustment')
     if (acctError) return acctError
 
@@ -174,6 +200,12 @@ export async function POST(
         if (conflict) return conflict
         throw error
       }
+
+      // Station 1.9, K6: the movement lands in the branch of its own stock
+      // location, so that branch has to be inside the scope of the person.
+      // The check runs before the first write of this handler: a scoped
+      // person never touches the stock of another branch.
+      requireBranchAccess(scopeOf(session!), movementBranchId)
 
       // Verify item exists (RLS scopes to tenant)
       const item = await tx.query.items.findFirst({
@@ -288,11 +320,8 @@ export async function POST(
         .where(eq(warehouseStock.id, stockRecord.id))
         .returning()
 
-      // Record stock movement
-      // Station 1.9, K6: the movement lands in the branch of its own stock
-      // location, so that branch has to be inside the scope of the person.
-      requireBranchAccess(scopeOf(session!), movementBranchId)
-
+      // Record stock movement. The branch of the movement was checked above,
+      // before the first write of this handler.
       const [movement] = await tx.insert(stockMovements).values(stockMovementInsert({
         tenantId: session!.user.tenantId,
         warehouseId,
@@ -327,7 +356,7 @@ export async function POST(
       logAndBroadcast(session!.user.tenantId, 'item', 'updated', itemId)
 
       // AI: Stock anomaly detection (fire-and-forget)
-      checkStockAnomalies(session!.user.tenantId, {
+      checkStockAnomalies(COMPANY_SCOPE, session!.user.tenantId, {
         id: updated.id,
         itemId,
         itemName: item.name,

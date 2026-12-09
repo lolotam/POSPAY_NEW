@@ -18,13 +18,22 @@
 //   - a malformed id is refused with 400, an unknown or foreign id with 404
 //     "Branch not found".
 //
-// There is no limit per user here: the scope of a user over the branches is
-// station 1.9.
+// Station 1.9b (B4): the filter is scope-aware. The scope of the person is a
+// required argument, never optional: a caller that does not pass it does not
+// compile. The rules:
+//   - an absent parameter, an empty value and "all" mean every branch for a
+//     company person, and the branches of the scope for a scoped person (an
+//     empty scope matches no row);
+//   - a branch outside the scope of a scoped person is refused with 403 and
+//     the reason BRANCH_OUT_OF_SCOPE (K4: the branch the user chose);
+//   - a malformed id is refused with 400, an unknown or foreign id with 404
+//     "Branch not found", as before.
 
 import { and, eq } from 'drizzle-orm'
 import { branches } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { uuidSchema } from '@/lib/validation/schemas/common'
+import type { BranchScope } from './scope'
 
 /** The value of the branch parameter that means every branch. */
 export const ALL_BRANCHES = 'all'
@@ -39,12 +48,20 @@ export interface ParsedBranchParam {
 
 export interface ResolvedBranchFilter {
   ok: boolean
-  /** The branch to filter on, or null for every branch. */
+  /** The branch to filter on, or null when the filter is not a single branch. */
   branchId: string | null
+  /**
+   * The branches the read may return: `null` for every branch of the company
+   * (company scope), otherwise the ids to filter on. An empty array matches
+   * no row. Callers filter with `inArray`, never with `eq`.
+   */
+  branchIds: string[] | null
   /** The HTTP status of the refusal, when the value was refused. */
   status?: number
   /** The reason the value was refused, when the value was refused. */
   error?: string
+  /** The stable reason of a refusal, when the refusal is a scope refusal. */
+  reason?: string
 }
 
 /**
@@ -77,13 +94,20 @@ export function parseBranchParam(raw: string | null | undefined): ParsedBranchPa
 export async function resolveBranchFilter(
   db: TenantDb,
   tenantId: string,
-  raw: string | null | undefined
+  raw: string | null | undefined,
+  scope: BranchScope
 ): Promise<ResolvedBranchFilter> {
   const parsed = parseBranchParam(raw)
   if (!parsed.ok) {
-    return { ok: false, branchId: null, status: 400, error: parsed.error }
+    return { ok: false, branchId: null, branchIds: null, status: 400, error: parsed.error }
   }
-  if (!parsed.branchId) return { ok: true, branchId: null }
+
+  // Absent, empty or "all": every branch for a company person, the branches
+  // of the scope for a scoped person.
+  if (!parsed.branchId) {
+    if (scope.mode === 'company') return { ok: true, branchId: null, branchIds: null }
+    return { ok: true, branchId: null, branchIds: [...scope.branchIds] }
+  }
 
   const rows = await db
     .select({ id: branches.id })
@@ -92,8 +116,21 @@ export async function resolveBranchFilter(
     .limit(1)
 
   if (rows.length === 0) {
-    return { ok: false, branchId: null, status: 404, error: 'Branch not found' }
+    return { ok: false, branchId: null, branchIds: null, status: 404, error: 'Branch not found' }
   }
 
-  return { ok: true, branchId: parsed.branchId }
+  // K4: a branch the person chose and may not see is a refusal of the person,
+  // not a missing branch.
+  if (scope.mode === 'scoped' && !scope.branchIds.includes(parsed.branchId)) {
+    return {
+      ok: false,
+      branchId: null,
+      branchIds: null,
+      status: 403,
+      error: 'This branch is outside your scope.',
+      reason: 'BRANCH_OUT_OF_SCOPE',
+    }
+  }
+
+  return { ok: true, branchId: parsed.branchId, branchIds: [parsed.branchId] }
 }

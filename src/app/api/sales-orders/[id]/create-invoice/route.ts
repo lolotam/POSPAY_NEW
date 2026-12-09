@@ -392,16 +392,18 @@ export async function POST(
   })
 
   } catch (error) {
+    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
+    // reason, and an access refusal of the resolver is a 403.
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     const message = error instanceof Error ? error.message : ''
     if (message.startsWith('INSUFFICIENT_STOCK:')) {
       const detail = message.replace('INSUFFICIENT_STOCK:', '')
       return NextResponse.json({ error: `Insufficient stock: ${detail}` }, { status: 400 })
     }
-
-    // Station 1.8: a rule conflict of the resolver is a 409 with a stable
-    // reason, and an access refusal of the resolver is a 403.
-    const hierarchyResponse = hierarchyErrorResponse(error)
-    if (hierarchyResponse) return hierarchyResponse
 
     logError('api/sales-orders/[id]/create-invoice', error)
     return NextResponse.json({ error: 'Failed to create invoice' }, { status: 500 })

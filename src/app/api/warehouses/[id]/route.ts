@@ -10,7 +10,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertWarehouseBranchAgreement, hierarchyErrorResponse, lockHierarchy } from '@/lib/branches'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, requireCompanyScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 // GET single warehouse with summary
 export async function GET(
@@ -34,6 +34,14 @@ export async function GET(
       })
 
       if (!warehouse) {
+        return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 })
+      }
+
+      // Station 1.9b: a stock location sits on a branch, so the stock location
+      // of another branch does not exist for a scoped person: the answer is the
+      // answer of a stock location that does not exist.
+      const visible = visibleRow(scopeOf(session), warehouse)
+      if (!visible) {
         return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 })
       }
 
@@ -61,6 +69,11 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/warehouses/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch warehouse' }, { status: 500 })
   }
@@ -101,6 +114,14 @@ export async function PUT(
       // Station 1.9, K6: a scoped person may edit only the stock locations of
       // their own branches.
       assertRowInScope(scopeOf(session!), existing)
+
+      // Station 1.9b, backlog 7: the default stock location is a company-wide
+      // flag. Setting it resets the default of every other stock location of
+      // the company, so it stays a company-wide action even when the stock
+      // location itself sits on a branch of the person.
+      if (isDefault !== undefined && isDefault !== existing.isDefault) {
+        requireCompanyScope(scopeOf(session!))
+      }
 
       // Check for concurrent modification
       if (expectedUpdatedAt) {

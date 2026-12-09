@@ -16,6 +16,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { layawaysListSchema, createLayawaySchema } from '@/lib/validation/schemas/layaways'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Minimum deposit percentage required (10% of total)
 const MIN_DEPOSIT_PERCENTAGE = 0.10
@@ -169,6 +171,15 @@ export async function POST(request: NextRequest) {
 
   try {
     const result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      try {
+        requireCompanyScreen(scopeOf(session))
+      } catch (error) {
+        const refusal = hierarchyErrorResponse(error)
+        if (refusal) return { error: refusal }
+        throw error
+      }
       const permError = requirePermission(session, 'createSales')
       if (permError) return { error: permError }
 
@@ -322,6 +333,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(result.data)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/layaways', error)
     console.error('POST /api/layaways error:', error)
     return NextResponse.json(

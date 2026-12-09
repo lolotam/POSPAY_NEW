@@ -3,6 +3,7 @@
 
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { sales, saleItems, payments, items, glEntries, chartOfAccounts, paymentEntryReferences } from '@/lib/db/schema'
+import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 import { mulDivMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 
@@ -16,16 +17,17 @@ export async function getSalesSummary(
     fromDate: string
     toDate: string
     groupBy?: 'day' | 'week' | 'month' | 'customer' | 'salesperson' | 'payment_method'
-    /** The branch the sales are filtered on, or null for every branch. */
-    branchId?: string | null
   },
-  currency: string
+  currency: string,
+  scope: BranchScope
 ) {
   const { fromDate, toDate, groupBy = 'day' } = filters
 
   // The branch of the sale itself, not the branch of the stock location of
-  // today: a sale keeps the branch it was made at (station 1.8).
-  const branchCondition = filters.branchId ? eq(sales.branchId, filters.branchId) : undefined
+  // today: a sale keeps the branch it was made at (station 1.8). The scope
+  // of the person narrows that branch (station 1.9b, B2): the filter is
+  // empty for a company-wide person, so their answer stays the same.
+  const branchCondition = branchFilter(scope, sales.branchId)
 
   // Totals
   const [totals] = await db.select({
@@ -124,8 +126,9 @@ export async function getSalesSummary(
 export async function getSalesByItem(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; categoryId?: string; branchId?: string | null },
-  currency: string
+  filters: { fromDate: string; toDate: string; categoryId?: string },
+  currency: string,
+  scope: BranchScope
 ) {
   const conditions = [
     eq(saleItems.tenantId, tenantId),
@@ -133,11 +136,12 @@ export async function getSalesByItem(
     lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
     sql`${sales.status} != 'void'`,
   ]
+  // The sale carries the branch it was made at, so the scope of the person
+  // is the filter of the rows (station 1.9b, B2).
+  const scoped = branchFilter(scope, sales.branchId)
+  if (scoped) conditions.push(scoped)
   if (filters.categoryId) {
     conditions.push(eq(items.categoryId, filters.categoryId))
-  }
-  if (filters.branchId) {
-    conditions.push(eq(sales.branchId, filters.branchId))
   }
 
   const data = await db.select({
@@ -173,8 +177,9 @@ export async function getSalesByItem(
 export async function getSalesByCustomer(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; branchId?: string | null },
-  currency: string
+  filters: { fromDate: string; toDate: string },
+  currency: string,
+  scope: BranchScope
 ) {
   const data = await db.select({
     customerId: sales.customerId,
@@ -190,7 +195,7 @@ export async function getSalesByCustomer(
       gte(sales.createdAt, new Date(filters.fromDate)),
       lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,
-      filters.branchId ? eq(sales.branchId, filters.branchId) : undefined,
+      branchFilter(scope, sales.branchId),
     ))
     .groupBy(sales.customerId, sales.customerName)
     .orderBy(sql`SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${sales.total} AS numeric) ELSE 0 END) DESC`)
@@ -209,8 +214,9 @@ export async function getSalesByCustomer(
 export async function getDailySales(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; branchId?: string | null },
-  currency: string
+  filters: { fromDate: string; toDate: string },
+  currency: string,
+  scope: BranchScope
 ) {
   const data = await db.select({
     date: sql<string>`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`,
@@ -225,7 +231,7 @@ export async function getDailySales(
       lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
-      filters.branchId ? eq(sales.branchId, filters.branchId) : undefined,
+      branchFilter(scope, sales.branchId),
     ))
     .groupBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`)
     .orderBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`)
@@ -246,8 +252,9 @@ export async function getDailySales(
       sql`${payments.voidedAt} IS NULL`,
       eq(sales.isReturn, false),
       // The branch the payment was taken at, which is the stamp of the
-      // payment itself (station 1.8).
-      filters.branchId ? eq(payments.branchId, filters.branchId) : undefined,
+      // payment itself (station 1.8). The scope of the person narrows it
+      // (station 1.9b, B2).
+      branchFilter(scope, payments.branchId),
     ))
     .groupBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`, payments.method)
 
@@ -273,12 +280,51 @@ export async function getDailySales(
 export async function getPaymentCollection(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; branchId?: string | null },
-  currency: string
+  filters: { fromDate: string; toDate: string },
+  currency: string,
+  scope: BranchScope
 ) {
   // Use GL entries as the single source of truth for payment collections.
   // Debit entries on cash/bank accounts from sale or payment_entry vouchers
   // capture ALL collections regardless of how the payment was recorded.
+  // The branch of the sale behind the ledger row and the branch of its
+  // payments: the scope of the person narrows both (station 1.9b, B2). The
+  // tables of the subqueries carry no alias, so the columns of the schema
+  // can be used in them.
+  const saleBranch = branchFilter(scope, sales.branchId)
+  const paymentBranch = branchFilter(scope, payments.branchId)
+
+  // The ledger row itself has no branch, so the branch is taken from the
+  // operation behind it: the sale of the voucher, or the sale a payment
+  // entry settles. A collection that belongs to no sale of the branch
+  // (an advance, a purchase refund) is not part of the branch.
+  const branchCondition = saleBranch
+    ? sql`
+        (${glEntries.voucherType} = 'sale' AND EXISTS (
+          SELECT 1 FROM ${sales}
+          WHERE ${sales}.id = ${glEntries.voucherId}
+            AND ${sales}.tenant_id = ${tenantId}
+            AND (
+              ${saleBranch}
+              OR EXISTS (
+                SELECT 1 FROM ${payments}
+                WHERE ${payments}.sale_id = ${sales}.id
+                  AND ${payments}.tenant_id = ${tenantId}
+                  AND ${paymentBranch}
+              )
+            )
+        ))
+        OR (${glEntries.voucherType} = 'payment_entry' AND EXISTS (
+          SELECT 1 FROM ${paymentEntryReferences} r
+          JOIN ${sales} ON ${sales}.id = r.reference_id AND ${sales}.tenant_id = ${tenantId}
+          WHERE r.payment_entry_id = ${glEntries.voucherId}
+            AND r.tenant_id = ${tenantId}
+            AND r.reference_type = 'sale'
+            AND ${saleBranch}
+        ))
+      `
+    : undefined
+
   const glData = await db.select({
     accountType: chartOfAccounts.accountType,
     totalAmount: sql<string>`COALESCE(SUM(CAST(${glEntries.debit} AS numeric)), 0)`,
@@ -293,34 +339,7 @@ export async function getPaymentCollection(
       sql`${chartOfAccounts.accountType} IN ('cash', 'bank')`,
       sql`CAST(${glEntries.debit} AS numeric) > 0`,
       sql`${glEntries.voucherType} IN ('sale', 'payment_entry')`,
-      // The ledger row itself has no branch, so the branch is taken from the
-      // operation behind it: the sale of the voucher, or the sale a payment
-      // entry settles. A collection that belongs to no sale of the branch
-      // (an advance, a purchase refund) is not part of the branch.
-      filters.branchId ? sql`(
-        (${glEntries.voucherType} = 'sale' AND EXISTS (
-          SELECT 1 FROM ${sales} s
-          WHERE s.id = ${glEntries.voucherId}
-            AND s.tenant_id = ${tenantId}
-            AND (
-              s.branch_id = ${filters.branchId}
-              OR EXISTS (
-                SELECT 1 FROM ${payments} p
-                WHERE p.sale_id = s.id
-                  AND p.tenant_id = ${tenantId}
-                  AND p.branch_id = ${filters.branchId}
-              )
-            )
-        ))
-        OR (${glEntries.voucherType} = 'payment_entry' AND EXISTS (
-          SELECT 1 FROM ${paymentEntryReferences} r
-          JOIN ${sales} s2 ON s2.id = r.reference_id AND s2.tenant_id = ${tenantId}
-          WHERE r.payment_entry_id = ${glEntries.voucherId}
-            AND r.tenant_id = ${tenantId}
-            AND r.reference_type = 'sale'
-            AND s2.branch_id = ${filters.branchId}
-        ))
-      )` : undefined,
+      branchCondition,
     ))
     .groupBy(chartOfAccounts.accountType)
 
@@ -361,8 +380,9 @@ export async function getPaymentCollection(
 export async function getTaxReport(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; branchId?: string | null },
-  currency: string
+  filters: { fromDate: string; toDate: string },
+  currency: string,
+  scope: BranchScope
 ) {
   // Tax collected on sales
   const salesTax = await db.select({
@@ -377,7 +397,7 @@ export async function getTaxReport(
       lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
-      filters.branchId ? eq(sales.branchId, filters.branchId) : undefined,
+      branchFilter(scope, sales.branchId),
     ))
     .groupBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM')`)
     .orderBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM')`)
@@ -397,7 +417,7 @@ export async function getTaxReport(
       gte(purchasesTable.createdAt, new Date(filters.fromDate)),
       lte(purchasesTable.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${purchasesTable.status} NOT IN ('cancelled', 'draft')`,
-      filters.branchId ? eq(purchasesTable.branchId, filters.branchId) : undefined,
+      branchFilter(scope, purchasesTable.branchId),
     ))
     .groupBy(sql`TO_CHAR(${purchasesTable.createdAt}, 'YYYY-MM')`)
 

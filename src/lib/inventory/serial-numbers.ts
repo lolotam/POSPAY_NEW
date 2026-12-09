@@ -1,6 +1,7 @@
 import { eq, and, inArray } from 'drizzle-orm'
-import { itemSerialNumbers, serialNumberMovements } from '@/lib/db/schema'
+import { itemSerialNumbers, serialNumberMovements, warehouses } from '@/lib/db/schema'
 import type { PgDatabase } from 'drizzle-orm/pg-core'
+import { warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type TenantDb = PgDatabase<any, any, any>
@@ -41,10 +42,41 @@ export async function createSerialMovement(db: TenantDb, params: CreateMovementP
 }
 
 /**
+ * The columns of a serial number, named one by one.
+ *
+ * The reads of this module join the stock locations on the serial numbers, so
+ * the columns are named: a query without a list of columns would return the
+ * columns of both tables and the id of the row would be the id of the stock
+ * location.
+ */
+const serialColumns = {
+  id: itemSerialNumbers.id,
+  tenantId: itemSerialNumbers.tenantId,
+  itemId: itemSerialNumbers.itemId,
+  warehouseId: itemSerialNumbers.warehouseId,
+  serialNumber: itemSerialNumbers.serialNumber,
+  status: itemSerialNumbers.status,
+  warrantyStartDate: itemSerialNumbers.warrantyStartDate,
+  warrantyEndDate: itemSerialNumbers.warrantyEndDate,
+  warrantyNotes: itemSerialNumbers.warrantyNotes,
+  notes: itemSerialNumbers.notes,
+  createdBy: itemSerialNumbers.createdBy,
+  createdAt: itemSerialNumbers.createdAt,
+  updatedAt: itemSerialNumbers.updatedAt,
+}
+
+/**
  * Validate that given serial number IDs are all available and belong to the expected item+warehouse.
  * Returns the serial numbers if valid, throws descriptive error if not.
+ *
+ * Station 1.9b, B5: the reader takes the scope of the person. A serial number
+ * carries no branch of its own: it belongs to the branch of its stock
+ * location, so the stock locations are joined and filtered. A serial number
+ * without a stock location belongs to no branch, so a scoped person never sees
+ * it.
  */
 export async function validateSerialAvailability(
+  scope: BranchScope,
   db: TenantDb,
   serialNumberIds: string[],
   expectedItemId: string,
@@ -52,8 +84,13 @@ export async function validateSerialAvailability(
 ) {
   if (serialNumberIds.length === 0) return []
 
-  const serials = await db.select().from(itemSerialNumbers)
-    .where(inArray(itemSerialNumbers.id, serialNumberIds))
+  const serials = await db.select(serialColumns)
+    .from(itemSerialNumbers)
+    .leftJoin(warehouses, eq(itemSerialNumbers.warehouseId, warehouses.id))
+    .where(and(
+      inArray(itemSerialNumbers.id, serialNumberIds),
+      warehouseBranchFilter(scope, warehouses.branchId),
+    ))
 
   // Check all were found
   if (serials.length !== serialNumberIds.length) {
@@ -88,8 +125,14 @@ export async function validateSerialAvailability(
 /**
  * Bulk-allocate serial numbers: update status + create movement records.
  * Used by sales checkout, work order consumption, etc.
+ *
+ * Station 1.9b, B5: the reader takes the scope of the person. The serial
+ * numbers of the stock locations outside the scope are neither read nor
+ * written: the write names the serial numbers the filtered read found, so the
+ * read and the write always cover the same rows.
  */
 export async function allocateSerials(
+  scope: BranchScope,
   db: TenantDb,
   params: {
     tenantId: string
@@ -104,8 +147,15 @@ export async function allocateSerials(
   if (params.serialNumberIds.length === 0) return
 
   // Get current state of all serials
-  const serials = await db.select().from(itemSerialNumbers)
-    .where(inArray(itemSerialNumbers.id, params.serialNumberIds))
+  const serials = await db.select(serialColumns)
+    .from(itemSerialNumbers)
+    .leftJoin(warehouses, eq(itemSerialNumbers.warehouseId, warehouses.id))
+    .where(and(
+      inArray(itemSerialNumbers.id, params.serialNumberIds),
+      warehouseBranchFilter(scope, warehouses.branchId),
+    ))
+
+  if (serials.length === 0) return
 
   // Update all serials to new status
   await db.update(itemSerialNumbers)
@@ -115,7 +165,7 @@ export async function allocateSerials(
     })
     .where(
       and(
-        inArray(itemSerialNumbers.id, params.serialNumberIds),
+        inArray(itemSerialNumbers.id, serials.map((serial) => serial.id)),
       )
     )
 
@@ -141,8 +191,14 @@ export async function allocateSerials(
 /**
  * Transfer serial numbers between warehouses.
  * Updates warehouseId and creates movement records.
+ *
+ * Station 1.9b, B5: the reader takes the scope of the person. The serial
+ * numbers of the stock locations outside the scope are neither read nor
+ * written: the write names the serial numbers the filtered read found, so the
+ * read and the write always cover the same rows.
  */
 export async function transferSerials(
+  scope: BranchScope,
   db: TenantDb,
   params: {
     tenantId: string
@@ -156,8 +212,15 @@ export async function transferSerials(
 ) {
   if (params.serialNumberIds.length === 0) return
 
-  const serials = await db.select().from(itemSerialNumbers)
-    .where(inArray(itemSerialNumbers.id, params.serialNumberIds))
+  const serials = await db.select(serialColumns)
+    .from(itemSerialNumbers)
+    .leftJoin(warehouses, eq(itemSerialNumbers.warehouseId, warehouses.id))
+    .where(and(
+      inArray(itemSerialNumbers.id, params.serialNumberIds),
+      warehouseBranchFilter(scope, warehouses.branchId),
+    ))
+
+  if (serials.length === 0) return
 
   // Update warehouse
   await db.update(itemSerialNumbers)
@@ -165,7 +228,7 @@ export async function transferSerials(
       warehouseId: params.toWarehouseId,
       updatedAt: new Date(),
     })
-    .where(inArray(itemSerialNumbers.id, params.serialNumberIds))
+    .where(inArray(itemSerialNumbers.id, serials.map((serial) => serial.id)))
 
   // Create movement records
   const movements = serials.map(serial => ({
@@ -220,8 +283,13 @@ export function parseSerialNumberInput(input: string): string[] {
 
 /**
  * Check if a serial number already exists for an item within tenant (via RLS context).
+ *
+ * Station 1.9b, B5: the reader takes the scope of the person. A serial number
+ * carries no branch of its own: it belongs to the branch of its stock
+ * location, so the stock locations are joined and filtered.
  */
 export async function checkDuplicateSerials(
+  scope: BranchScope,
   db: TenantDb,
   itemId: string,
   serialNumbers: string[],
@@ -230,10 +298,12 @@ export async function checkDuplicateSerials(
 
   const existing = await db.select({ serialNumber: itemSerialNumbers.serialNumber })
     .from(itemSerialNumbers)
+    .leftJoin(warehouses, eq(itemSerialNumbers.warehouseId, warehouses.id))
     .where(
       and(
         eq(itemSerialNumbers.itemId, itemId),
         inArray(itemSerialNumbers.serialNumber, serialNumbers),
+        warehouseBranchFilter(scope, warehouses.branchId),
       )
     )
 

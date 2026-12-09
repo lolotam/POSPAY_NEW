@@ -9,7 +9,7 @@ import { updatePurchaseOrderSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 // Valid status transitions
 // Note: 'partially_received' and 'fully_received' are set by the /receive endpoint, not direct status changes
@@ -28,6 +28,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -37,6 +38,7 @@ export async function GET(
     const [order] = await db
       .select({
         id: purchaseOrders.id,
+        branchId: purchaseOrders.branchId,
         orderNo: purchaseOrders.orderNo,
         supplierId: purchaseOrders.supplierId,
         supplierName: suppliers.name,
@@ -64,7 +66,9 @@ export async function GET(
       .leftJoin(users, eq(purchaseOrders.createdBy, users.id))
       .where(eq(purchaseOrders.id, id))
 
-    if (!order) {
+    // Station 1.9b, disposition D: an order of a branch outside the scope of
+    // the person answers like an order that does not exist.
+    if (!visibleRow(scopeOf(session), order)) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
     }
 
@@ -109,6 +113,12 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // PUT update purchase order

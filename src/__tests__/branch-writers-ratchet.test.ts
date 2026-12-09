@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import fs from 'node:fs'
 import path from 'node:path'
+import { BRANCH_CHILD_TABLES } from '@/lib/branches/scope-coverage'
 
 const REPO_ROOT = path.resolve(__dirname, '../..')
 const SCAN_ROOTS = ['src', 'scripts']
@@ -180,6 +181,334 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', mutations: 1 },
+]
+
+/**
+ * The child tables of appendix B (station 1.9b, backlog 8): a row of one of
+ * them carries no branch of its own and reaches a branch through a parent or
+ * a warehouse. The ratchet covers them the way it covers the stamped tables:
+ * a new writer, a removed write or a changed count fails until the manifest
+ * is updated on purpose.
+ */
+const CHILD_TABLES: ReadonlySet<string> = new Set(BRANCH_CHILD_TABLES)
+
+interface ChildEntry {
+  file: string
+  table: string
+  count: number
+}
+
+/* CHILD-MANIFEST-BEGIN */
+const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
+  { file: 'src/app/api/accounting/dunnings/route.ts', table: 'dunnings', count: 1 },
+  { file: 'src/app/api/appointments/[id]/route.ts', table: 'workOrderServices', count: 1 },
+  { file: 'src/app/api/commissions/calculate/route.ts', table: 'commissions', count: 1 },
+  { file: 'src/app/api/dealer-allocations/route.ts', table: 'dealerAllocations', count: 1 },
+  { file: 'src/app/api/dealer-payments/route.ts', table: 'dealerPayments', count: 1 },
+  { file: 'src/app/api/dealers/route.ts', table: 'dealers', count: 1 },
+  { file: 'src/app/api/gift-cards/[id]/redeem/route.ts', table: 'giftCardTransactions', count: 1 },
+  { file: 'src/app/api/gift-cards/[id]/reload/route.ts', table: 'giftCardTransactions', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/apply-template/route.ts', table: 'insuranceEstimateItems', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/convert/route.ts', table: 'workOrderParts', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/convert/route.ts', table: 'workOrderServices', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/items/route.ts', table: 'insuranceEstimateItems', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/revise/route.ts', table: 'insuranceEstimateRevisions', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/submit/route.ts', table: 'insuranceEstimateRevisions', count: 1 },
+  { file: 'src/app/api/insurance-estimates/route.ts', table: 'insuranceEstimateItems', count: 1 },
+  { file: 'src/app/api/insurance-estimates/route.ts', table: 'insuranceEstimates', count: 1 },
+  { file: 'src/app/api/items/[id]/batches/route.ts', table: 'itemBatches', count: 1 },
+  { file: 'src/app/api/items/[id]/serial-numbers/route.ts', table: 'itemSerialNumbers', count: 1 },
+  { file: 'src/app/api/items/[id]/serial-numbers/route.ts', table: 'serialNumberMovements', count: 1 },
+  { file: 'src/app/api/items/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'saleItems', count: 1 },
+  { file: 'src/app/api/layaways/[id]/payments/route.ts', table: 'layawayPayments', count: 1 },
+  { file: 'src/app/api/layaways/route.ts', table: 'layawayItems', count: 1 },
+  { file: 'src/app/api/layaways/route.ts', table: 'layawayPayments', count: 1 },
+  { file: 'src/app/api/pos-opening-entries/[id]/close/route.ts', table: 'posClosingReconciliation', count: 1 },
+  { file: 'src/app/api/pos-opening-entries/route.ts', table: 'posOpeningBalances', count: 1 },
+  { file: 'src/app/api/pos-profiles/[id]/item-groups/route.ts', table: 'posProfileItemGroups', count: 2 },
+  { file: 'src/app/api/pos-profiles/[id]/payment-methods/route.ts', table: 'posProfilePaymentMethods', count: 1 },
+  { file: 'src/app/api/pos-profiles/[id]/route.ts', table: 'posProfileItemGroups', count: 1 },
+  { file: 'src/app/api/pos-profiles/[id]/route.ts', table: 'posProfilePaymentMethods', count: 1 },
+  { file: 'src/app/api/pos-profiles/[id]/route.ts', table: 'posProfileUsers', count: 1 },
+  { file: 'src/app/api/pos-profiles/[id]/users/route.ts', table: 'posProfileUsers', count: 2 },
+  { file: 'src/app/api/pos-profiles/route.ts', table: 'posProfilePaymentMethods', count: 1 },
+  { file: 'src/app/api/pos-profiles/route.ts', table: 'posProfileUsers', count: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/create-invoice/route.ts', table: 'purchaseItems', count: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/create-invoice/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/items/route.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/receive/route.ts', table: 'purchaseReceipts', count: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/receive/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/purchase-orders/route.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/app/api/purchase-requisitions/[id]/convert-to-po/route.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/app/api/purchase-requisitions/[id]/items/route.ts', table: 'purchaseRequisitionItems', count: 1 },
+  { file: 'src/app/api/purchase-requisitions/route.ts', table: 'purchaseRequisitionItems', count: 1 },
+  { file: 'src/app/api/purchases/[id]/items/route.ts', table: 'purchaseItems', count: 1 },
+  { file: 'src/app/api/purchases/[id]/payments/route.ts', table: 'purchasePayments', count: 1 },
+  { file: 'src/app/api/purchases/[id]/return/route.ts', table: 'purchaseItems', count: 1 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'itemSerialNumbers', count: 1 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'serialNumberMovements', count: 1 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/purchases/route.ts', table: 'purchaseItems', count: 1 },
+  { file: 'src/app/api/reservations/route.ts', table: 'reservations', count: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/items/route.ts', table: 'kitchenOrderItems', count: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'saleItems', count: 1 },
+  { file: 'src/app/api/restaurant-orders/route.ts', table: 'kitchenOrders', count: 1 },
+  { file: 'src/app/api/restaurant-tables/merge/route.ts', table: 'tableGroupMembers', count: 1 },
+  { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'saleItems', count: 1 },
+  { file: 'src/app/api/sales-orders/[id]/route.ts', table: 'salesOrderItems', count: 1 },
+  { file: 'src/app/api/sales-orders/route.ts', table: 'salesOrderItems', count: 1 },
+  { file: 'src/app/api/sales-orders/route.ts', table: 'salesOrders', count: 1 },
+  { file: 'src/app/api/sales/[id]/payment-link/route.ts', table: 'gatewayTransactions', count: 1 },
+  { file: 'src/app/api/sales/[id]/route.ts', table: 'loyaltyTransactions', count: 1 },
+  { file: 'src/app/api/sales/[id]/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/sales/route.ts', table: 'giftCardTransactions', count: 1 },
+  { file: 'src/app/api/sales/route.ts', table: 'loyaltyTransactions', count: 3 },
+  { file: 'src/app/api/sales/route.ts', table: 'saleItems', count: 1 },
+  { file: 'src/app/api/sales/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/stock-takes/route.ts', table: 'stockTakeItems', count: 1 },
+  { file: 'src/app/api/stock-takes/route.ts', table: 'stockTakes', count: 1 },
+  { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'stockTransferItems', count: 1 },
+  { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'warehouseStock', count: 2 },
+  { file: 'src/app/api/stock-transfers/route.ts', table: 'stockTransferItems', count: 1 },
+  { file: 'src/app/api/supplier-quotations/[id]/convert-to-po/route.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/app/api/supplier-quotations/[id]/items/route.ts', table: 'supplierQuotationItems', count: 1 },
+  { file: 'src/app/api/supplier-quotations/route.ts', table: 'supplierQuotationItems', count: 1 },
+  { file: 'src/app/api/supplier-quotations/route.ts', table: 'supplierQuotations', count: 1 },
+  { file: 'src/app/api/trade-ins/[id]/route.ts', table: 'vehicleInventory', count: 1 },
+  { file: 'src/app/api/trade-ins/route.ts', table: 'tradeInVehicles', count: 1 },
+  { file: 'src/app/api/users/[id]/warehouses/route.ts', table: 'userWarehouses', count: 1 },
+  { file: 'src/app/api/vehicle-imports/route.ts', table: 'vehicleImports', count: 1 },
+  { file: 'src/app/api/vehicle-inventory/route.ts', table: 'vehicleInventory', count: 1 },
+  { file: 'src/app/api/vehicle-sales/route.ts', table: 'vehicleSaleDetails', count: 1 },
+  { file: 'src/app/api/vehicle-warranties/route.ts', table: 'vehicleWarranties', count: 1 },
+  { file: 'src/app/api/warehouses/[id]/stock/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/work-orders/[id]/inspections/route.ts', table: 'vehicleInspections', count: 1 },
+  { file: 'src/app/api/work-orders/[id]/invoice/route.ts', table: 'saleItems', count: 2 },
+  { file: 'src/app/api/work-orders/[id]/parts/route.ts', table: 'workOrderParts', count: 1 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'workOrderAssignmentHistory', count: 1 },
+  { file: 'src/app/api/work-orders/[id]/services/route.ts', table: 'workOrderServices', count: 1 },
+  { file: 'src/app/api/work-orders/route.ts', table: 'workOrderParts', count: 1 },
+  { file: 'src/app/api/work-orders/route.ts', table: 'workOrderServices', count: 1 },
+  { file: 'src/lib/inventory/serial-numbers.ts', table: 'serialNumberMovements', count: 3 },
+]
+const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
+  { file: 'src/app/api/accounting/dunnings/[id]/route.ts', table: 'dunnings', count: 1 },
+  { file: 'src/app/api/commission-payouts/[id]/route.ts', table: 'commissions', count: 2 },
+  { file: 'src/app/api/commission-payouts/route.ts', table: 'commissions', count: 1 },
+  { file: 'src/app/api/commissions/[id]/route.ts', table: 'commissions', count: 1 },
+  { file: 'src/app/api/dealer-allocations/[id]/route.ts', table: 'dealerAllocations', count: 1 },
+  { file: 'src/app/api/dealer-payments/[id]/confirm/route.ts', table: 'dealerPayments', count: 1 },
+  { file: 'src/app/api/dealer-payments/[id]/route.ts', table: 'dealerPayments', count: 1 },
+  { file: 'src/app/api/dealer-payments/route.ts', table: 'dealers', count: 1 },
+  { file: 'src/app/api/dealers/[id]/route.ts', table: 'dealers', count: 2 },
+  { file: 'src/app/api/insurance-estimates/[id]/apply-template/route.ts', table: 'insuranceEstimates', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/convert/route.ts', table: 'insuranceEstimateItems', count: 7 },
+  { file: 'src/app/api/insurance-estimates/[id]/convert/route.ts', table: 'insuranceEstimates', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/items/route.ts', table: 'insuranceEstimateItems', count: 2 },
+  { file: 'src/app/api/insurance-estimates/[id]/items/route.ts', table: 'insuranceEstimates', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/review/route.ts', table: 'insuranceEstimateItems', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/review/route.ts', table: 'insuranceEstimates', count: 2 },
+  { file: 'src/app/api/insurance-estimates/[id]/revise/route.ts', table: 'insuranceEstimateItems', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/revise/route.ts', table: 'insuranceEstimates', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/route.ts', table: 'insuranceEstimateAttachments', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/route.ts', table: 'insuranceEstimateItems', count: 1 },
+  { file: 'src/app/api/insurance-estimates/[id]/route.ts', table: 'insuranceEstimates', count: 2 },
+  { file: 'src/app/api/insurance-estimates/[id]/submit/route.ts', table: 'insuranceEstimates', count: 1 },
+  { file: 'src/app/api/item-batches/[id]/route.ts', table: 'itemBatches', count: 1 },
+  { file: 'src/app/api/kitchen-orders/[id]/items/[itemId]/route.ts', table: 'kitchenOrderItems', count: 1 },
+  { file: 'src/app/api/kitchen-orders/[id]/items/[itemId]/route.ts', table: 'kitchenOrders', count: 1 },
+  { file: 'src/app/api/kitchen-orders/[id]/route.ts', table: 'kitchenOrderItems', count: 1 },
+  { file: 'src/app/api/kitchen-orders/[id]/route.ts', table: 'kitchenOrders', count: 1 },
+  { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/layaways/[id]/route.ts', table: 'layawayItems', count: 1 },
+  { file: 'src/app/api/layaways/[id]/route.ts', table: 'layawayPayments', count: 1 },
+  { file: 'src/app/api/pos-closing-entries/[id]/route.ts', table: 'posClosingReconciliation', count: 1 },
+  { file: 'src/app/api/pos-profiles/[id]/item-groups/route.ts', table: 'posProfileItemGroups', count: 2 },
+  { file: 'src/app/api/pos-profiles/[id]/payment-methods/route.ts', table: 'posProfilePaymentMethods', count: 1 },
+  { file: 'src/app/api/pos-profiles/[id]/route.ts', table: 'posProfileItemGroups', count: 1 },
+  { file: 'src/app/api/pos-profiles/[id]/route.ts', table: 'posProfilePaymentMethods', count: 1 },
+  { file: 'src/app/api/pos-profiles/[id]/route.ts', table: 'posProfileUsers', count: 1 },
+  { file: 'src/app/api/pos-profiles/[id]/users/route.ts', table: 'posProfileUsers', count: 5 },
+  { file: 'src/app/api/purchase-orders/[id]/create-invoice/route.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/create-invoice/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/items/[itemId]/route.ts', table: 'purchaseOrderItems', count: 2 },
+  { file: 'src/app/api/purchase-orders/[id]/items/route.ts', table: 'purchaseOrderItems', count: 3 },
+  { file: 'src/app/api/purchase-orders/[id]/receive/route.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/receive/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/route.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/app/api/purchase-orders/bulk-action/route.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/app/api/purchase-receipts/[id]/route.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/app/api/purchase-receipts/[id]/route.ts', table: 'purchaseReceipts', count: 1 },
+  { file: 'src/app/api/purchase-receipts/[id]/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/purchase-requisitions/[id]/convert-to-po/route.ts', table: 'purchaseRequisitionItems', count: 1 },
+  { file: 'src/app/api/purchase-requisitions/[id]/items/route.ts', table: 'purchaseRequisitionItems', count: 1 },
+  { file: 'src/app/api/purchases/[id]/items/[itemId]/route.ts', table: 'purchaseItems', count: 2 },
+  { file: 'src/app/api/purchases/[id]/items/route.ts', table: 'purchaseItems', count: 1 },
+  { file: 'src/app/api/purchases/[id]/return/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchaseItems', count: 1 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchasePayments', count: 1 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'warehouseStock', count: 3 },
+  { file: 'src/app/api/reservations/[id]/route.ts', table: 'reservations', count: 2 },
+  { file: 'src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts', table: 'kitchenOrderItems', count: 2 },
+  { file: 'src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts', table: 'kitchenOrders', count: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/items/route.ts', table: 'kitchenOrders', count: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'kitchenOrderItems', count: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'kitchenOrders', count: 2 },
+  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'salesOrderItems', count: 1 },
+  { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'salesOrders', count: 1 },
+  { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/sales-orders/[id]/route.ts', table: 'salesOrderItems', count: 2 },
+  { file: 'src/app/api/sales-orders/[id]/route.ts', table: 'salesOrders', count: 2 },
+  { file: 'src/app/api/sales-orders/[id]/route.ts', table: 'warehouseStock', count: 2 },
+  { file: 'src/app/api/sales-orders/route.ts', table: 'salesOrders', count: 2 },
+  { file: 'src/app/api/sales/[id]/payment-link/route.ts', table: 'gatewayTransactions', count: 5 },
+  { file: 'src/app/api/sales/[id]/route.ts', table: 'salesOrderItems', count: 1 },
+  { file: 'src/app/api/sales/[id]/route.ts', table: 'salesOrders', count: 1 },
+  { file: 'src/app/api/sales/[id]/route.ts', table: 'warehouseStock', count: 2 },
+  { file: 'src/app/api/sales/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/serial-numbers/[id]/route.ts', table: 'itemSerialNumbers', count: 1 },
+  { file: 'src/app/api/stock-adjustments/bulk/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/stock-takes/[id]/complete/route.ts', table: 'stockTakes', count: 1 },
+  { file: 'src/app/api/stock-takes/[id]/complete/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/stock-takes/[id]/items/route.ts', table: 'stockTakeItems', count: 1 },
+  { file: 'src/app/api/stock-takes/[id]/items/route.ts', table: 'stockTakes', count: 1 },
+  { file: 'src/app/api/stock-takes/[id]/route.ts', table: 'stockTakes', count: 2 },
+  { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'stockTransferItems', count: 4 },
+  { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'warehouseStock', count: 6 },
+  { file: 'src/app/api/supplier-quotations/[id]/convert-to-po/route.ts', table: 'supplierQuotations', count: 1 },
+  { file: 'src/app/api/supplier-quotations/[id]/items/route.ts', table: 'supplierQuotations', count: 1 },
+  { file: 'src/app/api/supplier-quotations/[id]/route.ts', table: 'supplierQuotations', count: 2 },
+  { file: 'src/app/api/supplier-quotations/route.ts', table: 'supplierQuotations', count: 1 },
+  { file: 'src/app/api/trade-ins/[id]/route.ts', table: 'tradeInVehicles', count: 2 },
+  { file: 'src/app/api/users/[id]/warehouses/route.ts', table: 'userWarehouses', count: 1 },
+  { file: 'src/app/api/vehicle-expenses/[id]/route.ts', table: 'vehicleInventory', count: 1 },
+  { file: 'src/app/api/vehicle-expenses/route.ts', table: 'vehicleInventory', count: 1 },
+  { file: 'src/app/api/vehicle-imports/[id]/calculate-tax/route.ts', table: 'vehicleImports', count: 1 },
+  { file: 'src/app/api/vehicle-imports/[id]/route.ts', table: 'vehicleImports', count: 2 },
+  { file: 'src/app/api/vehicle-inventory/[id]/route.ts', table: 'vehicleInventory', count: 2 },
+  { file: 'src/app/api/vehicle-sales/[id]/route.ts', table: 'vehicleSaleDetails', count: 2 },
+  { file: 'src/app/api/vehicle-sales/route.ts', table: 'vehicleInventory', count: 1 },
+  { file: 'src/app/api/vehicle-warranties/[id]/route.ts', table: 'vehicleWarranties', count: 2 },
+  { file: 'src/app/api/warehouses/[id]/route.ts', table: 'userWarehouses', count: 1 },
+  { file: 'src/app/api/warehouses/[id]/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/warehouses/[id]/stock/route.ts', table: 'warehouseStock', count: 2 },
+  { file: 'src/app/api/work-orders/[id]/inspections/[inspectionId]/route.ts', table: 'vehicleInspections', count: 2 },
+  { file: 'src/app/api/work-orders/[id]/invoice/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/work-orders/[id]/parts/route.ts', table: 'workOrderParts', count: 3 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'insuranceEstimateItems', count: 2 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'insuranceEstimates', count: 4 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/work-orders/[id]/services/route.ts', table: 'workOrderServices', count: 2 },
+  { file: 'src/lib/inventory/serial-numbers.ts', table: 'itemSerialNumbers', count: 2 },
+  { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'gatewayTransactions', count: 3 },
+]
+/* CHILD-MANIFEST-END */
+
+/**
+ * The paths that write a child row without a person of a company behind them:
+ * the system route groups of the enumeration, and the library paths that run
+ * for the system (the deletion of a tenant, the seed data and the gateway
+ * webhooks).
+ */
+const CHILD_SYSTEM_PATH_PREFIXES: readonly string[] = [
+  'src/app/api/sys-control/',
+  'src/app/api/account/',
+  'src/app/api/billing/',
+  'src/app/api/cron/',
+  'src/app/api/c/',
+  'src/app/api/auth/',
+  'src/app/api/payments/',
+  'src/app/api/client-errors/',
+  'src/app/api/public/',
+]
+
+const CHILD_SYSTEM_PATHS: ReadonlySet<string> = new Set([
+  'src/lib/billing/delete-tenant.ts',
+  'src/lib/setup/create-seed-data.ts',
+  'src/lib/payments/gateways/provider-check.ts',
+  'src/lib/payments/gateways/webhook.ts',
+])
+
+function isChildSystemPath(relPath: string): boolean {
+  return (
+    CHILD_SYSTEM_PATHS.has(relPath) ||
+    CHILD_SYSTEM_PATH_PREFIXES.some((prefix) => relPath.startsWith(prefix))
+  )
+}
+
+function discoverChild(kind: 'insert' | 'mutation'): ChildEntry[] {
+  const entries: ChildEntry[] = []
+
+  for (const root of SCAN_ROOTS) {
+    const rootDir = path.join(REPO_ROOT, root)
+    if (!fs.existsSync(rootDir)) continue
+
+    for (const filePath of collectSourceFiles(rootDir)) {
+      const relPath = path.relative(REPO_ROOT, filePath).replace(/\\/g, '/')
+      if (isChildSystemPath(relPath)) continue
+
+      const content = fs.readFileSync(filePath, 'utf8')
+      const pattern = kind === 'insert' ? INSERT_PATTERN : MUTATION_PATTERN
+      pattern.lastIndex = 0
+
+      let match: RegExpExecArray | null
+      while ((match = pattern.exec(content)) !== null) {
+        const identifier = kind === 'insert' ? match[1] : match[2]
+        if (!CHILD_TABLES.has(identifier)) continue
+
+        const existing = entries.find(
+          (entry) => entry.file === relPath && entry.table === identifier,
+        )
+        if (existing) existing.count += 1
+        else entries.push({ file: relPath, table: identifier, count: 1 })
+      }
+    }
+  }
+
+  entries.sort((a, b) => (a.file === b.file ? a.table.localeCompare(b.table) : a.file.localeCompare(b.file)))
+  return entries
+}
+
+function compareChild(expected: ChildEntry[], discovered: ChildEntry[]): string[] {
+  const problems: string[] = []
+
+  for (const entry of discovered) {
+    const match = expected.find((item) => item.file === entry.file && item.table === entry.table)
+    if (!match) {
+      problems.push(`New child-table writer not in the manifest: ${entry.file} -> ${entry.table}`)
+      continue
+    }
+    if (match.count !== entry.count) {
+      problems.push(
+        `Count changed for ${entry.file} -> ${entry.table}: manifest ${match.count}, found ${entry.count}`,
+      )
+    }
+  }
+
+  for (const entry of expected) {
+    const match = discovered.find((item) => item.file === entry.file && item.table === entry.table)
+    if (!match) {
+      problems.push(`Stale manifest entry, no write found: ${entry.file} -> ${entry.table}`)
+    }
+  }
+
+  return problems
+}
+
+/** The scope calls that prove a writer of a child row checked the branch. */
+const CHILD_SCOPE_CHECK_MARKERS = [
+  'requireBranchAccess(',
+  'assertRowInScope(',
+  'assertRowFoundInScope(',
+  'visibleRow(',
+  'warehouseBranchFilter(',
+  'branchFilterAny(',
+  'requireCompanyScreen(',
+  'requireCompanyScope(',
 ]
 
 const MUTATION_PATTERN = /\.(update|delete)\(\s*([A-Za-z_][A-Za-z0-9_]*)/g
@@ -517,12 +846,12 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
       }
     }
 
-    // Station 1.9, K7: the elevation exists for the two reads that need the
+    // Station 1.9, K7 and station 1.9b, B12: the elevation exists for the reads that need the
     // rows of another branch: the return path of the sale route (the origin
     // of the return and the returns already posted against it) and the void
     // path of the sale route (the returns already posted against the invoice
-    // that is voided, which may live in another branch). No other path may
-    // lift the scope.
+    // that is voided, which may live in another branch), plus the named
+    // `pageReturns` read of the list (B12). No other path may lift the scope.
     expect(callers.sort()).toEqual([
       'src/app/api/sales/[id]/route.ts',
       'src/app/api/sales/route.ts',
@@ -530,12 +859,16 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     ])
   })
 
-  it('lifts the branch scope in the return path of the sale route only', () => {
+  it('lifts the branch scope in the return path and in pageReturns of the sale route only', () => {
     const content = fs.readFileSync(path.join(REPO_ROOT, 'src/app/api/sales/route.ts'), 'utf8')
     const calls = content.split('withScopeElevated(').length - 1
 
-    expect(calls).toBe(1)
+    // Station 1.9b, B12: the list read of `returnStatus` is the second
+    // allowed caller of the elevation. It is one named function, so the
+    // ratchet pins it by name and the count stays at two.
+    expect(calls).toBe(2)
     expect(content).toContain('if (isReturn && returnAgainst) {')
+    expect(content).toContain('async function pageReturns(')
   })
 
   it('lifts the branch scope in the void path of the sale route only', () => {
@@ -545,6 +878,74 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     expect(calls).toBe(1)
     expect(content).toContain('existingReturns')
   })
+
+describe('branch child-table ratchet (station 1.9b, backlog 8)', () => {
+  it('every insert of a child table is in the manifest, with the right count', () => {
+    const entries = discoverChild('insert')
+    const problems = compareChild(EXPECTED_CHILD_WRITERS, entries)
+
+    if (problems.length > 0) {
+      throw new Error(
+        [
+          'Child-table writer ratchet failed.',
+          ...problems,
+          'How to add a new writer of a child table:',
+          '  1. Load the stamped parent (or the warehouse) of the row first.',
+          '  2. Check it with requireBranchAccess, assertRowInScope, assertRowFoundInScope or visibleRow.',
+          '  3. Add { file, table, count } to EXPECTED_CHILD_WRITERS.',
+        ].join('\n'),
+      )
+    }
+
+    expect(entries).toEqual(EXPECTED_CHILD_WRITERS)
+  })
+
+  it('every update or delete of a child table is in the manifest, with the right count', () => {
+    const entries = discoverChild('mutation')
+    const problems = compareChild(EXPECTED_CHILD_MUTATIONS, entries)
+
+    if (problems.length > 0) {
+      throw new Error(
+        [
+          'Child-table mutation ratchet failed.',
+          ...problems,
+          'How to add a new mutation of a child table:',
+          '  1. Read the branch of the parent row in the same transaction.',
+          '  2. Check it with requireBranchAccess, assertRowInScope, assertRowFoundInScope or visibleRow.',
+          '  3. Add { file, table, count } to EXPECTED_CHILD_MUTATIONS.',
+        ].join('\n'),
+      )
+    }
+
+    expect(entries).toEqual(EXPECTED_CHILD_MUTATIONS)
+  })
+
+  it('every writer of a child row checks the branch scope', () => {
+    const files = new Set<string>()
+    for (const entry of EXPECTED_CHILD_WRITERS) files.add(entry.file)
+    for (const entry of EXPECTED_CHILD_MUTATIONS) files.add(entry.file)
+
+    const missing: string[] = []
+    for (const file of files) {
+      const content = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
+      if (!CHILD_SCOPE_CHECK_MARKERS.some((marker) => content.includes(marker))) {
+        missing.push(file)
+      }
+    }
+
+    if (missing.length > 0) {
+      throw new Error(
+        [
+          'Child-table scope ratchet failed: these writers touch a child row',
+          'without checking the branch of its parent against the scope of the person.',
+          ...missing.map((file) => `  ${file}`),
+        ].join('\n'),
+      )
+    }
+
+    expect(missing).toEqual([])
+  })
+})
 
   it('defines the elevation helper in one file only', () => {
     const helpers: string[] = []

@@ -1,16 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { purchaseReceipts, purchaseReceiptItems, users, items as itemsTable } from '@/lib/db/schema'
+import { purchaseOrders, purchaseReceipts, purchaseReceiptItems, users, items as itemsTable } from '@/lib/db/schema'
 import { eq, desc } from 'drizzle-orm'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { scopeOf, visibleRow } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET - List all purchase receipts (GRN) for a purchase order
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -18,6 +21,18 @@ export async function GET(
   const result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
+
+    // Station 1.9b, disposition P: the receipts are the children of the order,
+    // so the parent is checked first and a hidden parent answers like a
+    // missing one.
+    const [order] = await db
+      .select({ id: purchaseOrders.id, branchId: purchaseOrders.branchId })
+      .from(purchaseOrders)
+      .where(eq(purchaseOrders.id, id))
+
+    if (!visibleRow(scopeOf(session), order)) {
+      return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
+    }
 
     const receipts = await db
       .select({
@@ -83,4 +98,10 @@ export async function GET(
   }
 
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

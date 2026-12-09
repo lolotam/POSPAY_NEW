@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // POST confirm a dealer payment
 export async function POST(
@@ -32,6 +34,10 @@ export async function POST(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the dealer payments have no branch dimension, so
+      // a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
       const existing = await db.query.dealerPayments.findFirst({
         where: eq(dealerPayments.id, id),
         with: {
@@ -71,6 +77,9 @@ export async function POST(
       return NextResponse.json(confirmed)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

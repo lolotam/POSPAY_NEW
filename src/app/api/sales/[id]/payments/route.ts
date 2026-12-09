@@ -59,7 +59,9 @@ export async function GET(
         where: eq(sales.id, saleId),
       })
 
-      if (!sale) {
+      // Station 1.9b, disposition P: the payments are the children of the sale, so
+      // the parent is checked first and a hidden parent answers like a missing one.
+      if (!sale || !visibleRow(scopeOf(session), sale)) {
         return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
       }
 
@@ -120,6 +122,7 @@ export async function GET(
       // that were reconciled with it. A journal entry that was cancelled is
       // not a payment of the sale.
       const allocations = await readSalePaymentAllocations(
+        scopeOf(session),
         db,
         session.user.tenantId,
         saleId,
@@ -175,6 +178,10 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/sales/[id]/payments', error)
     return NextResponse.json({ error: 'Failed to fetch payments' }, { status: 500 })
   }

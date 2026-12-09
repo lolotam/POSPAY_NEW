@@ -24,7 +24,7 @@ import {
   resolveBranch,
 } from '@/lib/branches'
 import { posOpeningEntryInsert } from '@/lib/branches/inserts'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 
 // GET list of opening entries (shifts)
@@ -40,12 +40,17 @@ export async function GET(request: NextRequest) {
     const { status, userId, current } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b (F): a shift belongs to the branch it was opened at, so
+      // a scoped person sees only the shifts of their own branches.
+      const scope = scopeOf(session)
+
       // If requesting current user's open shift
       if (current) {
         const openShift = await db.query.posOpeningEntries.findFirst({
           where: and(
             eq(posOpeningEntries.userId, session.user.id),
-            eq(posOpeningEntries.status, 'open')
+            eq(posOpeningEntries.status, 'open'),
+            branchFilter(scope, posOpeningEntries.branchId),
           ),
           with: {
             posProfile: {
@@ -75,6 +80,11 @@ export async function GET(request: NextRequest) {
         where = where
           ? and(where, eq(posOpeningEntries.userId, userId))
           : eq(posOpeningEntries.userId, userId)
+      }
+      // The shifts of the branches outside the scope of the person are absent.
+      const scoped = branchFilter(scope, posOpeningEntries.branchId)
+      if (scoped) {
+        where = where ? and(where, scoped) : scoped
       }
 
       const entries = await db.query.posOpeningEntries.findMany({

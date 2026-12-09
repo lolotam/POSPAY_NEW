@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { scopeOf } from '@/lib/branches/scope'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { getItemVelocity } from '@/lib/reports/business-specific'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(request: NextRequest) {
   try {
@@ -29,11 +31,19 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session, async (db) => {
+      // The scope of the person decides the branches of the report
+      // (station 1.9b, B5 and B2).
+      const scope = scopeOf(session)
       const currency = await getTenantCurrency(db, session.user.tenantId)
-      const result = await getItemVelocity(db, session.user.tenantId, { fromDate, toDate }, currency)
+      const result = await getItemVelocity(db, session.user.tenantId, { fromDate, toDate }, currency, scope)
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reports/item-velocity', error)
     return NextResponse.json({ error: 'Failed to fetch item velocity report' }, { status: 500 })
   }

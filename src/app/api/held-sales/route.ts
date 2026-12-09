@@ -3,7 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { heldSales } from '@/lib/db/schema'
-import { eq, desc, sql, gt } from 'drizzle-orm'
+import { and, eq, desc, sql, gt } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -16,7 +16,7 @@ import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/r
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { heldSaleInsert } from '@/lib/branches/inserts'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET all held sales for the tenant
 // Query params:
@@ -35,9 +35,17 @@ export async function GET(request: NextRequest) {
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Build where condition based on includeExpired flag
-      const whereCondition = includeExpired
-        ? undefined  // No filter - include all
-        : gt(heldSales.expiresAt, sql`NOW()`)  // Only non-expired
+      const conditions: ReturnType<typeof eq>[] = []
+      if (!includeExpired) {
+        conditions.push(gt(heldSales.expiresAt, sql`NOW()`))  // Only non-expired
+      }
+
+      // Station 1.9b (F): a hold belongs to the branch it was taken at, so a
+      // scoped person sees only the holds of their own branches.
+      const scoped = branchFilter(scopeOf(session), heldSales.branchId)
+      if (scoped) conditions.push(scoped)
+
+      const whereCondition = conditions.length > 0 ? and(...conditions) : undefined
 
       const result = await db.query.heldSales.findMany({
         where: whereCondition,
@@ -52,6 +60,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/held-sales', error)
     return NextResponse.json({ error: 'Failed to fetch held sales' }, { status: 500 })
   }
@@ -99,7 +112,7 @@ export async function POST(request: NextRequest) {
       // with an explicit tenant filter (WSR-012). The same check runs on the update
       // of a hold. The check runs before the branch of the hold is resolved, so a
       // reference outside the tenant keeps its own answer.
-      const references = await resolveHeldSaleReferences(db, session.user.tenantId, {
+      const references = await resolveHeldSaleReferences(scopeOf(session), db, session.user.tenantId, {
         customerId,
         vehicleId,
         warehouseId: warehouseId ?? null,

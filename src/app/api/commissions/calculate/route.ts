@@ -13,6 +13,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { calculateCommissionSchema } from '@/lib/validation/schemas/commissions'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 interface CommissionCalculation {
   itemName: string
@@ -133,6 +135,10 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(db, session!.user.tenantId)
 
@@ -395,6 +401,11 @@ export async function POST(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     if (error instanceof Error && error.message === 'COMMISSION_ALREADY_EXISTS') {
       return NextResponse.json({ error: 'Commission already calculated for this user' }, { status: 409 })
     }

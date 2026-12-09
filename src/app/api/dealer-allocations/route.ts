@@ -10,6 +10,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { dealerAllocationsListSchema, createDealerAllocationSchema } from '@/lib/validation/schemas/dealership'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET all dealer allocations for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -24,6 +26,10 @@ export async function GET(request: NextRequest) {
     const { dealerId, vehicleInventoryId, status, search, page, pageSize, all } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the dealer allocations have no branch dimension, so
+      // a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = []
       if (dealerId) {
         conditions.push(eq(dealerAllocations.dealerId, dealerId))
@@ -82,6 +88,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/dealer-allocations', error)
     return NextResponse.json({ error: 'Failed to fetch dealer allocations' }, { status: 500 })
   }
@@ -105,6 +114,10 @@ export async function POST(request: NextRequest) {
     const { dealerId, vehicleInventoryId: vehInvId, askingPrice, minimumPrice, notes } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the dealer allocations have no branch dimension, so
+      // a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
       // Validate dealer exists
       const dealer = await db.query.dealers.findFirst({
         where: eq(dealers.id, dealerId),
@@ -152,6 +165,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(allocation)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

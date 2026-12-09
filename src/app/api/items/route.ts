@@ -14,6 +14,8 @@ import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
 import { resolveItemKind, isItemKindCheckViolation } from '@/lib/items/item-kind'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET all items for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -140,12 +142,14 @@ export async function GET(request: NextRequest) {
       })
 
       // Get reserved quantities from draft work orders (warehouse-aware if warehouseId provided)
-      const workOrderReservedWhere = warehouseId
-        ? and(
-            eq(workOrders.status, 'draft'),
-            eq(workOrders.warehouseId, warehouseId)
-          )
-        : eq(workOrders.status, 'draft')
+      // Station 1.9b: a scoped person sees the reservations of their own
+      // branches only.
+      const workOrderScope = branchFilter(scopeOf(session), workOrders.branchId)
+      const workOrderReservedWhere = and(
+        eq(workOrders.status, 'draft'),
+        warehouseId ? eq(workOrders.warehouseId, warehouseId) : undefined,
+        workOrderScope
+      )
 
       const reservedFromWorkOrders = await db
         .select({
@@ -158,30 +162,36 @@ export async function GET(request: NextRequest) {
         .groupBy(workOrderParts.itemId)
 
       // Get reserved quantities from non-expired held sales (cart items stored as JSONB) - warehouse-aware
-      const heldSalesWhere = warehouseId
-        ? and(
-            eq(heldSales.warehouseId, warehouseId),
-            sql`${heldSales.expiresAt} > NOW()`
-          )
-        : sql`${heldSales.expiresAt} > NOW()`
+      const heldSalesScope = branchFilter(scopeOf(session), heldSales.branchId)
+      const heldSalesWhere = and(
+        warehouseId ? eq(heldSales.warehouseId, warehouseId) : undefined,
+        sql`${heldSales.expiresAt} > NOW()`,
+        heldSalesScope
+      )
 
       const heldSalesData = await db.query.heldSales.findMany({
         where: heldSalesWhere,
       })
 
       // Get reserved quantities from estimates with holdStock enabled - warehouse-aware
-      const estimatesReservedWhere = warehouseId
-        ? and(
-            eq(insuranceEstimates.holdStock, true),
-            eq(insuranceEstimates.warehouseId, warehouseId),
-            sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-            sql`${insuranceEstimateItems.itemId} IS NOT NULL`
-          )
-        : and(
-            eq(insuranceEstimates.holdStock, true),
-            sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-            sql`${insuranceEstimateItems.itemId} IS NOT NULL`
-          )
+      // The estimates are warehouse-derived rows: a scoped person sees only
+      // the estimates of the stock locations of their own branches.
+      const estimateScope = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      const estimatesReservedWhere = and(
+        eq(insuranceEstimates.holdStock, true),
+        warehouseId ? eq(insuranceEstimates.warehouseId, warehouseId) : undefined,
+        sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
+        sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
+        estimateScope
+          ? inArray(
+              insuranceEstimates.id,
+              db.select({ id: insuranceEstimates.id })
+                .from(insuranceEstimates)
+                .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+                .where(estimateScope)
+            )
+          : undefined
+      )
 
       const reservedFromEstimates = await db
         .select({
@@ -236,10 +246,12 @@ export async function GET(request: NextRequest) {
               binLocation: warehouseStock.binLocation,
             })
             .from(warehouseStock)
+            .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
             .where(
               and(
                 eq(warehouseStock.warehouseId, warehouseId),
-                inArray(warehouseStock.itemId, itemIds)
+                inArray(warehouseStock.itemId, itemIds),
+                warehouseBranchFilter(scopeOf(session), warehouses.branchId)
               )
             )
 
@@ -261,7 +273,11 @@ export async function GET(request: NextRequest) {
               maxMinStock: sql<string>`COALESCE(MAX(CAST(${warehouseStock.minStock} AS DECIMAL)), 0)`,
             })
             .from(warehouseStock)
-            .where(inArray(warehouseStock.itemId, itemIds))
+            .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+            .where(and(
+              inArray(warehouseStock.itemId, itemIds),
+              warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+            ))
             .groupBy(warehouseStock.itemId)
 
           for (const ws of aggregatedStockData) {
@@ -281,7 +297,10 @@ export async function GET(request: NextRequest) {
         const stockHistoryData = await db
           .select({ itemId: stockMovements.itemId })
           .from(stockMovements)
-          .where(inArray(stockMovements.itemId, itemIds))
+          .where(and(
+            inArray(stockMovements.itemId, itemIds),
+            branchFilter(scopeOf(session), stockMovements.branchId)
+          ))
           .groupBy(stockMovements.itemId)
         for (const row of stockHistoryData) {
           stockHistorySet.add(row.itemId)
@@ -335,6 +354,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/items', error)
     return NextResponse.json({ error: 'Failed to fetch items' }, { status: 500 })
   }
@@ -454,6 +477,32 @@ export async function POST(request: NextRequest) {
           }
         }
 
+        // If initial stock, minStock, reorderQty, or binLocation provided, create warehouseStock entry in default warehouse
+        const initialStock = currentStock || 0
+        const initialMinStock = minStock || 0
+        const initialReorderQty = reorderQty || null
+        const initialBinLocation = binLocation || null
+
+        // The initial stock of the item lands in the default stock location,
+        // so that location has to be inside the scope of the person BEFORE
+        // anything is written (station 1.9b). The item itself is master data
+        // every branch shares.
+        const needsInitialStock = !isService && (initialStock > 0 || initialMinStock > 0 || initialReorderQty || initialBinLocation)
+        let defaultWarehouse: { id: string; branchId: string } | undefined
+        if (needsInitialStock) {
+          const [warehouse] = await tx.select({ id: warehouses.id, branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.isDefault, true),
+              eq(warehouses.isActive, true)
+            ))
+            .limit(1)
+          defaultWarehouse = warehouse
+          // A scoped person may write the initial stock only in a stock
+          // location of their own branch.
+          if (warehouse) requireBranchAccess(scopeOf(session!), warehouse.branchId)
+        }
+
         const finalCategoryId = categoryId || null
 
         const [item] = await tx.insert(items).values({
@@ -507,32 +556,16 @@ export async function POST(request: NextRequest) {
           taxTemplateId: taxTemplateId || null,
         }).returning()
 
-        // If initial stock, minStock, reorderQty, or binLocation provided, create warehouseStock entry in default warehouse
-        const initialStock = currentStock || 0
-        const initialMinStock = minStock || 0
-        const initialReorderQty = reorderQty || null
-        const initialBinLocation = binLocation || null
-
-        if (!isService && (initialStock > 0 || initialMinStock > 0 || initialReorderQty || initialBinLocation)) {
-          // Find the default warehouse
-          const defaultWarehouse = await tx.query.warehouses.findFirst({
-            where: and(
-              eq(warehouses.isDefault, true),
-              eq(warehouses.isActive, true)
-            ),
+        if (defaultWarehouse) {
+          await tx.insert(warehouseStock).values({
+            tenantId: session!.user.tenantId,
+            warehouseId: defaultWarehouse.id,
+            itemId: item.id,
+            currentStock: String(initialStock),
+            minStock: String(initialMinStock),
+            reorderQty: initialReorderQty ? String(initialReorderQty) : null,
+            binLocation: initialBinLocation,
           })
-
-          if (defaultWarehouse) {
-            await tx.insert(warehouseStock).values({
-              tenantId: session!.user.tenantId,
-              warehouseId: defaultWarehouse.id,
-              itemId: item.id,
-              currentStock: String(initialStock),
-              minStock: String(initialMinStock),
-              reorderQty: initialReorderQty ? String(initialReorderQty) : null,
-              binLocation: initialBinLocation,
-            })
-          }
         }
 
         return item
@@ -544,6 +577,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newItem)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/items', error)
     const message = error instanceof Error ? error.message : ''
 

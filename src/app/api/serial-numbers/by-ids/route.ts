@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { itemSerialNumbers } from '@/lib/db/schema'
-import { inArray } from 'drizzle-orm'
+import { itemSerialNumbers, warehouses } from '@/lib/db/schema'
+import { and, eq, inArray } from 'drizzle-orm'
+import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logError } from '@/lib/ai/error-logger'
 
 // GET /api/serial-numbers/by-ids?ids=uuid1,uuid2,...
@@ -25,16 +27,27 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a scoped person sees only the serial numbers of the
+      // stock locations of their own branches.
+      const conditions = [inArray(itemSerialNumbers.id, ids)]
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) conditions.push(scoped)
+
       const serials = await db.select({
         id: itemSerialNumbers.id,
         serialNumber: itemSerialNumbers.serialNumber,
       })
         .from(itemSerialNumbers)
-        .where(inArray(itemSerialNumbers.id, ids))
+        .leftJoin(warehouses, eq(itemSerialNumbers.warehouseId, warehouses.id))
+        .where(and(...conditions))
 
       return NextResponse.json(serials)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/serial-numbers/by-ids', error)
     return NextResponse.json({ error: 'Failed to fetch serial numbers' }, { status: 500 })
   }

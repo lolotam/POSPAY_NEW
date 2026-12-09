@@ -2,13 +2,30 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { testDrives, vehicleInventory, vehicleMakes, vehicleModels, customers } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { testDrives, vehicleInventory, vehicleMakes, vehicleModels, customers, warehouses } from '@/lib/db/schema'
+import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { updateTestDriveSchema } from '@/lib/validation/schemas/dealership'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+
+// The branch of a test drive is the branch of the stock location of its
+// vehicle. A vehicle without a stock location belongs to no branch, so the
+// answer is null and only a company-wide person may write the test drive.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function vehicleBranchId(db: any, vehicleInventoryId: string): Promise<string | null> {
+  const [vehicleWarehouse] = await db
+    .select({ branchId: warehouses.branchId })
+    .from(vehicleInventory)
+    .innerJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+    .where(eq(vehicleInventory.id, vehicleInventoryId))
+    .limit(1)
+
+  return vehicleWarehouse?.branchId ?? null
+}
 
 // GET single test drive
 export async function GET(
@@ -27,6 +44,11 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition W (B1a): the test drive belongs to the branch
+      // of the stock location of its vehicle. A test drive of another branch
+      // (and a test drive of a vehicle without a stock location) is answered
+      // like a test drive that does not exist.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
       const result = await db
         .select({
           testDrive: testDrives,
@@ -44,7 +66,8 @@ export async function GET(
         .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
         .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
         .leftJoin(customers, eq(testDrives.customerId, customers.id))
-        .where(eq(testDrives.id, id))
+        .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+        .where(and(eq(testDrives.id, id), scoped))
         .limit(1)
 
       if (result.length === 0) {
@@ -66,6 +89,11 @@ export async function GET(
       return NextResponse.json(data)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/test-drives/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch test drive' }, { status: 500 })
   }
@@ -110,6 +138,18 @@ export async function PUT(
           throw new Error('NOT_FOUND')
         }
 
+        // Station 1.9b, disposition W: the test drive belongs to the branch
+        // of the stock location of its vehicle, so that branch has to be
+        // inside the scope of the person before the write (B15). A vehicle
+        // without a stock location belongs to no branch, so only a
+        // company-wide person may change the test drive. The request may
+        // move the test drive to another vehicle, so the branch of the new
+        // vehicle is checked as well.
+        requireBranchAccess(scopeOf(session), await vehicleBranchId(tx, current.vehicleInventoryId))
+        if (vehicleInventoryId !== undefined && vehicleInventoryId !== current.vehicleInventoryId) {
+          requireBranchAccess(scopeOf(session), await vehicleBranchId(tx, vehicleInventoryId))
+        }
+
         // Build update data
         const updateData: Record<string, unknown> = {
           updatedAt: new Date(),
@@ -149,6 +189,11 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/test-drives/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -179,6 +224,21 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      const [current] = await db
+        .select({ vehicleInventoryId: testDrives.vehicleInventoryId })
+        .from(testDrives)
+        .where(eq(testDrives.id, id))
+        .limit(1)
+
+      if (!current) {
+        return NextResponse.json({ error: 'Test drive not found' }, { status: 404 })
+      }
+
+      // Station 1.9b, disposition W: the test drive belongs to the branch of
+      // the stock location of its vehicle, so that branch has to be inside
+      // the scope of the person before the write (B15).
+      requireBranchAccess(scopeOf(session), await vehicleBranchId(db, current.vehicleInventoryId))
+
       const [deleted] = await db.delete(testDrives)
         .where(eq(testDrives.id, id))
         .returning()
@@ -193,6 +253,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/test-drives/[id]', error)
     return NextResponse.json({ error: 'Failed to delete test drive' }, { status: 500 })
   }

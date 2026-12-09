@@ -3,6 +3,8 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
+import { scopeOf } from '@/lib/branches/scope'
+import { scopeForBranchParam } from '@/lib/reports/branch-scope'
 import { getStockMovement } from '@/lib/reports/inventory'
 
 export async function GET(request: NextRequest) {
@@ -40,9 +42,12 @@ export async function GET(request: NextRequest) {
   }
 
   const result = await withTenant(session, async (db) => {
-    const branch = await resolveBranchFilter(db, tenantId, branchParam)
+    // The scope of the person decides the branches of the report, and the
+    // branch the request names narrows it further (station 1.9b, B4).
+    const scope = scopeOf(session)
+    const branch = await resolveBranchFilter(db, tenantId, branchParam, scope)
     if (!branch.ok) {
-      return { error: branch.error ?? 'Invalid branchId', status: branch.status ?? 400 }
+      return { error: branch.error ?? 'Invalid branchId', reason: branch.reason, status: branch.status ?? 400 }
     }
     return {
       data: await getStockMovement(db, tenantId, {
@@ -50,13 +55,12 @@ export async function GET(request: NextRequest) {
         toDate,
         itemId,
         movementType,
-        branchId: branch.branchId,
-      }),
+      }, scopeForBranchParam(scope, branch.branchIds)),
     }
   })
 
   if ('error' in result) {
-    return NextResponse.json({ error: result.error }, { status: result.status })
+    return NextResponse.json({ error: result.error, reason: result.reason }, { status: result.status })
   }
 
   return NextResponse.json(result.data)
