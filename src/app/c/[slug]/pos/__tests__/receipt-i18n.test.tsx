@@ -14,7 +14,8 @@ jest.mock('next/navigation', () => ({
 }))
 
 jest.mock('next-auth/react', () => ({
-  useSession: () => ({ data: null, status: 'unauthenticated' }),
+  // The cashier is signed in: the checkout-intent flow (station 1.10) needs its id.
+  useSession: () => ({ data: { user: { id: 'user-1' } }, status: 'authenticated' }),
 }))
 
 jest.mock('@/hooks/usePrint', () => ({
@@ -111,6 +112,8 @@ jest.mock('@/components/pos', () => {
       </div>
     ),
     VehicleMismatchDialog: () => null,
+    // The recovery dialog of the checkout-intent flow; it is closed in this suite.
+    PendingAttemptDialog: () => null,
     ProductGrid: ({ onAddToCart }: { onAddToCart: (item: unknown) => void }) => (
       <button
         type="button"

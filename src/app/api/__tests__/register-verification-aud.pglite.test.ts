@@ -280,7 +280,7 @@ describe('POST /api/register stores the visitor language (PGlite)', () => {
         fullName: 'Language Test User',
         email,
         password: 'StrongPassword123',
-        country: 'LK',
+        country: 'KW',
         phone,
         tosAcceptedAt: new Date().toISOString(),
       }),
@@ -317,8 +317,8 @@ describe('POST /api/register stores the visitor language (PGlite)', () => {
       passwordHash: 'hash',
       fullName: 'Existing User',
       phone: '+94771110004',
-      country: 'LK',
-      currency: 'LKR',
+      country: 'KW',
+      currency: 'KWD',
       language: 'en',
     })
 
