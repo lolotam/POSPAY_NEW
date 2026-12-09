@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
-import { salesOrders, salesOrderItems, sales, saleItems, items as itemsTable, warehouseStock, stockMovements } from '@/lib/db/schema'
+import { salesOrders, salesOrderItems, sales, saleItems, items as itemsTable, warehouseStock, stockMovements, customers } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -202,6 +202,21 @@ export async function POST(
       totalTaxStr = moneyText(taxResult.totalTax, currency)
       totalStr = addMoney(subMoney(subtotalStr, totalDiscountStr, currency), totalTaxStr, currency)
       invoiceTaxBreakdown = toTaxBreakdownJson(taxResult.taxBreakdown)
+    }
+
+    // Lock order (station 1.10, F4/F6/F7): document -> customer ->
+    // nextCounterNumber -> the insert of the sale -> the usage row. The row of
+    // the customer is locked before the counter, so this invoice and a
+    // concurrent POS sale of the same customer cannot deadlock.
+    if (order.customerId) {
+      await tx
+        .select({ id: customers.id })
+        .from(customers)
+        .where(and(
+          eq(customers.id, order.customerId),
+          eq(customers.tenantId, session.user.tenantId),
+        ))
+        .for('update')
     }
 
     // The invoice number comes from the per-tenant counter, taken right before the insert.

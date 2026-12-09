@@ -296,6 +296,25 @@ export async function POST(
               throw new Error('SALE_VOID')
             }
 
+            // Lock order (station 1.10, F4/F6/F7): original sale -> customer
+            // -> the counter -> the insert of the payment -> the usage row.
+            // The row of the customer is locked right after the sale and
+            // before any insert, so this payment and a concurrent POS sale
+            // of the same customer cannot deadlock. The lock is taken
+            // whenever the sale has a customer, not only when the payment
+            // spends credit.
+            const saleCustomerId = sale.customerId
+            const [lockedCustomer] = saleCustomerId
+              ? await tx
+                  .select()
+                  .from(customers)
+                  .where(and(
+                    eq(customers.id, saleCustomerId),
+                    eq(customers.tenantId, session.user.tenantId),
+                  ))
+                  .for('update') // Row-level lock prevents concurrent credit deductions
+              : [undefined]
+
             // Calculate current balance from non-voided payments (inside transaction with lock)
             const existingPayments = await tx.query.payments.findMany({
               where: and(
@@ -334,17 +353,8 @@ export async function POST(
               if (errorResponse) return errorResponse
             }
 
-            // Lock and verify customer credit balance inside transaction to prevent race conditions
-            if (creditUsed > 0 && sale.customerId) {
-              const [lockedCustomer] = await tx
-                .select()
-                .from(customers)
-                .where(and(
-                  eq(customers.id, sale.customerId),
-                  eq(customers.tenantId, session.user.tenantId),
-                ))
-                .for('update') // Row-level lock prevents concurrent credit deductions
-
+            // Verify the credit balance under the lock of the row taken above.
+            if (creditUsed > 0 && saleCustomerId) {
               if (!lockedCustomer || compareMoney(lockedCustomer.balance, creditUsed, currency) < 0) {
                 throw new Error('Insufficient customer credit balance')
               }
@@ -386,16 +396,11 @@ export async function POST(
             }
 
             let overpaymentCredited = 0
-            // Handle customer credit transactions (customer already locked above if credit used)
-            if (sale.customerId && (creditUsed > 0 || (overpayment > 0 && addOverpaymentToCredit))) {
-              const [customer] = await tx
-                .select()
-                .from(customers)
-                .where(and(
-                  eq(customers.id, sale.customerId),
-                  eq(customers.tenantId, session.user.tenantId),
-                ))
-                .for('update') // Lock row to prevent concurrent balance modifications
+            // Handle customer credit transactions. The row of the customer was
+            // locked right after the sale and is reused here: a second lock
+            // after the counter would break the lock order of station 1.10.
+            if (saleCustomerId && (creditUsed > 0 || (overpayment > 0 && addOverpaymentToCredit))) {
+              const customer = lockedCustomer
 
               if (customer) {
                 let newBalance = moneyNumber(customer.balance, currency)
@@ -408,7 +413,7 @@ export async function POST(
                   newBalance = moneyNumber(subMoney(newBalance, creditUsed, currency), currency)
                   await tx.insert(customerCreditTransactions).values({
                     tenantId: session.user.tenantId,
-                    customerId: sale.customerId,
+                    customerId: saleCustomerId,
                     type: 'use',
                     amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
                     balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
@@ -425,7 +430,7 @@ export async function POST(
                   newBalance = moneyNumber(addMoney(newBalance, overpayment, currency), currency)
                   await tx.insert(customerCreditTransactions).values({
                     tenantId: session.user.tenantId,
-                    customerId: sale.customerId,
+                    customerId: saleCustomerId,
                     type: 'overpayment',
                     amount: toDbAmount(overpayment, currency, { integerDigits: 11 }),
                     balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
@@ -443,7 +448,7 @@ export async function POST(
                     updatedAt: new Date(),
                   })
                   .where(and(
-                    eq(customers.id, sale.customerId),
+                    eq(customers.id, saleCustomerId),
                     eq(customers.tenantId, session.user.tenantId),
                   ))
               }

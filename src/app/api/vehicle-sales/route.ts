@@ -189,14 +189,21 @@ export async function POST(request: NextRequest) {
         }
 
         // Validate customer if provided
+        //
+        // Lock order (station 1.10, F4/F6/F7): document -> customer ->
+        // nextCounterNumber -> the insert of the sale -> the usage row. The row
+        // of the customer is locked for update before the counter, so this
+        // sale and a concurrent POS sale of the same customer cannot deadlock.
         if (customerId) {
-          const customer = await tx.query.customers.findFirst({
-            where: and(
+          const [lockedCustomer] = await tx
+            .select({ id: customers.id })
+            .from(customers)
+            .where(and(
               eq(customers.id, customerId),
               eq(customers.tenantId, session.user.tenantId),
-            ),
-          })
-          if (!customer) {
+            ))
+            .for('update')
+          if (!lockedCustomer) {
             throw new Error('CUSTOMER_NOT_FOUND')
           }
         }
