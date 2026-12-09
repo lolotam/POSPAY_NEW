@@ -203,16 +203,5 @@ describe('Station 1.9a: branch scope ratchets (K2) and gate consistency (K10)', 
       const missingFromRatchet = moneyWriterRoutes.filter((route) => !ratchetSource.includes(route))
       expect(missingFromRatchet).toEqual([])
     })
-
-    // Note: scope-coverage.ts only tracks SYSTEM_PATH_ALLOWLIST and UNFILTERED_READ_ALLOWLIST
-    // (unfiltered reads to be closed in 1.9b); money-table writer routes are tracked in
-    // src/__tests__/branch-writers-ratchet.test.ts and are intentionally absent from
-    // UNFILTERED_READ_ALLOWLIST because money tables are RLS-backed and scope-checked.
-    it.skip('every route file in src/app/api writing to the five money tables appears in scope-coverage.ts', () => {
-      const coveredRoutes = new Set([...SYSTEM_PATH_ALLOWLIST, ...UNFILTERED_READ_ALLOWLIST])
-      const moneyWriterRoutes = collectApiRoutesWritingMoneyTables()
-      const missing = moneyWriterRoutes.filter((route) => !coveredRoutes.has(route))
-      expect(missing).toEqual([])
-    })
   })
 })

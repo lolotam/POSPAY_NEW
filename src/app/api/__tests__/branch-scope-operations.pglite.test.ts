@@ -66,12 +66,14 @@ jest.mock('@/lib/audit/realtime-hooks', () => ({
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { registerPermissionOverrides, resetPermissionOverrides } from '@/lib/auth/roles'
 import { withoutTenant, withTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { BranchScopeError } from '@/lib/branches/errors'
 import { hashRequest, reserveOrReplay } from '@/lib/idempotency/server'
 import { POST as openPosShift } from '@/app/api/pos-opening-entries/route'
 import { POST as createSale } from '@/app/api/sales/route'
+import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { GET as getUserScope, PUT as putUserScope } from '@/app/api/users/[id]/scope/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
@@ -82,6 +84,9 @@ const USER_OWNER = '22222222-2222-4222-8222-222222222221'
 const USER_SCOPED_MGR = '22222222-2222-4222-8222-222222222222'
 const USER_SCOPED_NO_ORIGIN_REG = '22222222-2222-4222-8222-222222222223'
 const USER_COMPANY_MGR = '22222222-2222-4222-8222-222222222224'
+const USER_SYS_MGR = '22222222-2222-4222-8222-222222222225'
+const USER_CASHIER = '22222222-2222-4222-8222-222222222226'
+const CUSTOM_ROLE_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1'
 
 const COST_CENTER_ID = '33333333-3333-4333-8333-333333333331'
 const CUSTOMER_ID = '44444444-4444-4444-8444-444444444441'
@@ -98,7 +103,9 @@ const WH_B = 'cccc2222-2222-4222-8222-222222222221'
 const PROFILE_A = 'dddd1111-1111-4111-8111-111111111111'
 const PROFILE_B = 'dddd2222-2222-4222-8222-222222222221'
 
-function buildSession(userId: string, role: 'owner' | 'manager' | 'cashier' = 'owner') {
+type TestRole = 'owner' | 'manager' | 'system_manager' | 'cashier'
+
+function buildSession(userId: string, role: TestRole = 'owner') {
   return {
     user: {
       id: userId,
@@ -118,7 +125,7 @@ function buildSession(userId: string, role: 'owner' | 'manager' | 'cashier' = 'o
   }
 }
 
-function actAs(userId: string, role: 'owner' | 'manager' | 'cashier' = 'owner') {
+function actAs(userId: string, role: TestRole = 'owner') {
   // Fresh session object per HTTP request, matching authWithCompany() in production
   // (requestScopes WeakMap in scope.ts caches per session object).
   mockAuthWithCompany.mockImplementation(async () => buildSession(userId, role))
@@ -204,8 +211,9 @@ async function seedBaseline() {
 
     await tx
       .update(schema.users)
-      .set({ accessMode: 'company' })
+      .set({ accessMode: 'company', customRoleId: null })
       .where(eq(schema.users.tenantId, TENANT_ID))
+    await tx.delete(schema.customRoles).where(eq(schema.customRoles.tenantId, TENANT_ID))
     await tx
       .update(schema.users)
       .set({ accessMode: 'scoped' })
@@ -214,6 +222,10 @@ async function seedBaseline() {
       .update(schema.users)
       .set({ accessMode: 'scoped' })
       .where(eq(schema.users.id, USER_SCOPED_NO_ORIGIN_REG))
+    await tx
+      .update(schema.users)
+      .set({ accessMode: 'scoped' })
+      .where(eq(schema.users.id, USER_CASHIER))
 
     await tx.insert(schema.activities).values([
       { id: ACT_1, tenantId: TENANT_ID, name: 'Main Retail', businessType: 'retail', isDefault: true, isActive: true },
@@ -334,6 +346,24 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
           role: 'manager',
           accessMode: 'company',
         },
+        {
+          id: USER_SYS_MGR,
+          tenantId: TENANT_ID,
+          email: 'sys-mgr@example.com',
+          passwordHash: 'hash',
+          fullName: 'System Manager',
+          role: 'system_manager',
+          accessMode: 'company',
+        },
+        {
+          id: USER_CASHIER,
+          tenantId: TENANT_ID,
+          email: 'cashier@example.com',
+          passwordHash: 'hash',
+          fullName: 'Cashier',
+          role: 'cashier',
+          accessMode: 'scoped',
+        },
       ])
 
       await tx.insert(schema.costCenters).values({
@@ -361,12 +391,14 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
 
   beforeEach(async () => {
     jest.clearAllMocks()
+    resetPermissionOverrides()
     process.env.DATABASE_APP_ROLE = 'app_user'
     actAs(USER_OWNER, 'owner')
     await seedBaseline()
   })
 
   afterAll(async () => {
+    resetPermissionOverrides()
     if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
     else process.env.DATABASE_APP_ROLE = originalAppRole
     __resetAppRoleCheckForTests()
@@ -553,6 +585,76 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       )
       expect(retRow.branchId).toBe(BRANCH_A)
       expect(retRow.originalBranchId).toBe(BRANCH_B)
+    })
+
+    it('void of a Branch A sale by a user scoped to A after a cross-branch return in B does not restore the returned quantity twice', async () => {
+      // 1. Sale of qty 3 in Branch A (stock in WH_A: 20 -> 17)
+      actAs(USER_OWNER, 'owner')
+      const openingA = await openShiftViaApi(PROFILE_A)
+      const saleRes = await createSale(
+        makeRequest(
+          'http://localhost/api/sales',
+          'POST',
+          buildSalePayload({
+            posOpeningEntryId: openingA.id,
+            warehouseId: WH_A,
+            cartItems: [{ itemId: ITEM_ID, name: 'Brake Pad', quantity: 3, unitPrice: 10, discount: 0 }],
+            subtotal: 30,
+            total: 30,
+            amountPaid: 30,
+          })
+        )
+      )
+      expect(saleRes.status).toBe(200)
+      const saleA = (await saleRes.json()) as { id: string }
+
+      // 2. Partial cross-branch return of qty 2 in Branch B (stock in WH_B: 20 -> 22)
+      // Open shift on PROFILE_B as USER_COMPANY_MGR since USER_OWNER already has an open shift on PROFILE_A.
+      actAs(USER_COMPANY_MGR, 'manager')
+      const openingB = await openShiftViaApi(PROFILE_B)
+      const returnRes = await createSale(
+        makeRequest('http://localhost/api/sales', 'POST', {
+          customerId: CUSTOMER_ID,
+          isReturn: true,
+          returnAgainst: saleA.id,
+          posOpeningEntryId: openingB.id,
+          warehouseId: WH_B,
+          cartItems: [{ itemId: ITEM_ID, name: 'Brake Pad', quantity: 2, unitPrice: 10, discount: 0 }],
+          subtotal: 20,
+          total: 20,
+          refundAmount: 20,
+          refundMethod: 'cash',
+        })
+      )
+      expect(returnRes.status).toBe(200)
+
+      // 3. USER_SCOPED_MGR is scoped ONLY to BRANCH_A (Branch B return is hidden by RLS)
+      actAs(USER_SCOPED_MGR, 'manager')
+      const voidRes = await voidSale(
+        makeRequest(`http://localhost/api/sales/${saleA.id}`, 'PUT', {
+          voidReason: 'Void after partial cross-branch return',
+        }),
+        idParams(saleA.id)
+      )
+      expect(voidRes.status).toBe(200)
+
+      const [stockA, stockB, voidMovements] = await withoutTenant((tx) =>
+        Promise.all([
+          tx.select().from(schema.warehouseStock).where(eq(schema.warehouseStock.warehouseId, WH_A)),
+          tx.select().from(schema.warehouseStock).where(eq(schema.warehouseStock.warehouseId, WH_B)),
+          tx
+            .select()
+            .from(schema.stockMovements)
+            .where(and(eq(schema.stockMovements.referenceType, 'sale_void'), eq(schema.stockMovements.referenceId, saleA.id))),
+        ])
+      )
+
+      // Only the 1 unreturned unit is restored to WH_A (17 + 1 = 18, NOT 17 + 3 = 20)
+      expect(parseFloat(stockA[0].currentStock)).toBe(18)
+      expect(parseFloat(stockB[0].currentStock)).toBe(22)
+      expect(parseFloat(stockA[0].currentStock) + parseFloat(stockB[0].currentStock)).toBe(40)
+      expect(voidMovements).toHaveLength(1)
+      expect(parseFloat(voidMovements[0].quantity)).toBe(1)
     })
   })
 
@@ -850,6 +952,105 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         activityIds: [],
         branchIds: [],
       })
+    })
+
+    it('GET by a scoped actor returns 403 SCOPE_EDIT_REQUIRES_COMPANY', async () => {
+      actAs(USER_SCOPED_MGR, 'manager')
+
+      const res = await getUserScope(
+        makeRequest(`http://localhost/api/users/${USER_CASHIER}/scope`, 'GET'),
+        idParams(USER_CASHIER)
+      )
+      expect(res.status).toBe(403)
+      expect(await res.json()).toMatchObject({ reason: 'SCOPE_EDIT_REQUIRES_COMPANY' })
+    })
+
+    it('PUT on a non-owner manageTenant holder is refused with 409 MANAGE_TENANT_ALWAYS_COMPANY', async () => {
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.customRoles).values({
+          id: CUSTOM_ROLE_ID,
+          tenantId: TENANT_ID,
+          name: 'Tenant Admin Custom Role',
+          slug: 'tenant-admin-custom',
+          baseRole: 'manager',
+        })
+        await tx
+          .update(schema.users)
+          .set({ customRoleId: CUSTOM_ROLE_ID })
+          .where(eq(schema.users.id, USER_CASHIER))
+      })
+
+      registerPermissionOverrides({
+        getPermissionOverride: () => undefined,
+        getCustomRolePermission: (_tenantId, customRoleId, permission) =>
+          customRoleId === CUSTOM_ROLE_ID && permission === 'manageTenant' ? true : undefined,
+        getCustomRoleBaseRole: () => 'manager',
+      })
+
+      actAs(USER_OWNER, 'owner')
+      const res = await putUserScope(
+        makeRequest(`http://localhost/api/users/${USER_CASHIER}/scope`, 'PUT', {
+          accessMode: 'company',
+          activityIds: [],
+          branchIds: [],
+        }),
+        idParams(USER_CASHIER)
+      )
+      expect(res.status).toBe(409)
+      expect(await res.json()).toMatchObject({ reason: 'MANAGE_TENANT_ALWAYS_COMPANY' })
+    })
+
+    it('PUT obeys the role hierarchy (canModifyUser): lower rank cannot edit higher rank, higher rank can edit lower rank', async () => {
+      // system_manager (70) cannot edit manager (80)
+      actAs(USER_SYS_MGR, 'system_manager')
+      const deniedRes = await putUserScope(
+        makeRequest(`http://localhost/api/users/${USER_SCOPED_MGR}/scope`, 'PUT', {
+          accessMode: 'company',
+          activityIds: [],
+          branchIds: [],
+        }),
+        idParams(USER_SCOPED_MGR)
+      )
+      expect(deniedRes.status).toBe(403)
+      expect(await deniedRes.json()).toMatchObject({ reason: 'SCOPE_TARGET_NOT_MODIFIABLE' })
+
+      // manager (80) can edit system_manager (70)
+      actAs(USER_COMPANY_MGR, 'manager')
+      const allowedRes = await putUserScope(
+        makeRequest(`http://localhost/api/users/${USER_SYS_MGR}/scope`, 'PUT', {
+          accessMode: 'company',
+          activityIds: [],
+          branchIds: [],
+        }),
+        idParams(USER_SYS_MGR)
+      )
+      expect(allowedRes.status).toBe(200)
+    })
+
+    it('PUT in company mode writes no grant rows even when activityIds or branchIds are provided', async () => {
+      actAs(USER_OWNER, 'owner')
+
+      const res = await putUserScope(
+        makeRequest(`http://localhost/api/users/${USER_SCOPED_MGR}/scope`, 'PUT', {
+          accessMode: 'company',
+          activityIds: [ACT_1],
+          branchIds: [BRANCH_A],
+        }),
+        idParams(USER_SCOPED_MGR)
+      )
+      expect(res.status).toBe(200)
+
+      const remainingGrants = await withoutTenant((tx) =>
+        tx.select().from(schema.userScopes).where(eq(schema.userScopes.userId, USER_SCOPED_MGR))
+      )
+      expect(remainingGrants).toHaveLength(0)
+
+      const getRes = await getUserScope(
+        makeRequest(`http://localhost/api/users/${USER_SCOPED_MGR}/scope`, 'GET'),
+        idParams(USER_SCOPED_MGR)
+      )
+      expect(getRes.status).toBe(200)
+      expect(await getRes.json()).toEqual({ accessMode: 'company', grants: [] })
     })
   })
 })

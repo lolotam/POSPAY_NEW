@@ -299,4 +299,187 @@ describe('Station 1.9a: loadBranchScope fail-closed and activity expansion (PGli
     })
     expect(rows.map((r) => r.id).sort()).toEqual([SALE_1A, SALE_2A].sort())
   })
+
+  describe('loadScopeOfPerson via withTenant (PGlite)', () => {
+  const ACC_OWNER_NO_USER = 'aaaa1111-1111-4111-8111-111111111111'
+  const ACC_STAFF_NO_USER = 'aaaa1111-1111-4111-8111-111111111112'
+  const ACC_LINKED_SCOPED = 'aaaa1111-1111-4111-8111-111111111113'
+  const ACC_LINKED_INACTIVE = 'aaaa1111-1111-4111-8111-111111111114'
+  const USER_LINKED_SCOPED = 'bbbb1111-1111-4111-8111-111111111113'
+  const USER_LINKED_INACTIVE = 'bbbb1111-1111-4111-8111-111111111114'
+
+  beforeAll(async () => {
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.accounts).values([
+        {
+          id: ACC_OWNER_NO_USER,
+          email: 'acc-owner-nouser@example.com',
+          passwordHash: 'hash',
+          fullName: 'Owner Membership Only',
+          phone: '+96550000001',
+        },
+        {
+          id: ACC_STAFF_NO_USER,
+          email: 'acc-staff-nouser@example.com',
+          passwordHash: 'hash',
+          fullName: 'Staff Membership Only',
+          phone: '+96550000002',
+        },
+        {
+          id: ACC_LINKED_SCOPED,
+          email: 'acc-linked-scoped@example.com',
+          passwordHash: 'hash',
+          fullName: 'Linked Scoped User',
+          phone: '+96550000003',
+        },
+        {
+          id: ACC_LINKED_INACTIVE,
+          email: 'acc-linked-inactive@example.com',
+          passwordHash: 'hash',
+          fullName: 'Linked Inactive User',
+          phone: '+96550000004',
+        },
+      ])
+
+      await tx.insert(schema.accountTenants).values([
+        {
+          accountId: ACC_OWNER_NO_USER,
+          tenantId: TENANT_A,
+          role: 'owner',
+          isOwner: true,
+          isActive: true,
+        },
+        {
+          accountId: ACC_STAFF_NO_USER,
+          tenantId: TENANT_A,
+          role: 'manager',
+          isOwner: false,
+          isActive: true,
+        },
+        {
+          accountId: ACC_LINKED_SCOPED,
+          tenantId: TENANT_A,
+          role: 'manager',
+          isOwner: false,
+          isActive: true,
+        },
+        {
+          accountId: ACC_LINKED_INACTIVE,
+          tenantId: TENANT_A,
+          role: 'owner',
+          isOwner: true,
+          isActive: true,
+        },
+      ])
+
+      await tx.insert(schema.users).values([
+        {
+          id: USER_LINKED_SCOPED,
+          accountId: ACC_LINKED_SCOPED,
+          tenantId: TENANT_A,
+          email: 'linked-scoped@example.com',
+          passwordHash: 'hash',
+          fullName: 'Linked Scoped User',
+          role: 'manager',
+          isActive: true,
+          accessMode: 'scoped',
+        },
+        {
+          id: USER_LINKED_INACTIVE,
+          accountId: ACC_LINKED_INACTIVE,
+          tenantId: TENANT_A,
+          email: 'linked-inactive@example.com',
+          passwordHash: 'hash',
+          fullName: 'Linked Inactive User',
+          role: 'manager',
+          isActive: false,
+          accessMode: 'company',
+        },
+      ])
+
+      await tx.insert(schema.userScopes).values({
+        tenantId: TENANT_A,
+        userId: USER_LINKED_SCOPED,
+        activityId: null,
+        branchId: BRANCH_1A,
+      })
+    })
+  })
+
+  it('resolves an active owner membership without a users row to COMPANY_SCOPE', async () => {
+    const session = {
+      user: {
+        id: ACC_OWNER_NO_USER,
+        accountId: ACC_OWNER_NO_USER,
+        tenantId: TENANT_A,
+      },
+    }
+
+    const rows = await withTenant(session, async (db) => {
+      const setting = await db.execute(sql`SELECT current_setting('app.branch_ids', true) AS v`)
+      expect((setting.rows[0] as { v: string }).v).toBe('*')
+      return db.select({ id: schema.sales.id }).from(schema.sales)
+    })
+
+    expect(getRequestScope(session)).toEqual(COMPANY_SCOPE)
+    expect(rows.map((r) => r.id).sort()).toEqual([SALE_1A, SALE_2A].sort())
+  })
+
+  it('resolves a non-owner membership without a users row to emptyScope (fail closed)', async () => {
+    const session = {
+      user: {
+        id: ACC_STAFF_NO_USER,
+        accountId: ACC_STAFF_NO_USER,
+        tenantId: TENANT_A,
+      },
+    }
+
+    const rows = await withTenant(session, async (db) => {
+      const setting = await db.execute(sql`SELECT current_setting('app.branch_ids', true) AS v`)
+      expect((setting.rows[0] as { v: string }).v).toBe('')
+      return db.select({ id: schema.sales.id }).from(schema.sales)
+    })
+
+    expect(getRequestScope(session)).toEqual(emptyScope())
+    expect(rows).toEqual([])
+  })
+
+  it('resolves a users row linked by account_id to that user scope when session.user.id is the account id', async () => {
+    const session = {
+      user: {
+        id: ACC_LINKED_SCOPED,
+        accountId: ACC_LINKED_SCOPED,
+        tenantId: TENANT_A,
+      },
+    }
+
+    const rows = await withTenant(session, async (db) => {
+      const setting = await db.execute(sql`SELECT current_setting('app.branch_ids', true) AS v`)
+      expect((setting.rows[0] as { v: string }).v).toBe(BRANCH_1A)
+      return db.select({ id: schema.sales.id }).from(schema.sales)
+    })
+
+    expect(getRequestScope(session)).toEqual({ mode: 'scoped', branchIds: [BRANCH_1A] })
+    expect(rows.map((r) => r.id)).toEqual([SALE_1A])
+  })
+
+  it('resolves an inactive users row linked by account_id to emptyScope even with an active owner membership', async () => {
+    const session = {
+      user: {
+        id: ACC_LINKED_INACTIVE,
+        accountId: ACC_LINKED_INACTIVE,
+        tenantId: TENANT_A,
+      },
+    }
+
+    const rows = await withTenant(session, async (db) => {
+      const setting = await db.execute(sql`SELECT current_setting('app.branch_ids', true) AS v`)
+      expect((setting.rows[0] as { v: string }).v).toBe('')
+      return db.select({ id: schema.sales.id }).from(schema.sales)
+    })
+
+    expect(getRequestScope(session)).toEqual(emptyScope())
+    expect(rows).toEqual([])
+  })
+  })
 })
