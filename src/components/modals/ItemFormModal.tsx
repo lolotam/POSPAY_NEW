@@ -781,7 +781,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                           ...restored,
                         })
                       }}
-                      className="w-full"
+                      className="w-full min-h-[44px] xl:min-h-0"
                     >
                       <SegmentedControlIndicator />
                       <SegmentedControlItem value="product" className="max-xl:min-h-[44px]">
@@ -805,6 +805,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                         value={formData.durationMinutes}
                         onValueChange={(value) => setFormData({ ...formData, durationMinutes: value })}
                         placeholder={tc('duration.placeholder')}
+                        className="min-h-[44px] xl:min-h-0"
                       />
                     </Field>
                   )}
