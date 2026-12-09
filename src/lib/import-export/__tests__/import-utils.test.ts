@@ -5,10 +5,13 @@ import {
   checkImportFileType,
   checkImportUpload,
   ImportFileError,
+  mapColumns,
   MAX_IMPORT_FILE_BYTES,
   MAX_IMPORT_ROWS,
   parseXlsx,
+  validateRows,
 } from '../import-utils'
+import { getEntityConfig } from '../entity-config'
 import { oleWithStreams } from '@/test-utils/file-fixtures'
 
 async function workbookToArrayBuffer(workbook: ExcelJS.Workbook): Promise<ArrayBuffer> {
@@ -170,5 +173,43 @@ describe('import-utils', () => {
       },
       120000
     )
+  })
+
+  describe('validateRows update-mode defaults', () => {
+    it('applies field.defaultValue for non-item entities (customers) when a cell is empty in update mode', () => {
+      const customersConfig = getEntityConfig('customers')!
+      const mapping = mapColumns(['Email', 'Tax Exempt'], customersConfig)
+      const validation = validateRows(
+        [{ Email: 'a@example.com', 'Tax Exempt': '' }],
+        customersConfig,
+        mapping,
+        'update'
+      )
+
+      expect(validation.errorCount).toBe(0)
+      expect(validation.validRows).toHaveLength(1)
+      expect(validation.validRows[0].data.taxExempt).toBe('false')
+      expect(validation.validRows[0].data.businessType).toBe('individual')
+      expect(validation.validRows[0].data.customerType).toBe('retail')
+    })
+
+    it('does not apply field.defaultValue for items when a cell is empty in update mode', () => {
+      const itemsConfig = getEntityConfig('items')!
+      const mapping = mapColumns(['SKU', 'Selling Price', 'Track Stock'], itemsConfig, 'salon')
+      const validation = validateRows(
+        [{ SKU: 'SRV-1', 'Selling Price': '20', 'Track Stock': '' }],
+        itemsConfig,
+        mapping,
+        'update',
+        'salon'
+      )
+
+      expect(validation.errorCount).toBe(0)
+      expect(validation.validRows).toHaveLength(1)
+      expect(validation.validRows[0].data.trackStock).toBe('')
+      expect(validation.validRows[0].data.costPrice).toBeUndefined()
+      expect(validation.validRows[0].data.unit).toBeUndefined()
+      expect(validation.validRows[0].data.isActive).toBeUndefined()
+    })
   })
 })
