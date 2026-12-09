@@ -194,6 +194,15 @@ function ProviderCard({ entry, onChanged }: { entry: ProviderEntry; onChanged: (
   const connection = entry.connection
   const mode: Mode = connection?.mode ?? 'sandbox'
 
+  // The badge tells that the environment the company runs with has its
+  // credentials. A connection whose keys were cleared is not connected any
+  // more, and the other environment says nothing about this one.
+  const modeConfigured = connection
+    ? mode === 'live'
+      ? connection.live.configured
+      : connection.sandbox.configured
+    : false
+
   async function call(path: string, init: RequestInit): Promise<boolean> {
     const res = await fetch(path, {
       ...init,
@@ -220,7 +229,9 @@ function ProviderCard({ entry, onChanged }: { entry: ProviderEntry; onChanged: (
         body: JSON.stringify({ provider: entry.provider, label: label.trim() || undefined }),
       })
       if (ok) {
-        toast.success(t('paymentConnectors.connected'))
+        // The connection carries no key yet: the message says what was done,
+        // and not that the company can pay already.
+        toast.success(t('paymentConnectors.connectionCreated'))
         await onChanged()
       }
     } catch {
@@ -395,7 +406,9 @@ function ProviderCard({ entry, onChanged }: { entry: ProviderEntry; onChanged: (
               {t('paymentConnectors.hidden')}
             </Badge>
           )}
-          {connection && <Badge tone="accent">{t('paymentConnectors.connected')}</Badge>}
+          {connection && modeConfigured && (
+            <Badge tone="accent">{t('paymentConnectors.connected')}</Badge>
+          )}
         </div>
       </div>
 

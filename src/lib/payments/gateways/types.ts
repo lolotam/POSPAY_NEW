@@ -278,6 +278,15 @@ export type GatewayStatusKey = 'providerRef' | 'orderRef'
 /** The status of a payment, read from the provider. */
 export interface GatewayStatusResult {
   status: GatewayStatus
+  /**
+   * The status the provider reported, in its own words.
+   *
+   * The status of this layer is a summary, and two providers say "failed" for
+   * things that are not the same: a failed attempt that can still be paid is
+   * not a payment that can no longer be made. A path that has to tell the two
+   * apart reads this name and never the summary.
+   */
+  providerStatus?: string | null
   /** The amount in minor units of the currency; null when the currency is unknown. */
   amountMinor: bigint | null
   /**

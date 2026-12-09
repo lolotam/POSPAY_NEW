@@ -21,7 +21,12 @@ import {
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { createGateway, parseGatewayEvent } from './index'
-import { appendedEvents, lastEventValue, MAX_RECORDED_EVENTS } from './events'
+import {
+  appendedEvents,
+  lastEventValue,
+  MAX_RECORDED_EVENTS,
+  SUPERSEDE_EVENT_CODE,
+} from './events'
 import { getGatewayFetchImpl } from './config'
 import {
   connectionIdMode,
@@ -685,6 +690,43 @@ function statusReviewEvent(
 }
 
 /**
+ * The reason a closed checkout gives for a payment that arrives late.
+ *
+ * A pending checkout is closed for two reasons: the company it paid for is
+ * gone, or a newer checkout replaced it. The trail of the order tells which
+ * one it was: the close of a replaced checkout carries the event code of the
+ * supersede.
+ *
+ * The trail keeps the newest events only, so a very late payment may find no
+ * trace of the close. The two paths that close the checkout of a company that
+ * is gone take the link to the subscription away with it, and that is the
+ * other way of telling the two apart.
+ */
+function closedCheckoutReason(row: {
+  events?: unknown
+  subscriptionId?: string | null
+  pendingCompanyId?: string | null
+}): string {
+  const events = Array.isArray(row.events) ? row.events : []
+  const superseded = events.some(
+    (entry) =>
+      !!entry &&
+      typeof entry === 'object' &&
+      (entry as { eventCode?: unknown }).eventCode === SUPERSEDE_EVENT_CODE,
+  )
+  if (superseded) {
+    return 'The payment arrived after the checkout was superseded by a new checkout'
+  }
+  // A checkout of a company that was never activated names a pending company
+  // and no subscription, so the subscription alone does not tell that the
+  // company is gone.
+  if (!row.subscriptionId && !row.pendingCompanyId) {
+    return 'The payment arrived after the company was deleted'
+  }
+  return 'The payment arrived after the checkout was closed'
+}
+
+/**
  * Applies the status the provider reported to a transaction.
  *
  * The amount and the currency are compared exactly against the row: a payment of a
@@ -698,7 +740,10 @@ export async function applyGatewayStatus(
 ): Promise<GatewayWebhookOutcome> {
   const mismatch = findPaymentMismatch(row, status)
   if (mismatch) {
-    await markFailed(db, row, mismatch, event)
+    // The money is the customer's when the provider says the payment went
+    // through and the amount is not the amount of the plan: the row is
+    // flagged for a person, so the customer may not pay a second time.
+    await markFailed(db, row, mismatch, event, { moneyTaken: status.status === 'paid' })
     return { kind: 'mismatch', reason: mismatch }
   }
 
@@ -871,7 +916,11 @@ export async function applyPaidPayment(
       // row was cancelled because the checkout it belonged to was closed, and the
       // money still has to be settled.
       if (locked.status === 'cancelled') {
-        const reason = 'The payment arrived after the company was deleted'
+        // The checkout this payment belongs to was closed: the company it
+        // paid for is gone, or a newer checkout replaced it. The trail of the
+        // order says which one it was, so the person who settles the payment
+        // knows what happened.
+        const reason = closedCheckoutReason(locked)
         await markNeedsReview(tx, locked, event, reason, status.providerRef)
         return { kind: 'needs_review' as const, reason }
       }
@@ -1253,11 +1302,22 @@ async function markFailed(
   row: { id: string; orderRef: string },
   reason: string,
   event: GatewayVerifiedEvent | null,
+  options: { moneyTaken?: boolean } = {},
 ): Promise<void> {
   await client
     .update(gatewayTransactions)
     .set({
       status: 'failed',
+      // A payment that was taken and granted nothing is flagged for a person:
+      // the money of the customer is there and no plan was given for it, so
+      // the customer may not pay a second time for the same plan.
+      ...(options.moneyTaken
+        ? {
+            reviewRequired: true,
+            reviewReason: sql`coalesce(${gatewayTransactions.reviewReason}, ${reason})`,
+            reviewFlaggedAt: sql`coalesce(${gatewayTransactions.reviewFlaggedAt}, now())`,
+          }
+        : {}),
       lastEvent: lastEventValue(event?.raw ?? null),
       events: appendedEvents(eventEntry(event, 'failed')),
       updatedAt: new Date(),
@@ -1344,8 +1404,15 @@ export async function markNeedsReview(
         perAttempt && confirmedRef
           ? confirmedRef
           : sql`coalesce(${gatewayTransactions.providerRef}, ${confirmedRef})`,
+      // The row is flagged for the person who settles it, and the reason is
+      // written where the admin reads it: the trail of the order keeps the
+      // newest events only, so the reason of a payment that arrives late
+      // would be lost there.
+      reviewRequired: true,
+      reviewReason: sql`coalesce(${gatewayTransactions.reviewReason}, ${reason})`,
+      reviewFlaggedAt: sql`coalesce(${gatewayTransactions.reviewFlaggedAt}, now())`,
       lastEvent: lastEventValue(event?.raw ?? null),
-      events: appendedEvents(eventEntry(event, 'needs_review')),
+      events: appendedEvents(eventEntry(event, 'needs_review', { reason })),
       updatedAt: new Date(),
     })
     .where(

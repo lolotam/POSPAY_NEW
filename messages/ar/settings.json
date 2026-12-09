@@ -226,6 +226,7 @@
     "visibilityUnknownDescription": "لا يمكن التأكد من متوفّرية هذا المزوّد حالًا، حاول مرة أخرى.",
     "connect": "توصيل",
     "connected": "موصول",
+    "connectionCreated": "تم إنشاء الاتصال. أضف بيانات البيئة للدفع به.",
     "label": "الاسم",
     "labelPlaceholder": "حساب MyFatoorah",
     "labelDescription": "اسم تختاره لهذا الاتصال.",

@@ -628,6 +628,7 @@ class MyfatoorahGateway implements PaymentGateway {
 
     return {
       status,
+      providerStatus: invoiceStatus,
       amountMinor,
       currency,
       baseCurrency,

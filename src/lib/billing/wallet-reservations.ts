@@ -45,6 +45,36 @@ export function paymentInProgressBody(retryAfterSeconds: number) {
   }
 }
 
+/**
+ * Response body for a checkout refused because the payment of an earlier order arrived.
+ *
+ * The customer has paid: the payment of the earlier order was applied, so a
+ * second checkout would take their money twice. The message is shown to the
+ * customer as it is, so it says what happened.
+ */
+export function paymentAlreadyReceivedBody() {
+  return {
+    error: 'A payment for this subscription was already received and applied',
+    code: 'PAYMENT_ALREADY_RECEIVED' as const,
+  }
+}
+
+/**
+ * Response body for a checkout refused because the payment of an earlier
+ * order arrived but could not be applied.
+ *
+ * The money is the customer's and no plan was granted for it: a person has
+ * to settle what happened to it. The message says so, so the customer is not
+ * told that their plan runs when it does not.
+ */
+export function paymentReceivedNotAppliedBody() {
+  return {
+    error:
+      'A payment for this subscription was received but could not be applied automatically and is waiting for a review',
+    code: 'PAYMENT_ALREADY_RECEIVED' as const,
+  }
+}
+
 /** Takes the account row lock (FOR UPDATE); lock order is always account first, then subscription. */
 export async function lockAccount(tx: Tx, accountId: string): Promise<void> {
   await tx.select({ id: accounts.id }).from(accounts)
