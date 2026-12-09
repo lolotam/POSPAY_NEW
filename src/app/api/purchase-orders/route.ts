@@ -182,6 +182,7 @@ export async function GET(request: NextRequest) {
 
 // POST create new purchase order
 export async function POST(request: NextRequest) {
+  try {
   const parsed = await validateBody(request, createPurchaseOrderSchema)
   if (!parsed.success) return parsed.response
   const { supplierId, warehouseId, expectedDeliveryDate, notes, tags, items } = parsed.data
@@ -344,4 +345,11 @@ export async function POST(request: NextRequest) {
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }

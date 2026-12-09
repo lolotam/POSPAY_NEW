@@ -162,10 +162,15 @@ async function resolveBranchScope(tx: TenantDb, ctx: TenantContext): Promise<str
  * resolved before the scope is loaded.
  *
  * When the tenant user does not exist yet, the route provisions it when it
- * needs an actor (resolveUserIdRequired). Such a user is a member of the
- * company: its access mode is the company one, so the scope of the request is
- * the scope of the company. Without an active membership there is no person
- * at all, and the scope stays empty: the scope never opens by itself.
+ * needs an actor (resolveUserIdRequired). A provisioned row is a member of
+ * the company with the company access mode, so the scope of the request is
+ * the scope of the company.
+ *
+ * A member of the company WITHOUT a row of its own has no branch at all: the
+ * scope belongs to that row, and the row does not exist yet. The only member
+ * that is company scope without a row is the owner of the company (K12).
+ * Without an active membership there is no person at all, and the scope stays
+ * empty: the scope never opens by itself.
  */
 async function loadScopeOfPerson(tx: TenantDb, ctx: TenantSessionContext): Promise<BranchScope> {
   const tenantId = ctx.user.tenantId

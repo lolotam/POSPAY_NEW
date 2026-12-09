@@ -6,9 +6,14 @@
  * person. This module holds the two lists that say what is not covered yet and
  * the flag that says whether the scoped mode is available.
  *
- * The gate is fail closed: the flag is false while a list is not empty, so a
- * half-covered build can never hold a scoped person (R1). Station 1.9b empties
- * the lists and flips the flag.
+ * The gate is fail closed: the flag is false while the read allowlist is not
+ * empty, so a half-covered build can never hold a scoped person (R1). Station
+ * 1.9b empties that list and flips the flag.
+ *
+ * The system path allowlist is NOT part of the gate: those paths have no
+ * person (a cron, a webhook, an activation, a setup), so K1 gives them every
+ * branch of the company and they can never be closed. Counting them would keep
+ * the gate shut forever (deviation of fix round 1, item 12).
  */
 
 /**

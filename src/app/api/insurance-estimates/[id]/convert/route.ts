@@ -736,6 +736,10 @@ export async function POST(
       const conflict = hierarchyErrorResponse(error.conflict)
       if (conflict) return conflict
     }
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500 (the scope refusal is not a conversion conflict).
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]/convert', error)
     // An amount that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {

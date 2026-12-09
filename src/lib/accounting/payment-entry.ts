@@ -231,7 +231,7 @@ export async function updateInvoiceOutstanding(
   tx: DbOrTx,
   references: PaymentEntryData['references'],
   currency: string,
-  options?: { tenantId?: string; scope?: BranchScope }
+  options: { tenantId: string; scope: BranchScope }
 ): Promise<void> {
   for (const ref of references) {
     const allocated = toDbAmount(toAmountText(ref.allocatedAmount), currency, { integerDigits: 13 })
@@ -245,7 +245,10 @@ export async function updateInvoiceOutstanding(
     // nothing. A check that accepts a missing row would let the write run on
     // a row nobody may see: the update would touch no row and the payment
     // entry would be written as if the invoice had been paid.
-    if (options?.scope && options.tenantId) {
+    //
+    // The scope is a required argument (station 1.9, fix round 2, item 8):
+    // an optional scope would let a caller skip the check silently.
+    {
       if (ref.referenceType === 'sale') {
         const [targetSale] = await tx
           .select({ id: sales.id, branchId: sales.branchId })

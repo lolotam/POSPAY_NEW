@@ -17,7 +17,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { postGiftCardRedemptionToGL } from '@/lib/accounting/auto-post'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST redeem/use gift card
@@ -95,6 +95,15 @@ export async function POST(
           : null
 
         return runIdempotentWrite(db, reservation, async () => {
+          // Station 1.9, K8: a redemption without a sale has no branch of its
+          // own, so its idempotency key cannot carry one and a retry of that
+          // key cannot be checked against the scope of the person. A scoped
+          // person is refused before anything is written (station 1.9, fix
+          // round 2, item 6).
+          if (!saleId) {
+            requireCompanyScope(scopeOf(session))
+          }
+
           // K6: the quota is a mutable row, so it is read after the reservation: a
           // committed redemption replays even when the quota ran out meanwhile.
           const quotaError = await requireQuota(session.user.tenantId, 'essential')

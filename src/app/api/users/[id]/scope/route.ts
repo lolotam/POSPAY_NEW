@@ -115,26 +115,33 @@ async function readGrants(db: TenantDb, tenantId: string, userId: string): Promi
  * The session may carry the id of the account instead of the id of the person
  * of the company (src/lib/auth/resolve-user.ts), so the row is looked up by
  * the id first and by the account after it.
+ *
+ * The role is read from the database and not from the session: the session
+ * carries the role the JWT was signed with, which can be older than the role
+ * of the person (station 1.9, fix round 2, item 7).
  */
-async function resolveActorUserId(db: TenantDb, session: CompanySession): Promise<string | null> {
+async function resolveActorUserId(
+  db: TenantDb,
+  session: CompanySession
+): Promise<{ id: string; role: string } | null> {
   const tenantId = session.user.tenantId
 
   const [byId] = await db
-    .select({ id: users.id })
+    .select({ id: users.id, role: users.role })
     .from(users)
     .where(and(eq(users.tenantId, tenantId), eq(users.id, session.user.id)))
     .limit(1)
-  if (byId) return byId.id
+  if (byId) return { id: byId.id, role: byId.role }
 
   const accountId = session.user.accountId
   if (!accountId) return null
 
   const [byAccount] = await db
-    .select({ id: users.id })
+    .select({ id: users.id, role: users.role })
     .from(users)
     .where(and(eq(users.tenantId, tenantId), eq(users.accountId, accountId)))
     .limit(1)
-  return byAccount?.id ?? null
+  return byAccount ? { id: byAccount.id, role: byAccount.role } : null
 }
 
 /**
@@ -190,15 +197,15 @@ export async function GET(
       // The caller must be a company-wide person, exactly like the write.
       // Its scope is read from the database, in this transaction, and never
       // from the session.
-      const actorId = await resolveActorUserId(db, session)
-      if (!actorId) {
+      const actor = await resolveActorUserId(db, session)
+      if (!actor) {
         return failure(
           403,
           'Only a company-wide user can read the scope of another user.',
           'SCOPE_EDIT_REQUIRES_COMPANY'
         )
       }
-      const actorScope = await loadBranchScope(db, tenantId, actorId)
+      const actorScope = await loadBranchScope(db, tenantId, actor.id)
       if (actorScope.mode !== 'company') {
         return failure(
           403,
@@ -268,15 +275,15 @@ export async function PUT(
 
       // The caller must be a company-wide person. Its scope is read from the
       // database, in this transaction, and never from the session.
-      const actorId = await resolveActorUserId(db, session)
-      if (!actorId) {
+      const actor = await resolveActorUserId(db, session)
+      if (!actor) {
         return failure(
           403,
           'Only a company-wide user can change the scope of another user.',
           'SCOPE_EDIT_REQUIRES_COMPANY'
         )
       }
-      const actorScope = await loadBranchScope(db, tenantId, actorId)
+      const actorScope = await loadBranchScope(db, tenantId, actor.id)
       if (actorScope.mode !== 'company') {
         return failure(
           403,
@@ -301,8 +308,14 @@ export async function PUT(
       }
 
       // A holder of manageTenant manages the whole company, so it is never
-      // limited to some branches (section 2 of the spec).
-      if (hasPermission(target.role, 'manageTenant', tenantId, target.customRoleId)) {
+      // limited to some branches (section 2 of the spec). The refusal only
+      // applies when the request wants to limit the person: giving the
+      // company scope back to such a holder is always allowed
+      // (station 1.9, fix round 2, item 7).
+      if (
+        accessMode === 'scoped' &&
+        hasPermission(target.role, 'manageTenant', tenantId, target.customRoleId)
+      ) {
         return failure(
           409,
           'A manager of the company always works in every branch of the company.',
@@ -310,9 +323,11 @@ export async function PUT(
         )
       }
 
-      // The role hierarchy: nobody changes the scope of a person of their
-      // own rank or above.
-      if (!canModifyUser(session.user.role, target.role)) {
+      // The role hierarchy: the role of the caller is the one of the
+      // database and not the one of the session, so a caller that was demoted
+      // after its token was signed cannot act with its old rank. The target
+      // must not be of a higher rank than the caller.
+      if (!canModifyUser(actor.role, target.role)) {
         return failure(
           403,
           'You do not have permission to change the scope of this user.',
@@ -321,7 +336,7 @@ export async function PUT(
       }
 
       // Nobody changes their own scope.
-      if (target.id === actorId) {
+      if (target.id === actor.id) {
         return failure(
           409,
           'You cannot change the scope of your own account.',
@@ -356,25 +371,27 @@ export async function PUT(
       // The grants belong to the scoped mode only: a company-wide person
       // ignores the grant rows, so writing them would leave rows that say
       // nothing and that a later switch to the scoped mode would pick up.
-      const grantRows: Array<typeof userScopes.$inferInsert> =
-        accessMode === 'scoped'
-          ? [
-              ...activityIds.map((activityId) => ({
-                tenantId,
-                userId,
-                activityId,
-                branchId: null,
-                createdBy: actorId,
-              })),
-              ...branchIds.map((branchId) => ({
-                tenantId,
-                userId,
-                activityId: null,
-                branchId,
-                createdBy: actorId,
-              })),
-            ]
-          : []
+      // In the company mode the request grants nothing: they are not
+      // written, not logged and not answered (station 1.9, fix round 2,
+      // item 7).
+      const grantedActivityIds = accessMode === 'scoped' ? activityIds : []
+      const grantedBranchIds = accessMode === 'scoped' ? branchIds : []
+      const grantRows: Array<typeof userScopes.$inferInsert> = [
+        ...grantedActivityIds.map((activityId) => ({
+          tenantId,
+          userId,
+          activityId,
+          branchId: null,
+          createdBy: actor.id,
+        })),
+        ...grantedBranchIds.map((branchId) => ({
+          tenantId,
+          userId,
+          activityId: null,
+          branchId,
+          createdBy: actor.id,
+        })),
+      ]
       if (grantRows.length > 0) {
         await db.insert(userScopes).values(grantRows)
       }
@@ -388,7 +405,7 @@ export async function PUT(
       // write without it is never committed.
       await logActivityTx(db, {
         tenantId,
-        userId: actorId,
+        userId: actor.id,
         action: 'update',
         entityType: 'user_scope',
         entityId: userId,
@@ -396,7 +413,7 @@ export async function PUT(
           accessMode === 'scoped'
             ? 'Changed the branch scope of the user to chosen activities and branches'
             : 'Changed the branch scope of the user to the whole company',
-        metadata: { accessMode, activityIds, branchIds },
+        metadata: { accessMode, activityIds: grantedActivityIds, branchIds: grantedBranchIds },
       })
 
       return {
@@ -404,8 +421,8 @@ export async function PUT(
         payload: {
           accessMode,
           grants: [
-            ...activityIds.map((activityId): ScopeGrant => ({ activityId })),
-            ...branchIds.map((branchId): ScopeGrant => ({ branchId })),
+            ...grantedActivityIds.map((activityId): ScopeGrant => ({ activityId })),
+            ...grantedBranchIds.map((branchId): ScopeGrant => ({ branchId })),
           ],
         },
       }

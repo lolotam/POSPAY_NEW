@@ -284,6 +284,11 @@ export async function PATCH(
       posProfileIds: outcome.posProfileIds,
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/branches/[id]/assignments', error)
     return NextResponse.json({ error: 'Failed to move assignments' }, { status: 500 })
   }

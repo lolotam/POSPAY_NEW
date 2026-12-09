@@ -331,6 +331,11 @@ export async function POST(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/warehouses/[id]/stock', error)
     return NextResponse.json({ error: 'Failed to adjust warehouse stock' }, { status: 500 })
   }

@@ -420,6 +420,11 @@ export async function PUT(
       )
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/pos-profiles/[id]', error)
     console.error('PUT /api/pos-profiles/[id] error:', error)
     return NextResponse.json({ error: 'Failed to update POS profile' }, { status: 500 })
@@ -486,6 +491,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/pos-profiles/[id]', error)
     return NextResponse.json({ error: 'Failed to delete POS profile' }, { status: 500 })
   }

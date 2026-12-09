@@ -272,6 +272,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(completeProfile)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/pos-profiles', error)
     const message = error instanceof Error ? error.message : 'Unknown error'
 

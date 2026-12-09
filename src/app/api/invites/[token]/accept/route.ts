@@ -139,19 +139,25 @@ export async function POST(
             // the scope of the person on its own.
             const linkToAccount = existingUser.accountId === null
 
-            await tx.update(users)
-              .set({
-                ...(existingUser.isActive
-                  ? {}
-                  : { isActive: true }),
-                ...(linkToAccount
-                  ? {
-                      accountId: existingAccount.id,
-                      passwordHash: existingAccount.passwordHash,
-                    }
-                  : {}),
-              })
-              .where(eq(users.id, existingUser.id))
+            // The patch is built first and the update only runs when it
+            // changes something: an update with an empty set is refused by
+            // Drizzle ("No values to set"), which would fail the whole
+            // invite for a user that is already active and already linked.
+            const patch: Partial<typeof users.$inferInsert> = {
+              ...(existingUser.isActive ? {} : { isActive: true }),
+              ...(linkToAccount
+                ? {
+                    accountId: existingAccount.id,
+                    passwordHash: existingAccount.passwordHash,
+                  }
+                : {}),
+            }
+
+            if (Object.keys(patch).length > 0) {
+              await tx.update(users)
+                .set(patch)
+                .where(eq(users.id, existingUser.id))
+            }
           } else {
             await tx.insert(users).values({
               tenantId: assignment.tenantId,

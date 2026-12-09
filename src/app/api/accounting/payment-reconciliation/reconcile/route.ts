@@ -29,11 +29,19 @@ export async function POST(request: NextRequest) {
   const parsed = await validateBody(request, paymentReconciliationReconcileSchema)
   if (!parsed.success) return parsed.response
 
+  // The broadcasts of the write are sent after the transaction commits: a
+  // client must never see a change that was rolled back (station 1.9, fix
+  // round 2, item 3).
+  const pendingBroadcasts: Array<() => void> = []
+
   let result
   try {
     result = await withAuthTenantTransaction(async (session, tx) => {
       const tenantId = session.user.tenantId
       const { allocations } = parsed.data
+
+      // The scope of the person, loaded with the transaction.
+      const branchScope = scopeOf(session)
 
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(tx, tenantId)
@@ -43,6 +51,46 @@ export async function POST(request: NextRequest) {
       for (const alloc of allocations) {
         const { paymentEntryId, sourceJeItemId, referenceType, referenceId, referenceNumber, allocatedAmount } = alloc
         if ((!paymentEntryId && !sourceJeItemId) || !referenceType || !referenceId || !allocatedAmount) continue
+
+        // The invoice the payment is allocated to is read ONCE for this
+        // allocation, with the tenant filter. Its branch is checked before
+        // anything is written (station 1.9, fix round 2, item 3): a sale of
+        // another branch is invisible on the money tables, so it is
+        // answered like a sale that does not exist, and the batch never
+        // commits a partial result.
+        let targetSale: { id: string; branchId: string | null; total: string; paidAmount: string } | undefined
+        let targetPurchase: { id: string; branchId: string | null; total: string; paidAmount: string } | undefined
+        if (referenceType === 'sale') {
+          const [row] = await tx
+            .select({
+              id: sales.id,
+              branchId: sales.branchId,
+              total: sales.total,
+              paidAmount: sales.paidAmount,
+            })
+            .from(sales)
+            .where(and(
+              eq(sales.id, referenceId),
+              eq(sales.tenantId, tenantId),
+            ))
+            .limit(1)
+          targetSale = row
+        } else if (referenceType === 'purchase') {
+          const [row] = await tx
+            .select({
+              id: purchases.id,
+              branchId: purchases.branchId,
+              total: purchases.total,
+              paidAmount: purchases.paidAmount,
+            })
+            .from(purchases)
+            .where(and(
+              eq(purchases.id, referenceId),
+              eq(purchases.tenantId, tenantId),
+            ))
+            .limit(1)
+          targetPurchase = row
+        }
 
         // The amount arrives as decimal text; an amount with more decimals than the
         // currency has is refused instead of being rounded.
@@ -75,15 +123,24 @@ export async function POST(request: NextRequest) {
           let totalAmount = '0'
           let outstandingAmount = '0'
           if (referenceType === 'sale') {
-            const [sale] = await tx.select().from(sales).where(eq(sales.id, referenceId))
-            if (!sale) continue
-            totalAmount = sale.total
-            outstandingAmount = subMoney(sale.total, sale.paidAmount, currency)
+            // The refusal is THROWN, not returned: the reference of the
+            // allocation is written right after this block, so a response
+            // returned from inside the transaction would commit the
+            // allocation and leave the invoice paid (station 1.9, fix round
+            // 1 item 4, fix round 2 item 3).
+            //
+            // The row was read once for this allocation, at the top of the
+            // loop. A sale of another branch is invisible on the money
+            // tables, so it is answered like a sale that does not exist
+            // (K4); a purchase carries no such policy, so a purchase of
+            // another branch is refused with a 403.
+            assertRowFoundInScope(branchScope, targetSale)
+            totalAmount = targetSale.total
+            outstandingAmount = subMoney(targetSale.total, targetSale.paidAmount, currency)
           } else if (referenceType === 'purchase') {
-            const [purchase] = await tx.select().from(purchases).where(eq(purchases.id, referenceId))
-            if (!purchase) continue
-            totalAmount = purchase.total
-            outstandingAmount = subMoney(purchase.total, purchase.paidAmount, currency)
+            assertRowFoundInScope(branchScope, targetPurchase)
+            totalAmount = targetPurchase.total
+            outstandingAmount = subMoney(targetPurchase.total, targetPurchase.paidAmount, currency)
           } else if (referenceType === 'journal_entry') {
             const [jeItem] = await tx.select().from(journalEntryItems).where(eq(journalEntryItems.id, referenceId))
             if (!jeItem) continue
@@ -121,7 +178,7 @@ export async function POST(request: NextRequest) {
             updatedAt: new Date(),
           }).where(eq(paymentEntries.id, paymentEntryId))
 
-          logAndBroadcast(tenantId, 'payment-entry', 'updated', paymentEntryId)
+          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'payment-entry', 'updated', paymentEntryId))
         } else if (sourceJeItemId) {
           // === JE-based payment allocation (new flow) ===
           const [jeItem] = await tx.select({
@@ -165,15 +222,13 @@ export async function POST(request: NextRequest) {
           let totalAmount = '0'
           let outstandingAmount = '0'
           if (referenceType === 'sale') {
-            const [sale] = await tx.select().from(sales).where(eq(sales.id, referenceId))
-            if (!sale) continue
-            totalAmount = sale.total
-            outstandingAmount = subMoney(sale.total, sale.paidAmount, currency)
+            assertRowFoundInScope(branchScope, targetSale)
+            totalAmount = targetSale.total
+            outstandingAmount = subMoney(targetSale.total, targetSale.paidAmount, currency)
           } else if (referenceType === 'purchase') {
-            const [purchase] = await tx.select().from(purchases).where(eq(purchases.id, referenceId))
-            if (!purchase) continue
-            totalAmount = purchase.total
-            outstandingAmount = subMoney(purchase.total, purchase.paidAmount, currency)
+            assertRowFoundInScope(branchScope, targetPurchase)
+            totalAmount = targetPurchase.total
+            outstandingAmount = subMoney(targetPurchase.total, targetPurchase.paidAmount, currency)
           } else if (referenceType === 'journal_entry') {
             const [invJeItem] = await tx.select().from(journalEntryItems).where(eq(journalEntryItems.id, referenceId))
             if (!invJeItem) continue
@@ -203,7 +258,7 @@ export async function POST(request: NextRequest) {
             allocatedAmount: allocated,
           })
 
-          logAndBroadcast(tenantId, 'journal-entry', 'updated', jeItem.journalEntryId)
+          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'journal-entry', 'updated', jeItem.journalEntryId))
         } else {
           continue
         }
@@ -211,27 +266,13 @@ export async function POST(request: NextRequest) {
         // Update invoice outstanding (same for both PE and JE-based)
         //
         // Station 1.9, K6: the branch of every invoice the payment is
-        // allocated to is read in this transaction and checked, so a scoped
-        // person never writes an invoice of a branch outside their scope. An
-        // invoice of another branch is invisible on the money tables, so it is
-        // answered like an invoice that does not exist.
-        const branchScope = scopeOf(session)
+        // allocated to was read in this transaction and checked BEFORE the
+        // reference was written, so a scoped person never writes an invoice
+        // of a branch outside their scope. An invoice of another branch is
+        // invisible on the money tables, so it is answered like an invoice
+        // that does not exist (fix round 2, item 3: the row is read once and
+        // the second read is gone).
         if (referenceType === 'sale') {
-          const [targetSale] = await tx
-            .select({ id: sales.id, branchId: sales.branchId })
-            .from(sales)
-            .where(and(
-              eq(sales.id, referenceId),
-              eq(sales.tenantId, tenantId),
-            ))
-            .limit(1)
-
-          // The refusal is THROWN, not returned: the reference of the
-          // allocation is already written at this point, so a response
-          // returned from inside the transaction would commit the allocation
-          // and leave the invoice paid (station 1.9, fix round 1, item 4).
-          assertRowFoundInScope(branchScope, targetSale)
-
           await tx.update(sales).set({
             paidAmount: sql`CAST(CAST(${sales.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
             status: sql`CASE
@@ -240,19 +281,8 @@ export async function POST(request: NextRequest) {
               ELSE ${sales.status}
             END`,
           }).where(eq(sales.id, referenceId))
-          logAndBroadcast(tenantId, 'sale', 'updated', referenceId)
+          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'sale', 'updated', referenceId))
         } else if (referenceType === 'purchase') {
-          const [targetPurchase] = await tx
-            .select({ id: purchases.id, branchId: purchases.branchId })
-            .from(purchases)
-            .where(and(
-              eq(purchases.id, referenceId),
-              eq(purchases.tenantId, tenantId),
-            ))
-            .limit(1)
-
-          assertRowFoundInScope(branchScope, targetPurchase)
-
           await tx.update(purchases).set({
             paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
             status: sql`CASE
@@ -261,9 +291,9 @@ export async function POST(request: NextRequest) {
               ELSE ${purchases.status}
             END`,
           }).where(eq(purchases.id, referenceId))
-          logAndBroadcast(tenantId, 'purchase', 'updated', referenceId)
+          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'purchase', 'updated', referenceId))
         } else if (referenceType === 'journal_entry') {
-          logAndBroadcast(tenantId, 'journal-entry', 'updated', referenceId)
+          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'journal-entry', 'updated', referenceId))
         }
 
         // Create payment ledger entry
@@ -310,5 +340,11 @@ export async function POST(request: NextRequest) {
   }
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  // The transaction is committed: the changes are broadcast now, so a
+  // client never sees a change that was rolled back (station 1.9, fix round
+  // 2, item 3).
+  for (const broadcast of pendingBroadcasts) broadcast()
+
   return result
 }

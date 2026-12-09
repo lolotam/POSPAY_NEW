@@ -965,7 +965,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       expect(await res.json()).toMatchObject({ reason: 'SCOPE_EDIT_REQUIRES_COMPANY' })
     })
 
-    it('PUT on a non-owner manageTenant holder is refused with 409 MANAGE_TENANT_ALWAYS_COMPANY', async () => {
+    it('PUT gives the company scope back to a non-owner manageTenant holder and refuses to limit it', async () => {
       await withoutTenant(async (tx) => {
         await tx.insert(schema.customRoles).values({
           id: CUSTOM_ROLE_ID,
@@ -976,7 +976,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         })
         await tx
           .update(schema.users)
-          .set({ customRoleId: CUSTOM_ROLE_ID })
+          .set({ customRoleId: CUSTOM_ROLE_ID, accessMode: 'scoped' })
           .where(eq(schema.users.id, USER_CASHIER))
       })
 
@@ -988,7 +988,11 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       })
 
       actAs(USER_OWNER, 'owner')
-      const res = await putUserScope(
+
+      // The company scope is always allowed: a holder of manageTenant that
+      // was limited by mistake gets the whole company back (station 1.9,
+      // fix round 2, item 7).
+      const backToCompany = await putUserScope(
         makeRequest(`http://localhost/api/users/${USER_CASHIER}/scope`, 'PUT', {
           accessMode: 'company',
           activityIds: [],
@@ -996,8 +1000,19 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         }),
         idParams(USER_CASHIER)
       )
-      expect(res.status).toBe(409)
-      expect(await res.json()).toMatchObject({ reason: 'MANAGE_TENANT_ALWAYS_COMPANY' })
+      expect(backToCompany.status).toBe(200)
+
+      // Limiting such a holder is still refused.
+      const limited = await putUserScope(
+        makeRequest(`http://localhost/api/users/${USER_CASHIER}/scope`, 'PUT', {
+          accessMode: 'scoped',
+          activityIds: [],
+          branchIds: [],
+        }),
+        idParams(USER_CASHIER)
+      )
+      expect(limited.status).toBe(409)
+      expect(await limited.json()).toMatchObject({ reason: 'MANAGE_TENANT_ALWAYS_COMPANY' })
     })
 
     it('PUT obeys the role hierarchy (canModifyUser): lower rank cannot edit higher rank, higher rank can edit lower rank', async () => {
@@ -1039,6 +1054,9 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         idParams(USER_SCOPED_MGR)
       )
       expect(res.status).toBe(200)
+      // The answer of the write carries no grant either (station 1.9, fix
+      // round 2, item 7): the request granted nothing that is written.
+      expect(await res.json()).toEqual({ accessMode: 'company', grants: [] })
 
       const remainingGrants = await withoutTenant((tx) =>
         tx.select().from(schema.userScopes).where(eq(schema.userScopes.userId, USER_SCOPED_MGR))

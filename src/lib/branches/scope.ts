@@ -311,10 +311,10 @@ export function assertRowInScope(
  * @throws BranchRowNotFoundError when the row is missing
  * @throws BranchScopeError with the reason BRANCH_OUT_OF_SCOPE
  */
-export function assertRowFoundInScope(
+export function assertRowFoundInScope<T extends BranchScopedRow | null | undefined>(
   scope: BranchScope,
-  row: BranchScopedRow | null | undefined
-): void {
+  row: T
+): asserts row is NonNullable<T> {
   if (!row) {
     throw new BranchRowNotFoundError(
       'This record does not exist or is outside your scope.'
