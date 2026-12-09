@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
 import { getTableColumns } from 'drizzle-orm'
 import { gatewayTransactions, payhereTransactions } from '@/lib/db/schema'
 import type { Tx } from '@/lib/billing/wallet-reservations'
@@ -220,6 +220,18 @@ export function pendingCheckoutAnswer(
  * trail of the order, so a payment that arrives later is parked for a person
  * with the reason it was closed.
  *
+ * Two rows are never closed, whatever the caller says:
+ *
+ *   - a UPayments order: the customer may pay the same invoice again after a
+ *     failed attempt, so closing it would take a payment away from a customer
+ *     who is about to make it;
+ *   - a Tap order that carries no charge id: the provider knows the charge by
+ *     its own id only, so nobody can say that the charge can no longer be
+ *     paid, and a live charge must never be closed on a guess.
+ *
+ * The rule lives in the statement itself and not only in the caller: a row
+ * that may not be closed is never closed, whoever asks.
+ *
  * It returns the ids it closed. A row that is missing from the answer was
  * settled or closed by somebody else while the caller was away.
  */
@@ -241,8 +253,57 @@ export async function cancelSupersededCheckouts(tx: Tx, ids: string[]): Promise<
     .where(and(
       inArray(gatewayTransactions.id, ids),
       eq(gatewayTransactions.status, 'pending'),
+      // A UPayments order is never closed, and a Tap order without a charge id
+      // is never closed: see the note above.
+      ne(gatewayTransactions.provider, 'upayments'),
+      or(
+        ne(gatewayTransactions.provider, 'tap'),
+        isNotNull(gatewayTransactions.providerRef),
+      ),
     ))
     .returning({ id: gatewayTransactions.id })
 
   return closed.map((row) => row.id)
+}
+
+/**
+ * The checkouts of a target whose money was taken and that granted nothing.
+ *
+ * A payment that was received but could not be applied - the amount was not
+ * the amount of the plan, the plan was gone, the money was taken twice - is
+ * money the customer paid for a plan they did not get. Such a row waits for a
+ * person, and while it waits the customer may not pay a second time for the
+ * same plan: the money is already theirs.
+ *
+ * The rows are the ones of the target inside the window of the guard, the
+ * same window every other answer of the guard uses.
+ */
+export async function listUnappliedMoneyCheckouts(
+  tx: Tx,
+  target: PendingCheckoutTarget,
+): Promise<Array<{ id: string; status: string; reviewReason: string | null }>> {
+  const subscriptionId = target.subscriptionId ?? null
+  const pendingCompanyId = target.pendingCompanyId ?? null
+  if (!subscriptionId && !pendingCompanyId) return []
+
+  return await tx
+    .select({
+      id: gatewayTransactions.id,
+      status: gatewayTransactions.status,
+      reviewReason: gatewayTransactions.reviewReason,
+    })
+    .from(gatewayTransactions)
+    .where(and(
+      gatewayTargetCondition(target),
+      // A row that waits for a person, and a row that took the money of the
+      // customer and failed to grant the plan for it.
+      or(
+        eq(gatewayTransactions.status, 'needs_review'),
+        and(
+          eq(gatewayTransactions.status, 'failed'),
+          eq(gatewayTransactions.reviewRequired, true),
+        ),
+      ),
+      sql`${gatewayTransactions.createdAt} > now() - make_interval(hours => ${PENDING_CHECKOUT_WINDOW_HOURS}::int)`,
+    ))
 }

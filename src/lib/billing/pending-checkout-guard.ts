@@ -6,6 +6,7 @@ import {
   cancelSupersededCheckouts,
   listPendingGatewayCheckouts,
   listPendingLegacyCheckouts,
+  listUnappliedMoneyCheckouts,
   pendingCheckoutAnswer,
   type PendingCheckoutTarget,
   type PendingGatewayCheckout,
@@ -24,6 +25,7 @@ import {
 import {
   applyGatewayStatus,
   type GatewayTransactionRow,
+  type GatewayWebhookOutcome,
 } from '@/lib/payments/gateways/webhook'
 import { logError } from '@/lib/ai/error-logger'
 
@@ -45,11 +47,32 @@ import { logError } from '@/lib/ai/error-logger'
  *   2. the answer of the provider is stale by the time the rows are written:
  *      the rows are read again under the lock, and a row that was settled in
  *      the meantime is never closed;
- *   3. nothing is closed on a guess: one unknown answer refuses the checkout.
+ *   3. nothing is closed on a guess: one unknown answer refuses the checkout,
+ *      and a row is only closed when the provider says the payment can no
+ *      longer be made;
+ *   4. a refusal writes nothing: a checkout that is refused cancels no row
+ *      and opens no new one.
+ *
+ * The rows that no longer hold the customer keep the rule of the main
+ * branch: an order the provider never answered for stops holding the
+ * customer after a quarter of an hour, and it stays pending and untouched.
+ * It is asked about before anything is written, because the provider may know
+ * a payment of it: MyFatoorah looks a payment up by the reference we sent
+ * with it.
  */
 
 /** How long the provider has to answer about a pending checkout. */
 export const SUPERSEDE_LOOKUP_TIMEOUT_MS = 10_000
+
+/**
+ * How long the answer of the provider about a row is reused.
+ *
+ * A customer who retries in a loop must not make the provider answer again
+ * and again: the answer of a few seconds ago is as good as a new one, and the
+ * owner return already waits the same few seconds before it asks the provider
+ * about an order again.
+ */
+export const SUPERSEDE_ANSWER_TTL_MS = 5_000
 
 /** What the guard decided about a new checkout. */
 export type CheckoutGuardOutcome =
@@ -59,6 +82,11 @@ export type CheckoutGuardOutcome =
   | { kind: 'in_progress'; retryAfterSeconds: number }
   /** The payment of an earlier order arrived and was applied. */
   | { kind: 'already_received' }
+  /**
+   * The payment of an earlier order arrived but could not be applied: the
+   * money is the customer's and a person has to settle it.
+   */
+  | { kind: 'payment_received_unapplied' }
   /** The plan the customer pays for is gone. */
   | { kind: 'target_gone'; status: number; error: string }
 
@@ -82,6 +110,50 @@ type ProviderAnswer =
   | { kind: 'unknown' }
 
 /**
+ * The answers of the provider, kept for a short while.
+ *
+ * The map is per process: it keeps a customer who retries in a loop from
+ * spending the quota of the provider, and it is empty again after a few
+ * seconds, so an answer is never used long after it was given.
+ */
+const answerCache = new Map<string, { answer: ProviderAnswer; at: number }>()
+
+/** The answer of the provider about a row, when it is still fresh enough. */
+function cachedAnswer(rowId: string): ProviderAnswer | null {
+  const entry = answerCache.get(rowId)
+  if (!entry) return null
+  if (Date.now() - entry.at > SUPERSEDE_ANSWER_TTL_MS) {
+    answerCache.delete(rowId)
+    return null
+  }
+  return entry.answer
+}
+
+/** Keeps the answer of the provider about a row for a short while. */
+function rememberAnswer(rowId: string, answer: ProviderAnswer): void {
+  // The map is a cache and not a ledger: it never grows without a bound.
+  if (answerCache.size > 500) answerCache.clear()
+  answerCache.set(rowId, { answer, at: Date.now() })
+}
+
+/**
+ * The statuses of a row that mean the money of the customer was taken.
+ *
+ * A row that waits for a person, a row whose money came back and a row whose
+ * money was taken back all carry money that was taken: the customer paid, and
+ * a person has to settle what happened to it.
+ */
+const MONEY_TAKEN_STATUSES = new Set(['needs_review', 'refunded', 'charged_back'])
+
+/**
+ * The conflict of a row that was settled while the provider was asked.
+ *
+ * The transaction is rolled back when it is thrown, so a refusal never
+ * commits a cancellation.
+ */
+class SupersedeConflictError extends Error {}
+
+/**
  * Decides whether a new checkout may start, and writes its order.
  *
  * The order is written when nothing holds the customer. When something does
@@ -100,25 +172,43 @@ export async function guardPendingCheckout(
     // after it, and never a subscription before the account.
     await lockAccount(tx, request.accountId)
 
+    // The money of the customer that was taken and granted nothing: while it
+    // waits for a person, the customer may not pay a second time for the same
+    // plan.
+    const unapplied = await listUnappliedMoneyCheckouts(tx, request.target)
+    if (unapplied.length > 0) {
+      return { kind: 'unapplied' as const }
+    }
+
     const legacy = await listPendingLegacyCheckouts(tx, request.target)
     const rows = await listPendingGatewayCheckouts(tx, request.target)
     const blocking = rows.filter((row) => row.blocks)
 
-    if (legacy.length > 0 || blocking.length > 0) {
-      // The read is over: the transaction ends here and the provider is asked
-      // outside of it. A network call never holds the lock of the account.
+    if (legacy.length > 0) {
+      // A legacy PayHere row keeps holding the customer exactly as it did
+      // before: the pipeline of the legacy table is not the pipeline of the
+      // gateway, and nothing here may let a second payment through.
       return { kind: 'blocked' as const, legacy, rows, blocking }
     }
 
-    // Nothing holds the customer: the rows that no longer hold it are closed
-    // and the new order is written in the same transaction, so two concurrent
-    // checkouts cannot both pass the guard.
-    await cancelSupersededCheckouts(tx, rows.map((row) => row.id))
+    if (rows.length > 0) {
+      // The read is over: the transaction ends here and the provider is asked
+      // outside of it. A network call never holds the lock of the account.
+      //
+      // Every open row is asked about, not only the ones that hold the
+      // customer: a row that no longer holds the customer may still carry a
+      // payment the provider knows about, and it is never closed on a guess.
+      return { kind: 'ask' as const, legacy, rows, blocking }
+    }
+
+    // Nothing is open at all: the order is written in the same transaction,
+    // so two concurrent checkouts cannot both pass the guard.
     await tx.insert(gatewayTransactions).values(request.newRow)
     return { kind: 'created' as const }
   })
 
   if (first.kind === 'created') return { kind: 'created' }
+  if (first.kind === 'unapplied') return { kind: 'payment_received_unapplied' }
 
   // A legacy PayHere row keeps holding the customer exactly as it did before:
   // the pipeline of the legacy table is not the pipeline of the gateway.
@@ -126,78 +216,151 @@ export async function guardPendingCheckout(
     return { kind: 'in_progress', retryAfterSeconds: expirySeconds(first.rows, first.legacy) }
   }
 
-  const answers = await askProviders(first.blocking)
+  const answers = await askProviders(first.rows)
 
   // A payment that arrived is settled through the path the webhook and the
   // return use, and the new checkout is refused: the customer has paid.
-  for (const row of first.blocking) {
-    const answer = answers.get(row.id)
-    if (!answer || answer.kind !== 'paid') continue
-    await applyGatewayStatus(row as GatewayTransactionRow, answer.status)
-    return { kind: 'already_received' }
+  //
+  // Every paid answer is applied, not only the first one: two payments of two
+  // orders of the same plan are two payments the customer has to settle.
+  const paid = first.rows.filter((row) => answers.get(row.id)?.kind === 'paid')
+  if (paid.length > 0) {
+    const outcomes: GatewayWebhookOutcome[] = []
+    for (const row of paid) {
+      const answer = answers.get(row.id)
+      if (!answer || answer.kind !== 'paid') continue
+      outcomes.push(await applyGatewayStatus(row as GatewayTransactionRow, answer.status))
+    }
+    // The customer is told the truth: a payment that was applied says so, and
+    // a payment that waits for a person says that instead.
+    return outcomes.some(isAppliedOutcome)
+      ? { kind: 'already_received' }
+      : { kind: 'payment_received_unapplied' }
   }
 
-  // Every open row has to be a payment that can no longer be made. One
-  // unknown answer is enough to refuse: nothing is closed on a guess.
-  const supersedeIds = new Set<string>()
-  for (const row of first.blocking) {
+  // Every row that holds the customer has to be a payment that can no longer
+  // be made. One unknown answer is enough to refuse: nothing is closed on a
+  // guess.
+  const closable = new Set<string>()
+  for (const row of first.rows) {
     const answer = answers.get(row.id)
-    if (!answer || answer.kind !== 'not_paid') {
+    if (answer?.kind === 'not_paid' && canBeClosed(row)) {
+      // The provider says the payment can no longer be made: the row may be
+      // closed.
+      closable.add(row.id)
+      continue
+    }
+    if (row.blocks) {
+      // Nothing is known about a row that holds the customer, or the row may
+      // not be closed: it holds the customer until the window ends.
       return { kind: 'in_progress', retryAfterSeconds: expirySeconds(first.rows, first.legacy) }
     }
-    supersedeIds.add(row.id)
+    // A row that does not hold the customer any more (an order the provider
+    // never answered for, older than a quarter of an hour) stays pending and
+    // untouched: it is not closed on a guess, and it does not hold the
+    // customer either.
   }
 
-  return await db.transaction(async (tx) => {
-    // The lock order of the billing paths is
-    //   accounts -> subscriptions -> tenants -> pending_companies ->
-    //   gateway_transactions -> payment_deposits
-    // and this path follows it: the account first, the orders of the gateway
-    // after it.
-    await lockAccount(tx, request.accountId)
+  try {
+    return await db.transaction(async (tx) => {
+      // The lock order of the billing paths is
+      //   accounts -> subscriptions -> tenants -> pending_companies ->
+      //   gateway_transactions -> payment_deposits
+      // and this path follows it: the account first, the orders of the gateway
+      // after it.
+      await lockAccount(tx, request.accountId)
 
-    // The plan is checked again: the answer of the provider took time, and a
-    // bank deposit may have been approved in the meantime.
-    const problem = await checkTarget(tx, request.accountId, request.target)
-    if (problem) return problem
+      // The plan is checked again: the answer of the provider took time, and a
+      // bank deposit may have been approved in the meantime.
+      const problem = await checkTarget(tx, request.accountId, request.target)
+      if (problem) return problem
 
-    const legacy = await listPendingLegacyCheckouts(tx, request.target)
-    // The rows are read again under the lock: the answer of the provider is
-    // stale by now, and a row that was settled in the meantime must not be
-    // closed by it.
-    const rows = await listPendingGatewayCheckouts(tx, request.target, { lock: true })
-    const blocking = rows.filter((row) => row.blocks)
+      // The money that was taken and granted nothing is checked again too: a
+      // payment may have arrived while the provider was asked.
+      const unapplied = await listUnappliedMoneyCheckouts(tx, request.target)
+      if (unapplied.length > 0) {
+        return { kind: 'payment_received_unapplied' as const }
+      }
 
-    if (legacy.length > 0) {
-      return { kind: 'in_progress' as const, retryAfterSeconds: expirySeconds(rows, legacy) }
+      const legacy = await listPendingLegacyCheckouts(tx, request.target)
+      if (legacy.length > 0) {
+        return { kind: 'in_progress' as const, retryAfterSeconds: expirySeconds([], legacy) }
+      }
+
+      // The rows are read again under the lock: the answer of the provider is
+      // stale by now, and a row that was settled in the meantime must not be
+      // closed by it.
+      const rows = await listPendingGatewayCheckouts(tx, request.target, { lock: true })
+      const blocking = rows.filter((row) => row.blocks)
+
+      // Somebody paid one of the rows while the provider was asked: the money
+      // is there, so nothing is written at all and the customer is told that a
+      // payment arrived. The check comes before every write, so a refusal
+      // closes no row.
+      const settled = await settledByUs(tx, first.rows.map((row) => row.id))
+      if (settled.applied) return { kind: 'already_received' as const }
+      if (settled.moneyTaken) return { kind: 'payment_received_unapplied' as const }
+
+      // A row that was not asked about holds the customer: nothing is closed.
+      if (blocking.some((row) => !closable.has(row.id))) {
+        return { kind: 'in_progress' as const, retryAfterSeconds: expirySeconds(rows, legacy) }
+      }
+
+      // The rows that are replaced are closed and the new order is written in
+      // the same transaction. The ids are one set: a row that is both in the
+      // answer of the provider and no longer holding the customer is closed
+      // once, and a row that was settled in the meantime is not closed at all
+      // (the check above found it before this write).
+      const toClose = Array.from(new Set(
+        rows.filter((row) => closable.has(row.id)).map((row) => row.id),
+      ))
+      const closed = await cancelSupersededCheckouts(tx, toClose)
+      if (closed.length !== toClose.length) {
+        // Somebody settled one of the rows while the provider was asked. The
+        // money may already be there, so the transaction is rolled back: the
+        // refusal commits no cancellation at all.
+        throw new SupersedeConflictError()
+      }
+
+      await tx.insert(gatewayTransactions).values(request.newRow)
+      return { kind: 'created' as const }
+    })
+  } catch (error) {
+    if (error instanceof SupersedeConflictError) {
+      return { kind: 'in_progress', retryAfterSeconds: expirySeconds(first.rows, first.legacy) }
     }
+    throw error
+  }
+}
 
-    // A row that was not asked about holds the customer: nothing is closed.
-    if (blocking.some((row) => !supersedeIds.has(row.id))) {
-      return { kind: 'in_progress' as const, retryAfterSeconds: expirySeconds(rows, legacy) }
-    }
+/**
+ * Whether an answer of the paid-payment path applied the money.
+ *
+ * A payment that was applied, a payment that another payment already covered
+ * and a payment that was already settled are money that reached the plan.
+ */
+function isAppliedOutcome(outcome: GatewayWebhookOutcome): boolean {
+  if (outcome.kind === 'applied' || outcome.kind === 'duplicate') return true
+  if (outcome.kind === 'already_final') return outcome.status === 'success'
+  return false
+}
 
-    // The rows that are replaced are closed and the new order is written in
-    // the same transaction. The write of a row is conditional on its status:
-    // a row that was settled in the meantime is never closed by a late answer.
-    const toClose = [
-      ...supersedeIds,
-      ...rows.filter((row) => !row.blocks).map((row) => row.id),
-    ]
-    const closed = await cancelSupersededCheckouts(tx, toClose)
-    if (closed.length !== toClose.length) {
-      // Somebody settled one of the rows while the provider was asked. The
-      // money may already be there, so nothing is written and the customer is
-      // told that a payment arrived.
-      const settled = await settledByUs(tx, toClose)
-      return settled
-        ? { kind: 'already_received' as const }
-        : { kind: 'in_progress' as const, retryAfterSeconds: expirySeconds(rows, legacy) }
-    }
-
-    await tx.insert(gatewayTransactions).values(request.newRow)
-    return { kind: 'created' as const }
-  })
+/**
+ * Whether a row may be closed when the provider says the payment can no
+ * longer be made.
+ *
+ * Two rows are never closed, whatever the provider says:
+ *
+ *   - a UPayments order: the customer may pay the same invoice again after a
+ *     failed attempt, so the payment can still be made;
+ *   - a Tap order that carries no charge id: nobody can say that the charge
+ *     can no longer be paid, and a live charge must never be closed on a
+ *     guess.
+ */
+function canBeClosed(row: PendingGatewayCheckout): boolean {
+  if (row.provider === 'upayments') return false
+  if (row.provider === 'tap' && !row.providerRef) return false
+  return true
 }
 
 /**
@@ -219,7 +382,14 @@ async function askProviders(
 
   await Promise.all(
     rows.map(async (row) => {
-      answers.set(row.id, await askProvider(row, fetchImpl))
+      const cached = cachedAnswer(row.id)
+      if (cached) {
+        answers.set(row.id, cached)
+        return
+      }
+      const answer = await askProvider(row, fetchImpl)
+      rememberAnswer(row.id, answer)
+      answers.set(row.id, answer)
     }),
   )
 
@@ -234,33 +404,36 @@ async function askProviders(
  * connection that is gone, a connection that cannot settle the currency of the
  * order and a provider that cannot be asked about this row are all the same
  * thing here: nothing is known, so the row keeps holding the customer.
+ *
+ * Everything that can fail is inside the try: a connection that cannot be
+ * read is an unknown answer and never an error of the checkout.
  */
 async function askProvider(
   row: PendingGatewayCheckout,
   fetchImpl: GatewayFetch,
 ): Promise<ProviderAnswer> {
-  const connection = await envConnectionSource.getConnection(row.connectionId)
-  if (!connection) return { kind: 'unknown' }
-  if (!connectionSettlesCurrency(connection, row.currency)) return { kind: 'unknown' }
-  if (!connection.credentials?.apiKey) return { kind: 'unknown' }
-
-  const traits = providerTraits(row.provider)
-  let reference: string
-  let keyType: GatewayStatusKey
-  if (row.providerRef) {
-    reference = row.providerRef
-    keyType = 'providerRef'
-  } else if (traits.canLookupByOrderRef) {
-    // The provider knows the payment by the reference we sent with it.
-    reference = row.orderRef
-    keyType = 'orderRef'
-  } else {
-    // There is nothing to ask about: the provider knows this payment by a
-    // reference the row does not carry.
-    return { kind: 'unknown' }
-  }
-
   try {
+    const connection = await envConnectionSource.getConnection(row.connectionId)
+    if (!connection) return { kind: 'unknown' }
+    if (!connectionSettlesCurrency(connection, row.currency)) return { kind: 'unknown' }
+    if (!connection.credentials?.apiKey) return { kind: 'unknown' }
+
+    const traits = providerTraits(row.provider)
+    let reference: string
+    let keyType: GatewayStatusKey
+    if (row.providerRef) {
+      reference = row.providerRef
+      keyType = 'providerRef'
+    } else if (traits.canLookupByOrderRef) {
+      // The provider knows the payment by the reference we sent with it.
+      reference = row.orderRef
+      keyType = 'orderRef'
+    } else {
+      // There is nothing to ask about: the provider knows this payment by a
+      // reference the row does not carry.
+      return { kind: 'unknown' }
+    }
+
     const gateway = createGateway(connection, fetchImpl)
     const status = await gateway.fetchStatus(reference, keyType)
 
@@ -285,15 +458,38 @@ async function askProvider(
  * Whether one of the rows was paid while the provider was asked.
  *
  * A row that was settled is money the customer already paid for, so the new
- * checkout is refused with that answer.
+ * checkout is refused with that answer. Every status that means the money was
+ * taken counts, not only the success: a payment that waits for a person took
+ * the money of the customer as well.
  */
-async function settledByUs(tx: Tx, ids: string[]): Promise<boolean> {
-  if (ids.length === 0) return false
+async function settledByUs(
+  tx: Tx,
+  ids: string[],
+): Promise<{ applied: boolean; moneyTaken: boolean }> {
+  if (ids.length === 0) return { applied: false, moneyTaken: false }
   const rows = await tx
-    .select({ id: gatewayTransactions.id, status: gatewayTransactions.status })
+    .select({
+      id: gatewayTransactions.id,
+      status: gatewayTransactions.status,
+      reviewRequired: gatewayTransactions.reviewRequired,
+    })
     .from(gatewayTransactions)
     .where(inArray(gatewayTransactions.id, ids))
-  return rows.some((row) => row.status === 'success')
+
+  let applied = false
+  let moneyTaken = false
+  for (const row of rows) {
+    if (row.status === 'success' || row.status === 'duplicate') {
+      applied = true
+      moneyTaken = true
+      continue
+    }
+    // A failed row that was flagged for a review took the money of the
+    // customer and granted nothing for it.
+    if (MONEY_TAKEN_STATUSES.has(row.status)) moneyTaken = true
+    if (row.status === 'failed' && row.reviewRequired) moneyTaken = true
+  }
+  return { applied, moneyTaken }
 }
 
 /**

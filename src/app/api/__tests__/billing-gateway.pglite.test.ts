@@ -112,8 +112,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { getGatewayStatus, resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
 import { handleGatewayWebhook } from '@/lib/payments/gateways/webhook'
 import { findCompetingGatewayPayment } from '@/lib/billing/payment-crossing'
-import type {
-  ConnectionSource,
+import {
+  envConnectionSource,
+  type ConnectionSource,
 } from '@/lib/payments/gateways/connections'
 import type {
   GatewayConnection,
@@ -916,10 +917,11 @@ describe('the card checkout of the platform (PGlite)', () => {
       const rows = await testDb.select().from(schema.gatewayTransactions)
       expect(rows).toHaveLength(2)
 
-      // The old order is closed, so a payment that arrives for it later is
-      // parked for a person instead of granting a plan.
+      // The old order is not closed: the provider was asked about it and
+      // answered nothing, so nothing is closed on a guess. The order stays
+      // pending, exactly as it did before, and the customer may try again.
       const old = rows.find((row) => row.orderRef === 'PP-STUCK-WITHOUT-PROVIDER')
-      expect(old?.status).toBe('cancelled')
+      expect(old?.status).toBe('pending')
     })
 
     it('answers 503 when no provider is configured', async () => {
@@ -1112,6 +1114,11 @@ describe('the card checkout of the platform (PGlite)', () => {
       expect(
         eventsOf(old!).some((event) => String(event.reason ?? '').includes('superseded')),
       ).toBe(true)
+
+      // The reason is written where the admin reads it: the trail of the order
+      // keeps the newest events only, so it would be lost there.
+      expect(old?.reviewRequired).toBe(true)
+      expect(String(old?.reviewReason ?? '')).toContain('superseded')
 
       // The plan was not extended: the money of a replaced order never grants
       // a plan on its own.
@@ -1312,6 +1319,388 @@ describe('the card checkout of the platform (PGlite)', () => {
 
       // Exactly one new order is open.
       expect(rows.filter((row) => row.status === 'pending')).toHaveLength(1)
+    })
+
+    it('never closes a UPayments order that carries no reference, even after the window of the customer', async () => {
+      // UPayments names every attempt with a reference of its own, and the
+      // customer may pay the same invoice again after a failed attempt: the
+      // order is never closed by the guard, whatever the state of the order
+      // is.
+      process.env.UPAYMENTS_SANDBOX_API_KEY = 'upayments_api_key'
+      process.env.UPAYMENTS_SANDBOX_SECRET_KEY = 'upayments_secret_key'
+      process.env.UPAYMENTS_BASE_CURRENCY = 'KWD'
+      try {
+        await testDb.insert(schema.gatewayTransactions).values({
+          provider: 'upayments',
+          ownerScope: 'platform',
+          connectionId: 'platform:upayments:sandbox',
+          accountId: ACCOUNT_ID,
+          subscriptionId: SUBSCRIPTION_ID,
+          orderRef: 'PP-UPAYMENTS-WITHOUT-REFERENCE',
+          providerRef: null,
+          amount: '50.000',
+          currency: 'KWD',
+          periodMonths: 12,
+          status: 'pending',
+          createdAt: new Date(Date.now() - 20 * 60 * 1000),
+        })
+
+        const res = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+        // The order does not hold the customer any more: the customer may try
+        // again.
+        expect(res.status).toBe(200)
+
+        const rows = await testDb.select().from(schema.gatewayTransactions)
+        const old = rows.find((row) => row.orderRef === 'PP-UPAYMENTS-WITHOUT-REFERENCE')
+        // Nobody said that the payment can no longer be made, so the order is
+        // not closed: it stays pending, exactly as it was.
+        expect(old?.status).toBe('pending')
+        expect(rows.filter((row) => row.status === 'pending')).toHaveLength(2)
+      } finally {
+        delete process.env.UPAYMENTS_SANDBOX_API_KEY
+        delete process.env.UPAYMENTS_SANDBOX_SECRET_KEY
+        delete process.env.UPAYMENTS_BASE_CURRENCY
+      }
+    })
+
+    it('never closes a Tap order that carries no charge id, even after the window of the customer', async () => {
+      // Tap knows a charge by its own id only: a charge that was never
+      // recorded may still be paid, so the order is never closed on a guess.
+      process.env.TAP_SANDBOX_SECRET_KEY = 'sk_test_stuck_checkout'
+      process.env.TAP_BASE_CURRENCY = 'KWD'
+      try {
+        await testDb.insert(schema.gatewayTransactions).values({
+          provider: 'tap',
+          ownerScope: 'platform',
+          connectionId: 'platform:tap:sandbox',
+          accountId: ACCOUNT_ID,
+          subscriptionId: SUBSCRIPTION_ID,
+          orderRef: 'PP-TAP-WITHOUT-CHARGE-LATE',
+          providerRef: null,
+          amount: '50.000',
+          currency: 'KWD',
+          periodMonths: 12,
+          status: 'pending',
+          createdAt: new Date(Date.now() - 20 * 60 * 1000),
+        })
+
+        const res = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+        expect(res.status).toBe(200)
+
+        const rows = await testDb.select().from(schema.gatewayTransactions)
+        const old = rows.find((row) => row.orderRef === 'PP-TAP-WITHOUT-CHARGE-LATE')
+        expect(old?.status).toBe('pending')
+        expect(rows.filter((row) => row.status === 'pending')).toHaveLength(2)
+      } finally {
+        delete process.env.TAP_SANDBOX_SECRET_KEY
+        delete process.env.TAP_BASE_CURRENCY
+      }
+    })
+
+    it('closes an order without a reference when the provider says the invoice can no longer be paid', async () => {
+      // MyFatoorah knows the invoice by the reference we sent with it, so an
+      // order whose reference was never written is asked about all the same.
+      await insertStuckCheckout(
+        'PP-STUCK-EXPIRED-NO-REFERENCE',
+        null,
+        new Date(Date.now() - 20 * 60 * 1000),
+      )
+      setFailedStatus('PP-STUCK-EXPIRED-NO-REFERENCE', INVOICE_ID, 'Expired')
+      setCheckoutInvoice(300099)
+
+      const res = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      expect(res.status).toBe(200)
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      const old = rows.find((row) => row.orderRef === 'PP-STUCK-EXPIRED-NO-REFERENCE')
+      // The provider said that the invoice takes no money any more: the order
+      // is closed and the customer may try again.
+      expect(old?.status).toBe('cancelled')
+      expect(rows.filter((row) => row.status === 'pending')).toHaveLength(1)
+    })
+
+    it('refuses the next checkout too when the payment was taken but not applied', async () => {
+      // The provider says the money arrived, but not the amount of the plan:
+      // the money is the customer's and no plan was granted for it.
+      await insertStuckCheckout('PP-STUCK-MISMATCH-AGAIN', String(INVOICE_ID))
+      setPaidStatus('PP-STUCK-MISMATCH-AGAIN', INVOICE_ID, 40)
+
+      const first = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      expect(first.status).toBe(409)
+      const firstBody = (await first.json()) as { code?: string; error?: string }
+      expect(firstBody.code).toBe('PAYMENT_ALREADY_RECEIVED')
+      // The customer is not told that their plan runs: it does not.
+      expect(String(firstBody.error)).toContain('waiting for a review')
+      expect(String(firstBody.error)).not.toContain('and applied')
+
+      // The next attempt is refused as well: the money of the customer was
+      // taken and a person has to settle it.
+      const second = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      expect(second.status).toBe(409)
+      const secondBody = (await second.json()) as { code?: string; error?: string }
+      expect(secondBody.code).toBe('PAYMENT_ALREADY_RECEIVED')
+      expect(String(secondBody.error)).toContain('waiting for a review')
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows).toHaveLength(1)
+      expect(rows[0].status).toBe('failed')
+      expect(rows[0].reviewRequired).toBe(true)
+      expect(await rawPeriodEnd()).toBeNull()
+    })
+
+    it('settles the order that a webhook paid while the provider was asked', async () => {
+      // The customer pays the old invoice while the provider is asked about
+      // it. The answer of the provider is stale by then, so the order is not
+      // closed by it and no second order is opened.
+      await insertStuckCheckout('PP-STUCK-RACE-PAID', String(INVOICE_ID))
+      setFailedStatus('PP-STUCK-RACE-PAID')
+
+      gatedStatusCall = 0
+      const first = checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      await waitForTheGate()
+
+      setPaidStatus('PP-STUCK-RACE-PAID', INVOICE_ID)
+      const webhookRes = await deliverWebhook(paymentEvent('PP-STUCK-RACE-PAID', INVOICE_ID))
+      expect(webhookRes.status).toBe(200)
+
+      openStatusGate!()
+      const res = await first
+      expect(res.status).toBe(409)
+      const body = (await res.json()) as { code?: string }
+      expect(body.code).toBe('PAYMENT_ALREADY_RECEIVED')
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      const old = rows.find((row) => row.orderRef === 'PP-STUCK-RACE-PAID')
+      // The order was paid, so it was not closed by the stale answer.
+      expect(old?.status).toBe('success')
+      // No second order was opened.
+      expect(rows).toHaveLength(1)
+    })
+
+    it('cancels nothing when the checkout is refused', async () => {
+      // Two orders of the same plan: one of them can no longer be paid, and
+      // the other one holds the customer. A refusal writes nothing at all, so
+      // the order that could be closed stays open.
+      process.env.TAP_SANDBOX_SECRET_KEY = 'sk_test_stuck_checkout'
+      process.env.TAP_BASE_CURRENCY = 'KWD'
+      try {
+        await insertStuckCheckout('PP-PARTIAL-CLOSED', String(INVOICE_ID))
+        setFailedStatus('PP-PARTIAL-CLOSED')
+        await testDb.insert(schema.gatewayTransactions).values({
+          provider: 'tap',
+          ownerScope: 'platform',
+          connectionId: 'platform:tap:sandbox',
+          accountId: ACCOUNT_ID,
+          subscriptionId: SUBSCRIPTION_ID,
+          orderRef: 'PP-PARTIAL-HOLDING',
+          providerRef: null,
+          amount: '50.000',
+          currency: 'KWD',
+          periodMonths: 12,
+          status: 'pending',
+        })
+
+        const res = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+        expect(res.status).toBe(409)
+        const body = (await res.json()) as { code?: string }
+        expect(body.code).toBe('PAYMENT_IN_PROGRESS')
+
+        const rows = await testDb.select().from(schema.gatewayTransactions)
+        // Not one order was closed and no order was opened.
+        expect(rows).toHaveLength(2)
+        expect(rows.every((row) => row.status === 'pending')).toBe(true)
+      } finally {
+        delete process.env.TAP_SANDBOX_SECRET_KEY
+        delete process.env.TAP_BASE_CURRENCY
+      }
+    })
+
+    it('cancels nothing when one of the orders was paid while the provider was asked', async () => {
+      // Two orders of the same plan can no longer be paid, and one of them is
+      // paid while the provider is asked. A refusal writes nothing at all, so
+      // the order that could be closed stays open: the money of the customer
+      // is still on the table.
+      await insertStuckCheckout('PP-PARTIAL-SETTLED-A', '300034')
+      await insertStuckCheckout('PP-PARTIAL-SETTLED-B', '300035')
+      // The provider names no order of ours, so the answer is about both
+      // orders: the payment of either one can no longer be made.
+      setStatusPayload({
+        InvoiceId: INVOICE_ID,
+        InvoiceStatus: 'Canceled',
+        InvoiceValue: 50,
+      })
+
+      gatedStatusCall = 0
+      const first = checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      await waitForTheGate()
+
+      // The customer pays the first order while the provider is asked.
+      setPaidStatus('PP-PARTIAL-SETTLED-A', INVOICE_ID)
+      const webhookRes = await deliverWebhook(paymentEvent('PP-PARTIAL-SETTLED-A', INVOICE_ID))
+      expect(webhookRes.status).toBe(200)
+
+      openStatusGate!()
+      const res = await first
+      expect(res.status).toBe(409)
+      const body = (await res.json()) as { code?: string }
+      expect(body.code).toBe('PAYMENT_ALREADY_RECEIVED')
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      const paid = rows.find((row) => row.orderRef === 'PP-PARTIAL-SETTLED-A')
+      const open = rows.find((row) => row.orderRef === 'PP-PARTIAL-SETTLED-B')
+      expect(paid?.status).toBe('success')
+      // The other order was not closed: the refusal committed no cancellation.
+      expect(open?.status).toBe('pending')
+      expect(rows).toHaveLength(2)
+    })
+
+    it('refuses the checkout when the provider does not know the charge', async () => {
+      // Tap answers UNKNOWN: a charge the provider does not describe may
+      // still capture, so it is never a reason to close it.
+      process.env.TAP_SANDBOX_SECRET_KEY = 'sk_test_stuck_checkout'
+      process.env.TAP_BASE_CURRENCY = 'KWD'
+      try {
+        await testDb.insert(schema.gatewayTransactions).values({
+          provider: 'tap',
+          ownerScope: 'platform',
+          connectionId: 'platform:tap:sandbox',
+          accountId: ACCOUNT_ID,
+          subscriptionId: SUBSCRIPTION_ID,
+          orderRef: 'PP-TAP-UNKNOWN',
+          providerRef: 'ch_unknown',
+          amount: '50.000',
+          currency: 'KWD',
+          periodMonths: 12,
+          status: 'pending',
+        })
+        tapChargePayload = {
+          id: 'ch_unknown',
+          status: 'UNKNOWN',
+          amount: 50,
+          currency: 'KWD',
+          reference: { order: 'PP-TAP-UNKNOWN' },
+        }
+
+        const res = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+        expect(res.status).toBe(409)
+        const body = (await res.json()) as { code?: string }
+        expect(body.code).toBe('PAYMENT_IN_PROGRESS')
+
+        const rows = await testDb.select().from(schema.gatewayTransactions)
+        expect(rows).toHaveLength(1)
+        expect(rows[0].status).toBe('pending')
+      } finally {
+        delete process.env.TAP_SANDBOX_SECRET_KEY
+        delete process.env.TAP_BASE_CURRENCY
+      }
+    })
+
+    it('refuses the checkout while the invoice of the provider is still open', async () => {
+      // The invoice is pending: the money may still arrive, so nothing is
+      // closed on a guess.
+      await insertStuckCheckout('PP-STUCK-PENDING', String(INVOICE_ID))
+      setStatusPayload({
+        InvoiceId: INVOICE_ID,
+        InvoiceStatus: 'Pending',
+        InvoiceValue: 50,
+        CustomerReference: 'PP-STUCK-PENDING',
+      })
+
+      const res = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      expect(res.status).toBe(409)
+      const body = (await res.json()) as { code?: string }
+      expect(body.code).toBe('PAYMENT_IN_PROGRESS')
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows).toHaveLength(1)
+      expect(rows[0].status).toBe('pending')
+    })
+
+    it('asks the provider once about an order that is retried in a row', async () => {
+      // A customer who retries in a loop must not make the provider answer
+      // again and again: the answer of a few seconds ago is still the answer.
+      await insertStuckCheckout('PP-ASKED-ONCE', String(INVOICE_ID))
+      setStatusPayload({})
+
+      const first = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      expect(first.status).toBe(409)
+      const asked = statusCallCount
+      expect(asked).toBeGreaterThan(0)
+
+      const second = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+      expect(second.status).toBe(409)
+
+      expect(statusCallCount).toBe(asked)
+    })
+
+    it('answers the customer that the order waits when the connection cannot be read', async () => {
+      // The connection of the order is read before the answer of the provider
+      // is asked for: a failure there is an unknown answer and never an error
+      // of the checkout.
+      await insertStuckCheckout('PP-NO-CONNECTION', String(INVOICE_ID))
+      const spy = jest
+        .spyOn(envConnectionSource, 'getConnection')
+        .mockRejectedValue(new Error('the secrets of the connection cannot be read'))
+
+      try {
+        const res = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+        expect(res.status).toBe(409)
+        const body = (await res.json()) as { code?: string }
+        expect(body.code).toBe('PAYMENT_IN_PROGRESS')
+
+        const rows = await testDb.select().from(schema.gatewayTransactions)
+        expect(rows).toHaveLength(1)
+        expect(rows[0].status).toBe('pending')
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it('settles every payment that arrived, not only the first', async () => {
+      // Two orders of the same plan were paid: both payments are settled, so
+      // no order waits with the money of the customer taken.
+      process.env.TAP_SANDBOX_SECRET_KEY = 'sk_test_stuck_checkout'
+      process.env.TAP_BASE_CURRENCY = 'KWD'
+      try {
+        await insertStuckCheckout('PP-BOTH-PAID', String(INVOICE_ID))
+        setPaidStatus('PP-BOTH-PAID', INVOICE_ID)
+        await testDb.insert(schema.gatewayTransactions).values({
+          provider: 'tap',
+          ownerScope: 'platform',
+          connectionId: 'platform:tap:sandbox',
+          accountId: ACCOUNT_ID,
+          subscriptionId: SUBSCRIPTION_ID,
+          orderRef: 'PP-BOTH-PAID-TAP',
+          providerRef: 'ch_paid',
+          amount: '50.000',
+          currency: 'KWD',
+          periodMonths: 12,
+          status: 'pending',
+        })
+        tapChargePayload = {
+          id: 'ch_paid',
+          status: 'CAPTURED',
+          amount: 50,
+          currency: 'KWD',
+          reference: { order: 'PP-BOTH-PAID-TAP' },
+        }
+
+        const res = await checkoutPost(buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID }))
+        expect(res.status).toBe(409)
+        const body = (await res.json()) as { code?: string }
+        expect(body.code).toBe('PAYMENT_ALREADY_RECEIVED')
+
+        const rows = await testDb.select().from(schema.gatewayTransactions)
+        expect(rows).toHaveLength(2)
+        // One payment applied the plan, the other one is a duplicate: neither
+        // order waits with the money taken.
+        expect(rows.filter((row) => row.status === 'success')).toHaveLength(1)
+        expect(rows.filter((row) => row.status === 'duplicate')).toHaveLength(1)
+        expect(rows.filter((row) => row.status === 'pending')).toHaveLength(0)
+      } finally {
+        delete process.env.TAP_SANDBOX_SECRET_KEY
+        delete process.env.TAP_BASE_CURRENCY
+      }
     })
   })
 

@@ -770,7 +770,6 @@ export default function PaymentsPage() {
                   >
                     <SelectTrigger
                       id="gateway-status"
-                      aria-label="Status of the card payments"
                       className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-pp-md border border-pp-border bg-pp-surface px-3 py-2 text-sm text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
                     >
                       <SelectValue placeholder="All statuses" />
@@ -807,7 +806,6 @@ export default function PaymentsPage() {
                   >
                     <SelectTrigger
                       id="gateway-provider"
-                      aria-label="Provider of the card payments"
                       className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-pp-md border border-pp-border bg-pp-surface px-3 py-2 text-sm text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
                     >
                       <SelectValue placeholder="All providers" />
@@ -831,17 +829,16 @@ export default function PaymentsPage() {
                   </Select>
                 </div>
 
-                <div className="flex items-center gap-2 pb-1">
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-2 pb-1">
                   <Switch
                     checked={gatewayReviewOnly}
                     onCheckedChange={(next) => changeGatewayFilter(() => setGatewayReviewOnly(next))}
-                    aria-label="Only the payments that wait for a person"
                     className="min-h-[44px] min-w-[44px] shrink-0"
                   >
                     <SwitchThumb />
                   </Switch>
                   <span className="text-pp-sm text-pp-fg-soft">Waiting for a person</span>
-                </div>
+                </label>
               </div>
 
               {/* Gateway Payments Table */}
@@ -923,7 +920,12 @@ export default function PaymentsPage() {
                                 )}
                               </>
                             ) : tx.status === 'needs_review' ? (
-                              <Badge tone="warning">Needs review</Badge>
+                              <>
+                                <Badge tone="warning">Needs review</Badge>
+                                {tx.reviewReason && (
+                                  <p className="mt-1 text-pp-xs text-pp-fg-muted">{tx.reviewReason}</p>
+                                )}
+                              </>
                             ) : (
                               <span className="text-pp-xs text-pp-fg-muted">-</span>
                             )}

@@ -116,6 +116,86 @@ describe('the payments of the super admin', () => {
     expect(screen.getByText('Success')).toBeInTheDocument()
   })
 
+  it('names the switch of the review with the text that is on the screen', async () => {
+    stubFetch()
+
+    renderWithIntl(<PaymentsPage />)
+
+    await userEvent.click(await screen.findByRole('tab', { name: 'Gateway Payments' }))
+
+    // The name of the switch is the text the customer sees: a voice control
+    // that reads the screen finds the control it names.
+    const control = await screen.findByRole('switch')
+    expect(control).toHaveAccessibleName('Waiting for a person')
+  })
+
+  it('asks the route for the payments that wait for a person when the text of the switch is pressed', async () => {
+    stubFetch()
+
+    renderWithIntl(<PaymentsPage />)
+
+    await userEvent.click(await screen.findByRole('tab', { name: 'Gateway Payments' }))
+    await screen.findByText('PP-PLATFORM-SUCCESS')
+
+    // The text of the switch is its label: pressing it moves the switch.
+    await userEvent.click(screen.getByText('Waiting for a person'))
+
+    await waitFor(() => {
+      const asked = (global.fetch as jest.Mock).mock.calls.filter((call) =>
+        String(call[0]).includes('/api/sys-control/gateway-transactions'),
+      )
+      const last = String(asked[asked.length - 1][0])
+      expect(last).toContain('review=true')
+    })
+  })
+
+  it('asks the route for the next page of the card payments', async () => {
+    stubFetch({ gateway: { rows: [GATEWAY_ROW], total: 60, page: 1, pageSize: 25 } })
+
+    renderWithIntl(<PaymentsPage />)
+
+    await userEvent.click(await screen.findByRole('tab', { name: 'Gateway Payments' }))
+    await screen.findByText('PP-PLATFORM-SUCCESS')
+
+    await userEvent.click(screen.getByRole('button', { name: /Next/i }))
+
+    await waitFor(() => {
+      const asked = (global.fetch as jest.Mock).mock.calls.filter((call) =>
+        String(call[0]).includes('/api/sys-control/gateway-transactions'),
+      )
+      const last = String(asked[asked.length - 1][0])
+      expect(last).toContain('page=2')
+    })
+  })
+
+  it('shows the reason of a payment that waits for a person', async () => {
+    stubFetch({
+      gateway: {
+        rows: [
+          {
+            ...GATEWAY_ROW,
+            id: 'row-2',
+            status: 'needs_review',
+            reviewRequired: false,
+            reviewReason:
+              'The payment arrived after the checkout was superseded by a new checkout',
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+      },
+    })
+
+    renderWithIntl(<PaymentsPage />)
+
+    await userEvent.click(await screen.findByRole('tab', { name: 'Gateway Payments' }))
+
+    // The payment waits for a person, and the reason of it is on the screen.
+    expect((await screen.findAllByText('Needs review')).length).toBeGreaterThan(0)
+    expect(await screen.findByText(/superseded/)).toBeInTheDocument()
+  })
+
   it('asks the route of the card payments only when the view is opened', async () => {
     stubFetch()
 

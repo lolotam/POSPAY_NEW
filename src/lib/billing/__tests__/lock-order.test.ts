@@ -97,13 +97,55 @@ function withoutComments(source: string): string {
 }
 
 /**
- * The table every explicit lock of a source belongs to.
+ * The locks a path takes through a helper, and the table of each one.
+ *
+ * A path does not have to write the lock itself: the guard of the checkout
+ * asks a helper to lock the account and another one to lock the orders of the
+ * gateway. A helper that locks a table is a lock of the path, and the test
+ * has to see it.
+ */
+const HELPER_LOCKS: ReadonlyArray<{ pattern: RegExp; table: BillingTable }> = [
+  { pattern: /\blockAccount\s*\(/g, table: 'accounts' },
+  {
+    pattern: /\blistPendingGatewayCheckouts\([\s\S]{0,200}?lock:\s*true\s*\)/g,
+    table: 'gateway_transactions',
+  },
+]
+
+/**
+ * The table of the statement a lock belongs to.
  *
  * The table of a lock is the table of the statement it belongs to: the last
  * `.from(...)`, `FROM ...` or `UPDATE ...` before the lock.
  */
+function tableOfStatement(before: string): BillingTable | null {
+  const sources = [
+    ...before.matchAll(/\.from\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)/g),
+    ...before.matchAll(/\bFROM\s+([A-Za-z_][A-Za-z0-9_]*)/gi),
+    ...before.matchAll(/\bUPDATE\s+([A-Za-z_][A-Za-z0-9_]*)/gi),
+  ]
+  let last: { index: number; name: string } | null = null
+  for (const found of sources) {
+    const index = found.index ?? 0
+    if (!last || index > last.index) {
+      last = { index, name: found[1] }
+    }
+  }
+  if (!last) return null
+  const named = TABLE_NAMES.find((entry) => entry.pattern.test(last.name))
+  return named ? named.table : null
+}
+
+/**
+ * The table every lock of a source belongs to, in the order the locks happen.
+ *
+ * The locks are the explicit ones (`FOR UPDATE` and `.for('update')`) and the
+ * ones a path delegates to a helper.
+ */
 function lockedTables(source: string): BillingTable[] {
   const text = withoutComments(source)
+  const sites: { index: number; table: BillingTable }[] = []
+
   const markers: number[] = []
   const patterns = [/\.for\(\s*['"]update['"]\s*\)/g, /\bFOR\s+UPDATE\b/gi]
   for (const pattern of patterns) {
@@ -113,28 +155,41 @@ function lockedTables(source: string): BillingTable[] {
     }
   }
   markers.sort((a, b) => a - b)
-
-  const tables: BillingTable[] = []
   for (const marker of markers) {
-    const before = text.slice(0, marker)
-    // The table of the statement the lock belongs to.
-    const sources = [
-      ...before.matchAll(/\.from\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)/g),
-      ...before.matchAll(/\bFROM\s+([A-Za-z_][A-Za-z0-9_]*)/gi),
-      ...before.matchAll(/\bUPDATE\s+([A-Za-z_][A-Za-z0-9_]*)/gi),
-    ]
-    let last: { index: number; name: string } | null = null
-    for (const found of sources) {
-      const index = found.index ?? 0
-      if (!last || index > last.index) {
-        last = { index, name: found[1] }
-      }
-    }
-    if (!last) continue
-    const named = TABLE_NAMES.find((entry) => entry.pattern.test(last.name))
-    if (named) tables.push(named.table)
+    const table = tableOfStatement(text.slice(0, marker))
+    if (table) sites.push({ index: marker, table })
   }
-  return tables
+
+  for (const helper of HELPER_LOCKS) {
+    let match: RegExpExecArray | null
+    while ((match = helper.pattern.exec(text)) !== null) {
+      sites.push({ index: match.index, table: helper.table })
+    }
+  }
+
+  sites.sort((a, b) => a.index - b.index)
+  return sites.map((site) => site.table)
+}
+
+/**
+ * The transactions of a source, one block each.
+ *
+ * The order of the locks is checked inside one transaction: two transactions
+ * of the same path take their locks one after the other and never wait for
+ * each other, so the order between them is not an order at all.
+ */
+function transactionBlocks(source: string): string[] {
+  const text = withoutComments(source)
+  const blocks: string[] = []
+  const marker = /\bdb\.transaction\(/g
+  let match: RegExpExecArray | null
+  let start = 0
+  while ((match = marker.exec(text)) !== null) {
+    blocks.push(text.slice(start, match.index))
+    start = match.index + match[0].length
+  }
+  blocks.push(text.slice(start))
+  return blocks
 }
 
 describe('the lock order of the billing paths', () => {
@@ -148,18 +203,27 @@ describe('the lock order of the billing paths', () => {
 
   test.each(LOCKED_PATHS)('$what locks the tables in the one order ($file)', ({ file }) => {
     const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8')
-    const tables = lockedTables(source)
+    const blocks = transactionBlocks(source)
 
     // The path has to say which order it follows, so the next reader does not
     // have to guess it.
     expect(source.toLowerCase()).toContain('lock order')
 
-    let previous = -1
-    for (const table of tables) {
-      const index = EXPECTED_LOCK_ORDER.indexOf(table)
-      expect(index).toBeGreaterThanOrEqual(0)
-      expect(index).toBeGreaterThanOrEqual(previous)
-      previous = index
+    // The path has to take a lock at all: a path whose locks the test cannot
+    // see says nothing about the order, and the test would pass green for a
+    // path that locks the wrong table.
+    expect(blocks.flatMap((block) => lockedTables(block)).length).toBeGreaterThan(0)
+
+    // Every transaction of the path locks its tables in the one order.
+    for (const block of blocks) {
+      const tables = lockedTables(block)
+      let previous = -1
+      for (const table of tables) {
+        const index = EXPECTED_LOCK_ORDER.indexOf(table)
+        expect(index).toBeGreaterThanOrEqual(0)
+        expect(index).toBeGreaterThanOrEqual(previous)
+        previous = index
+      }
     }
   })
 })

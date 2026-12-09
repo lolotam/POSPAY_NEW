@@ -7,7 +7,11 @@ import { eq, sql } from 'drizzle-orm'
 import { AMOUNT_INTEGER_DIGITS, getCurrentPlanPrice } from '@/lib/billing/plan'
 import { toDbAmount, toMinor } from '@/lib/money'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
-import { paymentAlreadyReceivedBody, paymentInProgressBody } from '@/lib/billing/wallet-reservations'
+import {
+  paymentAlreadyReceivedBody,
+  paymentInProgressBody,
+  paymentReceivedNotAppliedBody,
+} from '@/lib/billing/wallet-reservations'
 import { guardPendingCheckout } from '@/lib/billing/pending-checkout-guard'
 import {
   resolveGatewayAppUrl,
@@ -259,6 +263,13 @@ export async function POST(request: NextRequest) {
     // has paid, so a second checkout would take their money twice.
     if (outcome.kind === 'already_received') {
       return NextResponse.json(paymentAlreadyReceivedBody(), { status: 409 })
+    }
+
+    // The payment of an earlier order arrived but could not be applied: the
+    // money is the customer's and a person has to settle it. A second checkout
+    // would take their money twice for a plan they did not get.
+    if (outcome.kind === 'payment_received_unapplied') {
+      return NextResponse.json(paymentReceivedNotAppliedBody(), { status: 409 })
     }
 
     // The plan the customer pays for is gone: a bank deposit may have been
