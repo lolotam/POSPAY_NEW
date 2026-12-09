@@ -140,6 +140,10 @@ import {
   myfatoorahSignature,
 } from '@/lib/payments/gateways/myfatoorah'
 import { handleGatewayWebhook } from '@/lib/payments/gateways/webhook'
+import {
+  CLOSED_LINK_REVIEW_REASON,
+  OTHER_OPEN_LINK_REVIEW_REASON,
+} from '@/lib/payments/gateways/tenant-sale-payment'
 import type { GatewayFetch } from '@/lib/payments/gateways/types'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
@@ -950,6 +954,186 @@ describe('the paid payment of a company (PGlite)', () => {
       .where(eq(schema.gatewayTransactions.id, row.id))
     expect(after.status).toBe('needs_review')
     expect(after.paymentId).toBeNull()
+  })
+
+  it('parks the late payment of a link that a failed creation closed', async () => {
+    // The provider made the invoice, and the creation of the link failed
+    // after it: the link was closed and the reference of the provider was
+    // kept. The customer paid it anyway: the money of the customer is taken,
+    // so the row waits for a person and the sale is not paid.
+    const orderRef = 'S-11111111-aaaabbbbcccc'
+    const row = await insertLink({
+      orderRef,
+      providerRef: '9014',
+      amount: '50.000',
+      status: 'cancelled',
+    })
+
+    const payload = paymentPayload(orderRef, 9014, '50.000')
+
+    const outcome = await handleGatewayWebhook(
+      dbConnectionSource,
+      JSON.stringify(payload),
+      signedHeaders(payload.Data, MYFATOORAH_SIGNATURE_FIELDS.PAYMENT_STATUS_CHANGED),
+      {
+        provider: 'myfatoorah',
+        ownerScope: 'tenant',
+        connectionIds: [tenantConnectionId(CONN_A, 'sandbox')],
+        fetchImpl: fakeStatusFetch(orderRef, 9014, '50.000'),
+      },
+    )
+
+    expect(outcome.kind).toBe('needs_review')
+
+    // No payment of the sale: the money of the customer is not the money of
+    // this sale.
+    expect(await paymentsOf(SALE_A)).toHaveLength(0)
+
+    // The sale is not paid at all.
+    const [sale] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, SALE_A))
+    expect(sale.paidAmount).toBe('0.000')
+    expect(sale.status).toBe('pending')
+
+    const [after] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.id, row.id))
+    expect(after.status).toBe('needs_review')
+    expect(after.paymentId).toBeNull()
+    expect(after.reviewRequired).toBe(true)
+    expect(after.reviewReason).toBe(CLOSED_LINK_REVIEW_REASON)
+  })
+
+  it('never applies the payment of a link that is not open while another link of the sale is open', async () => {
+    // The creation of the link failed and the row was never closed as a
+    // closed link: it is a row that is not open. Another link of the same
+    // sale is open, so the money of the customer may belong to the open
+    // link: the row waits for a person and the sale is not paid.
+    const orderRef = 'S-11111111-dddddeeeeffff'
+    const row = await insertLink({
+      orderRef,
+      providerRef: '9015',
+      amount: '50.000',
+      status: 'failed',
+    })
+    const open = await insertLink({
+      orderRef: 'S-11111111-gggghhhhjjjj',
+      providerRef: '9016',
+      amount: '50.000',
+      status: 'pending',
+    })
+
+    const payload = paymentPayload(orderRef, 9015, '50.000')
+
+    const outcome = await handleGatewayWebhook(
+      dbConnectionSource,
+      JSON.stringify(payload),
+      signedHeaders(payload.Data, MYFATOORAH_SIGNATURE_FIELDS.PAYMENT_STATUS_CHANGED),
+      {
+        provider: 'myfatoorah',
+        ownerScope: 'tenant',
+        connectionIds: [tenantConnectionId(CONN_A, 'sandbox')],
+        fetchImpl: fakeStatusFetch(orderRef, 9015, '50.000'),
+      },
+    )
+
+    expect(outcome.kind).toBe('needs_review')
+
+    // No payment of the sale: the company has to say which link the money of
+    // the customer belongs to.
+    expect(await paymentsOf(SALE_A)).toHaveLength(0)
+
+    const [sale] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, SALE_A))
+    expect(sale.paidAmount).toBe('0.000')
+    expect(sale.status).toBe('pending')
+
+    const [after] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.id, row.id))
+    expect(after.status).toBe('needs_review')
+    expect(after.paymentId).toBeNull()
+    expect(after.reviewReason).toBe(OTHER_OPEN_LINK_REVIEW_REASON)
+
+    // The link that is open waits for the customer, and it is not touched.
+    const [openAfter] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.id, open.id))
+    expect(openAfter.status).toBe('pending')
+    expect(openAfter.paymentId).toBeNull()
+  })
+
+  it('applies the instalment of the replacement link once, when the closed link is paid late', async () => {
+    // The first link was closed by a failed creation, and the customer paid
+    // it late. The replacement link of the same sale is the one the customer
+    // pays now: the instalment is applied once, and the late payment of the
+    // closed link waits for a person.
+    const closedRef = 'S-11111111-kkkkllllmmmm'
+    const openRef = 'S-11111111-nnnnoooopppp'
+    const closed = await insertLink({
+      orderRef: closedRef,
+      providerRef: '9017',
+      amount: '50.000',
+      status: 'cancelled',
+    })
+    const open = await insertLink({
+      orderRef: openRef,
+      providerRef: '9018',
+      amount: '50.000',
+      status: 'pending',
+    })
+
+    // The replacement link is paid.
+    const openPayload = paymentPayload(openRef, 9018, '50.000')
+    const openOutcome = await handleGatewayWebhook(
+      dbConnectionSource,
+      JSON.stringify(openPayload),
+      signedHeaders(openPayload.Data, MYFATOORAH_SIGNATURE_FIELDS.PAYMENT_STATUS_CHANGED),
+      {
+        provider: 'myfatoorah',
+        ownerScope: 'tenant',
+        connectionIds: [tenantConnectionId(CONN_A, 'sandbox')],
+        fetchImpl: fakeStatusFetch(openRef, 9018, '50.000'),
+      },
+    )
+    expect(openOutcome.kind).toBe('applied')
+
+    // The closed link is paid late.
+    const closedPayload = paymentPayload(closedRef, 9017, '50.000')
+    const closedOutcome = await handleGatewayWebhook(
+      dbConnectionSource,
+      JSON.stringify(closedPayload),
+      signedHeaders(closedPayload.Data, MYFATOORAH_SIGNATURE_FIELDS.PAYMENT_STATUS_CHANGED),
+      {
+        provider: 'myfatoorah',
+        ownerScope: 'tenant',
+        connectionIds: [tenantConnectionId(CONN_A, 'sandbox')],
+        fetchImpl: fakeStatusFetch(closedRef, 9017, '50.000'),
+      },
+    )
+    expect(closedOutcome.kind).toBe('needs_review')
+
+    // The instalment is applied once: one payment of 50.000 and no more.
+    const payments = await paymentsOf(SALE_A)
+    expect(payments).toHaveLength(1)
+    expect(payments[0].amount).toBe('50.000')
+
+    const [sale] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, SALE_A))
+    expect(sale.paidAmount).toBe('50.000')
+
+    const [openAfter] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.id, open.id))
+    expect(openAfter.status).toBe('success')
+
+    const [closedAfter] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.id, closed.id))
+    expect(closedAfter.status).toBe('needs_review')
+    expect(closedAfter.paymentId).toBeNull()
   })
 
   it('never applies a payment of a row that a refund or a dispute blocked', async () => {

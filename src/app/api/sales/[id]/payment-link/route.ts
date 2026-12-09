@@ -15,6 +15,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { createPaymentLinkSchema } from '@/lib/validation/schemas/sales'
 import { createGateway } from '@/lib/payments/gateways/index'
 import { getGatewayFetchImpl } from '@/lib/payments/gateways/config'
+import { linkCheckoutTimeoutSignal } from '@/lib/payments/gateways/checkout-timeout'
 import { loadTenantConnection } from '@/lib/payments/gateways/db-connection-source'
 import { tenantConnectionId } from '@/lib/payments/gateways/tenant-connections'
 import { gatewayAppBaseUrl } from '@/lib/payments/gateways/app-url'
@@ -397,7 +398,20 @@ export async function POST(
     }
 
     const returnUrl = base + '/pay/' + prepared.orderRef
-    const gateway = createGateway(prepared.connection, getGatewayFetchImpl())
+
+    // The provider is given a deadline: a provider that hangs must not hold
+    // the request of a member of the company for ever. The deadline is well
+    // inside the grace of a link that carries no address of the customer, so
+    // a link that is being created is never closed under the feet of the
+    // member of the company.
+    //
+    // Only this route asks a provider to start a payment, so only this
+    // route gives its call a deadline: the other callers of the same
+    // connector keep their own behaviour.
+    const fetchImpl = getGatewayFetchImpl()
+    const gateway = createGateway(prepared.connection, (url, init) =>
+      fetchImpl(url, { ...init, signal: linkCheckoutTimeoutSignal() }),
+    )
 
     let checkout
     try {
@@ -428,7 +442,9 @@ export async function POST(
     // checkout in another currency is not the payment of this sale, and the
     // row is closed instead of being applied.
     if (checkout.currency && checkout.currency !== prepared.currency) {
-      await markLinkFailed(tenantId, prepared.linkId)
+      // The reference of the provider is kept: the invoice of the provider
+      // exists, and the money of the customer may arrive under it.
+      await markLinkFailed(tenantId, prepared.linkId, checkout.providerRef)
       return NextResponse.json(
         {
           error: 'The provider answered in another currency than the one of the company',
@@ -445,16 +461,42 @@ export async function POST(
     // address to pay, so the row is closed instead of waiting for a day
     // with nothing in it. The reference of the provider is kept, because the
     // money of the customer may arrive under it.
+    let written = false
     try {
-      await withTenant(tenantId, async (db) => {
-        await db
+      written = await withTenant(tenantId, async (db) => {
+        // The row is written only while it is open: a link that was closed
+        // in the meantime (a retry closed it) never gets an address of the
+        // customer, because the customer is already waiting for another one.
+        const updated = await db
           .update(gatewayTransactions)
           .set({
             providerRef: checkout.providerRef,
             paymentUrl: checkout.redirectUrl,
             updatedAt: new Date(),
           })
-          .where(eq(gatewayTransactions.id, prepared.linkId))
+          .where(
+            and(
+              eq(gatewayTransactions.id, prepared.linkId),
+              eq(gatewayTransactions.status, 'pending'),
+            ),
+          )
+          .returning({ id: gatewayTransactions.id })
+
+        if (updated.length === 0) {
+          // The link was closed while the provider was answering. The
+          // reference of the provider is still kept on the row: the money of
+          // the customer may arrive under it, and a person has to see it.
+          if (checkout.providerRef) {
+            await db
+              .update(gatewayTransactions)
+              .set({
+                providerRef: sql`coalesce(${gatewayTransactions.providerRef}, ${checkout.providerRef})`,
+                updatedAt: new Date(),
+              })
+              .where(eq(gatewayTransactions.id, prepared.linkId))
+          }
+          return false
+        }
 
         await logActivityTx(db as never, {
           tenantId,
@@ -465,13 +507,32 @@ export async function POST(
           entityName: prepared.invoiceNo,
           metadata: { provider, orderRef: prepared.orderRef, amount: prepared.amount },
         })
+
+        return true
       })
     } catch (error) {
       logError('api/sales/[id]/payment-link', error)
-      await markLinkFailed(tenantId, prepared.linkId, checkout.providerRef)
+      // The link is closed even when the closing itself fails: the route
+      // answers 502 either way, and the reference of the provider is kept
+      // when the row can still be written.
+      try {
+        await markLinkFailed(tenantId, prepared.linkId, checkout.providerRef)
+      } catch (markError) {
+        logError('api/sales/[id]/payment-link', markError)
+      }
       return NextResponse.json(
         { error: 'The payment link could not be saved' },
         { status: 502 },
+      )
+    }
+
+    if (!written) {
+      return NextResponse.json(
+        {
+          error: 'This payment link was closed while it was being created',
+          code: 'PAYMENT_LINK_CLOSED',
+        },
+        { status: 409 },
       )
     }
 
@@ -493,12 +554,16 @@ export async function POST(
  * Closes a link whose checkout never came.
  *
  * The row stays in the file of the sale: the customer may still pay it, and
- * that money waits for a person.
+ * that money waits for a person. A closed link is closed like every other
+ * closed link, so a late payment of the customer on it waits for a person
+ * instead of being applied to the sale.
  *
  * Only a row that is still open is closed, so a row that somebody else
- * settled in the meantime is never touched. The reference of the provider is
- * kept when the row carries none: the money of the customer may arrive under
- * it, and a person has to see it.
+ * settled in the meantime is never touched.
+ *
+ * The reference of the provider is kept by id, even when the row is not open
+ * any more: the money of the customer may arrive under it, and a person has
+ * to see it.
  */
 async function markLinkFailed(
   tenantId: string,
@@ -506,17 +571,19 @@ async function markLinkFailed(
   providerRef?: string | null,
 ): Promise<void> {
   await withTenant(tenantId, async (db) => {
+    if (providerRef) {
+      await db
+        .update(gatewayTransactions)
+        .set({
+          providerRef: sql`coalesce(${gatewayTransactions.providerRef}, ${providerRef})`,
+          updatedAt: new Date(),
+        })
+        .where(eq(gatewayTransactions.id, linkId))
+    }
+
     await db
       .update(gatewayTransactions)
-      .set({
-        status: 'failed',
-        ...(providerRef
-          ? {
-              providerRef: sql`coalesce(${gatewayTransactions.providerRef}, ${providerRef})`,
-            }
-          : {}),
-        updatedAt: new Date(),
-      })
+      .set({ status: 'cancelled', updatedAt: new Date() })
       .where(
         and(
           eq(gatewayTransactions.id, linkId),

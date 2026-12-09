@@ -110,6 +110,15 @@ const FINAL_ROW_STATUSES: (
 export const CLOSED_LINK_REVIEW_REASON = 'The customer paid a link that was closed'
 
 /**
+ * The reason of a row whose money may belong to another link of its sale.
+ *
+ * The reason is the same everywhere it is written and everywhere it is read,
+ * so the row that waits because another link is open is found again by its
+ * reason and not by a wording that may change.
+ */
+export const OTHER_OPEN_LINK_REVIEW_REASON = 'Another payment link of this sale is still open'
+
+/**
  * The row was settled by somebody else while this apply was running.
  *
  * The error leaves the transaction of the company, so the payment, the sale
@@ -215,24 +224,9 @@ export async function applyTenantSalePayment(
 
       // Another link of the same sale is open: the money of this row belongs
       // to the open link, and the company has to say which one it is.
-      const [otherOpen] = await tx
-        .select({ id: gatewayTransactions.id })
-        .from(gatewayTransactions)
-        .where(
-          and(
-            eq(gatewayTransactions.tenantId, tenantId),
-            eq(gatewayTransactions.ownerScope, 'tenant'),
-            eq(gatewayTransactions.saleId, saleId),
-            eq(gatewayTransactions.status, 'pending'),
-            ne(gatewayTransactions.id, locked.id),
-          ),
-        )
-        .limit(1)
-
-      if (otherOpen) {
-        const reason = 'Another payment link of this sale is still open'
-        await recordTenantEvent(tx, locked, event, 'needs_review', reason)
-        return { kind: 'needs_review' as const, reason }
+      if (await otherOpenLinkExists(tx, tenantId, saleId, locked.id)) {
+        await recordTenantEvent(tx, locked, event, 'needs_review', OTHER_OPEN_LINK_REVIEW_REASON)
+        return { kind: 'needs_review' as const, reason: OTHER_OPEN_LINK_REVIEW_REASON }
       }
     }
 
@@ -243,6 +237,18 @@ export async function applyTenantSalePayment(
       const reason = CLOSED_LINK_REVIEW_REASON
       await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
+    }
+
+    // A row that is not open any more (its creation failed, or the company
+    // closed it by hand) is never applied while another link of the same
+    // sale is still open: the money of the customer may belong to the open
+    // link, and the company has to say which one it is.
+    if (locked.status !== 'pending') {
+      if (await otherOpenLinkExists(tx, tenantId, saleId, locked.id)) {
+        const reason = OTHER_OPEN_LINK_REVIEW_REASON
+        await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+        return { kind: 'needs_review' as const, reason }
+      }
     }
 
     const [sale] = await tx
@@ -442,6 +448,35 @@ export async function applyTenantSalePayment(
 function paymentReference(locked: { provider: string; providerRef: string | null; orderRef: string }, status: GatewayStatusResult): string {
   const reference = status.providerRef || locked.providerRef || locked.orderRef
   return locked.provider + ':' + reference
+}
+
+/**
+ * Whether another link of the same sale is still open.
+ *
+ * Only a link that is still open can be the link the customer pays: the
+ * money of a row that was closed belongs to nobody until a person says so.
+ */
+async function otherOpenLinkExists(
+  tx: TxHandle,
+  tenantId: string,
+  saleId: string,
+  rowId: string,
+): Promise<boolean> {
+  const [otherOpen] = await tx
+    .select({ id: gatewayTransactions.id })
+    .from(gatewayTransactions)
+    .where(
+      and(
+        eq(gatewayTransactions.tenantId, tenantId),
+        eq(gatewayTransactions.ownerScope, 'tenant'),
+        eq(gatewayTransactions.saleId, saleId),
+        eq(gatewayTransactions.status, 'pending'),
+        ne(gatewayTransactions.id, rowId),
+      ),
+    )
+    .limit(1)
+
+  return Boolean(otherOpen)
 }
 
 /**

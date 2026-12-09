@@ -16,7 +16,7 @@ import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
@@ -160,9 +160,27 @@ jest.mock('@/lib/payments/gateways/db-connection-source', () => {
   }
 })
 
+/**
+ * The deadline of the provider is short in the test, so a test of a provider
+ * that never answers does not wait a minute for it.
+ *
+ * The deadline of the product is the real one: the test only makes it
+ * shorter, it does not make it another one.
+ */
+jest.mock('@/lib/payments/gateways/checkout-timeout', () => {
+  const actual = jest.requireActual('@/lib/payments/gateways/checkout-timeout') as {
+    LINK_CREATION_TIMEOUT_MS: number
+  }
+  return {
+    ...actual,
+    linkCheckoutTimeoutSignal: () => AbortSignal.timeout(50),
+  }
+})
+
 import { encryptSecret, paymentConnectionAad } from '@/lib/crypto/secret-box'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
+import { LINK_CREATION_TIMEOUT_MS } from '@/lib/payments/gateways/checkout-timeout'
 import { tenantConnectionId } from '@/lib/payments/gateways/tenant-connections'
 import { loadTenantConnection } from '@/lib/payments/gateways/db-connection-source'
 import type { GatewayFetch } from '@/lib/payments/gateways/types'
@@ -232,8 +250,58 @@ let checkoutCurrency: string | null = null
  */
 let failTheAddressWrite = false
 
+/**
+ * The provider never answers, and only the deadline of the call stops it.
+ *
+ * A provider of the product may hang: the call that starts a payment is
+ * given a deadline, and a provider that did not answer in time is a
+ * provider that could not be reached.
+ */
+let hangTheProvider = false
+
+/**
+ * The link of the sale is closed while the provider is answering.
+ *
+ * A retry of the member of the company closes the link that is being
+ * created and starts another one: the answer of the provider then belongs
+ * to a link that is closed.
+ */
+let saleClosedWhileTheProviderAnswers: string | null = null
+
+/** The deadline of the last call that started a payment. */
+let lastCheckoutSignal: AbortSignal | null = null
+
 const fakeCheckoutFetch: GatewayFetch = (async (url: string, options?: unknown) => {
   if (url.includes('/SendPayment')) {
+    lastCheckoutSignal = (options as { signal?: AbortSignal } | undefined)?.signal ?? null
+
+    if (hangTheProvider) {
+      // The provider never answers: only the deadline of the call stops it.
+      await new Promise((_resolve, reject) => {
+        const signal = (options as { signal?: AbortSignal } | undefined)?.signal
+        if (!signal) {
+          reject(new Error('the provider was asked without a deadline'))
+          return
+        }
+        signal.addEventListener('abort', () => reject(signal.reason))
+      })
+    }
+
+    if (saleClosedWhileTheProviderAnswers) {
+      // A retry of the member of the company closed the link that is being
+      // created, and the answer of the provider belongs to a closed link.
+      await testDb
+        .update(schema.gatewayTransactions)
+        .set({ status: 'cancelled' })
+        .where(
+          and(
+            eq(schema.gatewayTransactions.saleId, saleClosedWhileTheProviderAnswers),
+            eq(schema.gatewayTransactions.status, 'pending'),
+          ),
+        )
+      saleClosedWhileTheProviderAnswers = null
+    }
+
     return {
       ok: true,
       status: 200,
@@ -552,6 +620,9 @@ beforeEach(async () => {
   invoiceStatus = 'Paid'
   checkoutCurrency = null
   failTheAddressWrite = false
+  hangTheProvider = false
+  saleClosedWhileTheProviderAnswers = null
+  lastCheckoutSignal = null
   setGatewayFetchImpl(fakeCheckoutFetch)
   mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A))
   mockResolveUserIdRequired.mockResolvedValue(USER_A)
@@ -863,8 +934,12 @@ describe('the money of the customer of a company (PGlite)', () => {
 
     const links = await linksOf(SALE_A)
     expect(links).toHaveLength(1)
-    expect(links[0].status).toBe('failed')
+    expect(links[0].status).toBe('cancelled')
     expect(links[0].paymentUrl).toBeNull()
+
+    // The reference of the provider is kept: the invoice of the provider
+    // exists, and the money of the customer may arrive under it.
+    expect(links[0].providerRef).toBe('5001')
   })
 
   it('closes the link and keeps the reference of the provider when the address cannot be saved', async () => {
@@ -881,11 +956,74 @@ describe('the money of the customer of a company (PGlite)', () => {
 
     const links = await linksOf(SALE_A)
     expect(links).toHaveLength(1)
-    expect(links[0].status).toBe('failed')
+    expect(links[0].status).toBe('cancelled')
     expect(links[0].paymentUrl).toBeNull()
 
     // The reference of the provider is kept: the money of the customer may
     // arrive under it, and a person has to see it.
+    expect(links[0].providerRef).toBe('5001')
+  })
+
+  it('gives the provider of a checkout a deadline', async () => {
+    // The provider is asked outside of any transaction of the company: a
+    // provider that hangs must not hold the request of a member of the
+    // company for ever.
+    const response = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(200)
+
+    // The deadline travels with the call of the provider.
+    expect(lastCheckoutSignal).toBeInstanceOf(AbortSignal)
+
+    // The deadline of the product is well under the grace of a link that
+    // carries no address of the customer (two minutes).
+    expect(LINK_CREATION_TIMEOUT_MS).toBeLessThan(2 * 60 * 1000)
+  })
+
+  it('closes the link and answers 502 when the provider does not answer in time', async () => {
+    // The provider never answers: the deadline of the call stops it, and a
+    // provider that did not answer in time is a provider that could not be
+    // reached.
+    hangTheProvider = true
+
+    const response = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(502)
+
+    const links = await linksOf(SALE_A)
+    expect(links).toHaveLength(1)
+    expect(links[0].status).toBe('cancelled')
+    expect(links[0].paymentUrl).toBeNull()
+  })
+
+  it('answers 409 and keeps the reference of the provider when the link was closed while it was created', async () => {
+    // A retry of the member of the company closed the link that was being
+    // created and started another one. The answer of the provider belongs to
+    // a closed link: the customer is already waiting for another one, so no
+    // address is written on the closed link, and the route says so.
+    saleClosedWhileTheProviderAnswers = SALE_A
+
+    const response = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(409)
+    const body = (await response.json()) as { code?: string }
+    expect(body.code).toBe('PAYMENT_LINK_CLOSED')
+
+    const links = await linksOf(SALE_A)
+    expect(links).toHaveLength(1)
+    expect(links[0].status).toBe('cancelled')
+
+    // No address of the customer is written on a link that is closed.
+    expect(links[0].paymentUrl).toBeNull()
+
+    // The reference of the provider is kept by id: the money of the customer
+    // may arrive under it, and a person has to see it.
     expect(links[0].providerRef).toBe('5001')
   })
 
