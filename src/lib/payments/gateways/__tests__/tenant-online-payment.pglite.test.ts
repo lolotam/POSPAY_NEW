@@ -44,6 +44,32 @@ function getTestDb() {
 }
 
 /**
+ * The tenant of the context of a transaction of the company.
+ *
+ * The context is the session of a person of the company or the system: the
+ * tenant of the transaction is the tenant of the session, or the tenant the
+ * system acts for.
+ */
+function tenantIdOfContext(ctx: unknown): string {
+  if (ctx && typeof ctx === 'object') {
+    const record = ctx as { kind?: string; tenantId?: string; user?: { tenantId?: string } }
+    if (typeof record.user?.tenantId === 'string') return record.user.tenantId
+    if (typeof record.tenantId === 'string') return record.tenantId
+  }
+  throw new Error('the context of the transaction names no tenant')
+}
+
+/** True when the context is the session of a person of the company. */
+function isSessionContext(ctx: unknown): boolean {
+  return (
+    typeof ctx === 'object' &&
+    ctx !== null &&
+    'user' in ctx &&
+    typeof (ctx as { user?: unknown }).user === 'object'
+  )
+}
+
+/**
  * The mock of the database of the application.
  *
  * The privileged read of the connections of a company and the lookup of the
@@ -52,6 +78,9 @@ function getTestDb() {
  * here, because the point of these tests is the money and not the login.
  */
 jest.mock('@/lib/db', () => {
+  const { setRequestScope, COMPANY_SCOPE } = jest.requireActual<
+    typeof import('@/lib/branches/scope')
+  >('@/lib/branches/scope')
   const dbProxy = new Proxy(
     {},
     {
@@ -65,11 +94,14 @@ jest.mock('@/lib/db', () => {
 
   return {
     db: dbProxy,
-    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-      cb(getTestDb()),
-    ),
+    withTenant: jest.fn(async (ctx: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+      if (isSessionContext(ctx)) {
+        setRequestScope(ctx as object, COMPANY_SCOPE)
+      }
+      return cb(getTestDb())
+    }),
     withTenantTransaction: jest.fn(
-      async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+      async (_ctx: unknown, cb: (tx: unknown) => Promise<unknown>) =>
         getTestDb().transaction((tx) => cb(tx) as never),
     ),
     withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
@@ -86,6 +118,9 @@ jest.mock('@/lib/db', () => {
  * product.
  */
 jest.mock('@/lib/db/tenant-context', () => {
+  const { setRequestScope, COMPANY_SCOPE, branchScopeSetting } = jest.requireActual<
+    typeof import('@/lib/branches/scope')
+  >('@/lib/branches/scope')
   const dbProxy = new Proxy(
     {},
     {
@@ -98,15 +133,27 @@ jest.mock('@/lib/db/tenant-context', () => {
   )
 
   const tenantTransaction = async (
-    tenantId: string,
+    ctx: unknown,
     cb: (tx: unknown) => Promise<unknown>,
-  ) =>
-    getTestDb().transaction(async (tx) => {
-      const safeTenantId = String(tenantId).replace(/[^0-9a-fA-F-]/g, '')
+  ) => {
+    const tenantId = tenantIdOfContext(ctx)
+
+    // The person of the company has the scope of the company, so the money
+    // tables are visible to it, exactly as they are in the product.
+    if (isSessionContext(ctx)) {
+      setRequestScope(ctx as object, COMPANY_SCOPE)
+    }
+
+    return getTestDb().transaction(async (tx) => {
+      const safeTenantId = tenantId.replace(/[^0-9a-fA-F-]/g, '')
       await tx.execute(`SELECT set_config('app.tenant_id', '${safeTenantId}', true)`)
+      await tx.execute(
+        `SELECT set_config('app.branch_ids', '${branchScopeSetting(COMPANY_SCOPE)}', true)`,
+      )
       await tx.execute('SET LOCAL ROLE pospay_tenant')
       return cb(tx)
     })
+  }
 
   return {
     db: dbProxy,

@@ -18,6 +18,7 @@ import {
   type GatewayTransactionRow,
 } from '@/lib/payments/gateways/webhook'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 /**
  * POST /api/sales/[id]/payment-link/check - ask the provider about the link.
@@ -85,7 +86,7 @@ export async function POST(
 
     const tenantId = session.user.tenantId
 
-    const row = await withTenant(tenantId, async (db) => {
+    const row = await withTenant(session, async (db) => {
       const rows = await db
         .select()
         .from(gatewayTransactions)
@@ -164,7 +165,7 @@ export async function POST(
     // The reservation is taken with one conditional write, so two members of
     // the company pressing the button at the same moment ask the provider
     // once.
-    const reserved = await withTenant(tenantId, (db) =>
+    const reserved = await withTenant(session, (db) =>
       reserveTenantProviderCheck(db, tenantId, row.id),
     )
 
@@ -192,9 +193,11 @@ export async function POST(
     }
 
     // A member of the company is asking about the row: a row that waits for
-    // a person may be applied again.
+    // a person may be applied again. The session travels with it, so the
+    // money of the customer is written under the branch scope of that person.
     const outcome = await applyGatewayStatus(row as unknown as GatewayTransactionRow, status, null, {
       allowReviewRetry: true,
+      context: session,
     })
 
     return NextResponse.json({
@@ -202,6 +205,11 @@ export async function POST(
       ...(outcome.kind === 'needs_review' ? { reason: outcome.reason } : {}),
     })
   } catch (error) {
+    // A branch outside the scope of the member of the company is a 403 with a
+    // stable reason, never a 500.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
+
     logError('api/sales/[id]/payment-link/check', error)
     return NextResponse.json({ error: 'Failed to check the payment link' }, { status: 500 })
   }

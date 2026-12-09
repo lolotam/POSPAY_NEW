@@ -3,6 +3,7 @@ import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import type { TenantSessionContext } from '@/lib/db/tenant-context'
 import { customers, gatewayTransactions, paymentConnections, sales } from '@/lib/db/schema'
 import { compareMoney, parseMoneyInput, toDbAmount, toMinor } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
@@ -126,7 +127,7 @@ export async function POST(
 
     // Step 1: the sale is read and the row of the link is written. The
     // transaction is committed before the provider is asked.
-    const prepared = await withTenant(tenantId, async (db): Promise<LinkPreparation> => {
+    const prepared = await withTenant(session, async (db): Promise<LinkPreparation> => {
       const currency = await getTenantCurrency(db, tenantId)
 
       const [sale] = await db
@@ -390,7 +391,7 @@ export async function POST(
     // open. A webhook that arrives right now finds the row of the link.
     const base = gatewayAppBaseUrl(process.env.NEXT_PUBLIC_APP_URL, prepared.connection.mode)
     if (base === '') {
-      await markLinkFailed(tenantId, prepared.linkId)
+      await markLinkFailed(session, prepared.linkId)
       return NextResponse.json(
         { error: 'The address of the application is not set up' },
         { status: 503 },
@@ -431,7 +432,7 @@ export async function POST(
       })
     } catch (error) {
       logError('api/sales/[id]/payment-link', error)
-      await markLinkFailed(tenantId, prepared.linkId)
+      await markLinkFailed(session, prepared.linkId)
       return NextResponse.json(
         { error: 'The payment provider could not be reached' },
         { status: 502 },
@@ -444,7 +445,7 @@ export async function POST(
     if (checkout.currency && checkout.currency !== prepared.currency) {
       // The reference of the provider is kept: the invoice of the provider
       // exists, and the money of the customer may arrive under it.
-      await markLinkFailed(tenantId, prepared.linkId, checkout.providerRef)
+      await markLinkFailed(session, prepared.linkId, checkout.providerRef)
       return NextResponse.json(
         {
           error: 'The provider answered in another currency than the one of the company',
@@ -463,7 +464,7 @@ export async function POST(
     // money of the customer may arrive under it.
     let written = false
     try {
-      written = await withTenant(tenantId, async (db) => {
+      written = await withTenant(session, async (db) => {
         // The row is written only while it is open: a link that was closed
         // in the meantime (a retry closed it) never gets an address of the
         // customer, because the customer is already waiting for another one.
@@ -516,7 +517,7 @@ export async function POST(
       // answers 502 either way, and the reference of the provider is kept
       // when the row can still be written.
       try {
-        await markLinkFailed(tenantId, prepared.linkId, checkout.providerRef)
+        await markLinkFailed(session, prepared.linkId, checkout.providerRef)
       } catch (markError) {
         logError('api/sales/[id]/payment-link', markError)
       }
@@ -566,11 +567,11 @@ export async function POST(
  * to see it.
  */
 async function markLinkFailed(
-  tenantId: string,
+  session: TenantSessionContext,
   linkId: string,
   providerRef?: string | null,
 ): Promise<void> {
-  await withTenant(tenantId, async (db) => {
+  await withTenant(session, async (db) => {
     if (providerRef) {
       await db
         .update(gatewayTransactions)
@@ -621,7 +622,7 @@ export async function GET(
 
     const tenantId = session.user.tenantId
 
-    const view = await withTenant(tenantId, async (db) => {
+    const view = await withTenant(session, async (db) => {
       const [sale] = await db
         .select({ id: sales.id, total: sales.total })
         .from(sales)

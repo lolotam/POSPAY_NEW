@@ -3,7 +3,7 @@
 /**
  * Station 1.9a — K5: Daily shift counters (POS-YYYYMMDD / CLOSE-YYYYMMDD) in document_counters (PGlite):
  * 1. Parallel daily-counter numbering across two branches under scoped sessions produces unique, gap-free numbers.
- * 2. The 0146_scoped_permissions.sql seed sets counters above existing shift numbers across branches.
+ * 2. The 0148_scoped_permissions.sql seed sets counters above existing shift numbers across branches.
  */
 
 import fs from 'node:fs'
@@ -382,7 +382,7 @@ describe('Station 1.9a: K5 parallel daily-counter numbering across branches (PGl
   })
 })
 
-describe('Station 1.9a: 0146_scoped_permissions.sql counter seed (PGlite)', () => {
+describe('Station 1.9a: 0148_scoped_permissions.sql counter seed (PGlite)', () => {
   it('seeds POS-YYYYMMDD and CLOSE-YYYYMMDD counters above existing shift numbers across branches', async () => {
     const freshDb = new PGlite()
     try {
@@ -391,17 +391,17 @@ describe('Station 1.9a: 0146_scoped_permissions.sql counter seed (PGlite)', () =
         fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8')
       ) as { entries: Array<{ tag: string }> }
 
-      const idx0146 = journal.entries.findIndex((e) => e.tag === '0146_scoped_permissions')
-      expect(idx0146).toBeGreaterThan(0)
+      const idx0148 = journal.entries.findIndex((e) => e.tag === '0148_scoped_permissions')
+      expect(idx0148).toBeGreaterThan(0)
 
-      for (const entry of journal.entries.slice(0, idx0146)) {
+      for (const entry of journal.entries.slice(0, idx0148)) {
         await applySqlFile(freshDb, path.join(drizzleDir, `${entry.tag}.sql`))
       }
 
-      // Seed existing shifts across two branches before applying 0146
+      // Seed existing shifts across two branches before applying 0148
       await freshDb.query(
         `INSERT INTO tenants (id, name, slug, email, business_type)
-         VALUES ($1, 'Seed Tenant', 'seed-0146', 'seed@example.com', 'retail')`,
+         VALUES ($1, 'Seed Tenant', 'seed-0148', 'seed@example.com', 'retail')`,
         [TENANT_ID]
       )
       await freshDb.query(
@@ -464,7 +464,7 @@ describe('Station 1.9a: 0146_scoped_permissions.sql counter seed (PGlite)', () =
         [TENANT_ID]
       )
 
-      await applySqlFile(freshDb, path.join(drizzleDir, '0146_scoped_permissions.sql'))
+      await applySqlFile(freshDb, path.join(drizzleDir, '0148_scoped_permissions.sql'))
 
       const counterRows = await freshDb.query<{ series: string; last_value: string }>(
         `SELECT series, last_value::text FROM document_counters WHERE tenant_id = $1 ORDER BY series`,

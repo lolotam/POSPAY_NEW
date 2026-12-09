@@ -91,6 +91,10 @@ describe('Station 1.9a: branch scope ratchets (K2) and gate consistency (K10)', 
     const allSrcFiles = collectAllFiles(SRC_ROOT)
     const setTenantPattern = /set_config\s*\(\s*['"]app\.tenant_id['"]/gi
     const setBranchPattern = /set_config\s*\(\s*['"]app\.branch_ids['"]/gi
+    // The existence of the branch setting is asked with a pattern that keeps
+    // no state: a global pattern remembers where its last match was, so the
+    // next file would be searched from there.
+    const setBranchExists = /set_config\s*\(\s*['"]app\.branch_ids['"]/i
 
     it('every non-test file in src/ that calls set_config(app.tenant_id) also sets app.branch_ids', () => {
       const violations: string[] = []
@@ -129,7 +133,7 @@ describe('Station 1.9a: branch scope ratchets (K2) and gate consistency (K10)', 
         const tenantSetters = countOccurrences(content, setTenantPattern)
         if (tenantSetters === 0) continue
 
-        const setsBranchIds = setBranchPattern.test(content)
+        const setsBranchIds = setBranchExists.test(content)
         const usesWithTenant = /\bwithTenant(?:Transaction)?\s*\(/.test(content)
         if (!setsBranchIds && !usesWithTenant) {
           violations.push(relPath)

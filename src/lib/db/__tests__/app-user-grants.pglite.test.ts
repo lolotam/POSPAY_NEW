@@ -186,8 +186,11 @@ describe('app_user write grants (WSR-005)', () => {
       [accountId, tenantId, saleId],
     )
 
-    // The session of a tenant: it reads as the tenant role, with the tenant set.
+    // The session of a tenant: it reads as the tenant role, with the tenant
+    // set. The scope of the branch is set with it (station 1.9): the money
+    // tables are read through it.
     await pglite.query("select set_config('app.tenant_id', $1, false)", [tenantId])
+    await pglite.query("select set_config('app.branch_ids', '*', false)")
     await pglite.query('set role app_user')
     try {
       const visible = await pglite.query('select order_ref from gateway_transactions order by order_ref')
@@ -254,6 +257,7 @@ describe('app_user write grants (WSR-005)', () => {
     )
 
     await pglite.query("select set_config('app.tenant_id', $1, false)", [tenantId])
+    await pglite.query("select set_config('app.branch_ids', '*', false)")
     await pglite.query('set role app_user')
     try {
       // The link of the sale of the company is written by the company.

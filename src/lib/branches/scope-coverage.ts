@@ -108,6 +108,9 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   'src/lib/import-export/run-import-job.ts',
   // The accounting configuration check has no session of a person.
   'src/lib/accounting/validate-config.ts',
+  // The signed webhook of the provider carries no person: the payment of the
+  // customer is applied by the system, and it sees every branch of the company.
+  'src/lib/payments/gateways/tenant-sale-payment.ts',
   // The resolution of the person of a session may run without a tenant user.
   'src/lib/auth/index.ts',
   'src/lib/auth/resolve-user.ts',

@@ -175,6 +175,9 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/work-orders/[id]/services/route.ts', table: 'workOrders', mutations: 1 },
   { file: 'src/lib/accounting/payment-entry.ts', table: 'purchases', mutations: 1 },
   { file: 'src/lib/accounting/payment-entry.ts', table: 'sales', mutations: 1 },
+  // The payment of the customer is applied to the sale: the sale is paid in
+  // the same transaction as the payment row.
+  { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', mutations: 1 },
 ]
