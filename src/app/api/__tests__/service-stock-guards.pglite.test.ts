@@ -1,6 +1,7 @@
 /** @jest-environment node */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
@@ -41,7 +42,9 @@ jest.mock('@/lib/accounting/validate-config', () => ({
 
 jest.mock('@/lib/accounting/auto-post', () => ({
   postPurchaseToGL: jest.fn(async () => null),
+  postVoidToGL: jest.fn(async () => null),
   postStockAdjustmentToGL: jest.fn(async () => null),
+  postStockTransferToGL: jest.fn(async () => null),
 }))
 
 jest.mock('@/lib/websocket/broadcast', () => ({
@@ -55,6 +58,15 @@ jest.mock('@/lib/ai/error-logger', () => ({
 
 jest.mock('@/lib/ai/anomaly-detector', () => ({
   checkStockAnomalies: jest.fn(),
+  checkPurchaseAnomalies: jest.fn(),
+}))
+
+jest.mock('@/lib/audit/realtime-hooks', () => ({
+  auditPurchaseIntegrity: jest.fn(),
+}))
+
+jest.mock('@/lib/utils/activity-log', () => ({
+  logStatusChange: jest.fn(async () => {}),
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
@@ -63,6 +75,16 @@ import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { POST as receivePurchaseOrder } from '@/app/api/purchase-orders/[id]/receive/route'
 import { POST as createPurchaseInvoice } from '@/app/api/purchase-orders/[id]/create-invoice/route'
 import { POST as adjustWarehouseStock } from '@/app/api/warehouses/[id]/stock/route'
+import { POST as createPurchase } from '@/app/api/purchases/route'
+import { POST as addPurchaseItem } from '@/app/api/purchases/[id]/items/route'
+import { PUT as updatePurchase } from '@/app/api/purchases/[id]/route'
+import { POST as createItemBatch } from '@/app/api/items/[id]/batches/route'
+import { POST as createItemSerials } from '@/app/api/items/[id]/serial-numbers/route'
+import { POST as createStockTransfer } from '@/app/api/stock-transfers/route'
+import { PUT as updateStockTransfer } from '@/app/api/stock-transfers/[id]/route'
+import { POST as bulkStockAdjust } from '@/app/api/stock-adjustments/bulk/route'
+import { POST as createStockTake } from '@/app/api/stock-takes/route'
+import { POST as completeStockTake } from '@/app/api/stock-takes/[id]/complete/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -72,8 +94,10 @@ const USER_ID = '22222222-2222-4222-8222-222222223001'
 const ACT_ID = 'aaaa1111-1111-4111-8111-111111113001'
 const BRANCH_ID = 'bbbb1111-1111-4111-8111-111111113001'
 const WAREHOUSE_ID = 'cccc1111-1111-4111-8111-111111113001'
+const WAREHOUSE_2_ID = 'cccc2222-2222-4222-8222-222222223001'
 const SUPPLIER_ID = 'dddd1111-1111-4111-8111-111111113001'
 const SERVICE_ID = 'eeee1111-1111-4111-8111-111111113001'
+const PRODUCT_ID = 'eeee2222-2222-4222-8222-222222223001'
 const PO_ID = 'ffff1111-1111-4111-8111-111111113001'
 const PO_ITEM_ID = 'ffff2222-2222-4222-8222-222222223001'
 
@@ -97,9 +121,9 @@ function buildSession() {
   }
 }
 
-function makeRequest(url: string, body: unknown): NextRequest {
+function makeRequest(url: string, body: unknown, method = 'POST'): NextRequest {
   return new NextRequest(url, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
@@ -176,15 +200,26 @@ describe('service stock guards on PO and warehouse stock routes (PGlite)', () =>
         isActive: true,
       })
 
-      await tx.insert(schema.warehouses).values({
-        id: WAREHOUSE_ID,
-        tenantId: TENANT_ID,
-        branchId: BRANCH_ID,
-        name: 'Main Store',
-        code: 'MAIN-WH',
-        isDefault: true,
-        isActive: true,
-      })
+      await tx.insert(schema.warehouses).values([
+        {
+          id: WAREHOUSE_ID,
+          tenantId: TENANT_ID,
+          branchId: BRANCH_ID,
+          name: 'Main Store',
+          code: 'MAIN-WH',
+          isDefault: true,
+          isActive: true,
+        },
+        {
+          id: WAREHOUSE_2_ID,
+          tenantId: TENANT_ID,
+          branchId: BRANCH_ID,
+          name: 'Back Room',
+          code: 'BACK-WH',
+          isDefault: false,
+          isActive: true,
+        },
+      ])
 
       await tx.insert(schema.suppliers).values({
         id: SUPPLIER_ID,
@@ -192,18 +227,32 @@ describe('service stock guards on PO and warehouse stock routes (PGlite)', () =>
         name: 'Salon Supplier',
       })
 
-      await tx.insert(schema.items).values({
-        id: SERVICE_ID,
-        tenantId: TENANT_ID,
-        name: 'Haircut',
-        sellingPrice: '20.000',
-        costPrice: '0.000',
-        kind: 'service',
-        durationMinutes: 30,
-        trackStock: false,
-        trackBatches: false,
-        trackSerialNumbers: false,
-      })
+      await tx.insert(schema.items).values([
+        {
+          id: SERVICE_ID,
+          tenantId: TENANT_ID,
+          name: 'Haircut',
+          sellingPrice: '20.000',
+          costPrice: '0.000',
+          kind: 'service',
+          durationMinutes: 30,
+          trackStock: false,
+          trackBatches: false,
+          trackSerialNumbers: false,
+        },
+        {
+          id: PRODUCT_ID,
+          tenantId: TENANT_ID,
+          name: 'Shampoo',
+          sellingPrice: '12.000',
+          costPrice: '5.000',
+          kind: 'product',
+          durationMinutes: null,
+          trackStock: true,
+          trackBatches: false,
+          trackSerialNumbers: false,
+        },
+      ])
 
       await tx.insert(schema.purchaseOrders).values({
         id: PO_ID,
@@ -243,10 +292,24 @@ describe('service stock guards on PO and warehouse stock routes (PGlite)', () =>
     }
   })
 
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks()
     mockAuthWithCompany.mockResolvedValue(buildSession())
     mockResolveUserIdRequired.mockResolvedValue(USER_ID)
+    await withoutTenant(async (tx) => {
+      await tx.delete(schema.stockTakeItems)
+      await tx.delete(schema.stockTakes)
+      await tx.delete(schema.stockTransferItems)
+      await tx.delete(schema.stockTransfers)
+      await tx.delete(schema.serialNumberMovements)
+      await tx.delete(schema.itemSerialNumbers)
+      await tx.delete(schema.itemBatches)
+      await tx.delete(schema.purchaseItems)
+      await tx.delete(schema.purchases)
+      await tx.delete(schema.purchaseReceipts)
+      await tx.delete(schema.stockMovements)
+      await tx.delete(schema.warehouseStock)
+    })
   })
 
   it('POST /api/purchase-orders/[id]/receive returns 400 when PO contains a service', async () => {
@@ -306,5 +369,387 @@ describe('service stock guards on PO and warehouse stock routes (PGlite)', () =>
     const movements = await withoutTenant((tx) => tx.select().from(schema.stockMovements))
     expect(stockRows).toHaveLength(0)
     expect(movements).toHaveLength(0)
+  })
+
+  it('POST /api/purchases returns 400 SERVICE_ITEM when creating a purchase with a service', async () => {
+    const res = mustRespond(
+      await createPurchase(
+        makeRequest('http://localhost/api/purchases', {
+          supplierId: SUPPLIER_ID,
+          warehouseId: WAREHOUSE_ID,
+          items: [
+            {
+              itemId: SERVICE_ID,
+              itemName: 'Haircut',
+              quantity: 1,
+              unitPrice: 10,
+            },
+          ],
+        })
+      )
+    )
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('SERVICE_ITEM')
+
+    const purchases = await withoutTenant((tx) => tx.select().from(schema.purchases))
+    expect(purchases).toHaveLength(0)
+  })
+
+  it('POST /api/purchases/[id]/items returns 400 SERVICE_ITEM when adding a service to a draft purchase', async () => {
+    const [draftPurchase] = await withoutTenant((tx) =>
+      tx
+        .insert(schema.purchases)
+        .values({
+          tenantId: TENANT_ID,
+          purchaseNo: 'PI-DRAFT-001',
+          supplierId: SUPPLIER_ID,
+          warehouseId: WAREHOUSE_ID,
+          branchId: BRANCH_ID,
+          subtotal: '0.000',
+          taxAmount: '0.000',
+          total: '0.000',
+          paidAmount: '0.000',
+          status: 'draft',
+          createdBy: USER_ID,
+        })
+        .returning()
+    )
+
+    const res = mustRespond(
+      await addPurchaseItem(
+        makeRequest(`http://localhost/api/purchases/${draftPurchase.id}/items`, {
+          itemId: SERVICE_ID,
+          itemName: 'Haircut',
+          quantity: 1,
+          unitPrice: 10,
+        }),
+        idParams(draftPurchase.id)
+      )
+    )
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('SERVICE_ITEM')
+
+    const lines = await withoutTenant((tx) => tx.select().from(schema.purchaseItems))
+    expect(lines).toHaveLength(0)
+  })
+
+  it('PUT /api/purchases/[id] returns 400 SERVICE_ITEM when approving a purchase containing a service', async () => {
+    const [draftPurchase] = await withoutTenant((tx) =>
+      tx
+        .insert(schema.purchases)
+        .values({
+          tenantId: TENANT_ID,
+          purchaseNo: 'PI-SUBMIT-001',
+          supplierId: SUPPLIER_ID,
+          warehouseId: WAREHOUSE_ID,
+          branchId: BRANCH_ID,
+          subtotal: '10.000',
+          taxAmount: '0.000',
+          total: '10.000',
+          paidAmount: '0.000',
+          status: 'draft',
+          createdBy: USER_ID,
+        })
+        .returning()
+    )
+
+    await withoutTenant((tx) =>
+      tx.insert(schema.purchaseItems).values({
+        tenantId: TENANT_ID,
+        purchaseId: draftPurchase.id,
+        itemId: SERVICE_ID,
+        itemName: 'Haircut',
+        quantity: '1.000',
+        unitPrice: '10.000',
+        tax: '0.000',
+        total: '10.000',
+      })
+    )
+
+    const res = mustRespond(
+      await updatePurchase(
+        makeRequest(
+          `http://localhost/api/purchases/${draftPurchase.id}`,
+          { status: 'pending' },
+          'PUT'
+        ),
+        idParams(draftPurchase.id)
+      )
+    )
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('SERVICE_ITEM')
+
+    const stockRows = await withoutTenant((tx) => tx.select().from(schema.warehouseStock))
+    const movements = await withoutTenant((tx) => tx.select().from(schema.stockMovements))
+    expect(stockRows).toHaveLength(0)
+    expect(movements).toHaveLength(0)
+  })
+
+  it('POST /api/items/[id]/batches returns 400 SERVICE_ITEM for a service', async () => {
+    const res = mustRespond(
+      await createItemBatch(
+        makeRequest(`http://localhost/api/items/${SERVICE_ID}/batches`, {
+          batchNumber: 'BATCH-SRV-1',
+          initialQuantity: 5,
+          warehouseId: WAREHOUSE_ID,
+        }),
+        idParams(SERVICE_ID)
+      )
+    )
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('SERVICE_ITEM')
+
+    const batches = await withoutTenant((tx) => tx.select().from(schema.itemBatches))
+    expect(batches).toHaveLength(0)
+  })
+
+  it('POST /api/items/[id]/serial-numbers returns 400 SERVICE_ITEM for a service', async () => {
+    const res = await createItemSerials(
+      makeRequest(`http://localhost/api/items/${SERVICE_ID}/serial-numbers`, {
+        serialNumbers: 'SN-SRV-001',
+        warehouseId: WAREHOUSE_ID,
+      }),
+      idParams(SERVICE_ID)
+    )
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('SERVICE_ITEM')
+
+    const serials = await withoutTenant((tx) => tx.select().from(schema.itemSerialNumbers))
+    expect(serials).toHaveLength(0)
+  })
+
+  it('POST /api/stock-transfers returns 400 SERVICE_ITEM when transferring a service', async () => {
+    const res = await createStockTransfer(
+      makeRequest('http://localhost/api/stock-transfers', {
+        fromWarehouseId: WAREHOUSE_ID,
+        toWarehouseId: WAREHOUSE_2_ID,
+        items: [{ itemId: SERVICE_ID, quantity: 1 }],
+      })
+    )
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('SERVICE_ITEM')
+
+    const transfers = await withoutTenant((tx) => tx.select().from(schema.stockTransfers))
+    expect(transfers).toHaveLength(0)
+  })
+
+  it('PUT /api/stock-transfers/[id] action=update returns 400 SERVICE_ITEM when updating items with a service', async () => {
+    const [transfer] = await withoutTenant((tx) =>
+      tx
+        .insert(schema.stockTransfers)
+        .values({
+          tenantId: TENANT_ID,
+          transferNo: 'ST-DRAFT-001',
+          fromWarehouseId: WAREHOUSE_ID,
+          toWarehouseId: WAREHOUSE_2_ID,
+          fromBranchId: BRANCH_ID,
+          toBranchId: BRANCH_ID,
+          status: 'draft',
+          requestedBy: USER_ID,
+        })
+        .returning()
+    )
+
+    await withoutTenant((tx) =>
+      tx.insert(schema.stockTransferItems).values({
+        tenantId: TENANT_ID,
+        transferId: transfer.id,
+        itemId: PRODUCT_ID,
+        quantity: '2.000',
+      })
+    )
+
+    const res = await updateStockTransfer(
+      makeRequest(
+        `http://localhost/api/stock-transfers/${transfer.id}`,
+        {
+          action: 'update',
+          items: [{ itemId: SERVICE_ID, quantity: 1 }],
+        },
+        'PUT'
+      ),
+      idParams(transfer.id)
+    )
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('SERVICE_ITEM')
+
+    const transferItems = await withoutTenant((tx) => tx.select().from(schema.stockTransferItems))
+    expect(transferItems).toHaveLength(1)
+    expect(transferItems[0].itemId).toBe(PRODUCT_ID)
+  })
+
+  it('POST /api/stock-adjustments/bulk skips a service with an error entry even when a stale warehouseStock row exists', async () => {
+    await withoutTenant((tx) =>
+      tx.insert(schema.warehouseStock).values({
+        tenantId: TENANT_ID,
+        warehouseId: WAREHOUSE_ID,
+        itemId: SERVICE_ID,
+        currentStock: '0.000',
+      })
+    )
+
+    const res = mustRespond(
+      await bulkStockAdjust(
+        makeRequest('http://localhost/api/stock-adjustments/bulk', {
+          warehouseId: WAREHOUSE_ID,
+          adjustments: [{ itemId: SERVICE_ID, newQuantity: 5, reason: 'Should skip' }],
+        })
+      )
+    )
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.adjusted).toBe(0)
+    expect(body.errors).toHaveLength(1)
+    expect(body.errors[0]).toContain('SERVICE_ITEM')
+
+    const [stockRow] = await withoutTenant((tx) =>
+      tx.select().from(schema.warehouseStock).where(eq(schema.warehouseStock.itemId, SERVICE_ID))
+    )
+    expect(parseFloat(stockRow.currentStock)).toBe(0)
+
+    const movements = await withoutTenant((tx) => tx.select().from(schema.stockMovements))
+    expect(movements).toHaveLength(0)
+  })
+
+  it('POST /api/stock-takes excludes services even if a warehouseStock row exists', async () => {
+    await withoutTenant((tx) =>
+      tx.insert(schema.warehouseStock).values([
+        {
+          tenantId: TENANT_ID,
+          warehouseId: WAREHOUSE_ID,
+          itemId: SERVICE_ID,
+          currentStock: '0.000',
+        },
+        {
+          tenantId: TENANT_ID,
+          warehouseId: WAREHOUSE_ID,
+          itemId: PRODUCT_ID,
+          currentStock: '10.000',
+        },
+      ])
+    )
+
+    const res = mustRespond(
+      await createStockTake(
+        makeRequest('http://localhost/api/stock-takes', {
+          warehouseId: WAREHOUSE_ID,
+          countType: 'full',
+        })
+      )
+    )
+    expect(res.status).toBe(201)
+    const body = await res.json()
+    expect(body.totalItems).toBe(1)
+
+    const takeItems = await withoutTenant((tx) =>
+      tx.select().from(schema.stockTakeItems).where(eq(schema.stockTakeItems.stockTakeId, body.id))
+    )
+    expect(takeItems).toHaveLength(1)
+    expect(takeItems[0].itemId).toBe(PRODUCT_ID)
+  })
+
+  it('POST /api/stock-takes/[id]/complete skips services and writes no stock movement for them', async () => {
+    await withoutTenant((tx) =>
+      tx.insert(schema.warehouseStock).values([
+        {
+          tenantId: TENANT_ID,
+          warehouseId: WAREHOUSE_ID,
+          itemId: SERVICE_ID,
+          currentStock: '0.000',
+        },
+        {
+          tenantId: TENANT_ID,
+          warehouseId: WAREHOUSE_ID,
+          itemId: PRODUCT_ID,
+          currentStock: '10.000',
+        },
+      ])
+    )
+
+    const [stockTake] = await withoutTenant((tx) =>
+      tx
+        .insert(schema.stockTakes)
+        .values({
+          tenantId: TENANT_ID,
+          countNo: 'SC-TEST-001',
+          warehouseId: WAREHOUSE_ID,
+          countType: 'full',
+          status: 'in_progress',
+          totalItems: 2,
+          itemsCounted: 2,
+          varianceCount: 2,
+          createdBy: USER_ID,
+        })
+        .returning()
+    )
+
+    await withoutTenant((tx) =>
+      tx.insert(schema.stockTakeItems).values([
+        {
+          tenantId: TENANT_ID,
+          stockTakeId: stockTake.id,
+          itemId: SERVICE_ID,
+          itemName: 'Haircut',
+          expectedQuantity: '0.000',
+          countedQuantity: '5.000',
+          variance: '5.000',
+          costPrice: '0.000',
+        },
+        {
+          tenantId: TENANT_ID,
+          stockTakeId: stockTake.id,
+          itemId: PRODUCT_ID,
+          itemName: 'Shampoo',
+          expectedQuantity: '10.000',
+          countedQuantity: '8.000',
+          variance: '-2.000',
+          costPrice: '5.000',
+        },
+      ])
+    )
+
+    const res = mustRespond(
+      await completeStockTake(
+        makeRequest(`http://localhost/api/stock-takes/${stockTake.id}/complete`, {}),
+        idParams(stockTake.id)
+      )
+    )
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.skippedServices).toBe(1)
+    expect(body.adjustmentCount).toBe(1)
+
+    const [serviceStock] = await withoutTenant((tx) =>
+      tx.select().from(schema.warehouseStock).where(and(
+        eq(schema.warehouseStock.warehouseId, WAREHOUSE_ID),
+        eq(schema.warehouseStock.itemId, SERVICE_ID)
+      ))
+    )
+    expect(parseFloat(serviceStock.currentStock)).toBe(0)
+
+    const [productStock] = await withoutTenant((tx) =>
+      tx.select().from(schema.warehouseStock).where(and(
+        eq(schema.warehouseStock.warehouseId, WAREHOUSE_ID),
+        eq(schema.warehouseStock.itemId, PRODUCT_ID)
+      ))
+    )
+    expect(parseFloat(productStock.currentStock)).toBe(8)
+
+    const serviceMovements = await withoutTenant((tx) =>
+      tx.select().from(schema.stockMovements).where(eq(schema.stockMovements.itemId, SERVICE_ID))
+    )
+    expect(serviceMovements).toHaveLength(0)
+
+    const productMovements = await withoutTenant((tx) =>
+      tx.select().from(schema.stockMovements).where(eq(schema.stockMovements.itemId, PRODUCT_ID))
+    )
+    expect(productMovements).toHaveLength(1)
   })
 })

@@ -61,7 +61,7 @@ jest.mock('@/lib/utils/file-cleanup', () => ({
 import { authWithCompany } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
-import { POST as createItem } from '@/app/api/items/route'
+import { GET as listItems, POST as createItem } from '@/app/api/items/route'
 import { PUT as updateItem } from '@/app/api/items/[id]/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
@@ -71,6 +71,7 @@ const USER_ID = '22222222-2222-4222-8222-222222222001'
 const ACT_ID = 'aaaa1111-1111-4111-8111-111111112001'
 const BRANCH_ID = 'bbbb1111-1111-4111-8111-111111112001'
 const WAREHOUSE_ID = 'cccc1111-1111-4111-8111-111111112001'
+const WAREHOUSE_2_ID = 'cccc2222-2222-4222-8222-222222222001'
 
 function buildSession() {
   return {
@@ -166,15 +167,26 @@ describe('items route service catalog rules (PGlite)', () => {
         isActive: true,
       })
 
-      await tx.insert(schema.warehouses).values({
-        id: WAREHOUSE_ID,
-        tenantId: TENANT_ID,
-        branchId: BRANCH_ID,
-        name: 'Main Store',
-        code: 'MAIN-WH',
-        isDefault: true,
-        isActive: true,
-      })
+      await tx.insert(schema.warehouses).values([
+        {
+          id: WAREHOUSE_ID,
+          tenantId: TENANT_ID,
+          branchId: BRANCH_ID,
+          name: 'Main Store',
+          code: 'MAIN-WH',
+          isDefault: true,
+          isActive: true,
+        },
+        {
+          id: WAREHOUSE_2_ID,
+          tenantId: TENANT_ID,
+          branchId: BRANCH_ID,
+          name: 'Second Store',
+          code: 'SEC-WH',
+          isDefault: false,
+          isActive: true,
+        },
+      ])
     })
   }, 240_000)
 
@@ -194,6 +206,8 @@ describe('items route service catalog rules (PGlite)', () => {
     jest.clearAllMocks()
     mockAuthWithCompany.mockResolvedValue(buildSession())
     await withoutTenant(async (tx) => {
+      await tx.delete(schema.itemSerialNumbers)
+      await tx.delete(schema.itemBatches)
       await tx.delete(schema.itemCostHistory)
       await tx.delete(schema.warehouseStock)
       await tx.delete(schema.items)
@@ -350,5 +364,230 @@ describe('items route service catalog rules (PGlite)', () => {
     expect(updated.trackStock).toBe(false)
     expect(updated.trackBatches).toBe(false)
     expect(updated.trackSerialNumbers).toBe(false)
+  })
+
+  it('PUT rejects product -> service when warehouses have +5 and -5 split stock summing to zero', async () => {
+    const createRes = await createItem(
+      makeRequest('http://localhost/api/items', 'POST', {
+        name: 'Split Stock Product',
+        sellingPrice: 12,
+      })
+    )
+    expect(createRes.status).toBe(200)
+    const product = await createRes.json()
+
+    await withoutTenant((tx) =>
+      tx.insert(schema.warehouseStock).values([
+        {
+          tenantId: TENANT_ID,
+          warehouseId: WAREHOUSE_ID,
+          itemId: product.id,
+          currentStock: '5.000',
+          reservedStock: '0.000',
+        },
+        {
+          tenantId: TENANT_ID,
+          warehouseId: WAREHOUSE_2_ID,
+          itemId: product.id,
+          currentStock: '-5.000',
+          reservedStock: '0.000',
+        },
+      ])
+    )
+
+    const putRes = await updateItem(
+      makeRequest(`http://localhost/api/items/${product.id}`, 'PUT', {
+        name: 'Split Stock Product',
+        sellingPrice: 12,
+        kind: 'service',
+        durationMinutes: 30,
+        trackStock: false,
+      }),
+      idParams(product.id)
+    )
+    expect(putRes.status).toBe(400)
+
+    const [persisted] = await withoutTenant((tx) =>
+      tx.select().from(schema.items).where(eq(schema.items.id, product.id))
+    )
+    expect(persisted.kind).toBe('product')
+  })
+
+  it('PUT rejects product -> service when currentStock is 0 but reservedStock > 0', async () => {
+    const createRes = await createItem(
+      makeRequest('http://localhost/api/items', 'POST', {
+        name: 'Reserved Product',
+        sellingPrice: 12,
+      })
+    )
+    expect(createRes.status).toBe(200)
+    const product = await createRes.json()
+
+    await withoutTenant((tx) =>
+      tx.insert(schema.warehouseStock).values({
+        tenantId: TENANT_ID,
+        warehouseId: WAREHOUSE_ID,
+        itemId: product.id,
+        currentStock: '0.000',
+        reservedStock: '2.000',
+      })
+    )
+
+    const putRes = await updateItem(
+      makeRequest(`http://localhost/api/items/${product.id}`, 'PUT', {
+        name: 'Reserved Product',
+        sellingPrice: 12,
+        kind: 'service',
+        durationMinutes: 30,
+        trackStock: false,
+      }),
+      idParams(product.id)
+    )
+    expect(putRes.status).toBe(400)
+
+    const [persisted] = await withoutTenant((tx) =>
+      tx.select().from(schema.items).where(eq(schema.items.id, product.id))
+    )
+    expect(persisted.kind).toBe('product')
+  })
+
+  it('PUT rejects product -> service when the product has batches', async () => {
+    const createRes = await createItem(
+      makeRequest('http://localhost/api/items', 'POST', {
+        name: 'Batch Product',
+        sellingPrice: 12,
+        trackBatches: true,
+      })
+    )
+    expect(createRes.status).toBe(200)
+    const product = await createRes.json()
+
+    await withoutTenant((tx) =>
+      tx.insert(schema.itemBatches).values({
+        tenantId: TENANT_ID,
+        itemId: product.id,
+        batchNumber: 'BATCH-1',
+        warehouseId: WAREHOUSE_ID,
+        initialQuantity: '0.000',
+        currentQuantity: '0.000',
+      })
+    )
+
+    const putRes = await updateItem(
+      makeRequest(`http://localhost/api/items/${product.id}`, 'PUT', {
+        name: 'Batch Product',
+        sellingPrice: 12,
+        kind: 'service',
+        durationMinutes: 30,
+        trackStock: false,
+        trackBatches: false,
+      }),
+      idParams(product.id)
+    )
+    expect(putRes.status).toBe(400)
+
+    const [persisted] = await withoutTenant((tx) =>
+      tx.select().from(schema.items).where(eq(schema.items.id, product.id))
+    )
+    expect(persisted.kind).toBe('product')
+  })
+
+  it('PUT rejects product -> service when the product has serial numbers', async () => {
+    const createRes = await createItem(
+      makeRequest('http://localhost/api/items', 'POST', {
+        name: 'Serial Product',
+        sellingPrice: 12,
+        trackSerialNumbers: true,
+      })
+    )
+    expect(createRes.status).toBe(200)
+    const product = await createRes.json()
+
+    await withoutTenant((tx) =>
+      tx.insert(schema.itemSerialNumbers).values({
+        tenantId: TENANT_ID,
+        itemId: product.id,
+        serialNumber: 'SN-100',
+        status: 'available',
+        warehouseId: WAREHOUSE_ID,
+      })
+    )
+
+    const putRes = await updateItem(
+      makeRequest(`http://localhost/api/items/${product.id}`, 'PUT', {
+        name: 'Serial Product',
+        sellingPrice: 12,
+        kind: 'service',
+        durationMinutes: 30,
+        trackStock: false,
+        trackSerialNumbers: false,
+      }),
+      idParams(product.id)
+    )
+    expect(putRes.status).toBe(400)
+
+    const [persisted] = await withoutTenant((tx) =>
+      tx.select().from(schema.items).where(eq(schema.items.id, product.id))
+    )
+    expect(persisted.kind).toBe('product')
+  })
+
+  it('PUT on a service without durationMinutes keeps the stored durationMinutes', async () => {
+    const createRes = await createItem(
+      makeRequest('http://localhost/api/items', 'POST', {
+        name: 'Blow-dry',
+        sellingPrice: 15,
+        kind: 'service',
+        durationMinutes: 35,
+      })
+    )
+    expect(createRes.status).toBe(200)
+    const service = await createRes.json()
+
+    const putRes = await updateItem(
+      makeRequest(`http://localhost/api/items/${service.id}`, 'PUT', {
+        name: 'Blow-dry',
+        sellingPrice: 18,
+      }),
+      idParams(service.id)
+    )
+    expect(putRes.status).toBe(200)
+    const updated = await putRes.json()
+    expect(updated.kind).toBe('service')
+    expect(updated.durationMinutes).toBe(35)
+    expect(updated.trackStock).toBe(false)
+
+    const [persisted] = await withoutTenant((tx) =>
+      tx.select().from(schema.items).where(eq(schema.items.id, service.id))
+    )
+    expect(persisted.durationMinutes).toBe(35)
+  })
+
+  it('GET /api/items?kind=service filters to services only', async () => {
+    const svcRes = await createItem(
+      makeRequest('http://localhost/api/items', 'POST', {
+        name: 'Facial',
+        sellingPrice: 25,
+        kind: 'service',
+        durationMinutes: 45,
+      })
+    )
+    expect(svcRes.status).toBe(200)
+
+    const prdRes = await createItem(
+      makeRequest('http://localhost/api/items', 'POST', {
+        name: 'Conditioner',
+        sellingPrice: 9,
+        kind: 'product',
+      })
+    )
+    expect(prdRes.status).toBe(200)
+
+    const listRes = await listItems(makeRequest('http://localhost/api/items?kind=service', 'GET'))
+    expect(listRes.status).toBe(200)
+    const body = await listRes.json()
+    expect(body.data).toHaveLength(1)
+    expect(body.data[0].name).toBe('Facial')
+    expect(body.data[0].kind).toBe('service')
   })
 })
