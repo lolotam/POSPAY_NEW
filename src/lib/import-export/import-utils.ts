@@ -360,8 +360,9 @@ export function validateRows(
       }
 
       if (!transformedValue) {
-        // Apply default value if empty
-        if (field.defaultValue) {
+        // Apply the default value if the cell is empty. In update mode an
+        // empty cell means "leave the field alone", so no default is written.
+        if (field.defaultValue && mode === 'insert') {
           data[field.key] = field.defaultValue
         }
         continue

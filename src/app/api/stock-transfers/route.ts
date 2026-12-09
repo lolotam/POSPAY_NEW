@@ -175,6 +175,15 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: `Item ${item.itemId} not found` }, { status: 404 })
         }
 
+        // Salon station 4.2: a service is never stock-tracked, so it cannot
+        // be moved between stock locations.
+        if (itemExists.kind === 'service') {
+          return NextResponse.json({
+            error: `"${itemExists.name}" is a service and cannot be moved between stock locations.`,
+            code: 'SERVICE_ITEM',
+          }, { status: 400 })
+        }
+
         // Check stock availability in source warehouse (FOR UPDATE to prevent over-commit)
         const [stock] = await db
           .select()

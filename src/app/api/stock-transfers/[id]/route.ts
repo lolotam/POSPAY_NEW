@@ -3,7 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { stockTransfers, stockTransferItems, warehouseStock, stockMovements, warehouses, items as itemsTable, itemSerialNumbers } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, sql, inArray } from 'drizzle-orm'
 import { transferSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logStatusChange } from '@/lib/utils/activity-log'
@@ -172,6 +172,20 @@ export async function PUT(
 
           // Update items if provided (atomic delete+insert in transaction)
           if (updatedItems) {
+            // Salon station 4.2: a service is never stock-tracked, so it
+            // cannot be moved between stock locations.
+            const serviceItems = await db.query.items.findMany({
+              where: inArray(itemsTable.id, updatedItems.map((item) => item.itemId)),
+            })
+            const service = serviceItems.find((item) => item.kind === 'service')
+
+            if (service) {
+              return NextResponse.json({
+                error: `"${service.name}" is a service and cannot be moved between stock locations.`,
+                code: 'SERVICE_ITEM',
+              }, { status: 400 })
+            }
+
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             await db.transaction(async (tx: any) => {
               // Delete existing items

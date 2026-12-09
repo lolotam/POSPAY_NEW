@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { stockTakes, stockTakeItems, warehouseStock, stockMovements } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { stockTakes, stockTakeItems, warehouseStock, stockMovements, items } from '@/lib/db/schema'
+import { eq, and, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postStockAdjustmentToGL } from '@/lib/accounting/auto-post'
 import { logError } from '@/lib/ai/error-logger'
@@ -79,10 +79,37 @@ export async function POST(
     const acctError = await requireAccountingConfig(tx, session.user.tenantId, 'stock_adjustment')
     if (acctError) return { error: acctError }
 
+    // Salon station 4.2: a service is never stock-tracked, so it gets no
+    // stock and no movement. It can only be in the count when the item
+    // became a service after the count started.
+    const countedItemIds = allItems
+      .map((item) => item.itemId)
+      .filter((value): value is string => Boolean(value))
+
+    const serviceItemIds = new Set<string>()
+    if (countedItemIds.length > 0) {
+      const serviceRows = await tx
+        .select({ id: items.id })
+        .from(items)
+        .where(and(
+          eq(items.tenantId, session.user.tenantId),
+          inArray(items.id, countedItemIds),
+          eq(items.kind, 'service')
+        ))
+
+      for (const row of serviceRows) serviceItemIds.add(row.id)
+    }
+
     // Apply adjustments for items with variance
     let adjustmentCount = 0
+    let skippedServices = 0
 
     for (const item of allItems) {
+      if (serviceItemIds.has(item.itemId)) {
+        skippedServices++
+        continue
+      }
+
       const variance = parseFloat(item.variance || '0')
       if (variance === 0) continue
 
@@ -163,6 +190,7 @@ export async function POST(
         success: true,
         message: `Stock take completed. ${adjustmentCount} adjustment(s) applied.`,
         adjustmentCount,
+        skippedServices,
       }
     }
   })

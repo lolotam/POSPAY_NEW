@@ -15,6 +15,8 @@ import { isValidPositiveNumber } from '@/lib/utils/validation'
 import { Package, Tag, DollarSign, Boxes, Truck, Ruler, Leaf, Snowflake, Car, Plus, X, Loader2, Upload, Image as ImageIcon, History, ArrowRight } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
 import { Pagination } from '@/components/ui/pagination'
 import { useTerminology, useSmartWarnings } from '@/hooks'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -160,6 +162,14 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
   const [costHistoryPage, setCostHistoryPage] = useState(1)
   const [costHistoryTotal, setCostHistoryTotal] = useState(0)
   const costHistoryPageSize = 10
+
+  // Salon station 4.2: the stock flags of the product, kept while the form
+  // shows a service, so that switching back to a product restores them.
+  const productStockFlagsRef = useRef<{
+    trackStock: boolean
+    trackBatches: boolean
+    trackSerialNumbers: boolean
+  } | null>(null)
 
   // Image upload state
   const [imageFile, setImageFile] = useState<File | null>(null)
@@ -370,6 +380,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
         // Set image preview from existing URL
         setImagePreview(editItem.imageUrl || null)
         setImageFile(null)
+        productStockFlagsRef.current = null
         // Fetch compatibility data and makes for auto_service/dealership
         if (isAutoService) {
           fetchCompatibility(editItem.id)
@@ -446,6 +457,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
     setCompatModels([])
     setImageFile(null)
     setImagePreview(null)
+    productStockFlagsRef.current = null
   }
 
   // Image upload helpers
@@ -554,10 +566,11 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
       return
     }
 
-    // Salon station 4.2: a service always states how long it takes.
+    // Salon station 4.2: a service always states how long it takes, and the
+    // duration is a whole number of minutes.
     if (formData.kind === 'service') {
-      const duration = parseInt(formData.durationMinutes, 10)
-      if (!Number.isFinite(duration) || duration < 1 || duration > 1440) {
+      const duration = Number(formData.durationMinutes)
+      if (!Number.isInteger(duration) || duration < 1 || duration > 1440) {
         setError(tc('errors.durationRequired'))
         return
       }
@@ -604,7 +617,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
           // service. A product never carries a duration, so the field is left
           // out of the request for it.
           kind: formData.kind,
-          durationMinutes: formData.kind === 'service' ? parseInt(formData.durationMinutes, 10) : undefined,
+          durationMinutes: formData.kind === 'service' ? Number(formData.durationMinutes) : undefined,
           oemPartNumber: formData.oemPartNumber || null,
           alternatePartNumbers: formData.alternatePartNumbers
             ? formData.alternatePartNumbers.split(',').map(s => s.trim()).filter(Boolean)
@@ -735,15 +748,38 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       value={formData.kind}
                       onValueChange={(value) => {
                         const kind = value === 'service' ? 'service' : 'product'
-                        setFormData((prev) => ({
-                          ...prev,
+
+                        if (kind === 'service') {
+                          // The flags of the product are kept, so switching
+                          // back to a product restores them.
+                          productStockFlagsRef.current = {
+                            trackStock: formData.trackStock,
+                            trackBatches: formData.trackBatches,
+                            trackSerialNumbers: formData.trackSerialNumbers,
+                          }
+                          setFormData({
+                            ...formData,
+                            kind,
+                            // A service is never stock-tracked.
+                            trackStock: false,
+                            trackBatches: false,
+                            trackSerialNumbers: false,
+                          })
+                          return
+                        }
+
+                        const restored = productStockFlagsRef.current ?? {
+                          trackStock: editItem?.trackStock ?? true,
+                          trackBatches: editItem?.trackBatches ?? false,
+                          trackSerialNumbers: editItem?.trackSerialNumbers ?? false,
+                        }
+                        productStockFlagsRef.current = null
+                        setFormData({
+                          ...formData,
                           kind,
-                          durationMinutes: kind === 'service' ? prev.durationMinutes : '',
-                          // A service is never stock-tracked.
-                          trackStock: kind === 'service' ? false : prev.trackStock,
-                          trackBatches: kind === 'service' ? false : prev.trackBatches,
-                          trackSerialNumbers: kind === 'service' ? false : prev.trackSerialNumbers,
-                        }))
+                          durationMinutes: '',
+                          ...restored,
+                        })
                       }}
                       className="w-full"
                     >
@@ -757,17 +793,20 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                     </SegmentedControl>
                   </div>
                   {formData.kind === 'service' && (
-                    <div>
-                      <FormLabel required>{tc('duration.label')}</FormLabel>
-                      <FormInput
+                    <Field name="durationMinutes">
+                      <FieldLabel htmlFor="item-duration-minutes">{tc('duration.label')}</FieldLabel>
+                      <Input
+                        id="item-duration-minutes"
                         type="number"
+                        step={1}
                         min={1}
                         max={1440}
+                        required
                         value={formData.durationMinutes}
-                        onChange={(e) => setFormData({ ...formData, durationMinutes: e.target.value })}
+                        onValueChange={(value) => setFormData({ ...formData, durationMinutes: value })}
                         placeholder={tc('duration.placeholder')}
                       />
-                    </div>
+                    </Field>
                   )}
                 </div>
 

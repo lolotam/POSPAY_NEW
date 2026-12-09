@@ -631,7 +631,7 @@ export default function ItemsPage() {
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">
                     {item.kind === 'service' && item.durationMinutes ? (
-                      <bdi dir="ltr">{item.durationMinutes} min</bdi>
+                      <bdi dir="ltr">{item.durationMinutes} {tc('durationUnit')}</bdi>
                     ) : (
                       <span className="text-pp-fg-muted">-</span>
                     )}
@@ -652,7 +652,9 @@ export default function ItemsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-end">
-                    {parseFloat(item.reservedStock) > 0 ? (
+                    {!item.trackStock ? (
+                      <span className="text-pp-fg-muted">-</span>
+                    ) : parseFloat(item.reservedStock) > 0 ? (
                       <button
                         type="button"
                         onClick={(e) => { e.stopPropagation(); viewReservations(item.id) }}
@@ -667,9 +669,13 @@ export default function ItemsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-end">
-                    <span className={parseFloat(item.availableStock) <= parseFloat(item.minStock) ? 'text-pp-danger font-medium' : 'text-pp-success font-medium'}>
-                      {parseFloat(item.availableStock).toFixed(0)}
-                    </span>
+                    {!item.trackStock ? (
+                      <span className="text-pp-fg-muted">-</span>
+                    ) : (
+                      <span className={parseFloat(item.availableStock) <= parseFloat(item.minStock) ? 'text-pp-danger font-medium' : 'text-pp-success font-medium'}>
+                        {parseFloat(item.availableStock).toFixed(0)}
+                      </span>
+                    )}
                   </td>
                   {isSupermarket && (
                     <td className="px-4 py-3 text-pp-fg-soft">{item.pluCode ? <bdi dir="ltr">{item.pluCode}</bdi> : '-'}</td>

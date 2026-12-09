@@ -10,7 +10,7 @@ import { LookupCache, type LookupConfig } from './lookup-cache'
 import { type ParsedRow } from './import-utils'
 import { getJob, updateJob } from './import-job-store'
 import * as schema from '@/lib/db/schema'
-import { sql } from 'drizzle-orm'
+import { sql, and, eq } from 'drizzle-orm'
 import type { EntityType } from '@/lib/websocket/events'
 import { systemTenant } from '@/lib/db/system-tenant'
 
@@ -26,6 +26,16 @@ export interface ImportJobParams {
   validRows: ParsedRow[]
   mode: 'insert' | 'update'
   skipErrors: boolean
+}
+
+/**
+ * Salon station 4.2: the state of the item an update row points at. The rules
+ * of a service need to know the kind and the duration the item has today.
+ */
+interface ExistingItemState {
+  id: string
+  kind: 'product' | 'service'
+  durationMinutes: number | null
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -190,8 +200,81 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
             return null
           }
 
+          // Salon station 4.2: lock the item an update row points at and read
+          // the state the rules of a service need: the kind it has today and
+          // the duration it has today.
+          async function lockItemState(row: ParsedRow): Promise<ExistingItemState | null> {
+            const itemId = row.data.id as string | undefined
+            if (itemId) {
+              const [found] = await db
+                .select({
+                  id: schema.items.id,
+                  kind: schema.items.kind,
+                  durationMinutes: schema.items.durationMinutes,
+                })
+                .from(schema.items)
+                .where(eq(schema.items.id, itemId))
+                .for('update')
+              return found ?? null
+            }
+
+            for (const matchField of entityConfig.uniqueMatchFields ?? []) {
+              const matchValue = row.data[matchField] as string | undefined
+              if (!matchValue) continue
+              const dbField = schema.items[matchField as keyof typeof schema.items]
+              if (!dbField) continue
+              const [found] = await db
+                .select({
+                  id: schema.items.id,
+                  kind: schema.items.kind,
+                  durationMinutes: schema.items.durationMinutes,
+                })
+                .from(schema.items)
+                .where(sql`${dbField} = ${matchValue}`)
+                .for('update')
+              if (found) return found
+            }
+
+            return null
+          }
+
+          // Salon station 4.2: a product that becomes a service may not keep
+          // a stock, a batch or a serial number.
+          async function blocksServiceConversion(itemId: string): Promise<boolean> {
+            const [stockRow] = await db
+              .select({ count: sql<number>`count(*)::int` })
+              .from(schema.warehouseStock)
+              .where(and(
+                eq(schema.warehouseStock.tenantId, tenantId),
+                eq(schema.warehouseStock.itemId, itemId),
+                sql`CAST(${schema.warehouseStock.currentStock} AS DECIMAL) <> 0 OR CAST(${schema.warehouseStock.reservedStock} AS DECIMAL) <> 0`
+              ))
+
+            if ((stockRow?.count ?? 0) > 0) return true
+
+            const [batchRow] = await db
+              .select({ count: sql<number>`count(*)::int` })
+              .from(schema.itemBatches)
+              .where(and(
+                eq(schema.itemBatches.tenantId, tenantId),
+                eq(schema.itemBatches.itemId, itemId)
+              ))
+
+            if ((batchRow?.count ?? 0) > 0) return true
+
+            const [serialRow] = await db
+              .select({ count: sql<number>`count(*)::int` })
+              .from(schema.itemSerialNumbers)
+              .where(and(
+                eq(schema.itemSerialNumbers.tenantId, tenantId),
+                eq(schema.itemSerialNumbers.itemId, itemId)
+              ))
+
+            return (serialRow?.count ?? 0) > 0
+          }
+
           // Build values for a single row
-          async function buildRowValues(parsedRow: ParsedRow): Promise<{ values: Record<string, unknown> | null; compatRaw: string }> {
+          async function buildRowValues(parsedRow: ParsedRow, existingItem?: ExistingItemState | null): Promise<{ values: Record<string, unknown> | null; compatRaw: string }> {
             const values: Record<string, unknown> = { tenantId }
             let compatRaw = ''
 
@@ -251,7 +334,7 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
             // Salon station 4.2: the import writes straight to the database,
             // so the rules of a service are applied here, before the write.
             if (isItemsImport) {
-              const kindError = applyItemKindRules(values, parsedRow.data.kind, mode)
+              const kindError = applyItemKindRules(values, parsedRow.data.kind, mode, existingItem ?? null)
               if (kindError) {
                 errors.push({ row: parsedRow.rowIndex, message: kindError })
                 skipped++
@@ -344,8 +427,29 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
             // Update mode: row-by-row
             for (const parsedRow of batch) {
               try {
-                const { values } = await buildRowValues(parsedRow)
+                // Salon station 4.2: the rules of a service need the state of
+                // the item the row points at, so the row is locked and read
+                // before the values are built.
+                const existingItem = isItemsImport ? await lockItemState(parsedRow) : null
+                const { values } = await buildRowValues(parsedRow, existingItem)
                 if (!values) continue
+
+                // A product that becomes a service may not keep a stock, a
+                // batch or a serial number. The row is skipped with an error.
+                if (
+                  isItemsImport &&
+                  existingItem &&
+                  existingItem.kind === 'product' &&
+                  values.kind === 'service' &&
+                  await blocksServiceConversion(existingItem.id)
+                ) {
+                  skipped++
+                  errors.push({
+                    row: parsedRow.rowIndex,
+                    message: 'The item still has stock, batches or serial numbers, so it cannot become a service',
+                  })
+                  continue
+                }
                 const id = parsedRow.data.id as string
                 if (id) {
                   await db.update(schemaTable)
@@ -459,20 +563,49 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
  * alone in an update. A service needs a duration in minutes and is never
  * stock-tracked. A product never carries a duration.
  *
+ * `existing` is the state of the item the row points at, read and locked
+ * before the row is built. It carries the duration of a service the row does
+ * not name, so an update of an existing service does not need to repeat it.
+ *
  * Returns the message of the rule the row breaks, or null when the row is
  * ready to be written.
  */
 function applyItemKindRules(
   values: Record<string, unknown>,
   kindRaw: unknown,
-  mode: 'insert' | 'update'
+  mode: 'insert' | 'update',
+  existing: ExistingItemState | null = null
 ): string | null {
   const named = kindRaw === undefined || kindRaw === null ? '' : String(kindRaw).trim().toLowerCase()
+  const durationGiven = values.durationMinutes !== undefined && values.durationMinutes !== null && values.durationMinutes !== ''
 
   if (named === '') {
     if (mode === 'insert') {
       values.kind = 'product'
       delete values.durationMinutes
+      return null
+    }
+
+    // Update mode: an empty kind leaves the kind of the item alone.
+    if (existing && existing.kind === 'service') {
+      // A service is never stock-tracked, whatever the row says.
+      values.trackStock = false
+      values.trackBatches = false
+      values.trackSerialNumbers = false
+
+      if (durationGiven) {
+        const duration = Number(values.durationMinutes)
+        if (!Number.isFinite(duration) || duration < 1 || duration > 1440) {
+          return 'A service needs a duration in minutes (1-1440)'
+        }
+        values.durationMinutes = Math.round(duration)
+      }
+      return null
+    }
+
+    if (durationGiven) {
+      // A duration without a kind belongs to a service, and this item is one.
+      return 'Only a service can have a duration'
     }
     return null
   }
@@ -484,8 +617,13 @@ function applyItemKindRules(
   values.kind = named
 
   if (named === 'service') {
-    const duration = Number(values.durationMinutes)
-    if (!values.durationMinutes || !Number.isFinite(duration) || duration < 1 || duration > 1440) {
+    // The duration of the row, or the one the item has today when the row
+    // does not name it.
+    const duration = durationGiven
+      ? Number(values.durationMinutes)
+      : (existing && existing.kind === 'service' ? existing.durationMinutes : null)
+
+    if (duration === null || !Number.isFinite(duration) || duration < 1 || duration > 1440) {
       return 'A service needs a duration in minutes (1-1440)'
     }
     values.durationMinutes = Math.round(duration)
@@ -497,7 +635,7 @@ function applyItemKindRules(
   }
 
   // A product never carries a duration.
-  if (values.durationMinutes !== undefined && values.durationMinutes !== null && values.durationMinutes !== '') {
+  if (durationGiven) {
     return 'Only a service can have a duration'
   }
   delete values.durationMinutes

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
-import { itemSerialNumbers, serialNumberMovements, warehouses } from '@/lib/db/schema'
+import { itemSerialNumbers, serialNumberMovements, warehouses, items as itemsTable } from '@/lib/db/schema'
 import { eq, and, sql, ilike, desc } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -155,6 +155,25 @@ export async function POST(
     const userId = session!.user.id
 
     return await withTenantTransaction(session!, async (tx) => {
+      // Salon station 4.2: a service is never stock-tracked, so it has no
+      // serial numbers.
+      const [item] = await tx
+        .select({ id: itemsTable.id, name: itemsTable.name, kind: itemsTable.kind })
+        .from(itemsTable)
+        .where(eq(itemsTable.id, itemId))
+        .limit(1)
+
+      if (!item) {
+        return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+      }
+
+      if (item.kind === 'service') {
+        return NextResponse.json({
+          error: `"${item.name}" is a service and cannot have serial numbers.`,
+          code: 'SERVICE_ITEM',
+        }, { status: 400 })
+      }
+
       // Check for duplicate serial numbers within this item
       const duplicates = await checkDuplicateSerials(tx, itemId, parsedSerials)
       if (duplicates.length > 0) {

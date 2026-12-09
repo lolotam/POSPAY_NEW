@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { itemBatches, warehouses, suppliers } from '@/lib/db/schema'
+import { itemBatches, warehouses, suppliers, items } from '@/lib/db/schema'
 import { eq, and, desc } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -76,6 +76,25 @@ export async function POST(
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
+
+    // Salon station 4.2: a service is never stock-tracked, so it has no
+    // batches.
+    const [item] = await tx
+      .select({ id: items.id, name: items.name, kind: items.kind })
+      .from(items)
+      .where(eq(items.id, id))
+      .limit(1)
+
+    if (!item) {
+      return { error: NextResponse.json({ error: 'Item not found' }, { status: 404 }) }
+    }
+
+    if (item.kind === 'service') {
+      return { error: NextResponse.json({
+        error: `"${item.name}" is a service and cannot have batches.`,
+        code: 'SERVICE_ITEM',
+      }, { status: 400 }) }
+    }
 
     const [batch] = await tx.insert(itemBatches).values({
       tenantId: session.user.tenantId,

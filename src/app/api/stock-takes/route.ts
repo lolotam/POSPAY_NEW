@@ -121,7 +121,9 @@ export async function POST(request: NextRequest) {
     })
       .from(warehouseStock)
       .innerJoin(items, eq(warehouseStock.itemId, items.id))
-      .where(and(...stockConditions))
+      // Salon station 4.2: a service is never stock-tracked, so it is not
+      // counted.
+      .where(and(...stockConditions, sql`${items.kind} <> 'service'`))
       .orderBy(items.name)
 
     // Filter by category if specified

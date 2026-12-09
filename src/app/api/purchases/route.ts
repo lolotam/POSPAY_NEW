@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
-import { purchases, purchaseItems, suppliers, warehouses, users, purchaseOrders } from '@/lib/db/schema'
-import { eq, and, ilike, sql, desc, asc, or } from 'drizzle-orm'
+import { purchases, purchaseItems, suppliers, warehouses, users, purchaseOrders, items as itemsTable } from '@/lib/db/schema'
+import { eq, and, ilike, sql, desc, asc, or, inArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -238,6 +238,30 @@ export async function POST(request: NextRequest) {
 
       if (!warehouse) {
         return { error: NextResponse.json({ error: 'Warehouse not found' }, { status: 404 }) }
+      }
+
+      // Salon station 4.2: a service is something the company performs, not a
+      // good it buys, so it can never enter a purchase.
+      const purchasedItemIds = (items ?? [])
+        .map((item) => item.itemId)
+        .filter((value): value is string => Boolean(value))
+
+      if (purchasedItemIds.length > 0) {
+        const serviceItems = await tx
+          .select({ id: itemsTable.id, name: itemsTable.name })
+          .from(itemsTable)
+          .where(and(
+            eq(itemsTable.tenantId, session.user.tenantId),
+            inArray(itemsTable.id, purchasedItemIds),
+            eq(itemsTable.kind, 'service')
+          ))
+
+        if (serviceItems.length > 0) {
+          return { error: NextResponse.json({
+            error: `A purchase cannot buy a service: ${serviceItems.map((item) => item.name).join(', ')}.`,
+            code: 'SERVICE_ITEM',
+          }, { status: 400 }) }
+        }
       }
 
       // Station 1.8: the branch of this invoice is the branch of the stock

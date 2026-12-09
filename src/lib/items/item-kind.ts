@@ -85,6 +85,17 @@ export function resolveItemKind(
   return { ok: true, kind, durationMinutes: null }
 }
 
+/** The code a route returns when a service reaches a route that writes stock. */
+export const SERVICE_ITEM_ERROR_CODE = 'SERVICE_ITEM'
+
+/** The answer of a route that refuses to give a service a stock. */
+export function serviceItemError(name: string): { error: string; code: string } {
+  return {
+    error: `"${name}" is a service and cannot be given a stock.`,
+    code: SERVICE_ITEM_ERROR_CODE,
+  }
+}
+
 /**
  * True when the database refused a row because of one of the check constraints
  * of the service rules. Such a refusal is a bad request, not a server fault.

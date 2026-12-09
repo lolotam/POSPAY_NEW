@@ -117,7 +117,9 @@ describe('ItemFormModal service kind toggle', () => {
     expect(screen.queryByLabelText(/Track Batches\/Lots/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/Track Serial Numbers/i)).not.toBeInTheDocument()
 
-    // Switch back to product: duration hides and stock option returns (trackStock stays false until re-enabled).
+    // Switch back to product: duration hides and the stock flags of the product
+    // are restored (Salon 4.2 review item 6), so the item is tracked again and
+    // the batch/serial options come back.
     await user.click(screen.getByText('Product'))
 
     await waitFor(() => {
@@ -125,9 +127,8 @@ describe('ItemFormModal service kind toggle', () => {
     })
     const nonInventoryCheckbox = screen.getByLabelText(/Non-Inventory Item/i)
     expect(nonInventoryCheckbox).toBeInTheDocument()
-    expect(nonInventoryCheckbox).toBeChecked()
+    expect(nonInventoryCheckbox).not.toBeChecked()
 
-    await user.click(nonInventoryCheckbox)
     expect(screen.getByLabelText(/Track Batches\/Lots/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/Track Serial Numbers/i)).toBeInTheDocument()
   })

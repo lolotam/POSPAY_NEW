@@ -57,6 +57,19 @@ export async function POST(request: NextRequest) {
 
     for (const adj of body.adjustments) {
       try {
+        // Salon station 4.2: a service is never stock-tracked, so it is
+        // skipped and reported with the other errors of this route.
+        const [serviceItem] = await tx
+          .select({ name: items.name, kind: items.kind })
+          .from(items)
+          .where(eq(items.id, adj.itemId))
+          .limit(1)
+
+        if (serviceItem?.kind === 'service') {
+          errors.push(`Item ${adj.itemId}: is a service and cannot be given a stock (SERVICE_ITEM)`)
+          continue
+        }
+
         // Lock and update warehouse stock
         const [existingStock] = await tx.select()
           .from(warehouseStock)

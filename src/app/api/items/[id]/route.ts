@@ -173,9 +173,17 @@ export async function PUT(
         // Salon station 4.2: a service has a duration and is never
         // stock-tracked. The kind of the item is the kind it has today unless
         // the request names another one.
+        // A service that is not changed keeps the duration it has, so a
+        // client that edits the price of a service does not have to repeat
+        // the duration.
+        const kindUnchanged = kind === undefined || kind === null || kind === currentItem.kind
+        const effectiveDuration = durationMinutes === undefined && kindUnchanged && currentItem.kind === 'service'
+          ? currentItem.durationMinutes
+          : durationMinutes
+
         const kindResult = resolveItemKind({
           kind,
-          durationMinutes,
+          durationMinutes: effectiveDuration,
           trackStock,
           trackBatches,
           trackSerialNumbers,
@@ -191,12 +199,15 @@ export async function PUT(
         // A product that becomes a service may not keep stock, batches or
         // serial numbers: they would contradict the rules of a service.
         if (kindResult.kind === 'service' && currentItem.kind !== 'service') {
+          // The stock is checked row by row: a sum would let a positive
+          // row and a negative row cancel each other out.
           const [stockRow] = await tx
-            .select({ total: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)` })
+            .select({ count: sql<number>`count(*)::int` })
             .from(warehouseStock)
             .where(and(
               eq(warehouseStock.tenantId, session!.user.tenantId),
-              eq(warehouseStock.itemId, id)
+              eq(warehouseStock.itemId, id),
+              sql`CAST(${warehouseStock.currentStock} AS DECIMAL) <> 0 OR CAST(${warehouseStock.reservedStock} AS DECIMAL) <> 0`
             ))
 
           const [batchRow] = await tx
@@ -215,11 +226,11 @@ export async function PUT(
               eq(itemSerialNumbers.itemId, id)
             ))
 
-          const totalStock = parseFloat(stockRow?.total || '0')
+          const hasStock = (stockRow?.count ?? 0) > 0
           const hasBatches = (batchRow?.count ?? 0) > 0
           const hasSerials = (serialRow?.count ?? 0) > 0
 
-          if (totalStock !== 0 || hasBatches || hasSerials) {
+          if (hasStock || hasBatches || hasSerials) {
             throw new Error('ITEM_KIND:This item still has stock, batches or serial numbers, so it cannot become a service.')
           }
         }

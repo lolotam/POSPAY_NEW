@@ -165,6 +165,23 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Items can only be added to draft purchases' }, { status: 400 }) }
     }
 
+    // Salon station 4.2: a service is something the company performs, not a
+    // good it buys, so it can never enter a purchase.
+    if (itemId) {
+      const [item] = await db
+        .select({ id: itemsTable.id, name: itemsTable.name, kind: itemsTable.kind })
+        .from(itemsTable)
+        .where(eq(itemsTable.id, itemId))
+        .limit(1)
+
+      if (item?.kind === 'service') {
+        return { error: NextResponse.json({
+          error: `"${item.name}" is a service and cannot be bought.`,
+          code: 'SERVICE_ITEM',
+        }, { status: 400 }) }
+      }
+    }
+
     const itemTax = Math.max(0, tax || 0)
     const itemTotal = moneyNumber((quantity * unitPrice + itemTax), currency)
 
