@@ -93,6 +93,24 @@ export class BranchScopeError extends Error {
 }
 
 /**
+ * The row does not exist, or the RLS policies hide it.
+ *
+ * On the five money tables the rows of the other branches are invisible to a
+ * scoped person, so a missing row and a hidden row are the same thing there.
+ * The resolver answers such a row with its own not-found code (section 11, K4),
+ * never with a 403 that would tell the reader that the row exists somewhere.
+ */
+export class BranchRowNotFoundError extends Error {
+  readonly reason = 'ROW_NOT_FOUND'
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'BranchRowNotFoundError'
+    this.reason = 'ROW_NOT_FOUND'
+  }
+}
+
+/**
  * True when the row lock of another transaction is held (Postgres 55P03,
  * `lock_not_available`).
  *

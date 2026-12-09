@@ -124,6 +124,9 @@ function getTestDb() {
 }
 
 jest.mock('@/lib/db', () => {
+  const { setRequestScope, COMPANY_SCOPE } = jest.requireActual<
+    typeof import('@/lib/branches/scope')
+  >('@/lib/branches/scope')
   const dbProxy = new Proxy(
     {},
     {
@@ -137,12 +140,15 @@ jest.mock('@/lib/db', () => {
 
   return {
     db: dbProxy,
-    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-      cb(getTestDb())
-    ),
+    withTenant: jest.fn(async (session: object, cb: (tx: unknown) => Promise<unknown>) => {
+      setRequestScope(session, COMPANY_SCOPE)
+      return cb(getTestDb())
+    }),
     withTenantTransaction: jest.fn(
-      async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-        getTestDb().transaction((tx) => cb(tx) as never)
+      async (session: object, cb: (tx: unknown) => Promise<unknown>) => {
+        setRequestScope(session, COMPANY_SCOPE)
+        return getTestDb().transaction((tx) => cb(tx) as never)
+      }
     ),
   }
 })

@@ -11,6 +11,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
 import { z } from 'zod'
 import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Recalculate and update purchase order totals
 async function recalculateTotals(db: TenantDb, purchaseOrderId: string, currency: string) {
@@ -52,7 +53,9 @@ export async function PUT(
   if (!parsed.success) return parsed.response
   const { quantity, unitPrice, tax } = parsed.data
 
-  const result = await withAuthTenant(async (session, db) => {
+  let result
+  try {
+  result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -135,6 +138,13 @@ export async function PUT(
 
     return { data: { ...updated, orderUpdatedAt: updatedOrder?.updatedAt } }
   })
+  } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 
   if (!result) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -154,7 +164,9 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id, itemId } = paramsParsed.data
 
-  const result = await withAuthTenant(async (session, db) => {
+  let result
+  try {
+  result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -202,6 +214,13 @@ export async function DELETE(
 
     return { data: { success: true, orderUpdatedAt: updatedOrder?.updatedAt } }
   })
+  } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 
   if (!result) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

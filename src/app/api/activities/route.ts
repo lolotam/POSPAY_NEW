@@ -9,6 +9,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { activitiesListSchema, createActivitySchema } from '@/lib/validation/schemas/branches'
 import { hierarchyConflictResponse, isUniqueViolation, lockHierarchy } from '@/lib/branches'
+import { scopeOf } from '@/lib/branches/scope'
 
 // GET the activities of the tenant (active ones unless includeInactive=true)
 export async function GET(request: NextRequest) {
@@ -18,14 +19,33 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const permError = requirePermission(session, 'manageTenant')
-    if (permError) return permError
+    // Station 1.9, section 6: the owner of the company reads the
+    // activities, and so does a person who manages the staff AND works in
+    // every branch of the company (the manager and the system manager of
+    // decision D3). A person without the permission to manage the staff
+    // reads nothing here.
+    const tenantError = requirePermission(session, 'manageTenant')
+    const staffError = tenantError ? requirePermission(session, 'manageUsers') : null
+    if (staffError) return staffError
 
     const parsed = validateSearchParams(request, activitiesListSchema)
     if (!parsed.success) return parsed.response
     const tenantId = session.user.tenantId
 
     return await withTenant(session, async (db) => {
+      // The scope of the caller is loaded by the transaction. A person who
+      // manages the staff but is limited to some branches may not read the
+      // activities of the whole company.
+      if (tenantError && scopeOf(session).mode !== 'company') {
+        return NextResponse.json(
+          {
+            error: 'Only a company-wide user can read the activities of the company.',
+            reason: 'SCOPE_EDIT_REQUIRES_COMPANY',
+          },
+          { status: 403 }
+        )
+      }
+
       const conditions = [eq(activities.tenantId, tenantId)]
       if (!parsed.data.includeInactive) {
         conditions.push(eq(activities.isActive, true))

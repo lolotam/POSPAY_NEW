@@ -8,6 +8,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { purchaseOrderBulkActionSchema } from '@/lib/validation/schemas/purchases'
 import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Valid status transitions (same as single PO route)
 const validTransitions: Record<string, string[]> = {
@@ -26,7 +27,9 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return parsed.response
   const { action, orderIds, cancellationReason } = parsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  let result
+  try {
+  result = await withAuthTenantTransaction(async (session, tx) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -136,6 +139,13 @@ export async function POST(request: NextRequest) {
 
     return { data: { processed, total: orderIds.length, errors, skipped } }
   })
+  } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error

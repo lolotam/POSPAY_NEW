@@ -13,6 +13,7 @@ import { warehousesListSchema, createWarehouseSchema } from '@/lib/validation/sc
 import { getDefaultBranch, hierarchyConflictResponse, lockHierarchy } from '@/lib/branches'
 import { warehouseInsert } from '@/lib/branches/inserts'
 import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all warehouses for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -116,6 +117,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/warehouses', error)
     return NextResponse.json({ error: 'Failed to fetch warehouses' }, { status: 500 })
   }
@@ -200,6 +206,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newWarehouse)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/warehouses', error)
     return NextResponse.json({ error: 'Failed to create warehouse' }, { status: 500 })
   }

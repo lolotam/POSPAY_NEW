@@ -5,7 +5,7 @@ import { accountTenants, users } from './schema'
 import { and, eq } from 'drizzle-orm'
 import { getSharedPool, getTenantPool } from './pool'
 import { assertUnprivilegedLogin } from './login-checks'
-import { branchScopeSetting, getRequestScope, loadBranchScope, setRequestScope, type BranchScope } from '@/lib/branches/scope'
+import { branchScopeSetting, COMPANY_SCOPE, getRequestScope, loadBranchScope, setRequestScope, type BranchScope } from '@/lib/branches/scope'
 import { isSystemTenant, type SystemTenant } from './system-tenant'
 
 // Use a more flexible type that works with both Pool and PoolClient
@@ -191,7 +191,11 @@ async function loadScopeOfPerson(tx: TenantDb, ctx: TenantSessionContext): Promi
   if (byAccount) return loadBranchScope(tx, tenantId, byAccount.id)
 
   const [membership] = await tx
-    .select({ id: accountTenants.id })
+    .select({
+      id: accountTenants.id,
+      role: accountTenants.role,
+      isOwner: accountTenants.isOwner,
+    })
     .from(accountTenants)
     .where(and(
       eq(accountTenants.tenantId, tenantId),
@@ -199,7 +203,14 @@ async function loadScopeOfPerson(tx: TenantDb, ctx: TenantSessionContext): Promi
       eq(accountTenants.isActive, true),
     ))
     .limit(1)
-  if (membership) return { mode: 'company' }
+
+  // Station 1.9, fail closed: a membership alone never opens the company.
+  // The owner of the company is company scope (K12); every other member
+  // without a row of its own in `users` has no branch at all, because its
+  // scope is the scope of that row and the row does not exist yet.
+  if (membership && (membership.role === 'owner' || membership.isOwner)) {
+    return COMPANY_SCOPE
+  }
 
   return loadBranchScope(tx, tenantId, ctx.user.id)
 }

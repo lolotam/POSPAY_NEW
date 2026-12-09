@@ -1490,6 +1490,26 @@ export async function POST(request: NextRequest) {
               const originalSale = origin.originalSale
               const existingReturns = origin.existingReturns
 
+              // Station 1.9, K7: a return may be posted in another branch. The
+              // scope of the person has to contain the branch of the original
+              // sale AND the branch the return is posted in, and the 1.8 proof
+              // has to hold for the origin: the actor is assigned to an active
+              // register of the branch the invoice was sold in. The original
+              // sale is locked above, so the branch it carries cannot change
+              // between these checks and the write; all of them run before any
+              // refund and before any stock change.
+              //
+              // The check on the origin runs BEFORE the answers about the
+              // state of the invoice: those answers tell the reader that the
+              // invoice exists and whether it is a return or a voided sale, so
+              // they must not be given to a person who may not work in the
+              // branch of that invoice (station 1.9, fix round 1, item 6).
+              const branchScope = scopeOf(session)
+              if (originalSale) {
+                requireBranchAccess(branchScope, originalSale.branchId)
+              }
+              requireBranchAccess(branchScope, operationBranchId)
+
               if (!originalSale) {
                 return { errorResponse: NextResponse.json({ error: 'Original sale not found' }, { status: 400 }) }
               }
@@ -1500,18 +1520,7 @@ export async function POST(request: NextRequest) {
                 return { errorResponse: NextResponse.json({ error: 'Cannot process return against a voided sale' }, { status: 400 }) }
               }
 
-              // Station 1.9, K7: a return may be posted in another branch. The
-              // scope of the person has to contain the branch of the original
-              // sale AND the branch the return is posted in, and the 1.8 proof
-              // has to hold for the origin: the actor is assigned to an active
-              // register of the branch the invoice was sold in. The original
-              // sale is locked above, so the branch it carries cannot change
-              // between these checks and the write; all of them run before any
-              // refund and before any stock change.
               originalSaleBranchId = originalSale.branchId
-              const branchScope = scopeOf(session)
-              requireBranchAccess(branchScope, originalSaleBranchId)
-              requireBranchAccess(branchScope, operationBranchId)
 
               if (originalSaleBranchId !== operationBranchId) {
                 const originAssignments = await tx

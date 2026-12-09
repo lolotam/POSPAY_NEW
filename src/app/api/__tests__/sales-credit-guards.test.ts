@@ -3,6 +3,7 @@ import crypto from 'crypto'
 import { NextRequest } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
+import { COMPANY_SCOPE, setRequestScope } from '@/lib/branches/scope'
 import { sales, customers, customerCreditTransactions, warehouses, branches, activities } from '@/lib/db/schema'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -114,6 +115,10 @@ describe('Sales and payment store-credit guards', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     const session = buildSession()
+    // Station 1.9: the production `withTenant` loads the branch scope of the person
+    // and keeps it on the session. The mock of this file replaces that helper, so it
+    // has to set the scope itself, otherwise the strict `scopeOf` refuses the request.
+    setRequestScope(session, COMPANY_SCOPE)
     mockAuthWithCompany.mockResolvedValue(session)
     mockResolveUserIdRequired.mockResolvedValue(session.user.id)
     mockRequireAccountingConfig.mockResolvedValue(null)

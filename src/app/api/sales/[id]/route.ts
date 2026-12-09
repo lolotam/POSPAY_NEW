@@ -21,7 +21,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { currentBranchOfWarehouse } from '@/lib/branches/writers'
-import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { requireBranchAccess, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 
 // GET single sale
 export async function GET(
@@ -203,16 +203,25 @@ export async function PUT(
         })
 
         // Issue #2: Check for existing returns against this sale to avoid double-restoring stock
-        const existingReturns = await tx.query.sales.findMany({
-          where: and(
-            eq(sales.returnAgainst, id),
-            eq(sales.isReturn, true),
-            sql`${sales.status} != 'void'`
-          ),
-          with: {
-            items: true,
-          },
-        })
+        //
+        // Station 1.9, K7: the returns that are already posted against this
+        // invoice may live in ANOTHER branch (a cross-branch return), and the
+        // money tables hide the rows of the other branches from a scoped
+        // person. The read therefore runs with the branch scope of the
+        // transaction lifted, so the quantity that is already returned is
+        // always the real one and the stock is never restored twice.
+        const existingReturns = await withScopeElevated(tx as unknown as ScopeElevationClient, () =>
+          tx.query.sales.findMany({
+            where: and(
+              eq(sales.returnAgainst, id),
+              eq(sales.isReturn, true),
+              sql`${sales.status} != 'void'`
+            ),
+            with: {
+              items: true,
+            },
+          })
+        )
 
         // Build map of already-returned quantities per itemId
         const returnedQtyMap = new Map<string, number>()

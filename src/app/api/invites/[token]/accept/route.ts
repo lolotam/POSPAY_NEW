@@ -132,14 +132,26 @@ export async function POST(
           })
 
           if (existingUser) {
-            if (!existingUser.isActive) {
-              await tx.update(users)
-                .set({
-                  isActive: true,
-                  role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
-                })
-                .where(eq(users.id, existingUser.id))
-            }
+            // Station 1.9: a staff-only row (account_id IS NULL) that is
+            // linked to the account of the invite keeps its own scope in the
+            // `users` row, and the loader reads the scope of THAT row. The
+            // link is written here, so the account membership never decides
+            // the scope of the person on its own.
+            const linkToAccount = existingUser.accountId === null
+
+            await tx.update(users)
+              .set({
+                ...(existingUser.isActive
+                  ? {}
+                  : { isActive: true }),
+                ...(linkToAccount
+                  ? {
+                      accountId: existingAccount.id,
+                      passwordHash: existingAccount.passwordHash,
+                    }
+                  : {}),
+              })
+              .where(eq(users.id, existingUser.id))
           } else {
             await tx.insert(users).values({
               tenantId: assignment.tenantId,

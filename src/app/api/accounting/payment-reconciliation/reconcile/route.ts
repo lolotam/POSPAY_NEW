@@ -11,7 +11,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationReconcileSchema } from '@/lib/validation/schemas/accounting'
-import { assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST: Execute reconciliation - allocate payments to invoices
@@ -226,9 +226,11 @@ export async function POST(request: NextRequest) {
             ))
             .limit(1)
 
-          if (!visibleRow(branchScope, targetSale)) {
-            return NextResponse.json({ error: 'Invoice not found' }, { status: 404 })
-          }
+          // The refusal is THROWN, not returned: the reference of the
+          // allocation is already written at this point, so a response
+          // returned from inside the transaction would commit the allocation
+          // and leave the invoice paid (station 1.9, fix round 1, item 4).
+          assertRowFoundInScope(branchScope, targetSale)
 
           await tx.update(sales).set({
             paidAmount: sql`CAST(CAST(${sales.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
@@ -249,15 +251,7 @@ export async function POST(request: NextRequest) {
             ))
             .limit(1)
 
-          if (targetPurchase) {
-            try {
-              assertRowInScope(branchScope, targetPurchase)
-            } catch (error) {
-              const refusal = hierarchyErrorResponse(error)
-              if (refusal) return refusal
-              throw error
-            }
-          }
+          assertRowFoundInScope(branchScope, targetPurchase)
 
           await tx.update(purchases).set({
             paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,

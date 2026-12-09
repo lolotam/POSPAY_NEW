@@ -185,7 +185,12 @@ const MUTATION_PATTERN = /\.(update|delete)\(\s*([A-Za-z_][A-Za-z0-9_]*)/g
  * The calls that check the branch of a row against the scope of the person.
  * A writer that has none of them writes a branch it may not write.
  */
-const SCOPE_CHECK_MARKERS = ['requireBranchAccess(', 'assertRowInScope(', 'visibleRow(']
+const SCOPE_CHECK_MARKERS = [
+  'requireBranchAccess(',
+  'assertRowInScope(',
+  'assertRowFoundInScope(',
+  'visibleRow(',
+]
 
 const INSERT_PATTERN = /\.insert\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)/g
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs']
@@ -496,7 +501,7 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     expect(missing).toEqual([])
   })
 
-  it('lifts the branch scope in one helper and one caller only', () => {
+  it('lifts the branch scope in one helper and the two sale paths only', () => {
     const callers: string[] = []
     for (const root of SCAN_ROOTS) {
       const rootDir = path.join(REPO_ROOT, root)
@@ -509,7 +514,14 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
       }
     }
 
+    // Station 1.9, K7: the elevation exists for the two reads that need the
+    // rows of another branch: the return path of the sale route (the origin
+    // of the return and the returns already posted against it) and the void
+    // path of the sale route (the returns already posted against the invoice
+    // that is voided, which may live in another branch). No other path may
+    // lift the scope.
     expect(callers.sort()).toEqual([
+      'src/app/api/sales/[id]/route.ts',
       'src/app/api/sales/route.ts',
       'src/lib/branches/scope.ts',
     ])
@@ -521,6 +533,14 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
 
     expect(calls).toBe(1)
     expect(content).toContain('if (isReturn && returnAgainst) {')
+  })
+
+  it('lifts the branch scope in the void path of the sale route only', () => {
+    const content = fs.readFileSync(path.join(REPO_ROOT, 'src/app/api/sales/[id]/route.ts'), 'utf8')
+    const calls = content.split('withScopeElevated(').length - 1
+
+    expect(calls).toBe(1)
+    expect(content).toContain('existingReturns')
   })
 
   it('defines the elevation helper in one file only', () => {

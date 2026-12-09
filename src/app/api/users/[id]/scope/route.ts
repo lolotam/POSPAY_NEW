@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { and, eq, inArray } from 'drizzle-orm'
 import { authWithCompany, type CompanySession } from '@/lib/auth'
-import { requirePermission } from '@/lib/auth/roles'
+import { canModifyUser, hasPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction, type TenantDb } from '@/lib/db'
 import { activities, branches, userScopes, users } from '@/lib/db/schema'
 import { loadBranchScope } from '@/lib/branches/scope'
@@ -78,9 +78,19 @@ async function readTarget(
   db: TenantDb,
   tenantId: string,
   userId: string
-): Promise<{ id: string; role: string; accessMode: string } | null> {
+): Promise<{
+  id: string
+  role: string
+  accessMode: string
+  customRoleId: string | null
+} | null> {
   const [target] = await db
-    .select({ id: users.id, role: users.role, accessMode: users.accessMode })
+    .select({
+      id: users.id,
+      role: users.role,
+      accessMode: users.accessMode,
+      customRoleId: users.customRoleId,
+    })
     .from(users)
     .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
     .limit(1)
@@ -177,6 +187,26 @@ export async function GET(
     const outcome = await withTenantTransaction(session, async (db) => {
       const tenantId = session.user.tenantId
 
+      // The caller must be a company-wide person, exactly like the write.
+      // Its scope is read from the database, in this transaction, and never
+      // from the session.
+      const actorId = await resolveActorUserId(db, session)
+      if (!actorId) {
+        return failure(
+          403,
+          'Only a company-wide user can read the scope of another user.',
+          'SCOPE_EDIT_REQUIRES_COMPANY'
+        )
+      }
+      const actorScope = await loadBranchScope(db, tenantId, actorId)
+      if (actorScope.mode !== 'company') {
+        return failure(
+          403,
+          'Only a company-wide user can read the scope of another user.',
+          'SCOPE_EDIT_REQUIRES_COMPANY'
+        )
+      }
+
       const target = await readTarget(db, tenantId, userId)
       if (!target) {
         return failure(404, 'User not found', 'USER_NOT_FOUND')
@@ -270,6 +300,26 @@ export async function PUT(
         )
       }
 
+      // A holder of manageTenant manages the whole company, so it is never
+      // limited to some branches (section 2 of the spec).
+      if (hasPermission(target.role, 'manageTenant', tenantId, target.customRoleId)) {
+        return failure(
+          409,
+          'A manager of the company always works in every branch of the company.',
+          'MANAGE_TENANT_ALWAYS_COMPANY'
+        )
+      }
+
+      // The role hierarchy: nobody changes the scope of a person of their
+      // own rank or above.
+      if (!canModifyUser(session.user.role, target.role)) {
+        return failure(
+          403,
+          'You do not have permission to change the scope of this user.',
+          'SCOPE_TARGET_NOT_MODIFIABLE'
+        )
+      }
+
       // Nobody changes their own scope.
       if (target.id === actorId) {
         return failure(
@@ -303,22 +353,28 @@ export async function PUT(
         .delete(userScopes)
         .where(and(eq(userScopes.tenantId, tenantId), eq(userScopes.userId, userId)))
 
-      const grantRows: Array<typeof userScopes.$inferInsert> = [
-        ...activityIds.map((activityId) => ({
-          tenantId,
-          userId,
-          activityId,
-          branchId: null,
-          createdBy: actorId,
-        })),
-        ...branchIds.map((branchId) => ({
-          tenantId,
-          userId,
-          activityId: null,
-          branchId,
-          createdBy: actorId,
-        })),
-      ]
+      // The grants belong to the scoped mode only: a company-wide person
+      // ignores the grant rows, so writing them would leave rows that say
+      // nothing and that a later switch to the scoped mode would pick up.
+      const grantRows: Array<typeof userScopes.$inferInsert> =
+        accessMode === 'scoped'
+          ? [
+              ...activityIds.map((activityId) => ({
+                tenantId,
+                userId,
+                activityId,
+                branchId: null,
+                createdBy: actorId,
+              })),
+              ...branchIds.map((branchId) => ({
+                tenantId,
+                userId,
+                activityId: null,
+                branchId,
+                createdBy: actorId,
+              })),
+            ]
+          : []
       if (grantRows.length > 0) {
         await db.insert(userScopes).values(grantRows)
       }

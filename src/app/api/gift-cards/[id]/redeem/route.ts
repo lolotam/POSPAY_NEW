@@ -17,7 +17,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { postGiftCardRedemptionToGL } from '@/lib/accounting/auto-post'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
-import { scopeOf } from '@/lib/branches/scope'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST redeem/use gift card
 export async function POST(
@@ -64,6 +65,12 @@ export async function POST(
     const scope = 'gift-card.redeem'
     const requestHash = hashRequest('POST /api/gift-cards/[id]/redeem', { giftCardId }, parsed.data)
     const routeResources: Record<string, unknown> = { giftCardId }
+
+    // The branch of the redemption: the branch of the sale it pays, when the
+    // redemption is linked to a sale. A redemption without a sale has no
+    // branch of its own (station 1.8 stamps the money tables, the gift-card
+    // tables carry no branch), so its key stores no branch.
+    let operationBranchId: string | null = null
 
     // The write and its idempotency key share one transaction: an error rolls both
     // back, so the same key can be retried. The side effects wait for the commit.
@@ -121,9 +128,10 @@ export async function POST(
             // same sale cannot deadlock. The lock of the sale is for key
             // share: the redemption does not change the row of the sale.
             let saleFound = true
+            let saleBranchId: string | null = null
             if (saleId) {
               const [lockedSale] = await tx
-                .select({ id: sales.id })
+                .select({ id: sales.id, branchId: sales.branchId })
                 .from(sales)
                 .where(and(
                   eq(sales.id, saleId),
@@ -131,6 +139,7 @@ export async function POST(
                 ))
                 .for('key share')
               saleFound = !!lockedSale
+              saleBranchId = lockedSale?.branchId ?? null
             }
 
             // Lock and get current card
@@ -179,6 +188,12 @@ export async function POST(
             // the gift card, so a missing sale keeps the same answer as before.
             if (saleId && !saleFound) {
               throw new Error('SALE_NOT_FOUND')
+            }
+            if (saleId) {
+              // Station 1.9, K6: the redemption pays a sale, so the branch of
+              // that sale has to be inside the scope of the person.
+              requireBranchAccess(scopeOf(session), saleBranchId)
+              operationBranchId = saleBranchId
             }
 
             // Calculate new balance
@@ -235,6 +250,10 @@ export async function POST(
           // Station 1.9, K8: the scope of the person decides whether a stored
           // key may be replayed.
           scope: scopeOf(session),
+          // The branch of the operation: the branch of the sale the
+          // redemption pays (station 1.9, K8). A redemption without a sale
+          // has no branch, so its key stores none.
+          operationBranch: () => operationBranchId,
           // The written resource is the gift-card transaction, not the card.
           resourceIdFromBody: (body) => {
             const transactionId = (body as { transaction?: { id?: string } } | null)?.transaction?.id
@@ -252,6 +271,11 @@ export async function POST(
     // The write was refused on purpose: the transaction is rolled back and the answer
     // of the route is the one the write produced.
     if (error instanceof AbortWrite) return error.response
+
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
 
     logError('api/gift-cards/[id]/redeem', error)
     const message = error instanceof Error ? error.message : ''

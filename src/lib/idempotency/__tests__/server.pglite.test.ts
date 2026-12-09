@@ -30,6 +30,7 @@ jest.mock('@/lib/auth', () => ({
 import { closeAllPools, db, withTenant } from '@/lib/db'
 import { accounts, accountTenants, idempotencyKeys, tenants } from '@/lib/db/schema'
 import { systemTenant } from '@/lib/db/system-tenant'
+import { COMPANY_SCOPE } from '@/lib/branches/scope'
 import {
   AbortWrite,
   finishIdempotency,
@@ -189,7 +190,7 @@ describe('idempotency server store (PGlite)', () => {
         membershipActive: true,
         routeResources: {},
         requestHash: hash,
-      })
+      }, COMPANY_SCOPE)
       expect(first).toEqual({ kind: 'reserved' })
 
       await finishIdempotency(
@@ -209,7 +210,7 @@ describe('idempotency server store (PGlite)', () => {
         membershipActive: true,
         routeResources: {},
         requestHash: hash,
-      })
+      }, COMPANY_SCOPE)
       expect(second.kind).toBe('replay')
       if (second.kind === 'replay') {
         expect(second.response.status).toBe(201)
@@ -233,7 +234,7 @@ describe('idempotency server store (PGlite)', () => {
         membershipActive: true,
         routeResources: {},
         requestHash: hash,
-      })
+      }, COMPANY_SCOPE)
       await finishIdempotency(
         tx,
         { tenantId: TENANT_A, scope: 'sale.create', key: KEY_1 },
@@ -259,7 +260,7 @@ describe('idempotency server store (PGlite)', () => {
           membershipActive: testCase.membershipActive,
           routeResources: {},
           requestHash: hash,
-        })
+        }, COMPANY_SCOPE)
         expect(outcome.kind).toBe('reject')
         if (outcome.kind === 'reject') {
           expect(outcome.response.status).toBe(403)
@@ -285,7 +286,7 @@ describe('idempotency server store (PGlite)', () => {
         membershipActive: true,
         routeResources: { saleId: 's1' },
         requestHash: hashA,
-      })
+      }, COMPANY_SCOPE)
       await finishIdempotency(
         tx,
         { tenantId: TENANT_A, scope: 'payment.create', key: KEY_1 },
@@ -303,7 +304,7 @@ describe('idempotency server store (PGlite)', () => {
         membershipActive: true,
         routeResources: { saleId: 's1' },
         requestHash: hashB,
-      })
+      }, COMPANY_SCOPE)
       expect(diffHash.kind).toBe('reject')
       if (diffHash.kind === 'reject') {
         expect(diffHash.response.status).toBe(422)
@@ -318,7 +319,7 @@ describe('idempotency server store (PGlite)', () => {
         membershipActive: true,
         routeResources: { saleId: 's2' },
         requestHash: hashA,
-      })
+      }, COMPANY_SCOPE)
       expect(diffResources.kind).toBe('reject')
       if (diffResources.kind === 'reject') {
         expect(diffResources.response.status).toBe(422)
@@ -339,7 +340,7 @@ describe('idempotency server store (PGlite)', () => {
         membershipActive: true,
         routeResources: {},
         requestHash: hash,
-      })
+      }, COMPANY_SCOPE)
       expect(first.kind).toBe('reserved')
     })
 
@@ -355,7 +356,7 @@ describe('idempotency server store (PGlite)', () => {
           membershipActive: true,
           routeResources: {},
           requestHash: hash,
-        })
+        }, COMPANY_SCOPE)
         expect(second.kind).toBe('reject')
         if (second.kind === 'reject') {
           expect(second.response.status).toBe(503)
@@ -380,7 +381,7 @@ describe('idempotency server store (PGlite)', () => {
         membershipActive: true,
         routeResources: {},
         requestHash: hashA,
-      })
+      }, COMPANY_SCOPE)
       expect(outcomeA).toEqual({ kind: 'reserved' })
       await finishIdempotency(
         tx,
@@ -399,7 +400,7 @@ describe('idempotency server store (PGlite)', () => {
         membershipActive: true,
         routeResources: {},
         requestHash: hashB,
-      })
+      }, COMPANY_SCOPE)
       expect(outcomeB).toEqual({ kind: 'reserved' })
       await finishIdempotency(
         tx,
@@ -418,7 +419,7 @@ describe('idempotency server store (PGlite)', () => {
         membershipActive: true,
         routeResources: {},
         requestHash: hashA,
-      })
+      }, COMPANY_SCOPE)
       expect(replayA.kind).toBe('replay')
       if (replayA.kind === 'replay') {
         expect(await replayA.response.json()).toEqual({ tenant: 'A' })
@@ -448,7 +449,7 @@ describe('idempotency server store (PGlite)', () => {
         membershipActive: true,
         routeResources: {},
         requestHash: hash,
-      })
+      }, COMPANY_SCOPE)
       await finishIdempotency(
         tx,
         { tenantId: TENANT_A, scope: 'sale.create', key: KEY_1 },
@@ -479,8 +480,11 @@ describe('idempotency server store (PGlite)', () => {
 
     await expect(
       withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) =>
-        runIdempotentWrite(tx, reservation, async () =>
-          NextResponse.json({ error: 'Insufficient stock' }, { status: 400 }),
+        runIdempotentWrite(
+          tx,
+          reservation,
+          async () => NextResponse.json({ error: 'Insufficient stock' }, { status: 400 }),
+          { scope: COMPANY_SCOPE },
         ),
       ),
     ).rejects.toBeInstanceOf(AbortWrite)
@@ -493,14 +497,14 @@ describe('idempotency server store (PGlite)', () => {
 
     const handler = jest.fn(async () => NextResponse.json({ id: KEY_2, total: '42.000' }, { status: 200 }))
     const firstResponse = await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) =>
-      runIdempotentWrite(tx, reservation, handler),
+      runIdempotentWrite(tx, reservation, handler, { scope: COMPANY_SCOPE }),
     )
     expect(firstResponse.status).toBe(200)
     expect(handler).toHaveBeenCalledTimes(1)
 
     const replayHandler = jest.fn(async () => NextResponse.json({ shouldNotRun: true }))
     const replayResponse = await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (tx) =>
-      runIdempotentWrite(tx, reservation, replayHandler),
+      runIdempotentWrite(tx, reservation, replayHandler, { scope: COMPANY_SCOPE }),
     )
     expect(replayHandler).not.toHaveBeenCalled()
     expect(replayResponse.status).toBe(200)

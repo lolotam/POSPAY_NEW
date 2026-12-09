@@ -15,6 +15,7 @@ import { resolveTaxTemplatesForItems, getDefaultTaxTemplate, getEffectiveTaxTemp
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
 import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { z } from 'zod'
 
 /**
@@ -279,6 +280,11 @@ export async function PUT(
       })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders/[id]/items/[itemId]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -393,6 +399,11 @@ export async function DELETE(
       })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders/[id]/items/[itemId]', error)
     const message = error instanceof Error ? error.message : ''
 

@@ -1,5 +1,5 @@
 import { inArray, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
-import { BranchScopeError } from './errors'
+import { BranchRowNotFoundError, BranchScopeError } from './errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // The branch scope of a person (station 1.9, spec section 2 and 3).
@@ -182,30 +182,22 @@ export function getRequestScope(session: object): BranchScope | undefined {
  * kept on the session, so a writer that runs inside that transaction reads the
  * same scope the transaction ran with.
  *
- * A person always has a scope: the loader is fail closed, so a person without
- * a grant gets an empty scope and never the company scope. A session that
- * carries no scope is therefore not a person: it is a system context (which
- * sees every branch) or a tenant transaction that was replaced in a test. The
- * check then acts for the company, which is what that transaction did.
+ * The check is fail closed: a session that carries no scope is not a person,
+ * it is a request that never loaded its scope (a rebuilt session object, a
+ * session of another call, a tenant transaction that was replaced in a test).
+ * Such a request fails instead of acting for the company.
  *
  * @param session - The session of the request (the object passed to `withTenant`)
+ * @throws When the request never loaded a scope, or when the session is not an object
  */
 export function scopeOf(session: object): BranchScope {
-  return getRequestScope(session) ?? COMPANY_SCOPE
-}
+  if (typeof session !== 'object' || session === null) {
+    throw new Error(
+      'The branch scope of this request was not loaded: the session is not an object.'
+    )
+  }
 
-/**
- * The scope of the request, or a failure when the request never loaded one.
- *
- * This is the strict reading of the scope: a caller that needs the scope of a
- * person (and not the company) uses it, so a request that forgot to load its
- * scope fails instead of acting for the company.
- *
- * @param session - The session of the request (the object passed to `withTenant`)
- * @throws When the request never loaded a scope
- */
-export function requireScopeOf(session: object): BranchScope {
-  const scope = getRequestScope(session)
+  const scope = requestScopes.get(session)
   if (!scope) {
     throw new Error(
       'The branch scope of this request was not loaded. Run the check inside withTenant(session, ...).'
@@ -302,6 +294,37 @@ export function assertRowInScope(
 }
 
 /**
+ * The strict form of the row check: the row has to exist AND to be inside
+ * the scope of the person.
+ *
+ * On the five money tables the rows of the other branches are hidden by the
+ * RLS policies, so a read returns nothing for a row of another branch. A
+ * missing row and a hidden row are the same thing there, and a check that
+ * accepts a missing row lets the write continue: the update touches no row
+ * and the document is written as if it had been paid. This check refuses the
+ * missing row, so the write never runs on a row the person may not see.
+ *
+ * A missing row is answered as a row that does not exist (404), never as a
+ * 403: the answer must not tell the reader that the row exists somewhere
+ * (section 11, K4). A row that exists and sits outside the scope is a 403.
+ *
+ * @throws BranchRowNotFoundError when the row is missing
+ * @throws BranchScopeError with the reason BRANCH_OUT_OF_SCOPE
+ */
+export function assertRowFoundInScope(
+  scope: BranchScope,
+  row: BranchScopedRow | null | undefined
+): void {
+  if (!row) {
+    throw new BranchRowNotFoundError(
+      'This record does not exist or is outside your scope.'
+    )
+  }
+
+  assertRowInScope(scope, row)
+}
+
+/**
  * The handle the elevation needs: the transaction of the caller.
  *
  * The elevation runs its own statements on the connection of the transaction,
@@ -342,6 +365,14 @@ export async function withScopeElevated<T>(
   try {
     return await fn()
   } finally {
-    await client.execute(sql`SELECT set_config('app.branch_ids', ${restore}, true)`)
+    // The restore may fail: when the transaction is already aborted, every
+    // statement fails with 25P02. That failure must not replace the error
+    // that caused it, so it is swallowed and the original error travels on.
+    try {
+      await client.execute(sql`SELECT set_config('app.branch_ids', ${restore}, true)`)
+    } catch {
+      // The transaction is rolled back anyway: the scope of the transaction
+      // dies with it.
+    }
   }
 }

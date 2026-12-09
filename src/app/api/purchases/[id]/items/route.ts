@@ -14,6 +14,7 @@ import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Recalculate and update purchase totals (dual mode: template or manual flat tax)
 async function recalculateTotals(db: TenantDb, tenantId: string, purchaseId: string) {
@@ -134,7 +135,9 @@ export async function POST(
   if (!parsed.success) return parsed.response
   const { itemId, itemName, quantity, unitPrice, tax } = parsed.data
 
-  const result = await withAuthTenant(async (session, db) => {
+  let result
+  try {
+  result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -227,6 +230,13 @@ export async function POST(
 
     return { data: { success: true, purchaseUpdatedAt: updatedPurchase?.updatedAt } }
   })
+  } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 
   if (!result) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

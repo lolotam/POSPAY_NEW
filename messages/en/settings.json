@@ -354,6 +354,8 @@
       "reasons": {
         "SCOPE_EDIT_REQUIRES_COMPANY": "Only a company-wide user can change the scope of another user.",
         "OWNER_ALWAYS_COMPANY": "The owner always works in every branch of the company.",
+        "MANAGE_TENANT_ALWAYS_COMPANY": "A manager of the company always works in every branch of the company.",
+        "SCOPE_TARGET_NOT_MODIFIABLE": "You do not have permission to change the scope of this user.",
         "CANNOT_CHANGE_OWN_SCOPE": "You cannot change the scope of your own account.",
         "SCOPED_MODE_UNAVAILABLE": "Branch limits are not switched on yet.",
         "SCOPE_GRANT_NOT_FOUND": "One or more of the selected activities or branches does not exist.",

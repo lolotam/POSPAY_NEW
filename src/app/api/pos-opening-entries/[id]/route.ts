@@ -25,6 +25,7 @@ import {
   lockHierarchy,
 } from '@/lib/branches'
 import { scopeOf, visibleRow } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import {
   computeShiftKeptByMethod,
   groupPaymentsBySaleId,
@@ -321,6 +322,11 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-opening-entries/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch opening entry' }, { status: 500 })
   }
@@ -451,6 +457,11 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-opening-entries/[id]', error)
     return NextResponse.json({ error: 'Failed to update opening entry' }, { status: 500 })
   }

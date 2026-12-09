@@ -141,7 +141,7 @@ export async function resolveMembership(
 export async function reserveOrReplay(
   tx: IdempotencyDb,
   input: IdempotencyReservation,
-  scope?: BranchScope
+  scope: BranchScope
 ): Promise<ReservationOutcome> {
   const inserted = await tx
     .insert(idempotencyKeys)
@@ -196,26 +196,6 @@ export async function reserveOrReplay(
     }
   }
 
-  // Station 1.9, K8: a replay replays a write of a branch, so the branch of the
-  // stored key has to be inside the scope of the person. A key that was stored
-  // without a branch cannot be replayed by a scoped person at all: the answer
-  // is a conflict, never a silent replay of a branch that is not theirs.
-  if (scope && scope.mode !== 'company') {
-    if (!existing.branchId) {
-      return {
-        kind: 'reject',
-        response: NextResponse.json(
-          {
-            error: 'This idempotency key carries no branch, so it cannot be replayed by a scoped user.',
-            reason: 'IDEMPOTENCY_SCOPE_UNKNOWN',
-          },
-          { status: 409 },
-        ),
-      }
-    }
-    requireBranchAccess(scope, existing.branchId)
-  }
-
   // The same key with another body is a different request: it must not replay.
   if (
     existing.requestHash !== input.requestHash ||
@@ -231,6 +211,30 @@ export async function reserveOrReplay(
   }
 
   if (existing.status === 'done') {
+    // Station 1.9, K8: a replay replays a write of a branch, so the branch of
+    // the stored key has to be inside the scope of the person. A key that was
+    // stored without a branch cannot be replayed by a scoped person at all:
+    // the answer is a conflict, never a silent replay of a branch that is not
+    // theirs.
+    //
+    // The check runs on the replay itself, so it never turns a retryable
+    // answer (a request that is still running) into a permanent conflict.
+    if (scope.mode !== 'company') {
+      if (!existing.branchId) {
+        return {
+          kind: 'reject',
+          response: NextResponse.json(
+            {
+              error: 'This idempotency key carries no branch, so it cannot be replayed by a scoped user.',
+              reason: 'IDEMPOTENCY_SCOPE_UNKNOWN',
+            },
+            { status: 409 },
+          ),
+        }
+      }
+      requireBranchAccess(scope, existing.branchId)
+    }
+
     return {
       kind: 'replay',
       response: NextResponse.json(existing.responseBody ?? {}, {
@@ -327,7 +331,7 @@ export interface IdempotentWriteOptions {
    * outside the scope is refused, a key without a branch is not replayed at all
    * for a scoped person.
    */
-  scope?: BranchScope
+  scope: BranchScope
   /**
    * The id of the written resource, when the response body does not carry it at the
    * top level: the payment route stores the id of the sale it paid, the redeem route
@@ -358,10 +362,10 @@ export async function runIdempotentWrite(
   tx: IdempotencyDb,
   reservation: IdempotencyReservation | null,
   handler: () => Promise<NextResponse>,
-  options?: IdempotentWriteOptions
+  options: IdempotentWriteOptions
 ): Promise<NextResponse> {
   if (reservation) {
-    const outcome = await reserveOrReplay(tx, reservation, options?.scope)
+    const outcome = await reserveOrReplay(tx, reservation, options.scope)
     if (outcome.kind !== 'reserved') return outcome.response
   }
 

@@ -17,6 +17,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all items for a restaurant order
 export async function GET(
@@ -53,6 +54,11 @@ export async function GET(
       return NextResponse.json(orderItems)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders/[id]/items', error)
     return NextResponse.json({ error: 'Failed to fetch order items' }, { status: 500 })
   }
@@ -261,6 +267,11 @@ export async function POST(
       })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders/[id]/items', error)
     const message = error instanceof Error ? error.message : ''
 

@@ -335,10 +335,19 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
     const hierarchyEndpoints: Array<{
       name: string
       call: () => Promise<Response>
+      /**
+       * The status a person with `manageUsers` and the company scope gets.
+       *
+       * Station 1.9 (fix round 1, item 7): the read of the hierarchy needs
+       * `manageTenant`, OR `manageUsers` AND the company scope. The write of
+       * the hierarchy always needs `manageTenant`, so it stays 403.
+       */
+      manageUsersStatus: number
     }> = [
       {
         name: 'GET /api/activities',
         call: () => listActivities(makeRequest('http://localhost/api/activities', 'GET')),
+        manageUsersStatus: 200,
       },
       {
         name: 'POST /api/activities',
@@ -349,6 +358,7 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
               businessType: 'restaurant',
             })
           ),
+        manageUsersStatus: 403,
       },
       {
         name: 'PATCH /api/activities/[id]',
@@ -359,10 +369,12 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
             }),
             idParams(ACT_A_DEFAULT)
           ),
+        manageUsersStatus: 403,
       },
       {
         name: 'GET /api/branches',
         call: () => listBranches(makeRequest('http://localhost/api/branches', 'GET')),
+        manageUsersStatus: 200,
       },
       {
         name: 'POST /api/branches',
@@ -374,6 +386,7 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
               code: 'NORTH',
             })
           ),
+        manageUsersStatus: 403,
       },
       {
         name: 'PATCH /api/branches/[id]',
@@ -384,6 +397,7 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
             }),
             idParams(BRANCH_A_DEFAULT)
           ),
+        manageUsersStatus: 403,
       },
       {
         name: 'GET /api/branches/[id]/assignments',
@@ -392,6 +406,7 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
             makeRequest(`http://localhost/api/branches/${BRANCH_A_DEFAULT}/assignments`, 'GET'),
             idParams(BRANCH_A_DEFAULT)
           ),
+        manageUsersStatus: 403,
       },
       {
         name: 'PATCH /api/branches/[id]/assignments',
@@ -403,19 +418,37 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
             }),
             idParams(BRANCH_A_DEFAULT)
           ),
+        manageUsersStatus: 403,
       },
     ]
 
     it.each(hierarchyEndpoints)(
-      '$name returns 401 without session and 403 for non-owner roles',
-      async ({ call }) => {
+      '$name returns 401 without session and $manageUsersStatus for a manageUsers role',
+      async ({ call, manageUsersStatus }) => {
         mockAuthWithCompany.mockResolvedValueOnce(null)
         expect((await call()).status).toBe(401)
 
+        // Station 1.9 (fix round 1, item 7): the read of the hierarchy is open
+        // to a person who manages the staff and works in every branch; the write
+        // of the hierarchy stays reserved to the owner of the company.
         mockAuthWithCompany.mockResolvedValueOnce(buildSession(TENANT_A, 'system_manager'))
-        expect((await call()).status).toBe(403)
+        expect((await call()).status).toBe(manageUsersStatus)
       }
     )
+
+    it.each([
+      {
+        name: 'GET /api/activities',
+        call: () => listActivities(makeRequest('http://localhost/api/activities', 'GET')),
+      },
+      {
+        name: 'GET /api/branches',
+        call: () => listBranches(makeRequest('http://localhost/api/branches', 'GET')),
+      },
+    ])('$name returns 403 for a role without manageUsers', async ({ call }) => {
+      mockAuthWithCompany.mockResolvedValueOnce(buildSession(TENANT_A, 'cashier'))
+      expect((await call()).status).toBe(403)
+    })
   })
 
   // ==================== 2. ACTIVITIES ====================

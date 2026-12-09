@@ -148,6 +148,11 @@ export async function PUT(
           return await handleCancel(db, session, transfer, cancellationReason || '', userId)
 
         case 'update':
+          // Station 1.9, K6: the draft changes the goods that leave the
+          // source branch, so the branch of the source has to be inside the
+          // scope of the person.
+          requireBranchAccess(scopeOf(session), transfer.fromBranchId)
+
           // Only allow updates in draft status
           if (transfer.status !== 'draft') {
             return NextResponse.json({
@@ -327,6 +332,10 @@ async function handleSubmitForApproval(db: any, session: any, transfer: any) {
   const permError = requirePermission({ user: session.user } as any, 'manageInventory')
   if (permError) return permError
 
+  // Station 1.9, K6: the transfer leaves the source branch, so the branch of
+  // the source has to be inside the scope of the person.
+  requireBranchAccess(scopeOf(session), transfer.fromBranchId)
+
   if (transfer.status !== 'draft') {
     return NextResponse.json({
       error: 'Can only submit draft transfers for approval'
@@ -387,6 +396,12 @@ async function handleApprove(db: any, session: any, transfer: any, userId: strin
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const permError = requirePermission({ user: session.user } as any, 'manageInventory')
   if (permError) return permError
+
+  // Station 1.9, K6: the approval reserves the stock at the SOURCE, so the
+  // branch of the source has to be inside the scope of the person. A person
+  // who may only act in the destination branch may not approve a transfer
+  // that reserves the stock of another branch.
+  requireBranchAccess(scopeOf(session), transfer.fromBranchId)
 
   if (transfer.status !== 'pending_approval') {
     return NextResponse.json({
@@ -475,6 +490,11 @@ async function handleReject(db: any, session: any, transfer: any, reason: string
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const permError = requirePermission({ user: session.user } as any, 'manageInventory')
   if (permError) return permError
+
+  // Station 1.9, K6: the rejection stops a transfer that leaves the source
+  // branch, so the branch of the source has to be inside the scope of the
+  // person.
+  requireBranchAccess(scopeOf(session), transfer.fromBranchId)
 
   if (transfer.status !== 'pending_approval') {
     return NextResponse.json({

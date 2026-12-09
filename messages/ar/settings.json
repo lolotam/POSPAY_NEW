@@ -354,6 +354,8 @@
       "reasons": {
         "SCOPE_EDIT_REQUIRES_COMPANY": "المستخدم على مستوى الشركة فقط هو من يستطيع تغيير نطاق مستخدم آخر.",
         "OWNER_ALWAYS_COMPANY": "مالك الشركة يعمل في كل فروع الشركة دائماً.",
+        "MANAGE_TENANT_ALWAYS_COMPANY": "مدير الشركة يعمل في كل فروع الشركة دائماً.",
+        "SCOPE_TARGET_NOT_MODIFIABLE": "لا تملك صلاحية تغيير نطاق هذا المستخدم.",
         "CANNOT_CHANGE_OWN_SCOPE": "لا يمكنك تغيير نطاق حسابك.",
         "SCOPED_MODE_UNAVAILABLE": "حدود الفروع لم تُفعّل بعد.",
         "SCOPE_GRANT_NOT_FOUND": "أحد الأنشطة أو الفروع المحددة غير موجود.",

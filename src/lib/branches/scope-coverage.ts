@@ -300,8 +300,15 @@ export const UNFILTERED_READ_ALLOWLIST: readonly string[] = [
 /**
  * True when the scoped mode may be used.
  *
- * The flag stays false while one of the lists above is not empty: a scoped
- * person would see the data of the branches outside their scope, so the server
- * refuses `access_mode = 'scoped'` until every read path is covered (R1).
+ * The flag stays false while the UNFILTERED_READ_ALLOWLIST is not empty: a
+ * scoped person would see the data of the branches outside their scope, so
+ * the server refuses `access_mode = 'scoped'` until every read path is
+ * covered (R1).
+ *
+ * The SYSTEM_PATH_ALLOWLIST does NOT hold the flag. Its paths are the system
+ * paths (the audit runner, the activity log, the tenant transaction itself):
+ * they have no session of a person, so they carry no branch scope and can
+ * never be closed. K1 makes them permanent, so counting them would keep the
+ * gate closed forever (station 1.9, fix round 1, item 12).
  */
 export const SCOPED_MODE_AVAILABLE = false

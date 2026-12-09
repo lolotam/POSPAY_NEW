@@ -143,10 +143,14 @@ describe('Station 1.9a: branch scope ratchets (K2) and gate consistency (K10)', 
   // ==================== 9. GATE CONSISTENCY ====================
 
   describe('9. scope-coverage.ts gate consistency', () => {
-    it('keeps SCOPED_MODE_AVAILABLE false while SYSTEM_PATH_ALLOWLIST or UNFILTERED_READ_ALLOWLIST is non-empty (K10)', () => {
-      const hasAllowlistEntries =
-        SYSTEM_PATH_ALLOWLIST.length > 0 || UNFILTERED_READ_ALLOWLIST.length > 0
-      if (hasAllowlistEntries) {
+    it('keeps SCOPED_MODE_AVAILABLE false while UNFILTERED_READ_ALLOWLIST is non-empty (K10)', () => {
+      // Station 1.9, fix round 1, item 12: the flag is bound to the
+      // UNFILTERED_READ_ALLOWLIST only. The SYSTEM_PATH_ALLOWLIST holds the
+      // system paths (the audit runner, the activity log, the tenant
+      // transaction itself), and K1 makes them permanent: they have no
+      // session of a person, so they never carry a branch scope and can
+      // never be closed. The gate would never open if they counted.
+      if (UNFILTERED_READ_ALLOWLIST.length > 0) {
         expect(SCOPED_MODE_AVAILABLE).toBe(false)
       } else {
         expect(SCOPED_MODE_AVAILABLE).toBe(true)

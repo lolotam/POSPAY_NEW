@@ -15,7 +15,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addWorkOrderPartSchema, updateWorkOrderPartSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
-
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 // Helper function to get available stock for a specific warehouse
 async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string, warehouseId: string | null, excludeWorkOrderId?: string) {
   const item = await db.query.items.findFirst({
@@ -375,6 +375,11 @@ export async function POST(
 
     return { data: { ...resultPart, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return { error: refusal }
+
     // A money value that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
       return { error: NextResponse.json({ error: error.message }, { status: 400 }) }
@@ -511,6 +516,11 @@ export async function PUT(
 
     return { data: { ...updated, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return { error: refusal }
+
     // A money value that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
       return { error: NextResponse.json({ error: error.message }, { status: 400 }) }
@@ -590,6 +600,11 @@ export async function DELETE(
 
     return { data: { success: true, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return { error: refusal }
+
     // A money value that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
       return { error: NextResponse.json({ error: error.message }, { status: 400 }) }

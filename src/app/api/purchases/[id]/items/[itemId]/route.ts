@@ -10,6 +10,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseItemSchema } from '@/lib/validation/schemas/purchases'
 import { z } from 'zod'
 import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { addMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -145,6 +146,11 @@ export async function PUT(
       return NextResponse.json({ ...updated, purchaseUpdatedAt: updatedPurchase?.updatedAt })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/purchases/[id]/items/[itemId]', error)
     return NextResponse.json({ error: 'Failed to update item' }, { status: 500 })
   }
@@ -244,6 +250,11 @@ export async function DELETE(
       return NextResponse.json({ success: true, purchaseUpdatedAt: updatedPurchase?.updatedAt })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/purchases/[id]/items/[itemId]', error)
     return NextResponse.json({ error: 'Failed to delete item' }, { status: 500 })
   }

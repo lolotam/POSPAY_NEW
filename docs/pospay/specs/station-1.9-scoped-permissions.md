@@ -217,6 +217,9 @@ These bind the implementation and override §1–§10 where they differ.
 - **K10 Gate (M6).** `src/lib/branches/scope-coverage.ts` exports the system-path allowlist, the unfiltered-read
   allowlist and `SCOPED_MODE_AVAILABLE`. The ratchet fails when the flag is true with a non-empty list, and when both
   lists are empty and the flag is still false. The scope API returns 409 `SCOPED_MODE_UNAVAILABLE` from the flag.
+  **Deviation (fix round 1, item 12):** the flag is bound to `UNFILTERED_READ_ALLOWLIST` only. `SYSTEM_PATH_ALLOWLIST`
+  is permanent (K1 gives those paths `app.branch_ids = '*'` because they have no person, so they can never be closed);
+  counting it would keep the gate shut forever.
 - **K11 Realtime (M7).** Broadcasts of branch-stamped entity types without a `branchId` are dropped for scoped
   clients; WS and SSE alike. Add `disconnectUser(userId)` to the socket server and call it on grant change. Token
   lifetime stays 1 h.

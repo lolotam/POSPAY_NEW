@@ -92,6 +92,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(entries)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-opening-entries', error)
     return NextResponse.json({ error: 'Failed to fetch opening entries' }, { status: 500 })
   }
@@ -313,6 +318,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(completeEntry)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-opening-entries', error)
     console.error('POST /api/pos-opening-entries error:', error)
     return NextResponse.json({ error: 'Failed to start shift' }, { status: 500 })
