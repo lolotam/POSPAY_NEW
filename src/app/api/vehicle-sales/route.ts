@@ -189,14 +189,27 @@ export async function POST(request: NextRequest) {
         }
 
         // Validate customer if provided
+        //
+        // Lock order (station 1.10, F4/F6/F7): document -> customer ->
+        // nextCounterNumber -> the insert of the sale -> the usage row. The row
+        // of the customer is locked before the counter, so this sale and a
+        // concurrent POS sale of the same customer cannot deadlock.
+        // The lock is only as strong as the request needs: a vehicle sale does
+        // not change the balance of the customer, so it locks the row for key
+        // share. A lock for update here would deadlock with
+        // PUT /api/vehicles/[id], which locks the vehicle and then inserts a
+        // row of ownership history whose foreign key takes a key share lock on
+        // the customer.
         if (customerId) {
-          const customer = await tx.query.customers.findFirst({
-            where: and(
+          const [lockedCustomer] = await tx
+            .select({ id: customers.id })
+            .from(customers)
+            .where(and(
               eq(customers.id, customerId),
               eq(customers.tenantId, session.user.tenantId),
-            ),
-          })
-          if (!customer) {
+            ))
+            .for('key share')
+          if (!lockedCustomer) {
             throw new Error('CUSTOMER_NOT_FOUND')
           }
         }

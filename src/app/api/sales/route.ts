@@ -1828,10 +1828,69 @@ export async function POST(request: NextRequest) {
               txOriginalSaleTotal = moneyNumber(originalTotalText, currency)
             }
 
+            // Gift card redemption: the card is locked and checked before the
+            // counter (station 1.10, D2), so the lock order of this route is
+            // customer -> gift card -> counter -> the insert of the sale ->
+            // the usage row. The redeem route takes the lock of the card
+            // before it writes its transaction, so a POS sale and a
+            // redemption of the same card cannot deadlock. The balance of
+            // the card is written below, where the sale exists.
+            // The card stays locked for the rest of the transaction, so a
+            // reload, an activation or a redemption of the same card waits
+            // for this transaction to finish. This is on purpose: the
+            // balance of the card is checked once, under the lock.
+            let giftCardRedemption: {
+              giftCardId: string
+              newBalance: number
+              newStatus: 'used' | 'active'
+            } | null = null
+
+            if (paymentMethod === 'gift_card' && giftCardId && cashCardAmount > 0) {
+              const [currentCard] = await tx
+                .select()
+                .from(giftCards)
+                .where(and(eq(giftCards.id, giftCardId), eq(giftCards.tenantId, session.user.tenantId)))
+                .for('update')
+
+              if (!currentCard) {
+                throw new Error('GIFT_CARD_NOT_FOUND')
+              }
+              if (currentCard.status !== 'active') {
+                throw new Error('GIFT_CARD_NOT_ACTIVE')
+              }
+              if (currentCard.expiryDate) {
+                const expiryDate = new Date(currentCard.expiryDate)
+                const today = new Date()
+                today.setHours(0, 0, 0, 0)
+                if (expiryDate < today) {
+                  await tx.update(giftCards)
+                    .set({ status: 'expired' })
+                    .where(eq(giftCards.id, giftCardId))
+                  throw new Error('GIFT_CARD_EXPIRED')
+                }
+              }
+
+              const cardBalance = moneyNumber(currentCard.currentBalance, currency)
+              // The tolerance is a money amount, not a percentage.
+              if (cardBalance < cashCardAmount - 0.01) {
+                throw new Error('GIFT_CARD_INSUFFICIENT_BALANCE')
+              }
+
+              const newBalance = moneyNumber(
+                compareMoney(cardBalance, cashCardAmount, currency) > 0
+                  ? subMoney(cardBalance, cashCardAmount, currency)
+                  : '0',
+                currency,
+              )
+              const newStatus = newBalance < 0.01 ? 'used' as const : 'active' as const
+
+              giftCardRedemption = { giftCardId, newBalance, newStatus }
+            }
+
             // The invoice/return number comes from the per-tenant counter. It is taken right
             // before the insert, so a check that returns an error never burns a number.
             // Lock order (station 1.10, F5/F6/F7): document -> work order / restaurant
-            // order / original sale -> customer -> counter -> insert -> hold -> usage.
+            // order / original sale -> customer -> gift card -> counter -> insert -> hold -> usage.
             const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
 
             // Create sale
@@ -1974,56 +2033,21 @@ export async function POST(request: NextRequest) {
             }))
           }
 
-          // Gift card redemption: atomically deduct from card within same transaction
-          if (paymentMethod === 'gift_card' && giftCardId && cashCardAmount > 0) {
-            const [currentCard] = await tx
-              .select()
-              .from(giftCards)
-              .where(and(eq(giftCards.id, giftCardId), eq(giftCards.tenantId, session.user.tenantId)))
-              .for('update')
-
-            if (!currentCard) {
-              throw new Error('GIFT_CARD_NOT_FOUND')
-            }
-            if (currentCard.status !== 'active') {
-              throw new Error('GIFT_CARD_NOT_ACTIVE')
-            }
-            if (currentCard.expiryDate) {
-              const expiryDate = new Date(currentCard.expiryDate)
-              const today = new Date()
-              today.setHours(0, 0, 0, 0)
-              if (expiryDate < today) {
-                await tx.update(giftCards)
-                  .set({ status: 'expired' })
-                  .where(eq(giftCards.id, giftCardId))
-                throw new Error('GIFT_CARD_EXPIRED')
-              }
-            }
-
-            const cardBalance = moneyNumber(currentCard.currentBalance, currency)
-            // The tolerance is a money amount, not a percentage.
-            if (cardBalance < cashCardAmount - 0.01) {
-              throw new Error('GIFT_CARD_INSUFFICIENT_BALANCE')
-            }
-
-            const newBalance = moneyNumber(
-              compareMoney(cardBalance, cashCardAmount, currency) > 0
-                ? subMoney(cardBalance, cashCardAmount, currency)
-                : '0',
-              currency,
-            )
-            const newStatus = newBalance < 0.01 ? 'used' as const : 'active' as const
-
+          // Gift card redemption: the card was locked and checked before the
+          // counter (station 1.10, D2). Its balance is deducted here, and the
+          // transaction row is written here too, because it points at the sale
+          // that the insert above created.
+          if (giftCardRedemption) {
             await tx.update(giftCards)
-              .set({ currentBalance: toDbAmount(newBalance, currency, { integerDigits: 11 }), status: newStatus })
-              .where(eq(giftCards.id, giftCardId))
+              .set({ currentBalance: toDbAmount(giftCardRedemption.newBalance, currency, { integerDigits: 11 }), status: giftCardRedemption.newStatus })
+              .where(eq(giftCards.id, giftCardRedemption.giftCardId))
 
             await tx.insert(giftCardTransactions).values({
               tenantId: session.user.tenantId,
-              giftCardId,
+              giftCardId: giftCardRedemption.giftCardId,
               type: 'redemption',
               amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
-              balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+              balanceAfter: toDbAmount(giftCardRedemption.newBalance, currency, { integerDigits: 11 }),
               saleId: newSale.id,
               createdBy: userId,
             })

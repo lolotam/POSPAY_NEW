@@ -114,6 +114,24 @@ export async function POST(
 
           // Use transaction with FOR UPDATE to prevent race conditions
           const result = await db.transaction(async (tx) => {
+            // Canonical lock order (station 1.10): sale -> customer ->
+            // gift card -> counter -> usage. The sale is locked before the
+            // gift card, so a redemption that runs with a POS sale of the
+            // same sale cannot deadlock. The lock of the sale is for key
+            // share: the redemption does not change the row of the sale.
+            let saleFound = true
+            if (saleId) {
+              const [lockedSale] = await tx
+                .select({ id: sales.id })
+                .from(sales)
+                .where(and(
+                  eq(sales.id, saleId),
+                  eq(sales.tenantId, session.user.tenantId),
+                ))
+                .for('key share')
+              saleFound = !!lockedSale
+            }
+
             // Lock and get current card
             const [currentCard] = await tx
               .select()
@@ -156,17 +174,10 @@ export async function POST(
               throw new Error('INSUFFICIENT_BALANCE')
             }
 
-            // Validate saleId if provided
-            if (saleId) {
-              const sale = await tx.query.sales.findFirst({
-                where: and(
-                  eq(sales.id, saleId),
-                  eq(sales.tenantId, session.user.tenantId),
-                ),
-              })
-              if (!sale) {
-                throw new Error('SALE_NOT_FOUND')
-              }
+            // Validate saleId if provided. The sale was locked above, before
+            // the gift card, so a missing sale keeps the same answer as before.
+            if (saleId && !saleFound) {
+              throw new Error('SALE_NOT_FOUND')
             }
 
             // Calculate new balance

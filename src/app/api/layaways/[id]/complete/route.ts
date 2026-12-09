@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db as rawDb, withAuthTenantTransaction } from '@/lib/db'
-import { layaways, layawayItems, sales, saleItems, payments, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates } from '@/lib/db/schema'
+import { layaways, layawayItems, sales, saleItems, payments, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates, customers } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -294,6 +294,27 @@ export async function POST(
     const saleTotal = hasTemplateTax
       ? addMoney(taxCalcResult.subtotal, taxCalcResult.totalTax, currency)
       : moneyText(layaway.total, currency)
+
+    // Lock order (station 1.10, F4/F6/F7): document -> customer ->
+    // nextCounterNumber -> the insert of the sale -> the usage row. The row of
+    // the customer is locked before the counter, so this sale and a
+    // concurrent POS sale of the same customer cannot deadlock.
+    // The lock is only as strong as the request needs: completing a layaway
+    // does not change the balance of the customer, so it locks the row for
+    // key share. A lock for update here would deadlock with
+    // PUT /api/vehicles/[id], which locks the vehicle and then inserts a row
+    // of ownership history whose foreign key takes a key share lock on the
+    // customer.
+    if (layaway.customerId) {
+      await tx
+        .select({ id: customers.id })
+        .from(customers)
+        .where(and(
+          eq(customers.id, layaway.customerId),
+          eq(customers.tenantId, session.user.tenantId),
+        ))
+        .for('key share')
+    }
 
     // The invoice number comes from the per-tenant counter, taken right before the insert.
     const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
