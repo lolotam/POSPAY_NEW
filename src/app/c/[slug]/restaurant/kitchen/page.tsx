@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { ChefHat, Clock, CheckCircle, Users, RefreshCw, Loader2 } from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -34,14 +35,6 @@ interface KitchenOrder {
   servedItems: number
 }
 
-const statusLabels: Record<string, string> = {
-  pending: 'Pending',
-  preparing: 'Preparing',
-  ready: 'Ready',
-  served: 'Served',
-  cancelled: 'Cancelled',
-}
-
 const statusColors: Record<string, string> = {
   pending: 'bg-pp-surface-2 border-pp-border-strong',
   preparing: 'bg-pp-warning-soft border-pp-warning',
@@ -56,12 +49,6 @@ const itemStatusColors: Record<string, string> = {
   ready: 'bg-pp-success-soft border border-pp-success/30',
   served: 'bg-pp-info-soft border border-pp-info/30',
   cancelled: 'bg-pp-danger-soft border border-pp-danger/30 line-through',
-}
-
-const orderTypeLabels: Record<string, string> = {
-  dine_in: 'Dine In',
-  takeaway: 'Takeaway',
-  delivery: 'Delivery',
 }
 
 const orderTypeBadgeColors: Record<string, string> = {
@@ -81,6 +68,23 @@ function getNextStatus(currentStatus: string): string | null {
 }
 
 export default function KitchenDisplayPage() {
+  const t = useTranslations('restaurant')
+  const tNav = useTranslations('nav')
+  const tPos = useTranslations('pos')
+  const statusLabels: Record<string, string> = {
+    pending: t('kitchenStatus.pending'),
+    preparing: t('kitchenStatus.preparing'),
+    ready: t('kitchenStatus.ready'),
+    served: t('kitchenStatus.served'),
+    cancelled: t('kitchenStatus.cancelled'),
+  }
+
+  const orderTypeLabels: Record<string, string> = {
+    dine_in: tPos('orderType.dineIn'),
+    takeaway: tPos('orderType.takeaway'),
+    delivery: tPos('orderType.delivery'),
+  }
+
   const [orders, setOrders] = useState<KitchenOrder[]>([])
   const [loading, setLoading] = useState(true)
   const [updatingItem, setUpdatingItem] = useState<string | null>(null)
@@ -90,7 +94,7 @@ export default function KitchenDisplayPage() {
   const fetchOrders = useCallback(async () => {
     try {
       const res = await fetch('/api/kitchen-orders?activeOnly=true&sortOrder=asc')
-      if (!res.ok) throw new Error('Failed to fetch orders')
+      if (!res.ok) throw new Error(t('kitchen.fetchFailed'))
       const data = await res.json()
       setOrders(data)
     } catch (error) {
@@ -126,7 +130,7 @@ export default function KitchenDisplayPage() {
 
       if (!res.ok) {
         const error = await res.json()
-        throw new Error(error.error || 'Failed to update item')
+        throw new Error(error.error || t('kitchen.updateFailed'))
       }
 
       // Optimistically update local state
@@ -142,7 +146,7 @@ export default function KitchenDisplayPage() {
         return order
       }))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to update item')
+      toast.error(error instanceof Error ? error.message : t('kitchen.updateFailed'))
     } finally {
       setUpdatingItem(null)
     }
@@ -167,9 +171,9 @@ export default function KitchenDisplayPage() {
         })
       }
 
-      toast.success('All items marked as ready')
+      toast.success(t('kitchen.allReadyDone'))
     } catch {
-      toast.error('Failed to update some items')
+      toast.error(t('kitchen.someFailed'))
     } finally {
       setUpdatingOrder(null)
     }
@@ -191,29 +195,40 @@ export default function KitchenDisplayPage() {
         })
       }
 
-      toast.success('All items marked as served')
+      toast.success(t('kitchen.allServedDone'))
     } catch {
-      toast.error('Failed to update some items')
+      toast.error(t('kitchen.someFailed'))
     } finally {
       setUpdatingOrder(null)
     }
   }
 
-  // Calculate time since order was created
+  // Calculate time since order was created. The arithmetic stays as it is; only
+  // the wording around the same values is translated.
   function getTimeSinceCreated(createdAt: string): string {
     const created = new Date(createdAt)
     const now = new Date()
     const diffMinutes = Math.floor((now.getTime() - created.getTime()) / (1000 * 60))
 
-    if (diffMinutes < 1) return 'Just now'
-    if (diffMinutes < 60) return `${diffMinutes}m ago`
+    if (diffMinutes < 1) return t('kitchen.elapsed.justNow')
+    if (diffMinutes < 60) {
+      return t('kitchen.elapsed.minutesAgo', {
+        count: diffMinutes,
+        countText: String(diffMinutes),
+      })
+    }
     const hours = Math.floor(diffMinutes / 60)
     const mins = diffMinutes % 60
-    return `${hours}h ${mins}m ago`
+    return t('kitchen.elapsed.hoursMinutesAgo', {
+      hours,
+      hoursText: String(hours),
+      minutes: mins,
+      minutesText: String(mins),
+    })
   }
 
   if (loading) {
-    return <PageLoading text="Loading kitchen display..." />
+    return <PageLoading text={t('kitchen.loading')} />
   }
 
   return (
@@ -222,11 +237,11 @@ export default function KitchenDisplayPage() {
       <div className="px-4 py-3 bg-pp-surface text-pp-fg border-b border-pp-border flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <ChefHat size={24} />
-          <h1 className="text-xl font-bold">Kitchen Display</h1>
+          <h1 className="text-xl font-bold">{tNav('labels.kitchenDisplay')}</h1>
           {isRealtime && (
             <span className="flex items-center gap-1 text-xs bg-pp-success-soft text-pp-success px-2 py-0.5 rounded-full">
               <span className="w-2 h-2 bg-pp-success rounded-full animate-pulse" />
-              Live
+              {t('kitchen.live')}
             </span>
           )}
         </div>
@@ -235,7 +250,7 @@ export default function KitchenDisplayPage() {
           className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-surface-2 hover:bg-pp-surface-3 text-pp-fg border border-pp-border rounded transition-colors"
         >
           <RefreshCw size={16} />
-          Refresh
+          {t('kitchen.refresh')}
         </button>
       </div>
 
@@ -244,8 +259,8 @@ export default function KitchenDisplayPage() {
         {orders.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-pp-fg-muted">
             <ChefHat size={64} className="mb-4 opacity-50" />
-            <p className="text-xl font-medium">No active orders</p>
-            <p className="text-sm">New orders will appear here automatically</p>
+            <p className="text-xl font-medium">{t('kitchen.empty')}</p>
+            <p className="text-sm">{t('kitchen.emptyHint')}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -333,7 +348,7 @@ export default function KitchenDisplayPage() {
                       ) : (
                         <CheckCircle size={16} />
                       )}
-                      All Ready
+                      {t('kitchen.allReady')}
                     </button>
                   )}
                   {order.readyItems > 0 && (
@@ -347,7 +362,7 @@ export default function KitchenDisplayPage() {
                       ) : (
                         <Users size={16} />
                       )}
-                      Mark Served
+                      {t('kitchen.markServed')}
                     </button>
                   )}
                 </div>

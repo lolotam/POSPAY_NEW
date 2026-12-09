@@ -9,8 +9,9 @@ import { Badge } from '@/components/ui/badge'
 import { useCurrency } from '@/hooks/useCurrency'
 import type { Item, Category, ActiveShift, POSBusinessConfig } from './types'
 import { POS_ITEMS_LIMIT } from './types'
-import { useTerminology } from '@/hooks/useTerminology'
 import { getItemPartNumber } from '@/lib/utils/item-display'
+import { useTranslations } from 'next-intl'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 
 interface ProductGridProps {
   items: Item[]
@@ -40,6 +41,7 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
   onCategoryChange: (id: string | null) => void
   allLabel: string
 }) {
+  const t = useTranslations('pos')
   const scrollRef = useRef<HTMLDivElement>(null)
   const [showStartArrow, setShowStartArrow] = useState(false)
   const [showEndArrow, setShowEndArrow] = useState(false)
@@ -81,7 +83,7 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
       {showStartArrow && (
         <button
           type="button"
-          aria-label="Scroll categories back"
+          aria-label={t('productGrid.scrollBack')}
           onClick={() => scroll('start')}
           className="absolute start-0 top-0 z-10 h-full min-w-[44px] xl:min-w-0 inline-flex items-center justify-start px-1 bg-gradient-to-r rtl:bg-gradient-to-l from-pp-surface via-pp-surface to-transparent"
         >
@@ -105,7 +107,7 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
       {showEndArrow && (
         <button
           type="button"
-          aria-label="Scroll categories forward"
+          aria-label={t('productGrid.scrollForward')}
           onClick={() => scroll('end')}
           className="absolute end-0 top-0 z-10 h-full min-w-[44px] xl:min-w-0 inline-flex items-center justify-end px-1 bg-gradient-to-l rtl:bg-gradient-to-r from-pp-surface via-pp-surface to-transparent"
         >
@@ -137,8 +139,23 @@ export function ProductGrid({
   config,
   businessType,
 }: ProductGridProps) {
-  const terms = useTerminology()
+  const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  const company = useCompanyOptional()
+  const companyBusinessType = company?.businessType
+  // The business-type terms keep the English contract of `src/lib/terminology.ts`.
+  const itemsTerm =
+    companyBusinessType === 'restaurant' ? t('business.restaurant.items')
+      : companyBusinessType === 'supermarket' ? t('business.supermarket.items')
+        : companyBusinessType === 'auto_service' ? t('business.auto_service.items')
+          : companyBusinessType === 'dealership' ? t('business.dealership.items')
+            : t('business.retail.items')
+  const searchPlaceholder =
+    companyBusinessType === 'restaurant' ? t('business.restaurant.searchPlaceholder')
+      : companyBusinessType === 'supermarket' ? t('business.supermarket.searchPlaceholder')
+        : companyBusinessType === 'auto_service' ? t('business.auto_service.searchPlaceholder')
+          : companyBusinessType === 'dealership' ? t('business.dealership.searchPlaceholder')
+            : t('business.retail.searchPlaceholder')
 
   const filteredItems = useMemo(() => {
     const searchLower = search.toLowerCase()
@@ -182,7 +199,7 @@ export function ProductGrid({
           <div className="basis-full flex-1 min-w-0 md:basis-0">
             <FormInput
               type="text"
-              placeholder={terms.searchPlaceholder}
+              placeholder={searchPlaceholder}
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
               leftIcon={<Search size={20} />}
@@ -199,7 +216,7 @@ export function ProductGrid({
               className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-3 bg-pp-danger-soft text-pp-danger rounded-md font-medium hover:bg-pp-danger-soft transition-colors flex-shrink-0"
             >
               <RotateCcw size={18} />
-              Return
+              {t('productGrid.return')}
             </button>
           )}
         </div>
@@ -210,7 +227,7 @@ export function ProductGrid({
         categories={categories}
         selectedCategory={selectedCategory}
         onCategoryChange={onCategoryChange}
-        allLabel={`All ${terms.items}`}
+        allLabel={t('productGrid.allItems', { items: itemsTerm })}
       />
 
       {/* Products Grid */}
@@ -218,7 +235,7 @@ export function ProductGrid({
         {searchingItems && (
           <div className="flex items-center justify-center py-4">
             <Loader2 size={20} className="animate-spin text-pp-primary me-2" />
-            <span className="text-pp-fg-muted">Searching...</span>
+            <span className="text-pp-fg-muted">{t('productGrid.searching')}</span>
           </div>
         )}
 
@@ -247,7 +264,7 @@ export function ProductGrid({
                 </div>
 
                 {item.barcode && (
-                  <p className="text-xs text-pp-fg-muted mb-0.5 truncate">{item.barcode}</p>
+                  <p className="text-xs text-pp-fg-muted mb-0.5 truncate"><bdi dir="ltr">{item.barcode}</bdi></p>
                 )}
 
                 <h3 className="font-semibold text-pp-fg text-sm leading-tight line-clamp-2 mb-1">
@@ -256,7 +273,7 @@ export function ProductGrid({
 
                 {(() => {
                   const partNum = getItemPartNumber(item, businessType)
-                  return partNum ? <p className="text-xs text-pp-fg-muted mb-1">{partNum}</p> : null
+                  return partNum ? <p className="text-xs text-pp-fg-muted mb-1"><bdi dir="ltr">{partNum}</bdi></p> : null
                 })()}
 
                 {item.categoryName && (
@@ -267,12 +284,12 @@ export function ProductGrid({
                 {(config.enableWeighableItems && item.isWeighable) && (
                   <div className="flex items-center gap-1 mb-1">
                     <Scale size={12} className="text-pp-warning" />
-                    <span className="text-xs text-pp-warning font-medium">Weighable</span>
+                    <span className="text-xs text-pp-warning font-medium">{t('productGrid.weighable')}</span>
                   </div>
                 )}
                 {(config.enableCoreChargeDisplay && item.coreCharge && parseFloat(item.coreCharge) > 0) && (
                   <div className="text-xs text-pp-accent font-medium mb-1">
-                    +Core: {currencyCode} {displayMoney(parseFloat(item.coreCharge), currencyCode)}
+                    {t('productGrid.coreCharge', { currency: currencyCode, amount: displayMoney(parseFloat(item.coreCharge), currencyCode) })}
                   </div>
                 )}
 
@@ -280,7 +297,7 @@ export function ProductGrid({
                   <span className="text-lg font-bold text-pp-primary">
                     {currencyCode} {displayMoney(parseFloat(item.sellingPrice), currencyCode)}
                     {config.enableWeighableItems && item.isWeighable && (
-                      <span className="text-xs font-normal text-pp-fg-muted">/kg</span>
+                      <span className="text-xs font-normal text-pp-fg-muted">{t('productGrid.perKg')}</span>
                     )}
                   </span>
                   {item.trackStock && (
@@ -288,7 +305,7 @@ export function ProductGrid({
                       variant={isOutOfStock ? 'danger' : isLowStock ? 'warning' : 'success'}
                       size="sm"
                     >
-                      {isOutOfStock ? 'Out' : stock.toFixed(0)}
+                      {isOutOfStock ? t('productGrid.outOfStock') : stock.toFixed(0)}
                     </Badge>
                   )}
                 </div>
@@ -300,14 +317,14 @@ export function ProductGrid({
         {filteredItems.length === 0 && !searchingItems && (
           <div className="text-center py-16">
             <Package className="w-16 h-16 text-pp-fg-muted mx-auto mb-4" />
-            <p className="text-pp-fg-muted font-medium">No {terms.items.toLowerCase()} found</p>
-            <p className="text-pp-fg-muted text-sm mt-1">Try a different search term</p>
+            <p className="text-pp-fg-muted font-medium">{t('productGrid.noItemsFound', { items: itemsTerm.toLowerCase() })}</p>
+            <p className="text-pp-fg-muted text-sm mt-1">{t('productGrid.tryDifferentSearch')}</p>
           </div>
         )}
 
         {hasMoreItems && !search && (
           <div className="text-center py-4 text-sm text-pp-fg-muted">
-            Showing first {POS_ITEMS_LIMIT} items. Use search to find more.
+            {t('productGrid.showingFirst', { countText: String(POS_ITEMS_LIMIT) })}
           </div>
         )}
       </div>

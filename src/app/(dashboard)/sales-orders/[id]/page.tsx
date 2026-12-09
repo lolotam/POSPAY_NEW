@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useLocale, useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -139,20 +140,21 @@ interface EditableItem {
   isNew?: boolean
 }
 
-const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
-  draft: { label: 'Draft', color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft border-pp-danger', dotColor: 'bg-pp-danger' },
-  confirmed: { label: 'Confirmed', color: 'text-pp-primary', bgColor: 'bg-pp-info-soft border-pp-primary', dotColor: 'bg-pp-primary' },
-  partially_fulfilled: { label: 'Partially Fulfilled', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
-  fulfilled: { label: 'Fulfilled', color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
-  cancelled: { label: 'Cancelled', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-border-strong' },
-}
-
 export default function SalesOrderDetailPage() {
+  const t = useTranslations('sales')
+  const locale = useLocale()
   const params = useParams()
   const id = params.id as string
   const router = useRouter()
   const { tenantSlug, businessType, tenantName, currency } = useCompany()
   const isCreateMode = id === 'new'
+  const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
+    draft: { label: t('statuses.draft'), color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft border-pp-danger', dotColor: 'bg-pp-danger' },
+    confirmed: { label: t('statuses.confirmed'), color: 'text-pp-primary', bgColor: 'bg-pp-info-soft border-pp-primary', dotColor: 'bg-pp-primary' },
+    partially_fulfilled: { label: t('statuses.partiallyFulfilled'), color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
+    fulfilled: { label: t('statuses.fulfilled'), color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
+    cancelled: { label: t('statuses.cancelled'), color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-border-strong' },
+  }
 
   const [order, setOrder] = useState<SalesOrder | null>(null)
   const [loading, setLoading] = useState(!isCreateMode)
@@ -246,16 +248,16 @@ export default function SalesOrderDetailPage() {
         })))
         setHasUnsavedChanges(false)
       } else {
-        toast.error('Failed to load sales order')
+        toast.error(t('salesOrderDetail.failedToLoad'))
         router.push(tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders')
       }
     } catch (error) {
       console.error('Error fetching order:', error)
-      toast.error('Failed to load sales order')
+      toast.error(t('salesOrderDetail.failedToLoad'))
     } finally {
       setLoading(false)
     }
-  }, [id, router, tenantSlug])
+  }, [id, router, tenantSlug, t])
 
   useEffect(() => {
     async function fetchData() {
@@ -291,7 +293,7 @@ export default function SalesOrderDetailPage() {
       // Format primary address
       const primaryParts = [cust.addressLine1, cust.addressLine2, cust.city, cust.state, cust.postalCode, cust.country].filter(Boolean)
       if (primaryParts.length > 0) {
-        addresses.push({ label: 'Primary Address', formatted: primaryParts.join(', ') })
+        addresses.push({ label: t('salesOrderDetail.primaryAddress'), formatted: primaryParts.join(', ') })
       }
 
       // Format billing address (only if different)
@@ -301,7 +303,7 @@ export default function SalesOrderDetailPage() {
           const billingFormatted = billingParts.join(', ')
           // Only show if different from primary
           if (primaryParts.length === 0 || billingFormatted !== primaryParts.join(', ')) {
-            addresses.push({ label: 'Billing Address', formatted: billingFormatted })
+            addresses.push({ label: t('salesOrderDetail.billingAddress'), formatted: billingFormatted })
           }
         }
       }
@@ -310,7 +312,7 @@ export default function SalesOrderDetailPage() {
     } catch {
       setCustomerAddresses([])
     }
-  }, [])
+  }, [t])
 
   // Fetch addresses when order loads with a customer
   useEffect(() => {
@@ -340,21 +342,24 @@ export default function SalesOrderDetailPage() {
       if (!res.ok) return []
       const result = await res.json()
       const data: Item[] = Array.isArray(result) ? result : (result.data || [])
-      return data.map((item) => buildItemSearchOption(item, businessType, { showStock: true }))
+      return data.map((item) => buildItemSearchOption(item, businessType, {
+        showStock: true,
+        stockLabel: () => t('itemSearch.available'),
+      }))
     } catch (err) {
       console.error('searchItems error:', err)
       return []
     }
-  }, [businessType, createFormData.warehouseId, headerForm.warehouseId])
+  }, [businessType, createFormData.warehouseId, headerForm.warehouseId, t])
 
   // Create order
   async function handleCreate() {
     if (!createFormData.customerId) {
-      toast.error('Please select a customer')
+      toast.error(t('salesInvoice.selectCustomerError'))
       return
     }
     if (!createFormData.warehouseId) {
-      toast.error('Please select a warehouse')
+      toast.error(t('salesInvoice.selectWarehouseError'))
       return
     }
 
@@ -376,15 +381,15 @@ export default function SalesOrderDetailPage() {
 
       if (res.ok) {
         const savedOrder = await res.json()
-        toast.success(`Sales Order ${savedOrder.orderNo} created`)
+        toast.success(t('salesOrderDetail.orderCreated', { orderNo: savedOrder.orderNo }))
         router.replace(tenantSlug ? `/c/${tenantSlug}/sales-orders/${savedOrder.id}` : `/sales-orders/${savedOrder.id}`)
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to create sales order')
+        toast.error(data.error || t('salesOrderDetail.failedToCreateOrder'))
       }
     } catch (err) {
       console.error('Error creating:', err)
-      toast.error('Failed to create sales order')
+      toast.error(t('salesOrderDetail.failedToCreateOrder'))
     } finally {
       setSaving(false)
     }
@@ -450,21 +455,21 @@ export default function SalesOrderDetailPage() {
       if (!res.ok) {
         const data = await res.json()
         if (data.code === 'CONFLICT') {
-          toast.error('Modified by another user. Refreshing...')
+          toast.error(t('salesOrderDetail.modifiedByAnother'))
           fetchOrder()
           return
         }
-        toast.error(data.error || 'Failed to save')
+        toast.error(data.error || t('salesOrderDetail.failedToSave'))
         return
       }
 
-      toast.success('Saved')
+      toast.success(t('salesOrderDetail.saved'))
       setHasUnsavedChanges(false)
       setDeletedItemNames([])
       fetchOrder()
     } catch (error) {
       console.error('Error saving:', error)
-      toast.error('Failed to save')
+      toast.error(t('salesOrderDetail.failedToSave'))
     } finally {
       setSaving(false)
     }
@@ -487,15 +492,15 @@ export default function SalesOrderDetailPage() {
       })
 
       if (res.ok) {
-        toast.success(newStatus === 'cancelled' ? 'Order cancelled' : 'Status updated')
+        toast.success(newStatus === 'cancelled' ? t('salesOrderDetail.orderCancelled') : t('salesOrderDetail.statusUpdated'))
         fetchOrder()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to update status')
+        toast.error(data.error || t('salesOrderDetail.failedToUpdateStatus'))
       }
     } catch (error) {
       console.error('Error:', error)
-      toast.error('Failed to update')
+      toast.error(t('salesOrderDetail.failedToUpdate'))
     } finally {
       setSaving(false)
       setShowCancelModal(false)
@@ -524,16 +529,16 @@ export default function SalesOrderDetailPage() {
 
       if (res.ok) {
         const result = await res.json()
-        toast.success(result.message || 'Invoice created')
+        toast.success(result.message || t('salesOrderDetail.invoiceCreated'))
         setShowCreateInvoiceModal(false)
         fetchOrder()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to create invoice')
+        toast.error(err.error || t('salesOrderDetail.failedToCreateInvoice'))
       }
     } catch (error) {
       console.error('Error creating invoice:', error)
-      toast.error('Failed to create invoice')
+      toast.error(t('salesOrderDetail.failedToCreateInvoice'))
     } finally {
       setSaving(false)
     }
@@ -542,21 +547,21 @@ export default function SalesOrderDetailPage() {
   // Delete order
   async function handleDelete() {
     if (!order || order.status !== 'draft') return
-    if (!confirm('Delete this draft sales order?')) return
+    if (!confirm(t('salesOrderDetail.deleteDraftQuestion'))) return
 
     setSaving(true)
     try {
       const res = await fetch(`/api/sales-orders/${id}`, { method: 'DELETE' })
       if (res.ok) {
-        toast.success('Sales order deleted')
+        toast.success(t('salesOrderDetail.orderDeleted'))
         router.push(tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders')
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete')
+        toast.error(data.error || t('salesOrderDetail.failedToDelete'))
       }
     } catch (error) {
       console.error('Error:', error)
-      toast.error('Failed to delete')
+      toast.error(t('salesOrderDetail.failedToDelete'))
     } finally {
       setSaving(false)
     }
@@ -638,7 +643,7 @@ export default function SalesOrderDetailPage() {
     }
     setShowItemModal(false)
     setPendingItemRowIndex(null)
-    toast.success(`Item "${item.name}" created`)
+    toast.success(t('salesOrderDetail.itemCreated', { name: item.name }))
   }
 
   function toggleSection(section: keyof typeof sectionsOpen) {
@@ -650,45 +655,45 @@ export default function SalesOrderDetailPage() {
   const totalAmount = editingItems.reduce((sum, item) => sum + item.total, 0)
 
   if (loading) {
-    return <PageLoading text="Loading sales order..." />
+    return <PageLoading text={t('salesOrderDetail.loading')} />
   }
 
   // ==================== CREATE MODE ====================
   if (isCreateMode) {
     return (
-      <div className="min-h-dvh bg-pp-surface-2 -m-5">
+      <div className="min-h-dvh bg-pp-surface-2 -m-5 overflow-x-clip">
         {/* Breadcrumb */}
         <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
-          <div className="flex items-center gap-2 text-pp-fg-muted">
-            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
+          <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
+            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             </Link>
             <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
-            <span className="text-pp-fg-muted">Selling</span>
+            <span className="text-pp-fg-muted">{t('salesOrderDetail.breadcrumbSelling')}</span>
             <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
             <Link href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'} className="hover:text-pp-primary">
-              Sales Order
+              {t('salesOrderDetail.breadcrumbOrder')}
             </Link>
             <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
-            <span className="text-pp-fg font-medium">New</span>
+            <span className="text-pp-fg font-medium">{t('salesOrderDetail.breadcrumbNew')}</span>
           </div>
         </div>
 
         {/* Header */}
         <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
-          <h1 className="text-xl font-semibold text-pp-fg">New Sales Order</h1>
+          <h1 className="text-xl font-semibold text-pp-fg">{t('salesOrderDetail.newTitle')}</h1>
         </div>
 
         {/* Form */}
         <div className="p-6 max-w-4xl">
           <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <div className="px-4 py-3 font-medium text-pp-fg border-b border-pp-border">
-              Customer and Warehouse
+              {t('salesOrderDetail.customerAndWarehouse')}
             </div>
             <div className="px-4 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Customer <span className="text-pp-danger">*</span>
+                  {t('salesOrderDetail.customerRequired')} <span className="text-pp-danger">*</span>
                 </label>
                 <LinkField
                   fetchOptions={searchCustomers}
@@ -698,45 +703,45 @@ export default function SalesOrderDetailPage() {
                     fetchCustomerAddresses(value)
                   }}
                   onCreateNew={(name) => { setPendingCustomerName(name); setShowCustomerModal(true) }}
-                  placeholder="Select Customer"
-                  createLabel="Create new customer"
+                  placeholder={t('salesOrderDetail.selectCustomer')}
+                  createLabel={t('salesOrderDetail.createNewCustomer')}
                   displayValue={createFormData.customerName}
                 />
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Warehouse <span className="text-pp-danger">*</span>
+                  {t('salesOrderDetail.warehouseRequired')} <span className="text-pp-danger">*</span>
                 </label>
                 <select
                   value={createFormData.warehouseId}
                   onChange={(e) => setCreateFormData({ ...createFormData, warehouseId: e.target.value })}
-                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                 >
-                  <option value="">Select Warehouse</option>
+                  <option value="">{t('salesOrderDetail.selectWarehouse')}</option>
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Expected Delivery Date
+                  {t('salesOrderDetail.expectedDeliveryDate')}
                 </label>
                 <input
                   type="date"
                   value={createFormData.expectedDeliveryDate}
                   onChange={(e) => setCreateFormData({ ...createFormData, expectedDeliveryDate: e.target.value })}
-                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                 />
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Delivery Address
+                  {t('salesOrderDetail.deliveryAddress')}
                 </label>
                 <input
                   type="text"
                   value={createFormData.deliveryAddress}
                   onChange={(e) => setCreateFormData({ ...createFormData, deliveryAddress: e.target.value })}
-                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
-                  placeholder="Delivery address"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  placeholder={t('salesOrderDetail.deliveryAddressPlaceholder')}
                 />
                 {customerAddresses.length > 0 && (
                   <div className="flex flex-wrap gap-2 mt-1">
@@ -745,9 +750,9 @@ export default function SalesOrderDetailPage() {
                         key={addr.label}
                         type="button"
                         onClick={() => setCreateFormData({ ...createFormData, deliveryAddress: addr.formatted })}
-                        className="text-xs text-pp-primary hover:text-pp-info hover:underline"
+                        className="inline-flex items-center min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:text-pp-info hover:underline"
                       >
-                        Use {addr.label}
+                        {t('salesOrderDetail.useAddress', { label: addr.label })}
                       </button>
                     ))}
                   </div>
@@ -763,13 +768,13 @@ export default function SalesOrderDetailPage() {
               disabled={saving}
               className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
             >
-              {saving ? 'Creating...' : 'Create'}
+              {saving ? t('salesOrderDetail.creating') : t('salesOrderDetail.create')}
             </button>
             <Link
               href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'}
               className="min-h-[44px] xl:min-h-0 inline-flex items-center px-4 py-2 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 transition-colors"
             >
-              Cancel
+              {t('salesOrderDetail.cancel')}
             </Link>
           </div>
         </div>
@@ -779,7 +784,7 @@ export default function SalesOrderDetailPage() {
 
   // ==================== VIEW/EDIT MODE ====================
   if (!order) {
-    return <div className="text-center py-8 text-pp-fg-muted">Sales order not found</div>
+    return <div className="text-center py-8 text-pp-fg-muted">{t('salesOrderDetail.notFound')}</div>
   }
 
   const isDraft = order.status === 'draft'
@@ -789,20 +794,30 @@ export default function SalesOrderDetailPage() {
   const isFulfilled = order.status === 'fulfilled'
   const status = statusConfig[order.status] || statusConfig.draft
   const canCreateInvoice = isConfirmed || isPartiallyFulfilled
+  // The English contract keeps the raw status text; Arabic shows the caption.
+  const readOnlyStatus = locale === 'ar'
+    ? (order.status === 'fulfilled'
+        ? t('statuses.fulfilled')
+        : order.status === 'cancelled'
+          ? t('statuses.cancelled')
+          : order.status === 'partially_fulfilled'
+            ? t('statuses.partiallyFulfilled')
+            : t('statuses.draft'))
+    : order.status.replace('_', ' ')
 
   return (
-    <div className="min-h-dvh bg-pp-surface-2 -m-5">
+    <div className="min-h-dvh bg-pp-surface-2 -m-5 overflow-x-clip">
       {/* ===== BREADCRUMB ===== */}
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
-        <div className="flex items-center gap-2 text-pp-fg-muted">
-          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
+        <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
+          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
-          <span className="text-pp-fg-muted">Selling</span>
+          <span className="text-pp-fg-muted">{t('salesOrderDetail.breadcrumbSelling')}</span>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <Link href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'} className="hover:text-pp-primary">
-            Sales Order
+            {t('salesOrderDetail.breadcrumbOrder')}
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <span className="text-pp-fg font-medium">{order.orderNo}</span>
@@ -811,22 +826,22 @@ export default function SalesOrderDetailPage() {
 
       {/* ===== HEADER ===== */}
       <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <h1 className="text-xl font-semibold text-pp-fg">{order.orderNo}</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-4 min-w-0">
+            <h1 className="text-xl font-semibold text-pp-fg"><bdi dir="ltr">{order.orderNo}</bdi></h1>
             <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border ${status.bgColor} ${status.color}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${status.dotColor}`} />
               {status.label}
             </span>
             {hasUnsavedChanges && (
-              <span className="text-xs text-pp-warning font-medium">Not Saved</span>
+              <span className="text-xs text-pp-warning font-medium">{t('salesOrderDetail.notSaved')}</span>
             )}
           </div>
 
           <div className="flex items-center gap-2">
             <button
               onClick={() => setLiked(!liked)}
-              aria-label={liked ? 'Unlike' : 'Like'}
+              aria-label={liked ? t('salesOrderDetail.unlike') : t('salesOrderDetail.like')}
               className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 rounded transition-colors ${liked ? 'text-pp-danger' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
             >
               <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
@@ -837,7 +852,7 @@ export default function SalesOrderDetailPage() {
                 onClick={() => setShowMenuDropdown(!showMenuDropdown)}
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
               >
-                Menu <ChevronDown size={14} />
+                {t('salesOrderDetail.menu')} <ChevronDown size={14} />
               </button>
               {showMenuDropdown && (
                 <>
@@ -847,21 +862,21 @@ export default function SalesOrderDetailPage() {
                       onClick={() => { setShowMenuDropdown(false); setShowPrintPreview(true) }}
                       className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2"
                     >
-                      <Printer size={14} /> Print
+                      <Printer size={14} /> {t('salesOrderDetail.print')}
                     </button>
                   </div>
                 </>
               )}
             </div>
 
-            <button onClick={() => fetchOrder()} aria-label="Refresh" className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors">
+            <button onClick={() => fetchOrder()} aria-label={t('salesOrderDetail.refresh')} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors">
               <RotateCw size={16} />
             </button>
 
             <div className="relative">
               <button
                 onClick={() => setShowMoreDropdown(!showMoreDropdown)}
-                aria-label="More actions"
+                aria-label={t('salesOrderDetail.moreActions')}
                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors"
               >
                 <MoreHorizontal size={16} />
@@ -875,7 +890,7 @@ export default function SalesOrderDetailPage() {
                         onClick={() => { setShowMoreDropdown(false); handleDelete() }}
                         className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2"
                       >
-                        <Trash2 size={14} /> Delete
+                        <Trash2 size={14} /> {t('salesOrderDetail.delete')}
                       </button>
                     )}
                   </div>
@@ -886,7 +901,7 @@ export default function SalesOrderDetailPage() {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-2 mt-4">
           {isDraft && (
             <>
               {hasUnsavedChanges ? (
@@ -895,7 +910,7 @@ export default function SalesOrderDetailPage() {
                   disabled={saving}
                   className="min-h-[44px] xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
                 >
-                  {saving ? 'Saving...' : 'Save'}
+                  {saving ? t('salesOrderDetail.saving') : t('salesOrderDetail.save')}
                 </button>
               ) : (
                 <button
@@ -903,7 +918,7 @@ export default function SalesOrderDetailPage() {
                   disabled={saving || editingItems.length === 0}
                   className="min-h-[44px] xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
-                  Confirm
+                  {t('salesOrderDetail.confirm')}
                 </button>
               )}
               <button
@@ -911,7 +926,7 @@ export default function SalesOrderDetailPage() {
                 disabled={saving}
                 className="min-h-[44px] xl:min-h-0 px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft disabled:opacity-50 transition-colors"
               >
-                Cancel
+                {t('salesOrderDetail.cancel')}
               </button>
             </>
           )}
@@ -924,20 +939,20 @@ export default function SalesOrderDetailPage() {
                 className="min-h-[44px] xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors flex items-center gap-1.5"
               >
                 <FileText size={14} />
-                Create Invoice
+                {t('salesOrderDetail.createInvoice')}
               </button>
               <button
                 onClick={() => setShowCancelModal(true)}
                 disabled={saving}
                 className="min-h-[44px] xl:min-h-0 px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft disabled:opacity-50 transition-colors"
               >
-                Cancel Order
+                {t('salesOrderDetail.cancelOrder')}
               </button>
             </>
           )}
 
           {(isFulfilled || isCancelled) && (
-            <span className="text-sm text-pp-fg-muted">This order is {order.status.replace('_', ' ')} and read-only.</span>
+            <span className="text-sm text-pp-fg-muted">{t('salesOrderDetail.readOnlyOrder', { status: readOnlyStatus })}</span>
           )}
         </div>
       </div>
@@ -952,14 +967,14 @@ export default function SalesOrderDetailPage() {
               onClick={() => toggleSection('customer')}
               className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
-              <span className="flex items-center gap-2"><User size={16} /> Customer & Warehouse</span>
+              <span className="flex items-center gap-2"><User size={16} /> {t('salesOrderDetail.customerAndWarehouseSection')}</span>
               {sectionsOpen.customer ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
             </button>
             {sectionsOpen.customer && (
               <div className="px-4 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                    Customer {isDraft && <span className="text-pp-danger">*</span>}
+                    {t('salesOrderDetail.customerRequired')} {isDraft && <span className="text-pp-danger">*</span>}
                   </label>
                   {isDraft ? (
                     <LinkField
@@ -971,27 +986,27 @@ export default function SalesOrderDetailPage() {
                         fetchCustomerAddresses(value)
                       }}
                       onCreateNew={(name) => { setPendingCustomerName(name); setShowCustomerModal(true) }}
-                      placeholder="Select Customer"
-                      createLabel="Create new customer"
+                      placeholder={t('salesOrderDetail.selectCustomer')}
+                      createLabel={t('salesOrderDetail.createNewCustomer')}
                       displayValue={headerForm.customerName}
                     />
                   ) : (
                     <div className="px-3 py-2 text-sm text-pp-fg bg-pp-surface-2 rounded">
-                      {order.customerName || 'Walk-in'}
+                      {order.customerName || t('common.walkIn')}
                     </div>
                   )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                    Warehouse <span className="text-pp-danger">*</span>
+                    {t('salesOrderDetail.warehouseRequired')} <span className="text-pp-danger">*</span>
                   </label>
                   {isDraft ? (
                     <select
                       value={headerForm.warehouseId}
                       onChange={(e) => { setHeaderForm({ ...headerForm, warehouseId: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                     >
-                      <option value="">Select</option>
+                      <option value="">{t('salesOrderDetail.selectPlain')}</option>
                       {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                     </select>
                   ) : (
@@ -1002,31 +1017,31 @@ export default function SalesOrderDetailPage() {
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Expected Delivery</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">{t('salesOrderDetail.expectedDelivery')}</label>
                   {isDraft ? (
                     <input
                       type="date"
                       value={headerForm.expectedDeliveryDate}
                       onChange={(e) => { setHeaderForm({ ...headerForm, expectedDeliveryDate: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                     />
                   ) : (
                     <div className="px-3 py-2 text-sm text-pp-fg bg-pp-surface-2 rounded flex items-center gap-2">
                       <Calendar size={14} className="text-pp-fg-muted" />
-                      {order.expectedDeliveryDate ? formatDate(order.expectedDeliveryDate) : 'Not set'}
+                      {order.expectedDeliveryDate ? formatDate(order.expectedDeliveryDate) : t('salesOrderDetail.notSet')}
                     </div>
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Delivery Address</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">{t('salesOrderDetail.deliveryAddress')}</label>
                   {isDraft ? (
                     <>
                       <input
                         type="text"
                         value={headerForm.deliveryAddress}
                         onChange={(e) => { setHeaderForm({ ...headerForm, deliveryAddress: e.target.value }); setHasUnsavedChanges(true) }}
-                        className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
-                        placeholder="Delivery address"
+                        className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                        placeholder={t('salesOrderDetail.deliveryAddressPlaceholder')}
                       />
                       {customerAddresses.length > 0 && (
                         <div className="flex flex-wrap gap-2 mt-1">
@@ -1038,7 +1053,7 @@ export default function SalesOrderDetailPage() {
                                 setHeaderForm({ ...headerForm, deliveryAddress: addr.formatted })
                                 setHasUnsavedChanges(true)
                               }}
-                              className="text-xs text-pp-primary hover:text-pp-info hover:underline"
+                              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:text-pp-info hover:underline"
                             >
                               Use {addr.label}
                             </button>
@@ -1048,7 +1063,7 @@ export default function SalesOrderDetailPage() {
                     </>
                   ) : (
                     <div className="px-3 py-2 text-sm text-pp-fg bg-pp-surface-2 rounded">
-                      {order.deliveryAddress || 'Not set'}
+                      {order.deliveryAddress || t('salesOrderDetail.notSet')}
                     </div>
                   )}
                 </div>
@@ -1062,20 +1077,20 @@ export default function SalesOrderDetailPage() {
               onClick={() => toggleSection('items')}
               className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
-              <span className="flex items-center gap-2"><Package size={16} /> Items ({editingItems.length})</span>
+              <span className="flex items-center gap-2"><Package size={16} /> {t('salesOrderDetail.itemsTitle', { countText: String(editingItems.length) })}</span>
               {sectionsOpen.items ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
             </button>
             {sectionsOpen.items && (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-[12px] md:text-sm">
                   <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
-                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Qty</th>
-                      {!isDraft && <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Fulfilled</th>}
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Rate</th>
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Amount</th>
+                      <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
+                      <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('common.item')}</th>
+                      <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.qty')}</th>
+                      {!isDraft && <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-24">{t('salesOrderDetail.fulfilledColumn')}</th>}
+                      <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.rate')}</th>
+                      <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.amount')}</th>
                       {isDraft && <th className="w-10"></th>}
                     </tr>
                   </thead>
@@ -1090,8 +1105,8 @@ export default function SalesOrderDetailPage() {
                               value={item.itemId}
                               onChange={(value, option) => handleItemChange(index, 'itemId', value, option)}
                               onCreateNew={(name) => { setItemInitialName(name); setPendingItemRowIndex(index); setShowItemModal(true) }}
-                              placeholder="Search items..."
-                              createLabel="Create new item"
+                              placeholder={t('salesOrderDetail.searchItems')}
+                              createLabel={t('salesOrderDetail.createNewItem')}
                               displayValue={formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemPartNumber }, businessType)}
                             />
                           ) : (
@@ -1144,7 +1159,7 @@ export default function SalesOrderDetailPage() {
                           <td className="px-4 py-2 text-center">
                             <button
                               onClick={() => handleDeleteRow(index)}
-                              className="text-pp-fg-muted hover:text-pp-danger transition-colors"
+                              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger transition-colors"
                             >
                               <X size={16} />
                             </button>
@@ -1159,10 +1174,10 @@ export default function SalesOrderDetailPage() {
                   <div className="px-4 py-3 border-t border-pp-border">
                     <button
                       onClick={handleAddRow}
-                      className="flex items-center gap-1.5 text-sm text-pp-primary hover:text-pp-primary"
+                      className="flex items-center gap-1.5 min-h-[44px] xl:min-h-0 text-sm text-pp-primary hover:text-pp-primary"
                     >
                       <Plus size={14} />
-                      Add Row
+                      {t('salesOrderDetail.addRow')}
                     </button>
                   </div>
                 )}
@@ -1172,11 +1187,11 @@ export default function SalesOrderDetailPage() {
                   <div className="flex justify-end">
                     <div className="w-64 space-y-1">
                       <div className="flex justify-between text-sm">
-                        <span className="text-pp-fg-muted">Total Qty</span>
+                        <span className="text-pp-fg-muted">{t('salesOrderDetail.totalQty')}</span>
                         <span className="font-medium">{totalQty}</span>
                       </div>
                       <div className="flex justify-between text-sm font-semibold text-pp-fg border-t pt-1">
-                        <span>Grand Total</span>
+                        <span>{t('salesOrderDetail.grandTotal')}</span>
                         <span>{displayMoney(totalAmount, currency)}</span>
                       </div>
                     </div>
@@ -1193,7 +1208,7 @@ export default function SalesOrderDetailPage() {
                 onClick={() => toggleSection('invoices')}
                 className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
               >
-                <span className="flex items-center gap-2"><FileText size={16} /> Linked Invoices ({order.linkedInvoices.length})</span>
+                <span className="flex items-center gap-2"><FileText size={16} /> {t('salesOrderDetail.linkedInvoicesTitle', { countText: String(order.linkedInvoices.length) })}</span>
                 {sectionsOpen.invoices ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
               {sectionsOpen.invoices && (
@@ -1220,13 +1235,13 @@ export default function SalesOrderDetailPage() {
                               href={tenantSlug ? `/c/${tenantSlug}/sales/${invoice.id}` : `/sales/${invoice.id}`}
                               className="px-2 py-1 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
                             >
-                              Pay
+                              {t('salesOrderDetail.pay')}
                             </Link>
                           )}
                         </div>
                       </div>
                       {invoice.status === 'void' && invoice.voidReason && (
-                        <p className="text-xs text-pp-fg-muted mt-1">Void reason: {invoice.voidReason}</p>
+                        <p className="text-xs text-pp-fg-muted mt-1">{t('salesOrderDetail.voidReasonPrefix', { reason: invoice.voidReason })}</p>
                       )}
                     </div>
                   ))}
@@ -1241,7 +1256,7 @@ export default function SalesOrderDetailPage() {
               onClick={() => toggleSection('moreInfo')}
               className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
-              <span>Notes</span>
+              <span>{t('salesOrderDetail.notesSection')}</span>
               {sectionsOpen.moreInfo ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
             </button>
             {sectionsOpen.moreInfo && (
@@ -1250,9 +1265,9 @@ export default function SalesOrderDetailPage() {
                   value={isDraft ? headerForm.notes : (order.notes || '')}
                   onChange={(e) => { setHeaderForm({ ...headerForm, notes: e.target.value }); setHasUnsavedChanges(true) }}
                   readOnly={!isDraft}
-                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                   rows={3}
-                  placeholder="Add notes..."
+                  placeholder={t('salesOrderDetail.notesPlaceholder')}
                 />
               </div>
             )}
@@ -1261,9 +1276,9 @@ export default function SalesOrderDetailPage() {
           {/* Cancellation Info */}
           {isCancelled && order.cancellationReason && (
             <div className="bg-pp-danger-soft rounded border border-pp-danger px-4 py-3">
-              <p className="text-sm font-medium text-pp-danger">Cancellation Reason</p>
+              <p className="text-sm font-medium text-pp-danger">{t('salesOrderDetail.cancellationReason')}</p>
               <p className="text-sm text-pp-danger mt-1">{order.cancellationReason}</p>
-              {order.cancelledAt && <p className="text-xs text-pp-danger mt-1">Cancelled on {formatDate(order.cancelledAt)}</p>}
+              {order.cancelledAt && <p className="text-xs text-pp-danger mt-1">{t('salesOrderDetail.cancelledOn', { date: formatDate(order.cancelledAt) })}</p>}
             </div>
           )}
         </div>
@@ -1273,32 +1288,32 @@ export default function SalesOrderDetailPage() {
           {/* Summary Card */}
           <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
             <div className="flex justify-between text-sm">
-              <span className="text-pp-fg-muted">Created by</span>
-              <span className="text-pp-fg">{order.createdByName || 'Unknown'}</span>
+              <span className="text-pp-fg-muted">{t('salesOrderDetail.summaryCreatedBy')}</span>
+              <span className="text-pp-fg">{order.createdByName || t('salesOrderDetail.unknown')}</span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-pp-fg-muted">Created on</span>
+              <span className="text-pp-fg-muted">{t('salesOrderDetail.summaryCreatedOn')}</span>
               <span className="text-pp-fg">{formatDate(order.createdAt)}</span>
             </div>
             {order.confirmedAt && (
               <div className="flex justify-between text-sm">
-                <span className="text-pp-fg-muted">Confirmed on</span>
+                <span className="text-pp-fg-muted">{t('salesOrderDetail.summaryConfirmedOn')}</span>
                 <span className="text-pp-fg">{formatDate(order.confirmedAt)}</span>
               </div>
             )}
             <div className="flex justify-between text-sm">
-              <span className="text-pp-fg-muted">Warehouse</span>
+              <span className="text-pp-fg-muted">{t('salesOrderDetail.summaryWarehouse')}</span>
               <span className="text-pp-fg">{order.warehouseName}</span>
             </div>
             {order.expectedDeliveryDate && (
               <div className="flex justify-between text-sm">
-                <span className="text-pp-fg-muted">Expected delivery</span>
+                <span className="text-pp-fg-muted">{t('salesOrderDetail.summaryExpectedDelivery')}</span>
                 <span className="text-pp-fg">{formatDate(order.expectedDeliveryDate)}</span>
               </div>
             )}
             <hr className="border-pp-border" />
             <div className="flex justify-between text-sm font-semibold">
-              <span className="text-pp-fg">Total</span>
+              <span className="text-pp-fg">{t('salesOrderDetail.summaryTotal')}</span>
               <span className="text-pp-fg">{displayMoney(parseFloat(order.total), currency)}</span>
             </div>
           </div>
@@ -1317,9 +1332,9 @@ export default function SalesOrderDetailPage() {
         isOpen={showConfirmConfirm}
         onClose={() => setShowConfirmConfirm(false)}
         onConfirm={() => { setShowConfirmConfirm(false); handleStatusChange('confirmed') }}
-        title="Confirm Sales Order"
-        message={`Are you sure you want to confirm Sales Order ${order.orderNo}? This will approve the order for fulfilment.`}
-        confirmText="Confirm"
+        title={t('salesOrderDetail.confirmOrderTitle')}
+        message={t('salesOrderDetail.confirmOrderMessage', { orderNo: order.orderNo })}
+        confirmText={t('salesOrderDetail.confirmOrderText')}
         variant="info"
         processing={saving}
       />
@@ -1328,8 +1343,8 @@ export default function SalesOrderDetailPage() {
         isOpen={showCancelModal}
         onClose={() => setShowCancelModal(false)}
         onConfirm={(reason) => handleStatusChange('cancelled', reason)}
-        title="Cancel Sales Order"
-        itemName={`Sales Order ${order.orderNo}`}
+        title={t('salesOrderDetail.cancelOrderTitle')}
+        itemName={t('salesOrderDetail.cancelOrderItem', { orderNo: order.orderNo })}
         processing={saving}
         documentType="sales_order"
       />
@@ -1383,7 +1398,7 @@ export default function SalesOrderDetailPage() {
           isOpen={showPrintPreview}
           onClose={() => setShowPrintPreview(false)}
           documentType="sales_order"
-          title={`Sales Order ${order.orderNo}`}
+          title={t('salesOrderDetail.printTitle', { orderNo: order.orderNo })}
         >
           <SalesOrderTemplate
             salesOrder={{

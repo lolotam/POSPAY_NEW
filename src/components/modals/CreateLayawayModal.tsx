@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { Modal } from '@/components/ui/modal'
@@ -57,6 +58,7 @@ export function CreateLayawayModal({
   onCreated,
   initialCustomerId,
 }: CreateLayawayModalProps) {
+  const t = useTranslations('sales')
   const company = useCompanyOptional()
   const { currency: currencyCode } = useCurrency()
   const businessType = company?.businessType || null
@@ -238,8 +240,8 @@ export function CreateLayawayModal({
     if (!selectedCustomer) {
       setAlertModal({
         open: true,
-        title: 'Customer Required',
-        message: 'Please select a customer for the layaway',
+        title: t('layawayModal.customerRequired'),
+        message: t('layawayModal.customerRequiredMessage'),
         variant: 'warning',
       })
       return
@@ -248,8 +250,8 @@ export function CreateLayawayModal({
     if (cart.length === 0) {
       setAlertModal({
         open: true,
-        title: 'Items Required',
-        message: 'Please add at least one item to the layaway',
+        title: t('layawayModal.itemsRequired'),
+        message: t('layawayModal.itemsRequiredMessage'),
         variant: 'warning',
       })
       return
@@ -259,8 +261,8 @@ export function CreateLayawayModal({
     if (isNaN(deposit) || deposit < minDeposit) {
       setAlertModal({
         open: true,
-        title: 'Invalid Deposit',
-        message: `Minimum deposit is 10% of total (${currencyCode} ${displayMoney(minDeposit, currencyCode)})`,
+        title: t('layawayModal.invalidDeposit'),
+        message: t('layawayModal.minDepositMessage', { currency: currencyCode, amount: displayMoney(minDeposit, currencyCode) }),
         variant: 'warning',
       })
       return
@@ -269,8 +271,8 @@ export function CreateLayawayModal({
     if (deposit > total) {
       setAlertModal({
         open: true,
-        title: 'Invalid Deposit',
-        message: 'Deposit cannot exceed total amount',
+        title: t('layawayModal.invalidDeposit'),
+        message: t('layawayModal.depositExceedsTotal'),
         variant: 'warning',
       })
       return
@@ -297,14 +299,14 @@ export function CreateLayawayModal({
 
       if (res.ok) {
         const data = await res.json()
-        toast.success(`Layaway ${data.layawayNo} created successfully`)
+        toast.success(t('layawayModal.createdToast', { layawayNo: data.layawayNo }))
         onCreated()
       } else {
         const error = await res.json()
         setAlertModal({
           open: true,
-          title: 'Error',
-          message: error.error || 'Failed to create layaway',
+          title: t('layawayModal.error'),
+          message: error.error || t('layawayModal.failedToCreate'),
           variant: 'error',
         })
       }
@@ -312,8 +314,8 @@ export function CreateLayawayModal({
       console.error('Error creating layaway:', error)
       setAlertModal({
         open: true,
-        title: 'Error',
-        message: 'An error occurred while creating the layaway',
+        title: t('layawayModal.error'),
+        message: t('layawayModal.createError'),
         variant: 'error',
       })
     } finally {
@@ -323,9 +325,9 @@ export function CreateLayawayModal({
 
   function renderStepIndicator() {
     const steps = [
-      { key: 'customer', label: 'Customer', icon: User },
-      { key: 'items', label: 'Items', icon: Package },
-      { key: 'payment', label: 'Payment', icon: Calendar },
+      { key: 'customer', label: t('layawayModal.stepCustomer'), icon: User },
+      { key: 'items', label: t('layawayModal.stepItems'), icon: Package },
+      { key: 'payment', label: t('layawayModal.stepPayment'), icon: Calendar },
     ]
 
     return (
@@ -358,7 +360,7 @@ export function CreateLayawayModal({
       <Modal
         isOpen={isOpen}
         onClose={onClose}
-        title="Create Layaway"
+        title={t('layawayModal.title')}
         size="lg"
       >
         {renderStepIndicator()}
@@ -384,7 +386,7 @@ export function CreateLayawayModal({
                     onClick={() => setSelectedCustomer(null)}
                     className="text-sm text-pp-primary hover:underline"
                   >
-                    Change
+                    {t('layawayModal.change')}
                   </button>
                 </div>
               </div>
@@ -397,12 +399,12 @@ export function CreateLayawayModal({
                     value={customerSearch}
                     onChange={(e) => setCustomerSearch(e.target.value)}
                     className="w-full ps-10 pe-4 py-2 border border-pp-border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg"
-                    placeholder="Search customers by name or phone..."
+                    placeholder={t('layawayModal.searchCustomersPlaceholder')}
                   />
                 </div>
 
                 {loadingCustomers && (
-                  <div className="text-center py-4 text-pp-fg-muted">Searching...</div>
+                  <div className="text-center py-4 text-pp-fg-muted">{t('layawayModal.searching')}</div>
                 )}
 
                 {customers.length > 0 && (
@@ -424,7 +426,7 @@ export function CreateLayawayModal({
 
                 {customerSearch.length >= 2 && !loadingCustomers && customers.length === 0 && (
                   <div className="text-center py-4 text-pp-fg-muted">
-                    No customers found. Try a different search.
+                    {t('layawayModal.noCustomers')}
                   </div>
                 )}
               </>
@@ -436,7 +438,7 @@ export function CreateLayawayModal({
                 disabled={!selectedCustomer}
                 className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Next: Add Items
+                {t('layawayModal.nextAddItems')}
               </button>
             </div>
           </div>
@@ -453,12 +455,12 @@ export function CreateLayawayModal({
                 value={itemSearch}
                 onChange={(e) => setItemSearch(e.target.value)}
                 className="w-full ps-10 pe-4 py-2 border border-pp-border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg"
-                placeholder="Search items by name, SKU, or barcode..."
+                placeholder={t('layawayModal.searchItemsPlaceholder')}
               />
             </div>
 
             {loadingItems && (
-              <div className="text-center py-2 text-pp-fg-muted text-sm">Searching...</div>
+              <div className="text-center py-2 text-pp-fg-muted text-sm">{t('layawayModal.searching')}</div>
             )}
 
             {items.length > 0 && (
@@ -477,7 +479,7 @@ export function CreateLayawayModal({
                         {currencyCode} {displayMoney(parseFloat(item.sellingPrice), currencyCode)}
                       </p>
                       <p className="text-xs text-pp-fg-muted">
-                        Stock: {parseFloat(item.availableStock || item.currentStock).toFixed(0)}
+                        {t('layawayModal.stock', { count: parseFloat(item.availableStock || item.currentStock).toFixed(0) })}
                       </p>
                     </div>
                   </button>
@@ -488,11 +490,11 @@ export function CreateLayawayModal({
             {/* Cart */}
             <div className="border border-pp-border rounded-pp-sm">
               <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border">
-                <h3 className="font-medium text-pp-fg">Cart ({cart.length} items)</h3>
+                <h3 className="font-medium text-pp-fg">{t('layawayModal.cartTitle', { count: cart.length, countText: String(cart.length) })}</h3>
               </div>
               {cart.length === 0 ? (
                 <div className="p-4 text-center text-pp-fg-muted">
-                  Search and add items to the layaway
+                  {t('layawayModal.emptyCart')}
                 </div>
               ) : (
                 <div className="divide-y divide-pp-border max-h-48 overflow-y-auto">
@@ -524,7 +526,7 @@ export function CreateLayawayModal({
                       <button
                         onClick={() => removeFromCart(index)}
                         className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded-pp-sm"
-                        aria-label="Remove item"
+                        aria-label={t('layawayModal.removeItem')}
                       >
                         <Trash2 size={18} />
                       </button>
@@ -535,7 +537,7 @@ export function CreateLayawayModal({
               {cart.length > 0 && (
                 <div className="px-4 py-3 bg-pp-surface-2 border-t border-pp-border">
                   <div className="flex justify-between font-medium text-lg">
-                    <span className="text-pp-fg">Total:</span>
+                    <span className="text-pp-fg">{t('layawayModal.totalLabel')}</span>
                     <span className="text-pp-fg">{currencyCode} {displayMoney(total, currencyCode)}</span>
                   </div>
                 </div>
@@ -547,14 +549,14 @@ export function CreateLayawayModal({
                 onClick={() => setStep('customer')}
                 className="px-4 py-2 border border-pp-border rounded-pp-sm hover:bg-pp-surface-2 text-pp-fg"
               >
-                Back
+                {t('layawayModal.back')}
               </button>
               <button
                 onClick={() => setStep('payment')}
                 disabled={cart.length === 0}
                 className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Next: Payment Details
+                {t('layawayModal.nextPayment')}
               </button>
             </div>
           </div>
@@ -566,28 +568,28 @@ export function CreateLayawayModal({
             {/* Summary */}
             <div className="bg-pp-surface-2 rounded-pp-sm p-4">
               <div className="flex justify-between text-sm mb-2">
-                <span className="text-pp-fg-muted">Customer:</span>
+                <span className="text-pp-fg-muted">{t('layawayModal.customerLabel')}</span>
                 <span className="font-medium text-pp-fg">{selectedCustomer?.name}</span>
               </div>
               <div className="flex justify-between text-sm mb-2">
-                <span className="text-pp-fg-muted">Items:</span>
+                <span className="text-pp-fg-muted">{t('layawayModal.itemsLabel')}</span>
                 <span className="font-medium text-pp-fg">{cart.length}</span>
               </div>
               <div className="flex justify-between text-lg font-bold border-t border-pp-border pt-2 mt-2">
-                <span className="text-pp-fg">Total:</span>
+                <span className="text-pp-fg">{t('layawayModal.totalLabel')}</span>
                 <span className="text-pp-fg">{currencyCode} {displayMoney(total, currencyCode)}</span>
               </div>
             </div>
 
             {/* Deposit */}
             <div>
-              <FormLabel required>Initial Deposit</FormLabel>
+              <FormLabel required>{t('layawayModal.initialDeposit')}</FormLabel>
               <FormInput
                 type="number"
                 step={moneyInputStep(currencyCode)}
                 value={depositAmount}
                 onChange={(e) => setDepositAmount(e.target.value)}
-                placeholder={`Minimum: ${currencyCode} ${displayMoney(minDeposit, currencyCode)} (10%)`}
+                placeholder={t('layawayModal.minDepositPlaceholder', { currency: currencyCode, amount: displayMoney(minDeposit, currencyCode) })}
               />
               <div className="flex gap-2 mt-2">
                 <button
@@ -616,7 +618,7 @@ export function CreateLayawayModal({
 
             {/* Due Date */}
             <div>
-              <FormLabel>Due Date (Optional)</FormLabel>
+              <FormLabel>{t('layawayModal.dueDateOptional')}</FormLabel>
               <FormInput
                 type="date"
                 value={dueDate}
@@ -627,11 +629,11 @@ export function CreateLayawayModal({
 
             {/* Notes */}
             <div>
-              <FormLabel>Notes (Optional)</FormLabel>
+              <FormLabel>{t('layawayModal.notesOptional')}</FormLabel>
               <FormTextarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Any special instructions or notes..."
+                placeholder={t('layawayModal.notesPlaceholder')}
                 rows={3}
               />
             </div>
@@ -640,11 +642,11 @@ export function CreateLayawayModal({
             {depositAmount && parseFloat(depositAmount) >= minDeposit && (
               <div className="bg-pp-info-soft border border-pp-info rounded-pp-sm p-3">
                 <div className="flex justify-between text-sm">
-                  <span className="text-pp-fg-soft">Deposit:</span>
+                  <span className="text-pp-fg-soft">{t('layawayModal.depositLabel')}</span>
                   <span className="font-medium text-pp-success">{currencyCode} {displayMoney(parseFloat(depositAmount), currencyCode)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
-                  <span className="text-pp-fg-soft">Remaining Balance:</span>
+                  <span className="text-pp-fg-soft">{t('layawayModal.remainingBalanceLabel')}</span>
                   <span className="font-medium text-pp-warning">
                     {currencyCode} {displayMoney((total - parseFloat(depositAmount)), currencyCode)}
                   </span>
@@ -657,14 +659,14 @@ export function CreateLayawayModal({
                 onClick={() => setStep('items')}
                 className="px-4 py-2 border border-pp-border rounded-pp-sm hover:bg-pp-surface-2 text-pp-fg"
               >
-                Back
+                {t('layawayModal.back')}
               </button>
               <button
                 onClick={handleSubmit}
                 disabled={saving || !depositAmount || parseFloat(depositAmount) < minDeposit}
                 className="px-4 py-2 bg-pp-success text-pp-primary-fg rounded-pp-sm hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {saving ? 'Creating...' : 'Create Layaway'}
+                {saving ? t('layawayModal.creating') : t('layawayModal.createLayaway')}
               </button>
             </div>
           </div>

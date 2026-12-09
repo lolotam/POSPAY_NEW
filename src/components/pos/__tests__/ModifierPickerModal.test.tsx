@@ -125,6 +125,39 @@ function renderModal(overrides: Partial<React.ComponentProps<typeof ModifierPick
 }
 
 describe('ModifierPickerModal', () => {
+  it('renders the Arabic copy and keeps the supplied item and modifier names as given', async () => {
+    const fetchMock = jest.fn<Promise<Response>, [input: RequestInfo | URL, init?: RequestInit]>(
+      () => Promise.resolve(mockJsonResponse(ITEM_A_GROUPS)),
+    )
+    global.fetch = fetchMock
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ModifierPickerModal
+          isOpen={true}
+          itemId="item-a"
+          itemName="Burger"
+          onClose={jest.fn()}
+          onConfirm={jest.fn()}
+        />
+      </CompanyContextProvider>,
+      { locale: 'ar' },
+    )
+
+    expect(await screen.findByText('تخصيص')).toBeInTheDocument()
+
+    // The caller-supplied item name and the tenant modifier names stay as given.
+    expect(screen.getByText('Burger')).toBeInTheDocument()
+    expect(await screen.findByText('Toppings')).toBeInTheDocument()
+    expect(screen.getByText('Extra cheese')).toBeInTheDocument()
+    expect(screen.getByText('اختياري')).toBeInTheDocument()
+
+    expect(screen.getByRole('button', { name: 'إضافة إلى السلة' })).toBeEnabled()
+    expect(screen.queryByText('Customize')).toBeNull()
+    expect(screen.queryByText('Add to Cart')).toBeNull()
+    expect(screen.queryByText('Optional')).toBeNull()
+  })
+
   const originalFetch = global.fetch
 
   afterEach(() => {

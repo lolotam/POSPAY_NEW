@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Pagination, StatusBadge, EmptyState } from '@/components/ui'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { useTranslations } from 'next-intl'
 
 interface Customer {
   id: string
@@ -58,15 +59,6 @@ interface GiftCard {
   transactions?: GiftCardTransaction[]
 }
 
-const STATUS_OPTIONS = [
-  { value: '', label: 'All Statuses' },
-  { value: 'inactive', label: 'Inactive' },
-  { value: 'active', label: 'Active' },
-  { value: 'used', label: 'Used' },
-  { value: 'blocked', label: 'Blocked' },
-  { value: 'expired', label: 'Expired' },
-]
-
 function generateCardNumber(): string {
   const segments = []
   for (let i = 0; i < 4; i++) {
@@ -96,6 +88,16 @@ function formatDateTime(dateString: string): string {
 
 export default function GiftCardsPage() {
   const { currency } = useCurrency()
+  const t = useTranslations('posCheckout')
+
+  const statusOptions = [
+    { value: '', label: t('giftCards.statusAll') },
+    { value: 'inactive', label: t('giftCards.statusInactive') },
+    { value: 'active', label: t('giftCards.statusActive') },
+    { value: 'used', label: t('giftCards.statusUsed') },
+    { value: 'blocked', label: t('giftCards.statusBlocked') },
+    { value: 'expired', label: t('giftCards.statusExpired') },
+  ]
   const [statusFilter, setStatusFilter] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showDetailModal, setShowDetailModal] = useState(false)
@@ -169,15 +171,15 @@ export default function GiftCardsPage() {
         const data = await res.json()
         setSelectedCard(data)
       } else {
-        toast.error('Failed to load gift card details')
+        toast.error(t('giftCards.failedToLoad'))
       }
     } catch (error) {
       console.error('Error fetching gift card:', error)
-      toast.error('Failed to load gift card details')
+      toast.error(t('giftCards.failedToLoad'))
     } finally {
       setLoadingDetail(false)
     }
-  }, [])
+  }, [t])
 
   function openCreateModal() {
     setFormData({
@@ -229,13 +231,13 @@ export default function GiftCardsPage() {
     e.preventDefault()
 
     if (!formData.cardNumber.trim()) {
-      toast.error('Card number is required')
+      toast.error(t('giftCards.cardNumberRequired'))
       return
     }
 
     const balance = parseFloat(formData.initialBalance)
     if (isNaN(balance) || balance <= 0) {
-      toast.error('Initial balance must be greater than zero')
+      toast.error(t('giftCards.initialBalanceRequired'))
       return
     }
 
@@ -254,16 +256,16 @@ export default function GiftCardsPage() {
       })
 
       if (res.ok) {
-        toast.success('Gift card created')
+        toast.success(t('giftCards.created'))
         closeCreateModal()
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to create gift card')
+        toast.error(data.error || t('giftCards.failedToCreate'))
       }
     } catch (error) {
       console.error('Error creating gift card:', error)
-      toast.error('Failed to create gift card')
+      toast.error(t('giftCards.failedToCreate'))
     } finally {
       setSubmitting(false)
     }
@@ -277,18 +279,18 @@ export default function GiftCardsPage() {
       })
 
       if (res.ok) {
-        toast.success('Gift card activated')
+        toast.success(t('giftCards.activated'))
         refresh()
         if (selectedCard?.id === cardId) {
           fetchCardDetail(cardId)
         }
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to activate gift card')
+        toast.error(data.error || t('giftCards.failedToActivate'))
       }
     } catch (error) {
       console.error('Error activating gift card:', error)
-      toast.error('Failed to activate gift card')
+      toast.error(t('giftCards.failedToActivate'))
     } finally {
       setActivating(null)
     }
@@ -305,18 +307,18 @@ export default function GiftCardsPage() {
       })
 
       if (res.ok) {
-        toast.success('Gift card blocked')
+        toast.success(t('giftCards.blocked'))
         refresh()
         if (selectedCard?.id === blockConfirm.id) {
           fetchCardDetail(blockConfirm.id)
         }
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to block gift card')
+        toast.error(data.error || t('giftCards.failedToBlock'))
       }
     } catch (error) {
       console.error('Error blocking gift card:', error)
-      toast.error('Failed to block gift card')
+      toast.error(t('giftCards.failedToBlock'))
     } finally {
       setBlockConfirm({ open: false, id: null, cardNumber: '' })
     }
@@ -331,18 +333,18 @@ export default function GiftCardsPage() {
       })
 
       if (res.ok) {
-        toast.success('Gift card deleted')
+        toast.success(t('giftCards.deleted'))
         refresh()
         if (selectedCard?.id === deleteConfirm.id) {
           closeDetailModal()
         }
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete gift card')
+        toast.error(data.error || t('giftCards.failedToDelete'))
       }
     } catch (error) {
       console.error('Error deleting gift card:', error)
-      toast.error('Failed to delete gift card')
+      toast.error(t('giftCards.failedToDelete'))
     } finally {
       setDeleteConfirm({ open: false, id: null, cardNumber: '' })
     }
@@ -353,7 +355,7 @@ export default function GiftCardsPage() {
 
     const amount = parseFloat(reloadAmount)
     if (isNaN(amount) || amount <= 0) {
-      toast.error('Amount must be greater than zero')
+      toast.error(t('giftCards.amountMustBePositive'))
       return
     }
 
@@ -368,35 +370,35 @@ export default function GiftCardsPage() {
       })
 
       if (res.ok) {
-        toast.success(`${displayMoney(amount, currency, { symbol: true })} added to gift card`)
+        toast.success(t('giftCards.amountAdded', { amount: displayMoney(amount, currency, { symbol: true }) }))
         closeReloadModal()
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to reload gift card')
+        toast.error(data.error || t('giftCards.failedToReload'))
       }
     } catch (error) {
       console.error('Error reloading gift card:', error)
-      toast.error('Failed to reload gift card')
+      toast.error(t('giftCards.failedToReload'))
     } finally {
       setReloading(false)
     }
   }
 
   if (loading && giftCards.length === 0) {
-    return <PageLoading text="Loading gift cards..." />
+    return <PageLoading text={t('giftCards.loading')} />
   }
 
   return (
     <ListPageLayout
       module="Settings"
       moduleHref="/settings"
-      title="Gift Cards"
-      actionButton={{ label: 'Create Gift Card', onClick: openCreateModal }}
+      title={t('giftCards.title')}
+      actionButton={{ label: t('giftCards.create'), onClick: openCreateModal }}
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search by card number..."
+      searchPlaceholder={t('giftCards.searchPlaceholder')}
       filterContent={
         <>
           <select
@@ -404,7 +406,7 @@ export default function GiftCardsPage() {
             onChange={(e) => setStatusFilter(e.target.value)}
             className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
           >
-            {STATUS_OPTIONS.map((option) => (
+            {statusOptions.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
           </select>
@@ -412,7 +414,7 @@ export default function GiftCardsPage() {
             <button
               type="button"
               onClick={() => setStatusFilter('')}
-              aria-label="Clear status filter"
+              aria-label={t('giftCards.clearStatusFilter')}
               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
             >
               <X size={14} />
@@ -424,16 +426,16 @@ export default function GiftCardsPage() {
       <div className="p-4 flex-1 flex flex-col">
         <div className="bg-pp-surface rounded border border-pp-border flex-1 overflow-hidden flex flex-col">
           <div className="overflow-x-auto flex-1">
-            <table className="w-full text-xs sm:text-sm">
-              <caption className="sr-only">List of gift cards</caption>
+            <table className="w-full text-[12px] md:text-sm">
+              <caption className="sr-only">{t('giftCards.caption')}</caption>
               <thead className="bg-pp-surface-2 table-sticky-header">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Card Number</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Balance</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Status</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Expiry Date</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Issued To</th>
-                  <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Actions</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.cardNumberColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.balanceColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.statusColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.expiryColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.issuedToColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('giftCards.actionsColumn')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-pp-border">
@@ -441,8 +443,8 @@ export default function GiftCardsPage() {
                   <tr>
                     <td colSpan={6}>
                       <EmptyState
-                        title={search ? 'No gift cards match your search' : 'No gift cards yet'}
-                        description={search ? 'Try adjusting your search terms' : 'Create your first gift card using the button above'}
+                        title={search ? t('giftCards.noMatch') : t('giftCards.empty')}
+                        description={search ? t('giftCards.tryDifferentSearch') : t('giftCards.emptyHint')}
                       />
                     </td>
                   </tr>
@@ -462,7 +464,7 @@ export default function GiftCardsPage() {
                           </span>
                           {card.currentBalance !== card.initialBalance && (
                             <span className="text-xs text-pp-fg-muted">
-                              of <bdi>{displayMoney(parseFloat(card.initialBalance), currency, { symbol: true })}</bdi>
+                              {t('giftCards.ofInitialBalance')} <bdi>{displayMoney(parseFloat(card.initialBalance), currency, { symbol: true })}</bdi>
                             </span>
                           )}
                         </div>
@@ -482,8 +484,8 @@ export default function GiftCardsPage() {
                             type="button"
                             onClick={() => openDetailModal(card)}
                             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
-                            title="View Details"
-                            aria-label="View Details"
+                            title={t('giftCards.viewDetails')}
+                            aria-label={t('giftCards.viewDetails')}
                           >
                             <Eye size={16} />
                           </button>
@@ -493,8 +495,8 @@ export default function GiftCardsPage() {
                               onClick={() => handleActivate(card.id)}
                               disabled={activating === card.id}
                               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-success hover:bg-pp-success-soft rounded transition-colors disabled:opacity-50"
-                              title="Activate"
-                              aria-label="Activate"
+                              title={t('giftCards.activate')}
+                              aria-label={t('giftCards.activate')}
                             >
                               {activating === card.id ? (
                                 <Loader2 size={16} className="animate-spin" />
@@ -508,8 +510,8 @@ export default function GiftCardsPage() {
                               type="button"
                               onClick={() => openReloadModal(card)}
                               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-info hover:bg-pp-info-soft rounded transition-colors"
-                              title="Reload Balance"
-                              aria-label="Reload Balance"
+                              title={t('giftCards.reloadBalance')}
+                              aria-label={t('giftCards.reloadBalance')}
                             >
                               <DollarSign size={16} />
                             </button>
@@ -519,8 +521,8 @@ export default function GiftCardsPage() {
                               type="button"
                               onClick={() => setBlockConfirm({ open: true, id: card.id, cardNumber: card.cardNumber })}
                               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-warning hover:bg-pp-warning-soft rounded transition-colors"
-                              title="Block"
-                              aria-label="Block"
+                              title={t('giftCards.block')}
+                              aria-label={t('giftCards.block')}
                             >
                               <Ban size={16} />
                             </button>
@@ -529,8 +531,8 @@ export default function GiftCardsPage() {
                             type="button"
                             onClick={() => setDeleteConfirm({ open: true, id: card.id, cardNumber: card.cardNumber })}
                             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                            title="Delete"
-                            aria-label="Delete"
+                            title={t('giftCards.delete')}
+                            aria-label={t('giftCards.delete')}
                           >
                             <Trash2 size={16} />
                           </button>
@@ -559,7 +561,7 @@ export default function GiftCardsPage() {
       <Modal
         isOpen={showCreateModal}
         onClose={() => { if (!submitting) closeCreateModal() }}
-        title="Create Gift Card"
+        title={t('giftCards.createTitle')}
         size="sm"
         footer={
           <ModalFooter>
@@ -570,7 +572,7 @@ export default function GiftCardsPage() {
               disabled={submitting}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('giftCards.cancel')}
             </Button>
             <Button
               type="submit"
@@ -579,7 +581,7 @@ export default function GiftCardsPage() {
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {submitting && <Loader2 size={16} className="animate-spin" />}
-              Create
+              {t('giftCards.submit')}
             </Button>
           </ModalFooter>
         }
@@ -587,7 +589,7 @@ export default function GiftCardsPage() {
         <form id="create-gift-card-form" onSubmit={handleCreate} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Card Number *
+              {t('giftCards.cardNumberLabel')}
             </label>
             <div className="flex gap-2">
               <Input
@@ -601,8 +603,8 @@ export default function GiftCardsPage() {
                 type="button"
                 onClick={() => setFormData({ ...formData, cardNumber: generateCardNumber() })}
                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-muted rounded hover:bg-pp-surface-2 transition-colors"
-                title="Generate new number"
-                aria-label="Generate new number"
+                title={t('giftCards.generateNumber')}
+                aria-label={t('giftCards.generateNumber')}
               >
                 <RefreshCw size={18} />
               </button>
@@ -611,7 +613,7 @@ export default function GiftCardsPage() {
 
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Initial Balance *
+              {t('giftCards.initialBalanceLabel')}
             </label>
             <Input
               type="number"
@@ -627,7 +629,7 @@ export default function GiftCardsPage() {
 
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              PIN (Optional)
+              {t('giftCards.pinLabel')}
             </label>
             <Input
               type="text"
@@ -635,13 +637,13 @@ export default function GiftCardsPage() {
               onChange={(e) => setFormData({ ...formData, pin: e.target.value })}
               maxLength={10}
               className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-              placeholder="Enter PIN"
+              placeholder={t('giftCards.pinPlaceholder')}
             />
           </div>
 
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Expiry Date (Optional)
+              {t('giftCards.expiryLabel')}
             </label>
             <Input
               type="date"
@@ -653,7 +655,7 @@ export default function GiftCardsPage() {
 
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Issue to Customer (Optional)
+              {t('giftCards.issueToLabel')}
             </label>
             <select
               value={formData.issuedTo}
@@ -661,7 +663,7 @@ export default function GiftCardsPage() {
               className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
               disabled={loadingCustomers}
             >
-              <option value="">Select a customer</option>
+              <option value="">{t('giftCards.selectCustomer')}</option>
               {customers.map((customer) => (
                 <option key={customer.id} value={customer.id}>
                   {customer.name}
@@ -689,7 +691,7 @@ export default function GiftCardsPage() {
                 <StatusBadge status={selectedCard.status} size="sm" />
               </div>
             </div>
-          ) : 'Gift Card'
+          ) : t('giftCards.detailTitle')
         }
         size="lg"
         footer={
@@ -708,7 +710,7 @@ export default function GiftCardsPage() {
                     ) : (
                       <Play size={16} />
                     )}
-                    Activate
+                    {t('giftCards.activate')}
                   </Button>
                 )}
                 {(selectedCard.status === 'active' || selectedCard.status === 'used') && (
@@ -721,7 +723,7 @@ export default function GiftCardsPage() {
                     className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                   >
                     <DollarSign size={16} />
-                    Reload
+                    {t('giftCards.reload')}
                   </Button>
                 )}
               </div>
@@ -732,7 +734,7 @@ export default function GiftCardsPage() {
                 disabled={activating === selectedCard.id}
                 className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
               >
-                Close
+                {t('giftCards.close')}
               </Button>
             </div>
           ) : undefined
@@ -748,13 +750,13 @@ export default function GiftCardsPage() {
               {/* Card Info */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="bg-pp-surface-2 rounded p-4">
-                  <div className="text-sm text-pp-fg-muted mb-1">Current Balance</div>
+                  <div className="text-sm text-pp-fg-muted mb-1">{t('giftCards.currentBalance')}</div>
                   <div className="text-2xl font-bold text-pp-fg tabular-nums">
                     <bdi>{displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true })}</bdi>
                   </div>
                 </div>
                 <div className="bg-pp-surface-2 rounded p-4">
-                  <div className="text-sm text-pp-fg-muted mb-1">Initial Balance</div>
+                  <div className="text-sm text-pp-fg-muted mb-1">{t('giftCards.initialBalance')}</div>
                   <div className="text-2xl font-bold text-pp-fg tabular-nums">
                     <bdi>{displayMoney(parseFloat(selectedCard.initialBalance), currency, { symbol: true })}</bdi>
                   </div>
@@ -763,27 +765,27 @@ export default function GiftCardsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 <div>
-                  <span className="text-pp-fg-muted">Expiry Date:</span>
+                  <span className="text-pp-fg-muted">{t('giftCards.expiryDate')}</span>
                   <span className="ms-2 text-pp-fg">{formatDate(selectedCard.expiryDate)}</span>
                 </div>
                 <div>
-                  <span className="text-pp-fg-muted">PIN:</span>
+                  <span className="text-pp-fg-muted">{t('giftCards.pin')}</span>
                   <span className="ms-2 text-pp-fg font-mono"><bdi dir="ltr">{selectedCard.pin || '-'}</bdi></span>
                 </div>
                 <div>
-                  <span className="text-pp-fg-muted">Issued To:</span>
+                  <span className="text-pp-fg-muted">{t('giftCards.issuedTo')}</span>
                   <span className="ms-2 text-pp-fg">
                     {selectedCard.issuedToCustomer?.name || '-'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-pp-fg-muted">Created By:</span>
+                  <span className="text-pp-fg-muted">{t('giftCards.createdBy')}</span>
                   <span className="ms-2 text-pp-fg">
                     {selectedCard.createdByUser?.fullName || '-'}
                   </span>
                 </div>
                 <div className="sm:col-span-2">
-                  <span className="text-pp-fg-muted">Created At:</span>
+                  <span className="text-pp-fg-muted">{t('giftCards.createdAt')}</span>
                   <span className="ms-2 text-pp-fg">{formatDateTime(selectedCard.createdAt)}</span>
                 </div>
               </div>
@@ -791,18 +793,18 @@ export default function GiftCardsPage() {
               {/* Transaction History */}
               <div>
                 <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-3">
-                  Transaction History
+                  {t('giftCards.transactionHistory')}
                 </h3>
                 {selectedCard.transactions && selectedCard.transactions.length > 0 ? (
                   <div className="border border-pp-border rounded overflow-x-auto">
-                    <table className="w-full text-xs sm:text-sm">
+                    <table className="w-full text-[12px] md:text-sm">
                       <thead className="bg-pp-surface-2">
                         <tr>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Type</th>
-                          <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase">Amount</th>
-                          <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase">Balance</th>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Reference</th>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Date</th>
+                          <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.typeColumn')}</th>
+                          <th className="px-3 py-2 text-end text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.amountColumn')}</th>
+                          <th className="px-3 py-2 text-end text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.balanceColumnAmount')}</th>
+                          <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.referenceColumn')}</th>
+                          <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('giftCards.dateColumn')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-pp-border">
@@ -838,7 +840,7 @@ export default function GiftCardsPage() {
                 ) : (
                   <div className="text-center py-8 text-pp-fg-muted bg-pp-surface-2 rounded">
                     <CreditCard size={32} className="mx-auto mb-2 opacity-50" />
-                    <p>No transactions yet</p>
+                    <p>{t('giftCards.noTransactions')}</p>
                   </div>
                 )}
               </div>
@@ -851,7 +853,7 @@ export default function GiftCardsPage() {
       <Modal
         isOpen={showReloadModal && !!selectedCard}
         onClose={() => { if (!reloading) closeReloadModal() }}
-        title="Reload Gift Card"
+        title={t('giftCards.reloadTitle')}
         size="sm"
         footer={
           <ModalFooter>
@@ -862,7 +864,7 @@ export default function GiftCardsPage() {
               disabled={reloading}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('giftCards.cancel')}
             </Button>
             <Button
               type="submit"
@@ -871,7 +873,7 @@ export default function GiftCardsPage() {
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {reloading && <Loader2 size={16} className="animate-spin" />}
-              Add Balance
+              {t('giftCards.addBalance')}
             </Button>
           </ModalFooter>
         }
@@ -879,9 +881,9 @@ export default function GiftCardsPage() {
         {selectedCard && (
           <form id="reload-gift-card-form" onSubmit={handleReload} className="space-y-4">
             <div className="bg-pp-surface-2 rounded p-4">
-              <div className="text-sm text-pp-fg-muted mb-1">Card Number</div>
+              <div className="text-sm text-pp-fg-muted mb-1">{t('giftCards.cardNumberColumn')}</div>
               <div className="font-mono font-medium text-pp-fg"><bdi dir="ltr">{selectedCard.cardNumber}</bdi></div>
-              <div className="text-sm text-pp-fg-muted mt-2">Current Balance</div>
+              <div className="text-sm text-pp-fg-muted mt-2">{t('giftCards.currentBalance')}</div>
               <div className="font-semibold text-pp-fg tabular-nums">
                 <bdi>{displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true })}</bdi>
               </div>
@@ -889,7 +891,7 @@ export default function GiftCardsPage() {
 
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Amount to Add *
+                {t('giftCards.amountToAdd')}
               </label>
               <Input
                 type="number"
@@ -906,7 +908,7 @@ export default function GiftCardsPage() {
 
             {reloadAmount && parseFloat(reloadAmount) > 0 && (
               <div className="bg-pp-success-soft rounded p-3 text-sm tabular-nums">
-                <span className="text-pp-success">New Balance: </span>
+                <span className="text-pp-success">{t('giftCards.newBalance')}</span>
                 <span className="font-semibold text-pp-success">
                   <bdi>{displayMoney(parseFloat(selectedCard.currentBalance) + parseFloat(reloadAmount), currency, { symbol: true })}</bdi>
                 </span>
@@ -921,9 +923,9 @@ export default function GiftCardsPage() {
         isOpen={blockConfirm.open}
         onClose={() => setBlockConfirm({ open: false, id: null, cardNumber: '' })}
         onConfirm={handleBlock}
-        title="Block Gift Card"
-        message={`Are you sure you want to block gift card "${blockConfirm.cardNumber}"? The card will no longer be usable.`}
-        confirmText="Block"
+        title={t('giftCards.blockTitle')}
+        message={t('giftCards.blockMessage', { cardNumber: blockConfirm.cardNumber })}
+        confirmText={t('giftCards.block')}
         variant="danger"
       />
 
@@ -932,9 +934,9 @@ export default function GiftCardsPage() {
         isOpen={deleteConfirm.open}
         onClose={() => setDeleteConfirm({ open: false, id: null, cardNumber: '' })}
         onConfirm={handleDelete}
-        title="Delete Gift Card"
-        message={`Are you sure you want to delete gift card "${deleteConfirm.cardNumber}"? This action cannot be undone. Note: Cards with transaction history cannot be deleted.`}
-        confirmText="Delete"
+        title={t('giftCards.deleteTitle')}
+        message={t('giftCards.deleteMessage', { cardNumber: deleteConfirm.cardNumber })}
+        confirmText={t('giftCards.delete')}
         variant="danger"
       />
     </ListPageLayout>

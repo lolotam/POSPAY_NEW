@@ -10,16 +10,28 @@ import { Input } from '@/components/ui/input'
 import { useCurrency } from '@/hooks/useCurrency'
 import { getCurrencyNotes } from '@/lib/utils/countries'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { useTranslations } from 'next-intl'
 import type { Customer, PaymentMethodConfig, LoyaltyProgram, GiftCardInfo } from './types'
 
-const PAYMENT_METHOD_META: Record<string, { icon: typeof Banknote; label: string }> = {
-  cash: { icon: Banknote, label: 'Cash' },
-  card: { icon: CreditCard, label: 'Card' },
-  bank_transfer: { icon: Building2, label: 'Transfer' },
-  credit: { icon: Wallet, label: 'Credit' },
-  gift_card: { icon: Gift, label: 'Gift Card' },
-  mobile_payment: { icon: Smartphone, label: 'Mobile' },
+// The checkout surface keeps its own tender names ("Transfer", "Mobile"); the
+// shift and the daily summary have their own maps.
+const PAYMENT_METHOD_ICONS: Record<string, typeof Banknote> = {
+  cash: Banknote,
+  card: CreditCard,
+  bank_transfer: Building2,
+  credit: Wallet,
+  gift_card: Gift,
+  mobile_payment: Smartphone,
 }
+
+const CHECKOUT_PAYMENT_METHODS = [
+  'cash',
+  'card',
+  'bank_transfer',
+  'credit',
+  'gift_card',
+  'mobile_payment',
+] as const
 
 interface POSPaymentModalProps {
   isOpen: boolean
@@ -109,7 +121,14 @@ export function POSPaymentModal({
   onLookupGiftCard,
 }: POSPaymentModalProps) {
   const { currency: currencyCode } = useCurrency()
+  const t = useTranslations('posCheckout')
   const zeroText = roundMoney('0', currencyCode)
+
+  // A tender the POS profile does not know keeps its raw code as its caption.
+  const tenderLabel = (method: string) =>
+    (CHECKOUT_PAYMENT_METHODS as readonly string[]).includes(method)
+      ? t(`paymentMethods.checkout.${method}` as Parameters<typeof t>[0])
+      : method
   const rawPayableText = addMoney(
     subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
     toAmountText(tipAmount || 0),
@@ -146,6 +165,10 @@ export function POSPaymentModal({
       )
     : 0
 
+  // The caption of the exact quick amount is display-only: the button keeps its
+  // "exact" identity in every language.
+  const exactLabel = t('payment.exactAmount')
+
   // Smart quick amount buttons — suggest banknote combinations based on currency
   const quickAmounts = useMemo(() => {
     const zero = roundMoney('0', currencyCode)
@@ -159,8 +182,8 @@ export function POSPaymentModal({
     const remainingText = compareMoney(rawRemaining, zero, currencyCode) < 0 ? zero : rawRemaining
     const exactValue = moneyNumber(remainingText, currencyCode)
     const payableValue = moneyNumber(payableText, currencyCode)
-    const amounts: { label: string; value: number }[] = [
-      { label: 'Exact', value: exactValue }
+    const amounts: { id: string; label: string; value: number }[] = [
+      { id: 'exact', label: exactLabel, value: exactValue }
     ]
     if (paymentMethod === 'cash' && payableValue > 0) {
       const notes = getCurrencyNotes(currency || DEFAULT_CURRENCY_CODE)
@@ -172,7 +195,7 @@ export function POSPaymentModal({
         // Single note that covers the total
         if (!seen.has(note)) {
           seen.add(note)
-          amounts.push({ label: note.toLocaleString(), value: note })
+          amounts.push({ id: `note-${note}`, label: note.toLocaleString(), value: note })
         }
       }
       // Round up to multiples of common notes
@@ -181,17 +204,17 @@ export function POSPaymentModal({
         const rounded = Math.ceil(payableValue / note) * note
         if (rounded > payableValue && !seen.has(rounded)) {
           seen.add(rounded)
-          amounts.push({ label: rounded.toLocaleString(), value: rounded })
+          amounts.push({ id: `rounded-${rounded}`, label: rounded.toLocaleString(), value: rounded })
         }
       }
       // Sort suggestions by value
       amounts.sort((a, b) => a.value - b.value)
       // Keep Exact first, then lowest suggestions
-      const exact = amounts.splice(amounts.findIndex(a => a.label === 'Exact'), 1)
+      const exact = amounts.splice(amounts.findIndex(a => a.id === 'exact'), 1)
       amounts.unshift(...exact)
     }
     return amounts.slice(0, 5)
-  }, [total, loyaltyRedeemValue, tipAmount, creditAmount, currencyCode, paymentMethod, currency])
+  }, [total, loyaltyRedeemValue, tipAmount, creditAmount, currencyCode, paymentMethod, currency, exactLabel])
 
   // A sale or refund in flight must not be dismissed: the old overlay disabled its close button while processing.
   const closeUnlessProcessing = useCallback(() => {
@@ -203,7 +226,7 @@ export function POSPaymentModal({
       isOpen={isOpen}
       onClose={closeUnlessProcessing}
       showCloseButton={!processing}
-      title={isReturnMode ? 'Process Refund' : 'Payment'}
+      title={isReturnMode ? t('payment.refundTitle') : t('payment.title')}
       size="md"
       footer={
         <div className="flex gap-3">
@@ -214,7 +237,7 @@ export function POSPaymentModal({
             disabled={processing}
             className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2 transition-colors bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
-            Cancel
+            {t('payment.cancel')}
           </Button>
           <button
             type="button"
@@ -231,12 +254,12 @@ export function POSPaymentModal({
             {processing ? (
               <span className="flex items-center justify-center gap-2">
                 <Loader2 className="animate-spin" size={20} aria-hidden="true" />
-                Processing...
+                {t('payment.processing')}
               </span>
             ) : isReturnMode ? (
-              'Process Refund'
+              t('payment.refundTitle')
             ) : (
-              'Complete Sale'
+              t('payment.completeSale')
             )}
           </button>
         </div>
@@ -253,8 +276,11 @@ export function POSPaymentModal({
         {/* Total amount */}
         <div className={`text-center py-4 rounded-2xl ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface-2'}`}>
           <p className={`text-sm ${isReturnMode ? 'text-pp-danger' : 'text-pp-primary'}`}>
-            {isReturnMode ? 'Refund Amount' : 'Total Amount'}
-            {!isReturnMode && (tipAmount || 0) > 0 && ' (incl. tip)'}
+            {isReturnMode
+              ? t('payment.refundAmount')
+              : (tipAmount || 0) > 0
+                ? t('payment.totalAmountInclTip')
+                : t('payment.totalAmount')}
           </p>
           <p className={`text-4xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
             {currencyCode} {isReturnMode ? displayMoney(Math.abs(total), currencyCode) : displayMoney(payableTotalText, currencyCode)}
@@ -264,11 +290,12 @@ export function POSPaymentModal({
         {/* Refund Method */}
         {isReturnMode && (
           <div>
-            <label className="block text-sm font-semibold text-pp-fg-soft mb-3">Refund Method</label>
+            <label className="block text-sm font-semibold text-pp-fg-soft mb-3">
+              {t('payment.refundMethod')}
+            </label>
             <div className={`grid gap-3 ${enabledRefundMethods.length <= 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
               {enabledRefundMethods.map(methodId => {
-                const meta = PAYMENT_METHOD_META[methodId] || { icon: Banknote, label: methodId }
-                const Icon = meta.icon
+                const Icon = PAYMENT_METHOD_ICONS[methodId] || Banknote
                 const isCredit = methodId === 'credit'
                 const disabled = isCredit && !selectedCustomer
                 return (
@@ -286,7 +313,7 @@ export function POSPaymentModal({
                     <span className="flex flex-col items-center gap-2">
                       <Icon size={24} className={refundMethod === methodId ? 'text-pp-primary' : 'text-pp-fg-muted'} aria-hidden="true" />
                       <span className={`text-sm font-medium ${refundMethod === methodId ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
-                        {meta.label}
+                        {tenderLabel(methodId)}
                       </span>
                     </span>
                   </button>
@@ -302,9 +329,11 @@ export function POSPaymentModal({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Gift className="text-pp-accent" size={20} aria-hidden="true" />
-                <span className="font-medium text-pp-accent">Loyalty Points</span>
+                <span className="font-medium text-pp-accent">{t('payment.loyaltyPoints')}</span>
               </div>
-              <span className="text-lg font-bold text-pp-accent">{selectedCustomer.loyaltyPoints} pts</span>
+              <span className="text-lg font-bold text-pp-accent">
+                {t('payment.pointsSuffix', { countText: String(selectedCustomer.loyaltyPoints) })}
+              </span>
             </div>
             {showLoyaltyRedeem ? (
               <div className="space-y-2">
@@ -319,7 +348,7 @@ export function POSPaymentModal({
                       const val = Math.min(parseInt(e.target.value) || 0, selectedCustomer.loyaltyPoints || 0)
                       setLoyaltyPointsToRedeem(val > 0 ? String(val) : '')
                     }}
-                    placeholder="Points to redeem"
+                    placeholder={t('payment.pointsToRedeem')}
                     className="flex-1 min-h-[44px] xl:min-h-0"
                   />
                   <button
@@ -351,12 +380,15 @@ export function POSPaymentModal({
                     }}
                     className="min-h-[44px] px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent text-sm"
                   >
-                    Apply
+                    {t('payment.apply')}
                   </button>
                 </div>
                 {loyaltyRedeemPoints > 0 && (
                   <p className="text-xs text-pp-accent">
-                    = {currencyCode} {displayMoney(loyaltyRedeemValueCalc, currencyCode)} discount
+                    {t('payment.discountValue', {
+                      currency: currencyCode,
+                      amount: displayMoney(loyaltyRedeemValueCalc, currencyCode),
+                    })}
                   </p>
                 )}
                 <button
@@ -364,7 +396,7 @@ export function POSPaymentModal({
                   onClick={() => { setLoyaltyPointsToRedeem(''); setShowLoyaltyRedeem(false) }}
                   className="min-h-[44px] text-xs text-pp-fg-muted hover:text-pp-fg-soft"
                 >
-                  Cancel
+                  {t('payment.cancel')}
                 </button>
               </div>
             ) : (
@@ -374,7 +406,7 @@ export function POSPaymentModal({
                   onClick={() => setShowLoyaltyRedeem(true)}
                   className="min-h-[44px] flex-1 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent"
                 >
-                  Redeem Points
+                  {t('payment.redeemPoints')}
                 </button>
                 {loyaltyRedeemPoints > 0 && (
                   <button
@@ -389,7 +421,7 @@ export function POSPaymentModal({
                     }}
                     className="min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                   >
-                    Clear
+                    {t('payment.clear')}
                   </button>
                 )}
               </div>
@@ -403,7 +435,7 @@ export function POSPaymentModal({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Wallet className="text-pp-success" size={20} aria-hidden="true" />
-                <span className="font-medium text-pp-success">Customer Credit</span>
+                <span className="font-medium text-pp-success">{t('payment.customerCredit')}</span>
               </div>
               <span className="text-lg font-bold text-pp-success">{currencyCode} {displayMoney(customerCredit, currencyCode)}</span>
             </div>
@@ -422,7 +454,7 @@ export function POSPaymentModal({
                 }}
                 className="min-h-[44px] flex-1 py-2 bg-pp-success text-pp-primary-fg rounded-md font-medium hover:bg-pp-success active:bg-pp-success"
               >
-                Use Credit
+                {t('payment.useCredit')}
               </button>
               {compareMoney(creditUsedText, zeroText, currencyCode) > 0 && (
                 <button
@@ -433,7 +465,7 @@ export function POSPaymentModal({
                   }}
                   className="min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                 >
-                  Clear
+                  {t('payment.clear')}
                 </button>
               )}
             </div>
@@ -443,11 +475,12 @@ export function POSPaymentModal({
         {/* Payment Method */}
         {!isReturnMode && (
           <div>
-            <label className="block text-sm font-semibold text-pp-fg-soft mb-3">Payment Method</label>
+            <label className="block text-sm font-semibold text-pp-fg-soft mb-3">
+              {t('payment.paymentMethod')}
+            </label>
             <div className={`grid gap-3 ${enabledPaymentMethods.length <= 3 ? 'grid-cols-3' : enabledPaymentMethods.length <= 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
               {enabledPaymentMethods.map(pm => {
-                const meta = PAYMENT_METHOD_META[pm.paymentMethod] || { icon: Banknote, label: pm.paymentMethod }
-                const Icon = meta.icon
+                const Icon = PAYMENT_METHOD_ICONS[pm.paymentMethod] || Banknote
                 return (
                   <button
                     key={pm.paymentMethod}
@@ -467,7 +500,7 @@ export function POSPaymentModal({
                     <span className="flex flex-col items-center gap-2">
                       <Icon size={24} className={paymentMethod === pm.paymentMethod ? 'text-pp-primary' : 'text-pp-fg-muted'} aria-hidden="true" />
                       <span className={`text-sm font-medium ${paymentMethod === pm.paymentMethod ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
-                        {meta.label}
+                        {tenderLabel(pm.paymentMethod)}
                       </span>
                     </span>
                   </button>
@@ -482,7 +515,7 @@ export function POSPaymentModal({
           <div className="bg-pp-warning-soft border-2 border-pp-warning rounded-2xl p-4">
             <div className="flex items-center gap-2 mb-3">
               <Gift className="text-pp-warning" size={20} aria-hidden="true" />
-              <span className="font-medium text-pp-warning">Gift Card</span>
+              <span className="font-medium text-pp-warning">{t('payment.giftCard')}</span>
             </div>
             <div className="flex gap-2">
               <Input
@@ -491,7 +524,7 @@ export function POSPaymentModal({
                 value={giftCardNumber}
                 onChange={(e) => setGiftCardNumber(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') onLookupGiftCard() }}
-                placeholder="Enter card number"
+                placeholder={t('payment.giftCardNumberPlaceholder')}
                 className="flex-1 min-h-[44px] xl:min-h-0"
                 autoFocus
               />
@@ -499,8 +532,8 @@ export function POSPaymentModal({
                 type="button"
                 onClick={onLookupGiftCard}
                 disabled={giftCardLookupLoading || !giftCardNumber.trim()}
-                aria-label="Look up gift card"
-                title="Look up gift card"
+                aria-label={t('payment.lookUpGiftCard')}
+                title={t('payment.lookUpGiftCard')}
                 className="min-h-[44px] min-w-[44px] px-4 py-2 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning active:bg-pp-warning disabled:opacity-50"
               >
                 {giftCardLookupLoading ? <Loader2 className="animate-spin" size={18} aria-hidden="true" /> : <Search size={18} aria-hidden="true" />}
@@ -512,18 +545,23 @@ export function POSPaymentModal({
                   <>
                     <div className="flex items-center gap-2 mb-2">
                       <CheckCircle size={16} className="text-pp-success" aria-hidden="true" />
-                      <span className="text-sm font-medium text-pp-success">Active Card</span>
-                      <span className="ms-auto text-xs text-pp-fg-muted">{giftCardInfo.cardNumber}</span>
+                      <span className="text-sm font-medium text-pp-success">{t('payment.activeCard')}</span>
+                      <span className="ms-auto text-xs text-pp-fg-muted">
+                        <bdi dir="ltr">{giftCardInfo.cardNumber}</bdi>
+                      </span>
                     </div>
                     <div className="text-center">
-                      <p className="text-xs text-pp-fg-muted">Available Balance</p>
+                      <p className="text-xs text-pp-fg-muted">{t('payment.availableBalance')}</p>
                       <p className="text-2xl font-bold text-pp-warning">
                         {currencyCode} {displayMoney(giftCardInfo.currentBalance, currencyCode)}
                       </p>
                     </div>
                     {compareMoney(toAmountText(giftCardInfo.currentBalance), remainingAfterCreditText, currencyCode) < 0 && (
                       <p className="text-xs text-pp-warning mt-2 text-center">
-                        Card balance is less than total. Remaining {currencyCode} {displayMoney(subMoney(remainingAfterCreditText, toAmountText(giftCardInfo.currentBalance), currencyCode), currencyCode)} will need another payment.
+                        {t('payment.cardBalanceLessThanTotal', {
+                          currency: currencyCode,
+                          amount: displayMoney(subMoney(remainingAfterCreditText, toAmountText(giftCardInfo.currentBalance), currencyCode), currencyCode),
+                        })}
                       </p>
                     )}
                   </>
@@ -531,7 +569,7 @@ export function POSPaymentModal({
                   <div className="flex items-center gap-2">
                     <AlertTriangle size={16} className="text-pp-danger" aria-hidden="true" />
                     <span className="text-sm font-medium text-pp-danger">
-                      Card is {giftCardInfo.status} — cannot be used
+                      {t('payment.cardNotUsable', { status: giftCardInfo.status })}
                     </span>
                   </div>
                 )}
@@ -544,7 +582,7 @@ export function POSPaymentModal({
         {!isReturnMode && paymentMethod !== 'credit' && (
           <div>
             <label className="block text-sm font-semibold text-pp-fg-soft mb-2">
-              Amount Received
+              {t('payment.amountReceived')}
             </label>
             <Input
               type="number"
@@ -565,9 +603,9 @@ export function POSPaymentModal({
               className="min-h-[44px] xl:min-h-0 text-xl sm:text-xl font-bold"
             />
             <div className="flex gap-2 mt-3">
-              {quickAmounts.map((qa, i) => (
+              {quickAmounts.map((qa) => (
                 <button
-                  key={i}
+                  key={qa.id}
                   type="button"
                   onClick={() => setAmountPaid(moneyText(qa.value, currencyCode))}
                   className="min-h-[44px] px-4 py-2 bg-pp-surface-2 text-pp-fg-soft rounded text-sm font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
@@ -583,11 +621,15 @@ export function POSPaymentModal({
         {!isReturnMode && paymentMethod === 'credit' && (
           <div className="bg-pp-info-soft border-2 border-pp-primary rounded-2xl p-4 text-center">
             <Wallet className="mx-auto text-pp-primary mb-2" size={24} aria-hidden="true" />
-            <p className="text-sm font-semibold text-pp-info">Full amount on credit</p>
+            <p className="text-sm font-semibold text-pp-info">{t('payment.fullAmountOnCredit')}</p>
             <p className="text-xs text-pp-primary mt-1">
               {selectedCustomer
-                ? `${selectedCustomer.name} will owe ${currencyCode} ${displayMoney(payableTotalText, currencyCode)}`
-                : 'Please select a customer for credit sales'}
+                ? t('payment.customerWillOwe', {
+                    name: selectedCustomer.name,
+                    currency: currencyCode,
+                    amount: displayMoney(payableTotalText, currencyCode),
+                  })
+                : t('payment.selectCustomerForCredit')}
             </p>
           </div>
         )}
@@ -595,7 +637,9 @@ export function POSPaymentModal({
         {/* Change Display */}
         {!isReturnMode && compareMoney(changeText, zeroText, currencyCode) > 0 && (
           <div className="bg-pp-success-soft border-2 border-pp-success rounded-2xl p-5 text-center">
-            <p className="text-sm text-pp-success font-medium uppercase tracking-wide">Change Due</p>
+            <p className="text-sm text-pp-success font-medium uppercase tracking-wide">
+              {t('payment.changeDue')}
+            </p>
             <p className="text-4xl font-black text-pp-success mt-1">{currencyCode} {displayMoney(changeText, currencyCode)}</p>
           </div>
         )}
@@ -603,7 +647,7 @@ export function POSPaymentModal({
         {/* Balance Due */}
         {!isReturnMode && compareMoney(balanceDueText, zeroText, currencyCode) > 0 && (
           <div className="bg-pp-warning-soft border-2 border-pp-warning rounded-2xl p-4 text-center">
-            <p className="text-sm text-pp-warning font-medium">Balance Due</p>
+            <p className="text-sm text-pp-warning font-medium">{t('payment.balanceDue')}</p>
             <p className="text-2xl font-bold text-pp-warning">{currencyCode} {displayMoney(balanceDueText, currencyCode)}</p>
           </div>
         )}

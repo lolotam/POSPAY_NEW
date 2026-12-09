@@ -10,11 +10,28 @@ import {
   loginToCompanyViaUI,
   loginViaAPI,
   waitForPageReady,
+  setLocaleCookie,
   TestState,
 } from './ui-helpers'
 
 test.describe('UI — Register & Login (All Business Types)', () => {
   test.setTimeout(600_000)
+
+  // The product default is Arabic: a visitor with no language cookie and no
+  // account gets the app in Arabic, right to left. This runs in a clean
+  // context, so no other flow can leave a cookie behind.
+  test('A fresh visitor gets the Arabic default', async ({ browser }) => {
+    const freshContext = await browser.newContext()
+    const freshPage = await freshContext.newPage()
+    try {
+      await freshPage.goto('/login')
+      const html = freshPage.locator('html')
+      await expect(html).toHaveAttribute('lang', 'ar')
+      await expect(html).toHaveAttribute('dir', 'rtl')
+    } finally {
+      await freshContext.close()
+    }
+  })
 
   BUSINESS_TYPES.forEach((type, idx) => {
     test.describe.serial(`Register & Login ${type}`, () => {
@@ -25,6 +42,10 @@ test.describe('UI — Register & Login (All Business Types)', () => {
       test.beforeAll(async ({ browser }) => {
         ctx = await browser.newContext()
         page = await ctx.newPage()
+        // These flows register an account and read English labels, and the
+        // product default is Arabic. The cookie is set before the
+        // registration, so the new account stores English as well.
+        await setLocaleCookie(ctx, 'en')
       })
 
       test.afterAll(async () => {

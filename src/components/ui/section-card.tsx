@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
+import { Button as UiSdkButton } from '@ui-sdk/react/button'
 import {
   Collapsible,
   CollapsiblePanel,
@@ -10,10 +11,6 @@ import {
 } from '@ui-sdk/react/collapsible'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
-
-// ============================================
-// SECTION CARD COMPONENT
-// ============================================
 
 export interface SectionCardProps {
   title: string
@@ -115,10 +112,6 @@ export function SectionCard({
   )
 }
 
-// ============================================
-// FIELD DISPLAY COMPONENT
-// ============================================
-
 export interface FieldProps {
   label: string
   value?: React.ReactNode
@@ -129,6 +122,8 @@ export interface FieldProps {
   href?: string
   onClick?: () => void
   copyable?: boolean
+  // Isolates a string value in its own direction; the copied value stays the raw string.
+  valueDir?: 'ltr' | 'rtl'
 }
 
 export function Field({
@@ -141,15 +136,19 @@ export function Field({
   href,
   onClick,
   copyable,
+  valueDir,
 }: FieldProps) {
   const t = useTranslations('ui')
   const [copied, setCopied] = useState(false)
 
-  const handleCopy = async () => {
+  const handleCopy = () => {
     if (value && typeof value === 'string') {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      // The write stays outside the SDK button's press runner, so the button
+      // never turns pending and no English announcement is made.
+      void navigator.clipboard.writeText(value).then(() => {
+        setCopied(true)
+        setTimeout(() => setCopied(false), 2000)
+      })
     }
   }
 
@@ -158,30 +157,34 @@ export function Field({
       return <span className="text-pp-fg-muted">-</span>
     }
 
+    const shownValue =
+      valueDir && typeof value === 'string' ? <bdi dir={valueDir}>{value}</bdi> : value
+
     if (href) {
       return (
         <a
           href={href}
           className="text-pp-accent hover:opacity-80 hover:underline"
         >
-          {value}
+          {shownValue}
         </a>
       )
     }
 
     if (onClick) {
       return (
-        <button
+        <UiSdkButton
           type="button"
           onClick={onClick}
+          data-pospay-plain-button=""
           className="text-pp-accent hover:opacity-80 hover:underline text-start min-h-[44px] xl:min-h-0"
         >
-          {value}
-        </button>
+          {shownValue}
+        </UiSdkButton>
       )
     }
 
-    return <>{value}</>
+    return <>{shownValue}</>
   }
 
   return (
@@ -203,32 +206,33 @@ export function Field({
         {icon && <span className="text-pp-fg-muted">{icon}</span>}
         {renderValue()}
         {copyable && value && typeof value === 'string' && (
-          <button
+          <UiSdkButton
             type="button"
             onClick={handleCopy}
+            data-pospay-plain-button=""
             className="text-pp-fg-muted hover:text-pp-fg p-1 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center rounded-pp-sm"
             title={t('sectionCard.copyToClipboard')}
             aria-label={t('sectionCard.copyToClipboard')}
           >
-            {copied ? (
-              <svg className="w-4 h-4 text-pp-success" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-              </svg>
-            ) : (
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-              </svg>
-            )}
-          </button>
+            {/* The icon sits in a span, so the SDK's icon-only button sizing
+                does not match and the button keeps the width of its icon. */}
+            <span>
+              {copied ? (
+                <svg className="w-4 h-4 text-pp-success" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                </svg>
+              ) : (
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+              )}
+            </span>
+          </UiSdkButton>
         )}
       </dd>
     </div>
   )
 }
-
-// ============================================
-// FIELD GRID COMPONENT
-// ============================================
 
 export interface FieldGridProps {
   children: React.ReactNode
@@ -250,10 +254,6 @@ export function FieldGrid({ children, columns = 2, className }: FieldGridProps) 
     </dl>
   )
 }
-
-// ============================================
-// INFO CARD COMPONENT
-// ============================================
 
 export interface InfoCardProps {
   title: string
@@ -327,10 +327,6 @@ export function InfoCard({
   )
 }
 
-// ============================================
-// EMPTY STATE COMPONENT
-// ============================================
-
 export interface EmptyStateProps {
   icon?: React.ReactNode
   title: string
@@ -370,10 +366,6 @@ export function EmptyState({
     </div>
   )
 }
-
-// ============================================
-// STAT CARD COMPONENT (Dashboard)
-// ============================================
 
 export interface StatCardProps {
   label: string

@@ -1,6 +1,7 @@
 'use client'
 
 import { AlertTriangle, Loader2 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import {
   Dialog,
@@ -40,8 +41,12 @@ export function PendingAttemptDialog({
   onResend,
   onDiscard,
   processing = false,
-  message = 'An earlier checkout was not confirmed. Resend it with the same request, or discard it.',
+  message,
 }: PendingAttemptDialogProps) {
+  const t = useTranslations('posCheckout')
+  // A caller may bring its own text; the default tells the cashier what the
+  // stored request is.
+  const text = message ?? t('pendingAttempt.defaultMessage')
   return (
     <Dialog
       open={isOpen}
@@ -61,7 +66,7 @@ export function PendingAttemptDialog({
       <DialogBackdrop className="fixed inset-0 z-50 bg-[color:var(--pp-overlay)] transition-opacity data-starting-style:opacity-0 data-ending-style:opacity-0" />
       <DialogContent className="fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[420px] flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-[var(--pp-radius-xl)] border border-pp-border bg-pp-surface p-4 text-pp-fg shadow-[var(--pp-shadow-lg)] sm:p-6">
         <DialogTitle className="m-0 text-start text-base font-semibold text-pp-fg">
-          Unfinished Checkout
+          {t('pendingAttempt.title')}
         </DialogTitle>
 
         <div className="flex items-start gap-3">
@@ -69,7 +74,7 @@ export function PendingAttemptDialog({
             <AlertTriangle size={20} aria-hidden="true" />
           </div>
           <DialogDescription className="m-0 min-w-0 flex-1 break-words pt-0.5 text-start text-sm text-pp-fg-soft">
-            {message}
+            {text}
           </DialogDescription>
         </div>
 
@@ -86,7 +91,7 @@ export function PendingAttemptDialog({
               />
             }
           >
-            Close
+            {t('pendingAttempt.close')}
           </DialogClose>
           <Button
             type="button"
@@ -98,7 +103,7 @@ export function PendingAttemptDialog({
             }}
             className="h-auto min-h-[44px] rounded-[var(--pp-radius-md)] border border-pp-danger bg-pp-danger px-4 py-2 text-sm font-medium text-pp-surface hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Discard
+            {t('pendingAttempt.discard')}
           </Button>
           <Button
             type="button"
@@ -112,7 +117,7 @@ export function PendingAttemptDialog({
             className="inline-flex h-auto min-h-[44px] items-center justify-center gap-2 rounded-[var(--pp-radius-md)] border border-pp-primary bg-pp-primary px-4 py-2 text-sm font-medium text-pp-primary-fg hover:bg-pp-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {processing && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-            Resend
+            {t('pendingAttempt.resend')}
           </Button>
         </div>
       </DialogContent>

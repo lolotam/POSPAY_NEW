@@ -10,10 +10,11 @@ export const LOCALES = ['ar', 'en'] as const
 export type AppLocale = (typeof LOCALES)[number]
 
 /**
- * English until station 2.3 has translated the sales and POS screens (owner,
- * 2026-12-05). Then this one line turns to `'ar'` (decision A1).
+ * Arabic is the product default (owner decision A1, 2026-12-05). Station 2.3
+ * translated the sales and POS screens, so a visitor with no language cookie
+ * and no account preference now sees the app in Arabic, right to left.
  */
-export const DEFAULT_LOCALE: AppLocale = 'en'
+export const DEFAULT_LOCALE: AppLocale = 'ar'
 
 /** The cookie that caches the chosen language for every request. */
 export const LOCALE_COOKIE = 'pp_locale'

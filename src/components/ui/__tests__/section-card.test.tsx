@@ -174,6 +174,25 @@ describe('SectionCard and card primitives', () => {
     jest.useRealTimers()
   })
 
+  it('builds the value and copy controls on ui-sdk buttons and keeps the 44px targets', () => {
+    const { container } = renderWithIntl(
+      <FieldGrid>
+        <Field label="Action" value="Open" onClick={() => {}} />
+        <Field label="Code" value="INV-001" copyable />
+      </FieldGrid>,
+    )
+
+    const buttons = container.querySelectorAll('[data-slot="button"]')
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0]).toHaveTextContent('Open')
+    expect(buttons[1]).toHaveAttribute('aria-label', 'Copy to clipboard')
+
+    expect(buttons[1].className).toContain('min-h-[44px]')
+    expect(buttons[1].className).toContain('min-w-[44px]')
+    expect(buttons[1].className).toContain('xl:min-h-0')
+    expect(buttons[1].className).toContain('xl:min-w-0')
+  })
+
   it('renders InfoCard, StatCard, and EmptyState with pp semantic classes', () => {
     renderWithIntl(
       <div>

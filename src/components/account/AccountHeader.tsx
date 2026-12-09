@@ -37,12 +37,12 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
         <div className="flex items-center gap-4">
           <button
             onClick={onMobileMenuToggle}
-            className="lg:hidden p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
+            className="lg:hidden flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
 
-          <Link href="/account" className="flex items-center gap-2" aria-label="PosPay">
+          <Link href="/account" className="flex items-center gap-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0" aria-label="PosPay">
             <Logo size={32} className="sm:hidden" />
             <Logo variant="full" size={32} className="hidden sm:inline-flex" />
           </Link>
@@ -55,7 +55,7 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
             <input
               type="text"
               placeholder="Search sites, invoices..."
-              className="w-full ps-10 pe-4 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-300 focus:border-transparent text-gray-900 dark:text-gray-100"
+              className="w-full min-h-[44px] xl:min-h-0 ps-10 pe-4 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-300 focus:border-transparent text-gray-900 dark:text-gray-100"
             />
             <kbd className="absolute end-3 top-1/2 -translate-y-1/2 hidden sm:inline-flex h-5 items-center gap-1 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-1.5 font-mono text-xs text-gray-400 dark:text-gray-500">
               ⌘K
@@ -68,7 +68,7 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
           {/* Theme toggle */}
           <button
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+            className="flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
           >
             {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
           </button>
@@ -83,7 +83,7 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
           <div className="relative">
             <button
               onClick={() => setShowUserMenu(!showUserMenu)}
-              className="flex items-center gap-2 p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+              className="flex items-center gap-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
             >
               <div className="w-8 h-8 bg-gray-200 dark:bg-gray-700 rounded-full flex items-center justify-center">
                 <span className="text-sm font-medium text-gray-600 dark:text-gray-300">
@@ -117,7 +117,7 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
                   <Link
                     href="/account/profile"
                     onClick={() => setShowUserMenu(false)}
-                    className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                    className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
                   >
                     <User className="h-4 w-4" />
                     Profile
@@ -125,7 +125,7 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
                   <Link
                     href="/account/settings"
                     onClick={() => setShowUserMenu(false)}
-                    className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                    className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
                   >
                     <Settings className="h-4 w-4" />
                     Settings
@@ -137,7 +137,7 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
                         broadcastAuthEvent('logout', 'account')
                         signOut({ callbackUrl: '/login' })
                       }}
-                      className="flex items-center gap-2 w-full px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                      className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
                     >
                       <LogOut className="h-4 w-4" />
                       Sign out

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
+import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { AlertTriangle } from 'lucide-react'
 
@@ -18,22 +19,27 @@ interface CancellationReasonModalProps {
   documentType?: string // If provided, fetches tenant-specific reasons from API
 }
 
-// Fallback reasons when no documentType or API returns empty
-const fallbackReasons = [
-  'Customer request',
-  'Customer no-show',
-  'Scheduling conflict',
-  'Parts not available',
-  'Service no longer needed',
-  'Duplicate entry',
-  'Error in creation',
-]
+/**
+ * A reason option keeps the value that reaches `onConfirm` apart from the
+ * caption shown to the user. Built-in captions translate; tenant reasons keep
+ * their own text. The free-text option has its own id, so a tenant reason
+ * named "Other" never collides with it.
+ */
+interface ReasonOption {
+  id: string
+  value: string
+  label: string
+  source: 'builtin' | 'tenant'
+  freeText?: boolean
+}
+
+const FREE_TEXT_ID = 'free-text'
 
 export function CancellationReasonModal({
   isOpen,
   onClose,
   onConfirm,
-  title = 'Cancel Item',
+  title,
   itemName,
   processing = false,
   warningMessage,
@@ -42,10 +48,26 @@ export function CancellationReasonModal({
   confirmDisabled = false,
   documentType,
 }: CancellationReasonModalProps) {
-  const [selectedPreset, setSelectedPreset] = useState('')
+  const t = useTranslations('sales')
+  const [selectedId, setSelectedId] = useState('')
   const [customReason, setCustomReason] = useState('')
-  const [reasons, setReasons] = useState<string[]>(fallbackReasons)
+  const [tenantReasons, setTenantReasons] = useState<string[] | null>(null)
   const [loadingReasons, setLoadingReasons] = useState(false)
+
+  // Built-in reasons keep their English value for `onConfirm`; only the
+  // caption is translated.
+  const builtinOptions = useMemo<ReasonOption[]>(
+    () => [
+      { id: 'builtin:customerRequest', value: 'Customer request', label: t('cancellation.builtin.customerRequest'), source: 'builtin' },
+      { id: 'builtin:customerNoShow', value: 'Customer no-show', label: t('cancellation.builtin.customerNoShow'), source: 'builtin' },
+      { id: 'builtin:schedulingConflict', value: 'Scheduling conflict', label: t('cancellation.builtin.schedulingConflict'), source: 'builtin' },
+      { id: 'builtin:partsNotAvailable', value: 'Parts not available', label: t('cancellation.builtin.partsNotAvailable'), source: 'builtin' },
+      { id: 'builtin:serviceNoLongerNeeded', value: 'Service no longer needed', label: t('cancellation.builtin.serviceNoLongerNeeded'), source: 'builtin' },
+      { id: 'builtin:duplicateEntry', value: 'Duplicate entry', label: t('cancellation.builtin.duplicateEntry'), source: 'builtin' },
+      { id: 'builtin:errorInCreation', value: 'Error in creation', label: t('cancellation.builtin.errorInCreation'), source: 'builtin' },
+    ],
+    [t]
+  )
 
   // Fetch tenant-specific reasons when modal opens
   useEffect(() => {
@@ -59,13 +81,13 @@ export function CancellationReasonModal({
       .then((data: { reason: string }[]) => {
         if (cancelled) return
         if (data.length > 0) {
-          setReasons(data.map(d => d.reason))
+          setTenantReasons(data.map(d => d.reason))
         } else {
-          setReasons(fallbackReasons)
+          setTenantReasons(null)
         }
       })
       .catch(() => {
-        if (!cancelled) setReasons(fallbackReasons)
+        if (!cancelled) setTenantReasons(null)
       })
       .finally(() => {
         if (!cancelled) setLoadingReasons(false)
@@ -78,19 +100,36 @@ export function CancellationReasonModal({
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (isOpen) {
-      setSelectedPreset('')
+      setSelectedId('')
       setCustomReason('')
     }
   }, [isOpen])
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Derive reason from selectedPreset and customReason
+  // Tenant reasons render and submit exactly as the tenant entered them.
+  const options = useMemo<ReasonOption[]>(() => {
+    const base = tenantReasons
+      ? tenantReasons.map((reason, index) => ({
+          id: `tenant:${index}`,
+          value: reason,
+          label: reason,
+          source: 'tenant' as const,
+        }))
+      : builtinOptions
+
+    return [
+      ...base,
+      { id: FREE_TEXT_ID, value: '', label: t('cancellation.other'), source: 'builtin', freeText: true },
+    ]
+  }, [tenantReasons, builtinOptions, t])
+
+  // Derive reason from the selected option and customReason
   const reason = useMemo(() => {
-    if (selectedPreset === 'Other') {
+    if (selectedId === FREE_TEXT_ID) {
       return customReason
     }
-    return selectedPreset
-  }, [selectedPreset, customReason])
+    return options.find(option => option.id === selectedId)?.value ?? ''
+  }, [selectedId, customReason, options])
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -98,20 +137,19 @@ export function CancellationReasonModal({
     onConfirm(reason.trim())
   }
 
-  // Always append "Other" to the reason list
-  const displayReasons = [...reasons, 'Other']
+  const modalTitle = title ?? t('cancellation.defaultTitle')
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} size="md">
+    <Modal isOpen={isOpen} onClose={onClose} title={modalTitle} size="md">
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex items-start gap-3 p-4 bg-pp-danger-soft border border-pp-danger rounded-pp-sm">
           <AlertTriangle className="text-pp-danger shrink-0 mt-0.5" size={24} />
           <div>
-            <p className="text-pp-danger font-semibold text-lg">Confirm Cancellation</p>
+            <p className="text-pp-danger font-semibold text-lg">{t('cancellation.confirmTitle')}</p>
             {itemName && (
               <p className="text-pp-danger font-medium mt-1">{itemName}</p>
             )}
-            <p className="text-pp-danger text-sm mt-2">This action cannot be undone. The document will be permanently marked as cancelled.</p>
+            <p className="text-pp-danger text-sm mt-2">{t('cancellation.body')}</p>
           </div>
         </div>
 
@@ -130,7 +168,7 @@ export function CancellationReasonModal({
         {children}
 
         <div>
-          <label className="block text-sm font-medium mb-2">Reason for cancellation *</label>
+          <label className="block text-sm font-medium mb-2">{t('cancellation.reasonLabel')}</label>
           {loadingReasons ? (
             <div className="grid grid-cols-2 gap-2 mb-3">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -142,27 +180,27 @@ export function CancellationReasonModal({
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2 mb-3">
-              {displayReasons.map((preset) => (
+              {options.map((option) => (
                 <button
-                  key={preset}
+                  key={option.id}
                   type="button"
-                  onClick={() => setSelectedPreset(preset)}
-                  className={`px-3 py-2 text-sm rounded-pp-sm border text-start transition-colors ${ selectedPreset === preset ? 'border-pp-danger bg-pp-danger-soft text-pp-danger' : 'border-pp-border hover:border-pp-border hover:bg-pp-surface-2' }`}
+                  onClick={() => setSelectedId(option.id)}
+                  className={`px-3 py-2 text-sm rounded-pp-sm border text-start transition-colors ${ selectedId === option.id ? 'border-pp-danger bg-pp-danger-soft text-pp-danger' : 'border-pp-border hover:border-pp-border hover:bg-pp-surface-2' }`}
                 >
-                  {preset}
+                  {option.label}
                 </button>
               ))}
             </div>
           )}
 
-          {selectedPreset === 'Other' && (
+          {selectedId === FREE_TEXT_ID && (
             <div className="mt-3">
-              <label className="block text-sm font-medium mb-1">Please specify</label>
+              <label className="block text-sm font-medium mb-1">{t('cancellation.specify')}</label>
               <textarea
                 value={customReason}
                 onChange={(e) => setCustomReason(e.target.value)}
                 className="w-full px-3 py-2 border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
-                placeholder="Enter the reason..."
+                placeholder={t('cancellation.specifyPlaceholder')}
                 rows={3}
                 autoFocus
                 required
@@ -178,14 +216,14 @@ export function CancellationReasonModal({
             disabled={processing}
             className="px-4 py-2 border rounded-pp-sm hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            No, Keep Active
+            {t('cancellation.keep')}
           </button>
           <button
             type="submit"
             disabled={!reason.trim() || processing || confirmDisabled}
             className="px-4 py-2 bg-pp-danger text-pp-primary-fg rounded-pp-sm hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {processing ? 'Cancelling...' : 'Yes, Cancel Document'}
+            {processing ? t('cancellation.cancelling') : t('cancellation.cancel')}
           </button>
         </div>
       </form>

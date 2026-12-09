@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import type { RestaurantTable } from './types'
 
 interface TableSelectorProps {
@@ -16,9 +17,11 @@ const STATUS_COLORS: Record<string, { bg: string; border: string; text: string }
 }
 
 export function TableSelector({ tables, selectedTableId, onSelect, disabled }: TableSelectorProps) {
+  const t = useTranslations('pos')
+
   if (tables.length === 0) {
     return (
-      <p className="text-xs text-pp-fg-muted text-center py-2">No tables configured</p>
+      <p className="text-xs text-pp-fg-muted text-center py-2">{t('table.noTables')}</p>
     )
   }
 
@@ -44,7 +47,7 @@ export function TableSelector({ tables, selectedTableId, onSelect, disabled }: T
               {table.name}
             </span>
             {table.capacity > 0 && (
-              <span className="block text-[10px] text-pp-fg-muted">{table.capacity}p</span>
+              <span className="block text-[10px] text-pp-fg-muted">{t('table.capacity', { countText: String(table.capacity) })}</span>
             )}
           </button>
         )

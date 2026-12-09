@@ -1,9 +1,10 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useLocale, useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Plus, Pencil, Trash2, Car, ShoppingCart, Wrench, FileText, X, ExternalLink, Download, Upload } from 'lucide-react'
-import { usePaginatedData, useTerminology, useDateFormat } from '@/hooks'
+import { usePaginatedData, useDateFormat } from '@/hooks'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { CustomerFormModal } from '@/components/modals'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
@@ -108,8 +109,37 @@ const customerTypeColors: Record<string, 'gray' | 'blue' | 'purple'> = {
 }
 
 export default function CustomersPage() {
-  const t = useTerminology()
-  const { tenantSlug, currency } = useCompany()
+  const t = useTranslations('sales')
+  const locale = useLocale()
+  const { tenantSlug, currency, businessType } = useCompany()
+  // The business-type customer terms keep the English contract of
+  // `src/lib/terminology.ts` and are translated at this render site.
+  const customerTerm =
+    businessType === 'restaurant' ? t('business.restaurant.customer')
+      : businessType === 'supermarket' ? t('business.supermarket.customer')
+        : businessType === 'auto_service' ? t('business.auto_service.customer')
+          : businessType === 'dealership' ? t('business.dealership.customer')
+            : t('business.retail.customer')
+  const customersTerm =
+    businessType === 'restaurant' ? t('business.restaurant.customers')
+      : businessType === 'supermarket' ? t('business.supermarket.customers')
+        : businessType === 'auto_service' ? t('business.auto_service.customers')
+          : businessType === 'dealership' ? t('business.dealership.customers')
+            : t('business.retail.customers')
+  const newCustomerTerm =
+    businessType === 'restaurant' ? t('business.restaurant.newCustomer')
+      : businessType === 'supermarket' ? t('business.supermarket.newCustomer')
+        : businessType === 'auto_service' ? t('business.auto_service.newCustomer')
+          : businessType === 'dealership' ? t('business.dealership.newCustomer')
+            : t('business.retail.newCustomer')
+  const sellingModuleTerm =
+    businessType === 'restaurant' ? t('business.restaurant.sellingModule')
+      : businessType === 'supermarket' ? t('business.supermarket.sellingModule')
+        : businessType === 'auto_service' ? t('business.auto_service.sellingModule')
+          : businessType === 'dealership' ? t('business.dealership.sellingModule')
+            : t('business.retail.sellingModule')
+  // The English contract lowercases the plural term; Arabic has no case.
+  const customersLabel = locale === 'ar' ? customersTerm : customersTerm.toLowerCase()
   const { fDate } = useDateFormat()
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
@@ -190,14 +220,14 @@ export default function CustomersPage() {
         if (selectedCustomer?.id === deleteConfirm.id) {
           setSelectedCustomer(null)
         }
-        toast.success('Customer deleted')
+        toast.success(t('customers.customerDeleted'))
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete customer')
+        toast.error(data.error || t('customers.failedToDeleteCustomer'))
       }
     } catch (error) {
       console.error('Error deleting customer:', error)
-      toast.error('Failed to delete customer')
+      toast.error(t('customers.failedToDeleteCustomer'))
     } finally {
       setDeleteConfirm({ open: false, id: null, name: '' })
     }
@@ -218,14 +248,14 @@ export default function CustomersPage() {
   }
 
   if (loading && customers.length === 0) {
-    return <PageLoading text="Loading customers..." />
+    return <PageLoading text={t('customers.loading')} />
   }
 
   return (
     <ListPageLayout
-      module={t.sellingModule}
+      module={sellingModuleTerm}
       moduleHref="/selling"
-      title={t.customer}
+      title={customerTerm}
       actionContent={
         <div className="flex items-center gap-2">
           <button
@@ -233,43 +263,43 @@ export default function CustomersPage() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded-pp-sm hover:bg-pp-surface-2"
           >
             <Upload size={16} />
-            Import
+            {t('customers.import')}
           </button>
           <button
             onClick={openExport}
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded-pp-sm hover:bg-pp-surface-2"
           >
             <Download size={16} />
-            Export
+            {t('customers.export')}
           </button>
           <button
             onClick={() => setShowModal(true)}
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded-pp-sm hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
-            {t.newCustomer}
+            {newCustomerTerm}
           </button>
         </div>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Name, email, phone..."
+      searchPlaceholder={t('customers.searchPlaceholder')}
     >
       <div className="flex gap-6 h-full p-4">
       {/* Left Column - Customer List */}
       <div className={`${selectedCustomer ? 'w-1/2' : 'w-full'} flex flex-col transition-all duration-300`}>
         <div className="bg-pp-surface rounded-pp-sm border border-pp-border flex-1 overflow-hidden flex flex-col">
           <div className="overflow-x-auto flex-1">
-            <table className="w-full">
-              <caption className="sr-only">List of customers</caption>
+            <table className="w-full text-[12px] md:text-[13px]">
+              <caption className="sr-only">{t('customers.listCaption')}</caption>
               <thead className="bg-pp-surface-2 table-sticky-header">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Name</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Type</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Phone</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">City</th>
-                  <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Actions</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.nameColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.typeColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.phoneColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.cityColumn')}</th>
+                  <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.actionsColumn')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-pp-border">
@@ -277,13 +307,13 @@ export default function CustomersPage() {
                   <tr>
                     <td colSpan={5}>
                       <EmptyState
-                        title={search ? `No ${t.customers.toLowerCase()} match your search` : `No ${t.customers.toLowerCase()} yet`}
-                        description={search ? 'Try adjusting your search terms' : 'Add your first customer to get started'}
+                        title={search ? t('customers.noMatch', { customers: customersLabel }) : t('customers.empty', { customers: customersLabel })}
+                        description={search ? t('customers.searchHint') : t('customers.firstCustomerHint')}
                         action={
                           !search && (
                             <Button onClick={() => setShowModal(true)} size="sm">
                               <Plus size={16} className="me-1" />
-                              {t.newCustomer}
+                              {newCustomerTerm}
                             </Button>
                           )
                         }
@@ -305,20 +335,22 @@ export default function CustomersPage() {
                           {customer.customerType || 'retail'}
                         </LabelBadge>
                       </td>
-                      <td className="px-4 py-3 text-sm text-pp-fg-soft">{customer.phone || '-'}</td>
-                      <td className="px-4 py-3 text-sm text-pp-fg-soft">{customer.city || '-'}</td>
+                      <td className="px-4 py-3 text-[12px] md:text-sm text-pp-fg-soft">
+                        {customer.phone ? <bdi dir="ltr">{customer.phone}</bdi> : '-'}
+                      </td>
+                      <td className="px-4 py-3 text-[12px] md:text-sm text-pp-fg-soft">{customer.city || '-'}</td>
                       <td className="px-4 py-3 text-end" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={() => handleEdit(customer)}
-                          aria-label={`Edit ${customer.name}`}
-                          className="p-1.5 text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft rounded-pp-sm transition-colors"
+                          aria-label={t('customers.editCustomer', { name: customer.name })}
+                          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft rounded-pp-sm transition-colors"
                         >
                           <Pencil size={16} />
                         </button>
                         <button
                           onClick={() => setDeleteConfirm({ open: true, id: customer.id, name: customer.name })}
-                          aria-label={`Delete ${customer.name}`}
-                          className="p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded-pp-sm ms-1 transition-colors"
+                          aria-label={t('customers.deleteCustomer', { name: customer.name })}
+                          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded-pp-sm ms-1 transition-colors"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -355,8 +387,8 @@ export default function CustomersPage() {
                 </LabelBadge>
               </div>
               <div className="mt-1 text-sm text-pp-fg-muted">
-                {selectedCustomer.email && <span className="me-4">{selectedCustomer.email}</span>}
-                {selectedCustomer.phone && <span>{selectedCustomer.phone}</span>}
+                {selectedCustomer.email && <span className="me-4"><bdi dir="ltr">{selectedCustomer.email}</bdi></span>}
+                {selectedCustomer.phone && <span><bdi dir="ltr">{selectedCustomer.phone}</bdi></span>}
               </div>
             </div>
             <button
@@ -376,25 +408,25 @@ export default function CustomersPage() {
             ) : (
               <>
                 {/* Customer Info */}
-                <SectionCard title="Contact Information" icon={<Car size={16} />} collapsible defaultCollapsed>
+                <SectionCard title={t('customers.contactInformation')} icon={<Car size={16} />} collapsible defaultCollapsed>
                   <FieldGrid columns={2}>
-                    <Field label="Email" value={selectedCustomer.email} copyable />
-                    <Field label="Phone" value={selectedCustomer.phone} copyable />
-                    <Field label="Mobile" value={selectedCustomer.mobilePhone} />
-                    <Field label="City" value={selectedCustomer.city} />
-                    <Field label="Tax ID" value={selectedCustomer.taxId} />
-                    <Field label="Credit Limit" value={selectedCustomer.creditLimit ? displayMoney(parseFloat(selectedCustomer.creditLimit), currency, { symbol: true }) : null} />
+                    <Field label={t('customers.emailLabel')} value={selectedCustomer.email} copyable valueDir="ltr" />
+                    <Field label={t('customers.phoneLabel')} value={selectedCustomer.phone} copyable valueDir="ltr" />
+                    <Field label={t('customers.mobileLabel')} value={selectedCustomer.mobilePhone} valueDir="ltr" />
+                    <Field label={t('customers.cityLabel')} value={selectedCustomer.city} />
+                    <Field label={t('customers.taxIdLabel')} value={selectedCustomer.taxId} valueDir="ltr" />
+                    <Field label={t('customers.creditLimitLabel')} value={selectedCustomer.creditLimit ? displayMoney(parseFloat(selectedCustomer.creditLimit), currency, { symbol: true }) : null} />
                   </FieldGrid>
                 </SectionCard>
 
                 {/* Vehicles */}
                 <SectionCard
-                  title="Vehicles"
+                  title={t('customers.vehicles')}
                   icon={<Car size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{vehicles.length}</span>}
                 >
                   {vehicles.length === 0 ? (
-                    <p className="text-sm text-pp-fg-muted py-2">No vehicles registered</p>
+                    <p className="text-sm text-pp-fg-muted py-2">{t('customers.noVehicles')}</p>
                   ) : (
                     <div className="space-y-2">
                       {vehicles.map((vehicle) => (
@@ -407,7 +439,7 @@ export default function CustomersPage() {
                         >
                           <div>
                             <span className="font-medium text-pp-fg">
-                              {[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Unknown Vehicle'}
+                              {[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ') || t('customers.unknownVehicle')}
                             </span>
                             {vehicle.licensePlate && (
                               <span className="ms-2 text-sm text-pp-fg-muted">{vehicle.licensePlate}</span>
@@ -425,12 +457,12 @@ export default function CustomersPage() {
 
                 {/* POS Sales */}
                 <SectionCard
-                  title="POS Sales"
+                  title={t('customers.posSales')}
                   icon={<ShoppingCart size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{sales.length}</span>}
                 >
                   {sales.length === 0 ? (
-                    <p className="text-sm text-pp-fg-muted py-2">No sales recorded</p>
+                    <p className="text-sm text-pp-fg-muted py-2">{t('customers.noSales')}</p>
                   ) : (
                     <div className="space-y-2">
                       {sales.slice(0, 10).map((sale) => (
@@ -456,7 +488,7 @@ export default function CustomersPage() {
                       ))}
                       {sales.length > 10 && (
                         <p className="text-sm text-pp-fg-muted text-center py-2">
-                          +{sales.length - 10} more sales
+                          {t('customers.moreSales', { count: sales.length - 10 })}
                         </p>
                       )}
                     </div>
@@ -465,12 +497,12 @@ export default function CustomersPage() {
 
                 {/* Work Orders */}
                 <SectionCard
-                  title="Work Orders"
+                  title={t('customers.workOrders')}
                   icon={<Wrench size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{workOrders.length}</span>}
                 >
                   {workOrders.length === 0 ? (
-                    <p className="text-sm text-pp-fg-muted py-2">No work orders</p>
+                    <p className="text-sm text-pp-fg-muted py-2">{t('customers.noWorkOrders')}</p>
                   ) : (
                     <div className="space-y-2">
                       {workOrders.slice(0, 10).map((wo) => (
@@ -499,7 +531,7 @@ export default function CustomersPage() {
                       ))}
                       {workOrders.length > 10 && (
                         <p className="text-sm text-pp-fg-muted text-center py-2">
-                          +{workOrders.length - 10} more work orders
+                          {t('customers.moreWorkOrders', { count: workOrders.length - 10 })}
                         </p>
                       )}
                     </div>
@@ -508,12 +540,12 @@ export default function CustomersPage() {
 
                 {/* Insurance Estimates */}
                 <SectionCard
-                  title="Insurance Estimates"
+                  title={t('customers.insuranceEstimates')}
                   icon={<FileText size={16} />}
                   actions={<span className="text-sm text-pp-fg-muted">{estimates.length}</span>}
                 >
                   {estimates.length === 0 ? (
-                    <p className="text-sm text-pp-fg-muted py-2">No insurance estimates</p>
+                    <p className="text-sm text-pp-fg-muted py-2">{t('customers.noEstimates')}</p>
                   ) : (
                     <div className="space-y-2">
                       {estimates.slice(0, 10).map((est) => (
@@ -539,7 +571,7 @@ export default function CustomersPage() {
                       ))}
                       {estimates.length > 10 && (
                         <p className="text-sm text-pp-fg-muted text-center py-2">
-                          +{estimates.length - 10} more estimates
+                          {t('customers.moreEstimates', { count: estimates.length - 10 })}
                         </p>
                       )}
                     </div>
@@ -566,9 +598,9 @@ export default function CustomersPage() {
         isOpen={deleteConfirm.open}
         onClose={() => setDeleteConfirm({ open: false, id: null, name: '' })}
         onConfirm={handleDelete}
-        title={`Delete ${t.customer}`}
-        message={`Are you sure you want to delete "${deleteConfirm.name}"? This action cannot be undone.`}
-        confirmText="Delete"
+        title={t('customers.deleteConfirmTitle', { customer: customerTerm })}
+        message={t('customers.deleteConfirmMessage', { name: deleteConfirm.name })}
+        confirmText={t('customers.deleteConfirmText')}
         variant="danger"
       />
 

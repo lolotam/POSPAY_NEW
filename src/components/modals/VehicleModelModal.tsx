@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useTranslations } from 'next-intl'
 
 interface VehicleMake {
   id: string
@@ -27,6 +28,7 @@ export function VehicleModelModal({
   makes,
   selectedMakeId = ''
 }: VehicleModelModalProps) {
+  const t = useTranslations('pos')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formData, setFormData] = useState({
@@ -47,7 +49,7 @@ export function VehicleModelModal({
     setError('')
 
     if (!formData.makeId) {
-      setError('Please select a make')
+      setError(t('vehicleModel.errors.selectMake'))
       setSaving(false)
       return
     }
@@ -65,10 +67,10 @@ export function VehicleModelModal({
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to create model')
+        setError(data.error || t('vehicleModel.errors.createFailed'))
       }
     } catch {
-      setError('Failed to create model')
+      setError(t('vehicleModel.errors.createFailed'))
     } finally {
       setSaving(false)
     }
@@ -84,7 +86,7 @@ export function VehicleModelModal({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title="New Vehicle Model"
+      title={t('vehicleModel.title')}
       size="sm"
       footer={
         <div className="flex justify-end gap-2">
@@ -94,7 +96,7 @@ export function VehicleModelModal({
             onClick={handleClose}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             type="submit"
@@ -102,7 +104,7 @@ export function VehicleModelModal({
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
           >
-            {saving ? 'Creating...' : 'Create Model'}
+            {saving ? t('common.creating') : t('vehicleModel.create')}
           </Button>
         </div>
       }
@@ -115,27 +117,27 @@ export function VehicleModelModal({
         )}
 
         <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-1">Make *</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicleModel.make')}</label>
           <select
             value={formData.makeId}
             onChange={(e) => setFormData({ ...formData, makeId: e.target.value })}
             className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             required
           >
-            <option value="">Select Make</option>
+            <option value="">{t('vehicleModel.selectMake')}</option>
             {makes.map(make => (
               <option key={make.id} value={make.id}>{make.name}</option>
             ))}
           </select>
         </div>
         <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-1">Model Name *</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicleModel.modelName')}</label>
           <Input
             type="text"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
-            placeholder="e.g., CBR 150R, FZ-S, Pulsar"
+            placeholder={t('vehicleModel.modelPlaceholder', { example: 'CBR 150R, FZ-S, Pulsar' })}
             required
             autoFocus
           />

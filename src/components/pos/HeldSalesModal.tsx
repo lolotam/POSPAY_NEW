@@ -4,6 +4,7 @@ import { Clock, Play, Trash2 } from 'lucide-react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
+import { useTranslations } from 'next-intl'
 import type { HeldSale } from './types'
 
 interface HeldSalesModalProps {
@@ -15,6 +16,7 @@ interface HeldSalesModalProps {
 }
 
 export function HeldSalesModal({ isOpen, onClose, heldSales, onRecall, onDelete }: HeldSalesModalProps) {
+  const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
 
   return (
@@ -26,25 +28,25 @@ export function HeldSalesModal({ isOpen, onClose, heldSales, onRecall, onDelete 
           <span className="w-10 h-10 bg-pp-warning-soft rounded-md flex items-center justify-center">
             <Clock className="text-pp-warning" size={20} aria-hidden="true" />
           </span>
-          <span className="text-lg font-bold text-pp-fg">Held Sales</span>
+          <span className="text-lg font-bold text-pp-fg">{t('held.title')}</span>
         </span>
       }
       size="md"
     >
       {heldSales.length === 0 ? (
-        <div className="text-center py-12 text-pp-fg-muted">No held sales</div>
+        <div className="text-center py-12 text-pp-fg-muted">{t('held.empty')}</div>
       ) : (
         <div className="space-y-3">
           {heldSales.map(held => (
             <div key={held.id} className="border-2 border-pp-border rounded-2xl p-4 hover:border-pp-warning transition-colors">
               <div className="flex justify-between items-start mb-3">
                 <div>
-                  <div className="font-bold text-pp-warning">{held.holdNumber}</div>
+                  <div className="font-bold text-pp-warning"><bdi dir="ltr">{held.holdNumber}</bdi></div>
                   <div className="text-sm text-pp-fg-muted">{new Date(held.createdAt).toLocaleString()}</div>
                 </div>
                 <div className="text-end">
                   <div className="text-lg font-bold">{currencyCode} {displayMoney(parseFloat(held.subtotal), currencyCode)}</div>
-                  <div className="text-xs text-pp-fg-muted">{held.cartItems.length} items</div>
+                  <div className="text-xs text-pp-fg-muted">{t('held.itemCount', { count: held.cartItems.length, countText: String(held.cartItems.length) })}</div>
                 </div>
               </div>
               {(held.customer || held.vehicle) && (
@@ -61,12 +63,12 @@ export function HeldSalesModal({ isOpen, onClose, heldSales, onRecall, onDelete 
                   className="min-h-[44px] flex-1 py-2.5 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning flex items-center justify-center gap-2"
                 >
                   <Play size={16} aria-hidden="true" />
-                  Recall
+                  {t('held.recall')}
                 </button>
                 <button
                   type="button"
                   onClick={() => onDelete(held.id)}
-                  aria-label="Delete held sale"
+                  aria-label={t('held.delete')}
                   className="min-h-[44px] xl:min-h-0 px-4 py-2.5 bg-transparent border-2 border-pp-danger text-pp-danger rounded-md hover:bg-pp-danger-soft"
                 >
                   <Trash2 size={16} aria-hidden="true" />

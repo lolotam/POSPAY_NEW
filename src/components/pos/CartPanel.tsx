@@ -7,7 +7,8 @@ import { CreatableSelect } from '@/components/ui/creatable-select'
 import { FormInput } from '@/components/ui/form-elements'
 import { OrderTypeSelector } from './OrderTypeSelector'
 import { TableSelector } from './TableSelector'
-import { useTerminology } from '@/hooks/useTerminology'
+import { useTranslations } from 'next-intl'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks/useCurrency'
 import type { CartItem, Customer, Vehicle, HeldSale, SaleForReturn, LoyaltyProgram, POSBusinessConfig, RestaurantTable } from './types'
 
@@ -114,8 +115,24 @@ export function CartPanel({
   onSendToKitchen,
   restaurantOrderId,
 }: CartPanelProps) {
-  const terms = useTerminology()
+  const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  const company = useCompanyOptional()
+  const businessType = company?.businessType
+  // The business-type terms keep the English contract of `src/lib/terminology.ts`.
+  const currentSaleTerm =
+    businessType === 'restaurant' ? t('business.restaurant.currentSale')
+      : businessType === 'auto_service' ? t('business.auto_service.currentSale')
+        : businessType === 'dealership' ? t('business.dealership.currentSale')
+          : t('business.retail.currentSale')
+  const walkInCustomerTerm =
+    businessType === 'restaurant' ? t('business.restaurant.walkInCustomer')
+      : businessType === 'dealership' ? t('business.dealership.walkInCustomer')
+        : t('business.retail.walkInCustomer')
+  const payNowTerm =
+    businessType === 'restaurant' ? t('business.restaurant.payNow')
+      : t('business.retail.payNow')
+  const kgUnit = t('common.kg')
 
   return (
     <div className="w-full min-w-0 md:w-[420px] flex-shrink-0 flex flex-col bg-pp-surface md:border-s shadow-pp-lg overflow-y-auto md:overflow-visible">
@@ -124,10 +141,10 @@ export function CartPanel({
         <div className="flex items-center justify-between mb-3">
           <div>
             <h2 className={`text-xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
-              {isReturnMode ? 'Return' : terms.currentSale}
+              {isReturnMode ? t('cart.returnTitle') : currentSaleTerm}
             </h2>
             {isReturnMode && returnAgainstSale && (
-              <p className="text-sm text-pp-danger">Invoice: {returnAgainstSale.invoiceNo}</p>
+              <p className="text-sm text-pp-danger">{t('cart.invoiceLabel')} <bdi dir="ltr">{returnAgainstSale.invoiceNo}</bdi></p>
             )}
           </div>
           {isReturnMode && (
@@ -135,7 +152,7 @@ export function CartPanel({
               onClick={onCancelReturnMode}
               className="px-3 py-1.5 bg-pp-surface-3 text-pp-fg-soft rounded text-sm font-medium hover:bg-pp-surface-3"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
           )}
         </div>
@@ -152,8 +169,8 @@ export function CartPanel({
                 value={selectedCustomer?.id || ''}
                 onChange={(value) => onCustomerChange(customers.find(c => c.id === value) || null)}
                 onCreateNew={(name) => onCreateCustomer(name)}
-                placeholder={terms.walkInCustomer}
-                createLabel="Add customer"
+                placeholder={walkInCustomerTerm}
+                createLabel={t('cart.addCustomer')}
               />
             </div>
           </div>
@@ -172,8 +189,8 @@ export function CartPanel({
                   value={selectedVehicle?.id || ''}
                   onChange={(value) => onVehicleSelect(value)}
                   onCreateNew={() => onCreateVehicle()}
-                  placeholder="Select Vehicle"
-                  createLabel="Add vehicle"
+                  placeholder={t('cart.selectVehicle')}
+                  createLabel={t('cart.addVehicle')}
                 />
               </div>
             </div>
@@ -204,7 +221,7 @@ export function CartPanel({
           <div className="flex items-center gap-2 mt-2 px-2 py-1.5 bg-pp-accent-soft border border-pp-accent rounded">
             <Star size={14} className="text-pp-accent" />
             <span className="text-sm font-medium text-pp-accent">
-              {selectedCustomer.loyaltyPoints} points
+              {t('cart.points', { countText: String(selectedCustomer.loyaltyPoints) })}
             </span>
             {selectedCustomer.loyaltyTier && (
               <span className="text-xs px-2 py-0.5 bg-pp-accent-soft text-pp-accent rounded-full capitalize">
@@ -222,8 +239,8 @@ export function CartPanel({
             <div className="w-20 h-20 bg-pp-surface-2 rounded-2xl flex items-center justify-center mb-4">
               <ShoppingBag className="w-10 h-10 text-pp-fg-muted" />
             </div>
-            <p className="text-pp-fg-muted font-medium">Cart is empty</p>
-            <p className="text-pp-fg-muted text-sm mt-1">Add items to get started</p>
+            <p className="text-pp-fg-muted font-medium">{t('cart.empty')}</p>
+            <p className="text-pp-fg-muted text-sm mt-1">{t('cart.emptyHint')}</p>
           </div>
         ) : (
           <div className="p-4 space-y-3">
@@ -239,12 +256,12 @@ export function CartPanel({
                     <h4 className="font-semibold text-pp-fg truncate">{item.name}</h4>
                     {isReturnMode && (
                       <span className="inline-block px-2 py-0.5 bg-pp-danger-soft text-pp-danger text-xs font-medium rounded mt-1">
-                        Return Item
+                        {t('cart.returnItem')}
                       </span>
                     )}
                     {item.weight && item.isWeighable && (
                       <p className="text-xs text-pp-warning mt-0.5">
-                        {item.weight.toFixed(3)} kg @ {currencyCode} {displayMoney(item.unitPrice, currencyCode)}/kg
+                        {t('cart.weightLine', { weight: item.weight.toFixed(3), unit: kgUnit, currency: currencyCode, price: displayMoney(item.unitPrice, currencyCode) })}
                       </p>
                     )}
                     {item.modifiers && item.modifiers.length > 0 && (
@@ -254,13 +271,13 @@ export function CartPanel({
                     )}
                     {item.coreCharge && item.coreCharge > 0 && (
                       <p className="text-xs text-pp-accent mt-0.5">
-                        Core charge: {currencyCode} {displayMoney((item.coreCharge * Math.abs(item.quantity)), currencyCode)}
+                        {t('cart.coreCharge', { currency: currencyCode, amount: displayMoney((item.coreCharge * Math.abs(item.quantity)), currencyCode) })}
                       </p>
                     )}
                   </div>
                   <button
                     onClick={() => onRemoveFromCart(item.cartLineId)}
-                    aria-label="Remove item"
+                    aria-label={t('cart.removeItem')}
                     className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                   >
                     <Trash2 size={18} />
@@ -272,7 +289,7 @@ export function CartPanel({
                   <div className="flex items-center gap-1 bg-pp-surface rounded border p-1">
                     <button
                       onClick={() => onUpdateQuantity(item.cartLineId, -1)}
-                      aria-label="Decrease quantity"
+                      aria-label={t('cart.decreaseQuantity')}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 w-8 h-8 flex items-center justify-center rounded-md hover:bg-pp-surface-2 transition-colors"
                     >
                       <Minus size={16} />
@@ -291,7 +308,7 @@ export function CartPanel({
                     />
                     <button
                       onClick={() => onUpdateQuantity(item.cartLineId, 1)}
-                      aria-label="Increase quantity"
+                      aria-label={t('cart.increaseQuantity')}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 w-8 h-8 flex items-center justify-center rounded-md hover:bg-pp-surface-2 transition-colors"
                     >
                       <Plus size={16} />
@@ -338,7 +355,7 @@ export function CartPanel({
           >
             <div className="flex items-center gap-2 text-pp-warning">
               <Clock size={18} />
-              <span className="font-medium">{heldSales.length} Held Sale{heldSales.length !== 1 ? 's' : ''}</span>
+              <span className="font-medium">{t('cart.heldSales', { count: heldSales.length, countText: String(heldSales.length) })}</span>
             </div>
             <ChevronRight size={18} className="text-pp-warning rtl:-scale-x-100" aria-hidden="true" />
           </button>
@@ -347,24 +364,24 @@ export function CartPanel({
         {/* Totals */}
         <div className="px-5 py-4 space-y-2">
           <div className="flex justify-between text-pp-fg-soft">
-            <span>Items ({itemCount})</span>
+            <span>{t('cart.itemsCount', { countText: String(itemCount) })}</span>
             <span>{currencyCode} {displayMoney(Math.abs(subtotal), currencyCode)}</span>
           </div>
           {/* Discount Row */}
           {!isReturnMode && (
             <button
               onClick={() => allowDiscount && onShowDiscount()}
-              className={`flex justify-between w-full text-start ${
+              className={`flex justify-between w-full min-h-[44px] xl:min-h-0 text-start ${
                 discountAmount > 0 ? 'text-pp-success' : 'text-pp-fg-muted hover:text-pp-fg-soft'
               } ${!allowDiscount ? 'cursor-default' : 'cursor-pointer'}`}
               disabled={!allowDiscount}
             >
               <span className="flex items-center gap-1">
                 <Tag size={14} />
-                Discount
+                {t('cart.discount')}
                 {saleDiscount.value > 0 && (
                   <span className="text-xs">
-                    ({saleDiscount.type === 'percentage' ? `${saleDiscount.value}%` : 'Fixed'})
+                    ({saleDiscount.type === 'percentage' ? `${saleDiscount.value}%` : t('cart.fixed')})
                   </span>
                 )}
               </span>
@@ -377,8 +394,8 @@ export function CartPanel({
           {(tax > 0 || !isTaxExempt) && (
             <div className="flex justify-between text-pp-fg-soft">
               <span>
-                Tax
-                {isTaxExempt && <span className="text-xs text-pp-warning ms-1">Exempt</span>}
+                {t('cart.tax')}
+                {isTaxExempt && <span className="text-xs text-pp-warning ms-1">{t('cart.exempt')}</span>}
               </span>
               <span>{currencyCode} {displayMoney(tax, currencyCode)}</span>
             </div>
@@ -388,7 +405,7 @@ export function CartPanel({
             <div className="flex justify-between items-center text-pp-fg-soft">
               <span className="flex items-center gap-1">
                 <Heart size={14} />
-                Tip
+                {t('cart.tip')}
               </span>
               <FormInput
                 type="number"
@@ -425,13 +442,13 @@ export function CartPanel({
             <div className="flex justify-between text-pp-accent">
               <span className="flex items-center gap-1">
                 <Star size={14} />
-                Points ({loyaltyRedeemPoints} pts)
+                {t('cart.redeemPoints', { countText: String(loyaltyRedeemPoints) })}
               </span>
               <span>-{currencyCode} {displayMoney(loyaltyRedeemValue, currencyCode)}</span>
             </div>
           )}
           <div className={`flex justify-between text-2xl font-bold pt-2 border-t ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
-            <span>{isReturnMode ? 'Refund' : 'Total'}</span>
+            <span>{isReturnMode ? t('cart.refund') : t('cart.total')}</span>
             <span>{currencyCode} {displayMoney(isReturnMode ? Math.abs(total) : (() => {
               const tip = config.enableTips ? (tipAmount || 0) : 0
               const rawPayable = addMoney(
@@ -450,9 +467,9 @@ export function CartPanel({
             <button
               onClick={onSendToKitchen}
               disabled={cart.length === 0 || !restaurantOrderId}
-              className="w-full py-2.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors flex items-center justify-center gap-2 border border-pp-warning disabled:opacity-50"
+              className="w-full min-h-[44px] xl:min-h-0 py-2.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors flex items-center justify-center gap-2 border border-pp-warning disabled:opacity-50"
             >
-              Send to Kitchen
+              {t('cart.sendToKitchen')}
             </button>
           </div>
         )}
@@ -464,7 +481,7 @@ export function CartPanel({
             disabled={cart.length === 0}
             className="py-3.5 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors disabled:opacity-50"
           >
-            Clear
+            {t('cart.clear')}
           </button>
           {!isReturnMode && (
             <button
@@ -473,7 +490,7 @@ export function CartPanel({
               className="py-3.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
             >
               <Pause size={18} />
-              Hold
+              {t('cart.hold')}
             </button>
           )}
           <button
@@ -485,7 +502,7 @@ export function CartPanel({
                 : 'bg-gradient-to-r from-pp-primary to-pp-primary'
             }`}
           >
-            {isReturnMode ? 'Process Refund' : terms.payNow}
+            {isReturnMode ? t('cart.processRefund') : payNowTerm}
           </button>
         </div>
       </div>

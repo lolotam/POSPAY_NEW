@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { navLabelKey } from '../nav-label'
+import { NAMESPACES, loadMessages } from '../messages'
 
 const MESSAGES_DIR = path.join(process.cwd(), 'messages')
 
@@ -50,5 +51,21 @@ describe('message files', () => {
     const labels = readNamespace('ar', 'nav.json').labels as Record<string, string>
     const missing = [...english].filter((label) => !(navLabelKey(label) in labels))
     expect(missing).toEqual([])
+  })
+
+  it('loads all registered namespaces including 2.3 namespaces in both locales', async () => {
+    const [enMessages, arMessages] = await Promise.all([loadMessages('en'), loadMessages('ar')])
+
+    expect(Object.keys(enMessages).sort()).toEqual([...NAMESPACES].sort())
+    expect(Object.keys(arMessages).sort()).toEqual([...NAMESPACES].sort())
+
+    expect(enMessages.pos.register.productsTab).toBe('Products')
+    expect(arMessages.pos.register.productsTab).toBe('المنتجات')
+    expect(enMessages.sales.itemSearch.available).toBe('avail')
+    expect(arMessages.sales.itemSearch.available).toBe('متوفر')
+    expect(enMessages.posCheckout.payment.exactAmount).toBe('Exact')
+    expect(arMessages.posCheckout.payment.exactAmount).toBe('المبلغ بالضبط')
+    expect(enMessages.restaurant.orderStatus.open).toBe('Open')
+    expect(arMessages.restaurant.orderStatus.open).toBe('مفتوح')
   })
 })

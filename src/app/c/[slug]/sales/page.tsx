@@ -1,11 +1,12 @@
 'use client'
 
 import { useState, useMemo } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { ChevronDown, ChevronUp, Plus, X, CreditCard, Banknote, Building2, Ban, Download } from 'lucide-react'
-import { usePaginatedData, useTerminology, useDateFormat } from '@/hooks'
+import { usePaginatedData, useDateFormat } from '@/hooks'
 import { formatItemLabel } from '@/lib/utils/item-display'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
@@ -17,14 +18,6 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { SalesDashboard } from '@/components/pos'
-
-const paymentMethodLabels: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  bank_transfer: 'Bank Transfer',
-  credit: 'Credit',
-  gift_card: 'Gift Card',
-}
 
 interface SaleItem {
   id: string
@@ -85,10 +78,41 @@ interface Sale {
 }
 
 export default function SalesPage() {
-  const t = useTerminology()
+  const t = useTranslations('sales')
   const { currency: currencyCode } = useCurrency()
   const router = useRouter()
   const { tenantSlug, businessType } = useCompany()
+  // The business-type terms keep the English contract of
+  // `src/lib/terminology.ts` and are translated at this render site.
+  const sellingModuleTerm =
+    businessType === 'restaurant' ? t('business.restaurant.sellingModule')
+      : businessType === 'supermarket' ? t('business.supermarket.sellingModule')
+        : businessType === 'auto_service' ? t('business.auto_service.sellingModule')
+          : businessType === 'dealership' ? t('business.dealership.sellingModule')
+            : t('business.retail.sellingModule')
+  const saleTerm =
+    businessType === 'restaurant' ? t('business.restaurant.sale')
+      : businessType === 'supermarket' ? t('business.supermarket.sale')
+        : businessType === 'auto_service' ? t('business.auto_service.sale')
+          : businessType === 'dealership' ? t('business.dealership.sale')
+            : t('business.retail.sale')
+  const newSaleTerm =
+    businessType === 'restaurant' ? t('business.restaurant.newSale')
+      : businessType === 'supermarket' ? t('business.supermarket.newSale')
+        : businessType === 'auto_service' ? t('business.auto_service.newSale')
+          : businessType === 'dealership' ? t('business.dealership.newSale')
+            : t('business.retail.newSale')
+  const walkInCustomerTerm =
+    businessType === 'restaurant' ? t('business.restaurant.walkInCustomer')
+      : businessType === 'dealership' ? t('business.dealership.walkInCustomer')
+        : t('business.retail.walkInCustomer')
+  const paymentMethodLabels: Record<string, string> = {
+    cash: t('paymentMethods.cash'),
+    card: t('paymentMethods.card'),
+    bank_transfer: t('paymentMethods.bankTransfer'),
+    credit: t('paymentMethods.credit'),
+    gift_card: t('paymentMethods.giftCard'),
+  }
   const { fDateTime } = useDateFormat()
   const { showExportDialog, openExport, closeExport } = useExport()
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -186,7 +210,7 @@ export default function SalesPage() {
     const effectiveCashAmount = paymentData.method === 'cash' ? cashAmount : Math.min(cashAmount, remainingAfterCredit)
 
     if (effectiveCashAmount <= 0 && creditUsed <= 0) {
-      setAlertModal({ open: true, title: 'Payment Required', message: 'Please enter a payment amount', variant: 'warning' })
+      setAlertModal({ open: true, title: t('salesList.paymentRequired'), message: t('salesList.enterPaymentAmount'), variant: 'warning' })
       return
     }
 
@@ -211,11 +235,11 @@ export default function SalesPage() {
         setPaymentData({ amount: '', method: 'cash', reference: '', creditAmount: '', overpaymentAction: 'return' })
       } else {
         const error = await res.json()
-        setAlertModal({ open: true, title: 'Payment Error', message: error.error || 'Failed to add payment', variant: 'error' })
+        setAlertModal({ open: true, title: t('salesList.paymentError'), message: error.error || t('salesList.failedToAddPayment'), variant: 'error' })
       }
     } catch (error) {
       console.error('Error adding payment:', error)
-      setAlertModal({ open: true, title: 'Payment Error', message: 'Failed to add payment', variant: 'error' })
+      setAlertModal({ open: true, title: t('salesList.paymentError'), message: t('salesList.failedToAddPayment'), variant: 'error' })
     } finally {
       setProcessing(false)
     }
@@ -243,14 +267,14 @@ export default function SalesPage() {
       if (res.ok) {
         setShowVoidModal(false)
         setVoidingSaleId(null)
-        setAlertModal({ open: true, title: 'Sale Voided', message: `Sale ${voidingSaleNo} has been voided successfully.`, variant: 'success' })
+        setAlertModal({ open: true, title: t('salesList.voidedTitle'), message: t('salesList.voidedMessage', { invoiceNo: voidingSaleNo }), variant: 'success' })
         fetchSales()
       } else {
         const data = await res.json()
-        setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to void sale', variant: 'error' })
+        setAlertModal({ open: true, title: t('salesList.error'), message: data.error || t('salesList.failedToVoidSale'), variant: 'error' })
       }
     } catch {
-      setAlertModal({ open: true, title: 'Error', message: 'Failed to void sale', variant: 'error' })
+      setAlertModal({ open: true, title: t('salesList.error'), message: t('salesList.failedToVoidSale'), variant: 'error' })
     } finally {
       setProcessing(false)
     }
@@ -259,7 +283,7 @@ export default function SalesPage() {
   // Date formatting now uses tenant settings via useDateFormat hook
 
   if (loading && sales.length === 0) {
-    return <PageLoading text="Loading sales..." />
+    return <PageLoading text={t('salesList.loading')} />
   }
 
   const pendingCount = sales.filter(s => s.status === 'pending').length
@@ -268,9 +292,9 @@ export default function SalesPage() {
   return (
     <>
     <ListPageLayout
-      module={t.sellingModule}
+      module={sellingModuleTerm}
       moduleHref="/selling"
-      title={t.sale}
+      title={saleTerm}
       actionContent={
         <div className="flex items-center gap-2">
           <button
@@ -278,34 +302,34 @@ export default function SalesPage() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
           >
             <Download size={16} />
-            Export
+            {t('salesList.export')}
           </button>
           <button
             onClick={() => router.push(`/c/${tenantSlug}/sales/new`)}
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
-            {t.newSale}
+            {newSaleTerm}
           </button>
         </div>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={fetchSales}
-      searchPlaceholder="Invoice number, customer..."
+      searchPlaceholder={t('salesList.searchPlaceholder')}
       filterContent={
         <>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | 'pending' | 'completed')}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="all">All Statuses</option>
-            <option value="pending">Pending{pendingCount > 0 ? ` (${pendingCount})` : ''}</option>
-            <option value="completed">Completed</option>
+            <option value="all">{t('salesList.allStatuses')}</option>
+            <option value="pending">{t('salesList.pendingFilter')}{pendingCount > 0 ? ` (${pendingCount})` : ''}</option>
+            <option value="completed">{t('salesList.completedFilter')}</option>
           </select>
           {hasFilters && (
-            <button onClick={() => setStatusFilter('all')} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
+            <button onClick={() => setStatusFilter('all')} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}
@@ -316,7 +340,7 @@ export default function SalesPage() {
       <div className="bg-pp-surface rounded border flex-1 overflow-auto">
         {sales.length === 0 ? (
           <div className="p-8 text-center text-pp-fg-muted">
-            {search ? 'No sales match your search' : 'No sales yet'}
+            {search ? t('salesList.noMatch') : t('salesList.empty')}
           </div>
         ) : (
           <div className="divide-y">
@@ -329,22 +353,22 @@ export default function SalesPage() {
                   <div className="flex justify-between items-start">
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className={`font-medium ${sale.isReturn ? 'text-pp-danger' : 'text-pp-primary'}`}>{sale.invoiceNo}</span>
+                        <span className={`font-medium ${sale.isReturn ? 'text-pp-danger' : 'text-pp-primary'}`}><bdi dir="ltr">{sale.invoiceNo}</bdi></span>
                         {/* Return indicator for return invoices */}
                         {sale.isReturn && (
                           <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-danger-soft text-pp-danger">
-                            Return
+                            {t('salesList.returnBadge')}
                           </span>
                         )}
                         {/* Return status for original sales */}
                         {!sale.isReturn && sale.returnStatus === 'full' && (
                           <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-accent-soft text-pp-accent">
-                            Returned
+                            {t('salesList.returnedBadge')}
                           </span>
                         )}
                         {!sale.isReturn && sale.returnStatus === 'partial' && (
                           <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-warning-soft text-pp-warning">
-                            Partial Return
+                            {t('salesList.partialReturnBadge')}
                           </span>
                         )}
                         {/* Payment status */}
@@ -354,17 +378,17 @@ export default function SalesPage() {
                               ? 'bg-pp-success-soft text-pp-success'
                               : 'bg-pp-warning-soft text-pp-warning'
                           }`}>
-                            {sale.status === 'completed' ? 'Paid' : 'Pending'}
+                            {sale.status === 'completed' ? t('salesList.paidBadge') : t('salesList.pendingBadge')}
                           </span>
                         )}
                         {sale.status === 'void' && (
                           <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
-                            Void
+                            {t('salesList.voidBadge')}
                           </span>
                         )}
                       </div>
                       <div className="text-sm text-pp-fg-muted">
-                        {sale.customer?.name || 'Walk-in Customer'} | {sale.user.fullName}
+                        {sale.customer?.name || walkInCustomerTerm} | {sale.user.fullName}
                       </div>
                       <div className="text-xs text-pp-fg-muted mt-1">
                         {fDateTime(sale.createdAt)}
@@ -372,13 +396,13 @@ export default function SalesPage() {
                       {/* Show linked original sale for returns */}
                       {sale.isReturn && sale.originalSale && (
                         <div className="text-xs text-pp-fg-muted mt-1">
-                          Return for: <span className="font-medium text-pp-primary">{sale.originalSale.invoiceNo}</span>
+                          {t('salesList.returnFor')} <span className="font-medium text-pp-primary">{sale.originalSale.invoiceNo}</span>
                         </div>
                       )}
                       {/* Show linked returns for original sales */}
                       {!sale.isReturn && sale.linkedReturns && sale.linkedReturns.length > 0 && (
                         <div className="text-xs text-pp-fg-muted mt-1">
-                          Returns: {sale.linkedReturns.map((r, idx) => (
+                          {t('salesList.returnsPrefix')} {sale.linkedReturns.map((r, idx) => (
                             <span key={r.id}>
                               {idx > 0 && ', '}
                               <span className="font-medium text-pp-danger">{r.invoiceNo}</span>
@@ -394,11 +418,11 @@ export default function SalesPage() {
                         </div>
                         {!sale.isReturn && sale.status === 'pending' && (
                           <div className="text-sm text-pp-warning font-medium">
-                            Due: {currencyCode} {displayMoney((parseFloat(sale.total) - parseFloat(sale.paidAmount)), currencyCode)}
+                            {t('salesList.due')} {currencyCode} {displayMoney((parseFloat(sale.total) - parseFloat(sale.paidAmount)), currencyCode)}
                           </div>
                         )}
                         {sale.isReturn && (
-                          <div className="text-xs text-pp-danger">Refund</div>
+                          <div className="text-xs text-pp-danger">{t('salesList.refund')}</div>
                         )}
                         <div className="text-sm mt-1">
                           <span className={`px-2 py-0.5 rounded-full text-xs ${
@@ -419,11 +443,11 @@ export default function SalesPage() {
                               e.stopPropagation()
                               openPaymentModal(sale)
                             }}
-                            aria-label={`Add payment to sale ${sale.invoiceNo}`}
+                            aria-label={t('salesList.addPaymentTo', { invoiceNo: sale.invoiceNo })}
                             className="px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm rounded hover:bg-pp-primary-hover flex items-center gap-1"
                           >
                             <Plus size={16} />
-                            Add Payment
+                            {t('salesList.addPayment')}
                           </button>
                         )}
                         {!sale.isReturn && sale.status !== 'void' && (
@@ -434,11 +458,11 @@ export default function SalesPage() {
                               setVoidingSaleNo(sale.invoiceNo)
                               setShowVoidModal(true)
                             }}
-                            aria-label={`Void sale ${sale.invoiceNo}`}
+                            aria-label={t('salesList.voidSale', { invoiceNo: sale.invoiceNo })}
                             className="min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded hover:bg-pp-danger-soft flex items-center gap-1 border border-pp-danger"
                           >
                             <Ban size={14} />
-                            Void
+                            {t('salesList.void')}
                           </button>
                         )}
                       </div>
@@ -450,19 +474,19 @@ export default function SalesPage() {
                 {expandedId === sale.id && (
                   <div className="px-4 pb-4 bg-pp-surface-2">
                     <table className="w-full text-sm">
-                      <caption className="sr-only">Items in sale {sale.invoiceNo}</caption>
+                      <caption className="sr-only">{t('salesList.itemsCaption', { invoiceNo: sale.invoiceNo })}</caption>
                       <thead>
                         <tr className="text-pp-fg-muted">
-                          <th scope="col" className="text-start py-2">Item</th>
-                          <th scope="col" className="text-end py-2">Qty</th>
-                          <th scope="col" className="text-end py-2">Price</th>
-                          <th scope="col" className="text-end py-2">Total</th>
+                          <th scope="col" className="text-start py-2">{t('salesList.itemTable')}</th>
+                          <th scope="col" className="text-end py-2">{t('salesList.qtyTable')}</th>
+                          <th scope="col" className="text-end py-2">{t('salesList.priceTable')}</th>
+                          <th scope="col" className="text-end py-2">{t('salesList.totalTable')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {sale.items.map((item) => (
                           <tr key={item.id}>
-                            <td className="py-1">{item.item ? formatItemLabel(item.item, businessType) : (item.itemName || 'Unknown Item')}</td>
+                            <td className="py-1">{item.item ? formatItemLabel(item.item, businessType) : (item.itemName || t('salesList.unknownItem'))}</td>
                             <td className="text-end">{parseFloat(item.quantity).toFixed(0)}</td>
                             <td className="text-end">{displayMoney(parseFloat(item.unitPrice), currencyCode)}</td>
                             <td className="text-end">{displayMoney(parseFloat(item.total), currencyCode)}</td>
@@ -471,32 +495,32 @@ export default function SalesPage() {
                       </tbody>
                       <tfoot className="border-t">
                         <tr>
-                          <td colSpan={3} className="py-2 text-end font-medium">Subtotal:</td>
+                          <td colSpan={3} className="py-2 text-end font-medium">{t('salesList.subtotalLabel')}</td>
                           <td className="text-end">{displayMoney(parseFloat(sale.subtotal), currencyCode)}</td>
                         </tr>
                         {parseFloat(sale.discountAmount) > 0 && (
                           <tr>
-                            <td colSpan={3} className="text-end text-pp-danger">Discount:</td>
+                            <td colSpan={3} className="text-end text-pp-danger">{t('salesList.discountLabel')}</td>
                             <td className="text-end text-pp-danger">-{displayMoney(parseFloat(sale.discountAmount), currencyCode)}</td>
                           </tr>
                         )}
                         {parseFloat(sale.taxAmount) > 0 && (
                           <tr>
-                            <td colSpan={3} className="text-end">Tax:</td>
+                            <td colSpan={3} className="text-end">{t('salesList.taxLabel')}</td>
                             <td className="text-end">{displayMoney(parseFloat(sale.taxAmount), currencyCode)}</td>
                           </tr>
                         )}
                         <tr className="font-bold">
-                          <td colSpan={3} className="py-2 text-end">Total:</td>
+                          <td colSpan={3} className="py-2 text-end">{t('salesList.totalLabel')}</td>
                           <td className="text-end">{displayMoney(parseFloat(sale.total), currencyCode)}</td>
                         </tr>
                         <tr className="text-pp-success">
-                          <td colSpan={3} className="text-end">Paid:</td>
+                          <td colSpan={3} className="text-end">{t('salesList.paidLabel')}</td>
                           <td className="text-end">{displayMoney(parseFloat(sale.paidAmount), currencyCode)}</td>
                         </tr>
                         {sale.status === 'pending' && (
                           <tr className="text-pp-warning font-medium">
-                            <td colSpan={3} className="text-end">Balance Due:</td>
+                            <td colSpan={3} className="text-end">{t('salesList.balanceDueLabel')}</td>
                             <td className="text-end">{displayMoney((parseFloat(sale.total) - parseFloat(sale.paidAmount)), currencyCode)}</td>
                           </tr>
                         )}
@@ -538,7 +562,7 @@ export default function SalesPage() {
           <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
             <div className="bg-pp-surface rounded shadow-pp-lg w-full max-w-md mx-4 max-h-[90dvh] overflow-y-auto">
               <div className="flex justify-between items-center p-4 border-b sticky top-0 bg-pp-surface">
-                <h2 className="text-lg font-semibold">Add Payment</h2>
+                <h2 className="text-lg font-semibold">{t('salesList.addPaymentTitle')}</h2>
                 <button
                   onClick={() => setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0' })}
                   disabled={processing}
@@ -551,23 +575,23 @@ export default function SalesPage() {
                 {/* Sale Info */}
                 <div className="bg-pp-surface-2 rounded p-3">
                   <div className="flex justify-between text-sm">
-                    <span>Invoice:</span>
+                    <span>{t('salesList.invoiceLabel')}</span>
                     <span className="font-medium">{paymentModal.sale.invoiceNo}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span>Customer:</span>
-                    <span className="font-medium">{paymentModal.sale.customer?.name || 'Walk-in Customer'}</span>
+                    <span>{t('salesList.customerLabel')}</span>
+                    <span className="font-medium">{paymentModal.sale.customer?.name || walkInCustomerTerm}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span>Total:</span>
+                    <span>{t('salesList.totalPaidLabel')}</span>
                     <span className="font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.sale.total), currencyCode)}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span>Paid:</span>
+                    <span>{t('salesList.paidLabel')}</span>
                     <span className="text-pp-success font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.totalPaid), currencyCode)}</span>
                   </div>
                   <div className="flex justify-between text-lg font-bold mt-2 pt-2 border-t">
-                    <span>Balance Due:</span>
+                    <span>{t('salesList.balanceDueLabel')}</span>
                     <span className="text-pp-warning">{currencyCode} {displayMoney(balanceDue, currencyCode)}</span>
                   </div>
                 </div>
@@ -575,7 +599,7 @@ export default function SalesPage() {
                 {/* Payment History */}
                 {paymentModal.payments.length > 0 && (
                   <div>
-                    <h3 className="text-sm font-medium text-pp-fg-soft mb-2">Payment History</h3>
+                    <h3 className="text-sm font-medium text-pp-fg-soft mb-2">{t('salesList.paymentHistory')}</h3>
                     <div className="bg-pp-surface-2 rounded divide-y">
                       {paymentModal.payments.map((payment) => (
                         <div key={payment.id} className="p-3 flex justify-between items-center">
@@ -603,7 +627,7 @@ export default function SalesPage() {
                   <div className="bg-pp-success-soft border border-pp-success rounded p-3">
                     <div className="flex justify-between items-center">
                       <div>
-                        <div className="text-sm font-medium text-pp-success">Customer Credit Available</div>
+                        <div className="text-sm font-medium text-pp-success">{t('salesList.customerCreditAvailable')}</div>
                         <div className="text-lg font-bold text-pp-success">{currencyCode} {displayMoney(customerCredit, currencyCode)}</div>
                       </div>
                       <div className="flex flex-col gap-1">
@@ -611,21 +635,21 @@ export default function SalesPage() {
                           onClick={useCredit}
                           className="px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success"
                         >
-                          Use Credit
+                          {t('salesList.useCredit')}
                         </button>
                         {creditUsed > 0 && (
                           <button
                             onClick={() => setPaymentData(prev => ({ ...prev, creditAmount: '', amount: paymentModal.balanceDue }))}
                             className="px-3 py-1 text-xs bg-pp-surface-3 text-pp-fg-soft rounded hover:bg-pp-surface-3"
                           >
-                            Clear
+                            {t('salesList.clear')}
                           </button>
                         )}
                       </div>
                     </div>
                     {creditUsed > 0 && (
                       <div className="mt-2 pt-2 border-t border-pp-success">
-                        <label className="block text-sm font-medium text-pp-success mb-1">Credit Amount to Use</label>
+                        <label className="block text-sm font-medium text-pp-success mb-1">{t('salesList.creditAmountToUse')}</label>
                         <input
                           type="number"
                           step={moneyInputStep(currencyCode)}
@@ -645,7 +669,7 @@ export default function SalesPage() {
 
                 {/* Payment Method */}
                 <div>
-                  <label className="block text-sm font-medium mb-2">Payment Method</label>
+                  <label className="block text-sm font-medium mb-2">{t('salesList.paymentMethod')}</label>
                   <div className="grid grid-cols-3 gap-2">
                     <button
                       type="button"
@@ -657,7 +681,7 @@ export default function SalesPage() {
                       }`}
                     >
                       <Banknote size={24} />
-                      <span className="text-sm font-medium">Cash</span>
+                      <span className="text-sm font-medium">{t('paymentMethods.cash')}</span>
                     </button>
                     <button
                       type="button"
@@ -677,7 +701,7 @@ export default function SalesPage() {
                       }`}
                     >
                       <CreditCard size={24} />
-                      <span className="text-sm font-medium">Card</span>
+                      <span className="text-sm font-medium">{t('paymentMethods.card')}</span>
                     </button>
                     <button
                       type="button"
@@ -697,7 +721,7 @@ export default function SalesPage() {
                       }`}
                     >
                       <Building2 size={24} />
-                      <span className="text-sm font-medium">Transfer</span>
+                      <span className="text-sm font-medium">{t('paymentMethods.transfer')}</span>
                     </button>
                   </div>
                 </div>
@@ -705,8 +729,8 @@ export default function SalesPage() {
                 {/* Amount */}
                 <div>
                   <label className="block text-sm font-medium mb-1">
-                    {paymentData.method === 'cash' ? 'Cash' : paymentData.method === 'card' ? 'Card' : 'Transfer'} Amount
-                    {paymentData.method !== 'cash' && <span className="text-pp-fg-muted font-normal"> (max: {currencyCode} {displayMoney(remainingAfterCredit, currencyCode)})</span>}
+                    {t('salesList.amountLabel', { method: paymentData.method === 'cash' ? t('paymentMethods.cash') : paymentData.method === 'card' ? t('paymentMethods.card') : t('paymentMethods.transfer') })}
+                    {paymentData.method !== 'cash' && <span className="text-pp-fg-muted font-normal"> {t('salesList.maxAmount', { currency: currencyCode, amount: displayMoney(remainingAfterCredit, currencyCode) })}</span>}
                   </label>
                   <input
                     type="number"
@@ -729,7 +753,7 @@ export default function SalesPage() {
                       onClick={() => setPaymentData(prev => ({ ...prev, amount: String(remainingAfterCredit) }))}
                       className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
                     >
-                      Exact
+                      {t('salesList.exact')}
                     </button>
                     {paymentData.method === 'cash' && (
                       <>
@@ -738,14 +762,14 @@ export default function SalesPage() {
                           onClick={() => setPaymentData(prev => ({ ...prev, amount: String(Math.ceil(balanceDue / 100) * 100) }))}
                           className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
                         >
-                          Round 100
+                          {t('salesList.round100')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setPaymentData(prev => ({ ...prev, amount: String(Math.ceil(balanceDue / 500) * 500) }))}
                           className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
                         >
-                          Round 500
+                          {t('salesList.round500')}
                         </button>
                       </>
                     )}
@@ -754,7 +778,7 @@ export default function SalesPage() {
                       onClick={() => setPaymentData(prev => ({ ...prev, amount: '0' }))}
                       className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
                     >
-                      Zero
+                      {t('salesList.zero')}
                     </button>
                   </div>
                 </div>
@@ -763,13 +787,13 @@ export default function SalesPage() {
                 {paymentData.method !== 'cash' && (
                   <div>
                     <label className="block text-sm font-medium mb-1">
-                      Reference {paymentData.method === 'card' ? '(Last 4 digits)' : '(Transaction ID)'}
+                      {paymentData.method === 'card' ? t('salesList.referenceLast4') : t('salesList.referenceTransaction')}
                     </label>
                     <input
                       type="text"
                       value={paymentData.reference}
                       onChange={(e) => setPaymentData(prev => ({ ...prev, reference: e.target.value }))}
-                      placeholder={paymentData.method === 'card' ? 'XXXX' : 'Transaction reference'}
+                      placeholder={paymentData.method === 'card' ? t('salesList.referencePlaceholderCard') : t('salesList.referencePlaceholderTransaction')}
                       className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     />
                   </div>
@@ -777,21 +801,21 @@ export default function SalesPage() {
 
                 {/* Payment Summary */}
                 <div className="bg-pp-surface-2 rounded p-3 space-y-1">
-                  <div className="text-sm font-medium text-pp-fg-soft mb-2">Payment Summary</div>
+                  <div className="text-sm font-medium text-pp-fg-soft mb-2">{t('salesList.paymentSummary')}</div>
                   {creditUsed > 0 && (
                     <div className="flex justify-between text-sm">
-                      <span>Credit Used:</span>
+                      <span>{t('salesList.creditUsed')}</span>
                       <span className="text-pp-success">{currencyCode} {displayMoney(creditUsed, currencyCode)}</span>
                     </div>
                   )}
                   {effectiveCashAmount > 0 && (
                     <div className="flex justify-between text-sm">
-                      <span>{paymentData.method === 'cash' ? 'Cash' : paymentData.method === 'card' ? 'Card' : 'Transfer'}:</span>
+                      <span>{paymentData.method === 'cash' ? t('paymentMethods.cash') : paymentData.method === 'card' ? t('paymentMethods.card') : t('paymentMethods.transfer')}:</span>
                       <span>{currencyCode} {displayMoney(effectiveCashAmount, currencyCode)}</span>
                     </div>
                   )}
                   <div className="flex justify-between font-medium border-t pt-1 mt-1">
-                    <span>Total Payment:</span>
+                    <span>{t('salesList.totalPayment')}</span>
                     <span>{currencyCode} {displayMoney(totalPayment, currencyCode)}</span>
                   </div>
                 </div>
@@ -800,7 +824,7 @@ export default function SalesPage() {
                 {overpayment > 0 && paymentData.method === 'cash' && (
                   <div className="bg-pp-info-soft border border-pp-primary rounded p-3">
                     <div className="text-sm text-pp-info mb-2">
-                      Overpayment: <strong>{currencyCode} {displayMoney(overpayment, currencyCode)}</strong>
+                      {t('salesList.overpayment')} <strong>{currencyCode} {displayMoney(overpayment, currencyCode)}</strong>
                     </div>
                     <div className="flex gap-2">
                       <button
@@ -812,7 +836,7 @@ export default function SalesPage() {
                             : 'bg-pp-surface border border-pp-primary text-pp-primary hover:bg-pp-info-soft'
                         }`}
                       >
-                        Return as Change
+                        {t('salesList.returnAsChange')}
                       </button>
                       {paymentModal.sale.customer && (
                         <button
@@ -824,7 +848,7 @@ export default function SalesPage() {
                               : 'bg-pp-surface border border-pp-success text-pp-success hover:bg-pp-success-soft'
                           }`}
                         >
-                          Add to Credit
+                          {t('salesList.addToCredit')}
                         </button>
                       )}
                     </div>
@@ -835,7 +859,7 @@ export default function SalesPage() {
                 {remainingAfterPayment > 0 && totalPayment > 0 && (
                   <div className="bg-pp-warning-soft border border-pp-warning rounded p-3 text-sm">
                     <span className="text-pp-warning">
-                      Remaining balance after payment: <strong>{currencyCode} {displayMoney(remainingAfterPayment, currencyCode)}</strong>
+                      {t('salesList.remainingBalance')} <strong>{currencyCode} {displayMoney(remainingAfterPayment, currencyCode)}</strong>
                     </span>
                   </div>
                 )}
@@ -846,7 +870,7 @@ export default function SalesPage() {
                   disabled={processing}
                   className="flex-1 px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   onClick={addPayment}
@@ -855,7 +879,7 @@ export default function SalesPage() {
                     remainingAfterPayment > 0 ? 'bg-pp-warning hover:bg-pp-warning' : 'bg-pp-success hover:bg-pp-success'
                   }`}
                 >
-                  {processing ? 'Processing...' : `Add Payment - ${currencyCode} ${displayMoney(totalPayment, currencyCode)}`}
+                  {processing ? t('common.processing') : t('salesList.addPaymentSubmit', { currency: currencyCode, amount: displayMoney(totalPayment, currencyCode) })}
                 </button>
               </div>
             </div>
@@ -878,8 +902,8 @@ export default function SalesPage() {
         setVoidingSaleId(null)
       }}
       onConfirm={handleVoidSale}
-      title="Void Sale"
-      itemName={`Sale ${voidingSaleNo}`}
+      title={t('salesList.voidSaleTitle')}
+      itemName={t('salesList.voidSaleItem', { invoiceNo: voidingSaleNo })}
       processing={processing}
       documentType="sales_invoice"
     />

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { Edit, Users, Loader2, Link2, Unlink, UserCheck, Check, X, ChevronDown } from 'lucide-react'
 import { usePaginatedData, useRealtimeData } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -53,14 +54,16 @@ const statusColors: Record<string, string> = {
   unavailable: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
-const statusLabels: Record<string, string> = {
-  available: 'Available',
-  occupied: 'Occupied',
-  reserved: 'Reserved',
-  unavailable: 'Unavailable',
-}
-
 export default function RestaurantTablesPage() {
+  const t = useTranslations('restaurant')
+  const tNav = useTranslations('nav')
+  const statusLabels: Record<string, string> = {
+    available: t('tableStatus.available'),
+    occupied: t('tableStatus.occupied'),
+    reserved: t('tableStatus.reserved'),
+    unavailable: t('tableStatus.unavailable'),
+  }
+
   const [statusFilter, setStatusFilter] = useState('')
   const [showFormModal, setShowFormModal] = useState(false)
   const [editingTable, setEditingTable] = useState<Table | null>(null)
@@ -165,7 +168,7 @@ export default function RestaurantTablesPage() {
   // Handle form submit
   async function handleSubmit() {
     if (!formData.name.trim()) {
-      toast.error('Table name is required')
+      toast.error(t('tables.form.nameRequired'))
       return
     }
 
@@ -187,15 +190,15 @@ export default function RestaurantTablesPage() {
 
       if (!res.ok) {
         const error = await res.json()
-        throw new Error(error.error || 'Failed to save table')
+        throw new Error(error.error || t('tables.form.saveFailed'))
       }
 
-      toast.success(editingTable ? 'Table updated' : 'Table created')
+      toast.success(editingTable ? t('tables.form.updated') : t('tables.form.created'))
       setShowFormModal(false)
       setEditingTable(null)
       refresh()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to save table')
+      toast.error(error instanceof Error ? error.message : t('tables.form.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -220,7 +223,7 @@ export default function RestaurantTablesPage() {
   // Handle merge confirmation
   async function handleMerge() {
     if (selectedTableIds.length < 2) {
-      toast.error('Select at least 2 tables to merge')
+      toast.error(t('tables.merge.minTwo'))
       return
     }
 
@@ -239,10 +242,10 @@ export default function RestaurantTablesPage() {
 
       if (!res.ok) {
         const error = await res.json()
-        throw new Error(error.error || 'Failed to merge tables')
+        throw new Error(error.error || t('tables.merge.mergeFailed'))
       }
 
-      toast.success('Tables merged successfully')
+      toast.success(t('tables.merge.merged'))
       setShowMergeModal(false)
       setMergeMode(false)
       setSelectedTableIds([])
@@ -250,7 +253,7 @@ export default function RestaurantTablesPage() {
       refresh()
       fetchGroups()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to merge tables')
+      toast.error(error instanceof Error ? error.message : t('tables.merge.mergeFailed'))
     } finally {
       setMerging(false)
     }
@@ -266,14 +269,14 @@ export default function RestaurantTablesPage() {
 
       if (!res.ok) {
         const error = await res.json()
-        throw new Error(error.error || 'Failed to split tables')
+        throw new Error(error.error || t('tables.merge.splitFailed'))
       }
 
-      toast.success('Table group disbanded')
+      toast.success(t('tables.merge.disbanded'))
       refresh()
       fetchGroups()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to split tables')
+      toast.error(error instanceof Error ? error.message : t('tables.merge.splitFailed'))
     } finally {
       setSplitting(null)
     }
@@ -291,14 +294,14 @@ export default function RestaurantTablesPage() {
 
       if (!res.ok) {
         const error = await res.json()
-        throw new Error(error.error || 'Failed to assign server')
+        throw new Error(error.error || t('tables.merge.assignFailed'))
       }
 
-      toast.success(serverId ? 'Server assigned' : 'Server unassigned')
+      toast.success(serverId ? t('tables.merge.assigned') : t('tables.merge.unassigned'))
       refresh()
       setServerDropdownOpen(null)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to assign server')
+      toast.error(error instanceof Error ? error.message : t('tables.merge.assignFailed'))
     } finally {
       setAssigningServer(null)
     }
@@ -332,26 +335,26 @@ export default function RestaurantTablesPage() {
   }
 
   if (loading && tables.length === 0) {
-    return <PageLoading text="Loading tables..." />
+    return <PageLoading text={t('tables.loading')} />
   }
 
   return (
     <>
       <ListPageLayout
-        module="Restaurant"
+        module={tNav('labels.restaurant')}
         moduleHref="/restaurant"
-        title="Tables"
+        title={tNav('labels.tables')}
         actionContent={
           <div className="flex flex-wrap items-center gap-2">
             {mergeMode ? (
               <>
                 <span className="text-sm text-pp-fg-soft">
-                  {selectedTableIds.length} selected
+                  {t('tables.selected', { count: selectedTableIds.length, countText: String(selectedTableIds.length) })}
                 </span>
                 <button
                   onClick={() => {
                     if (selectedTableIds.length < 2) {
-                      toast.error('Select at least 2 tables to merge')
+                      toast.error(t('tables.merge.minTwo'))
                       return
                     }
                     setShowMergeModal(true)
@@ -360,7 +363,7 @@ export default function RestaurantTablesPage() {
                   className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Link2 size={16} />
-                  Merge ({selectedTableIds.length})
+                  {t('tables.mergeSelected', { count: selectedTableIds.length, countText: String(selectedTableIds.length) })}
                 </button>
                 <button
                   onClick={() => {
@@ -370,7 +373,7 @@ export default function RestaurantTablesPage() {
                   className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface-2 hover:bg-pp-surface-3 rounded transition-colors"
                 >
                   <X size={16} />
-                  Cancel
+                  {t('tables.cancel')}
                 </button>
               </>
             ) : (
@@ -380,7 +383,7 @@ export default function RestaurantTablesPage() {
                   className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-pp-info bg-pp-info-soft hover:bg-pp-surface-3 rounded transition-colors"
                 >
                   <Link2 size={16} />
-                  Merge Tables
+                  {t('tables.mergeTables')}
                 </button>
                 <button
                   onClick={() => {
@@ -389,7 +392,7 @@ export default function RestaurantTablesPage() {
                   }}
                   className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition-colors"
                 >
-                  New Table
+                  {t('tables.newTable')}
                 </button>
               </>
             )}
@@ -402,7 +405,7 @@ export default function RestaurantTablesPage() {
           fetchGroups()
           fetchServers()
         }}
-        searchPlaceholder="Search tables..."
+        searchPlaceholder={t('tables.searchPlaceholder')}
         filterContent={
           <>
             <select
@@ -410,7 +413,7 @@ export default function RestaurantTablesPage() {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface text-pp-fg"
             >
-              <option value="">All Statuses</option>
+              <option value="">{t('tables.allStatuses')}</option>
               {Object.entries(statusLabels).map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
               ))}
@@ -429,7 +432,7 @@ export default function RestaurantTablesPage() {
             <div className="mb-4">
               <h3 className="text-sm font-semibold text-pp-fg-soft mb-2 flex items-center gap-1.5">
                 <Link2 size={14} className="text-pp-info" />
-                Merged Table Groups
+                {t('tables.groupsTitle')}
               </h3>
               <div className="space-y-2">
                 {tableGroups.map((group) => (
@@ -443,12 +446,12 @@ export default function RestaurantTablesPage() {
                           {group.name}
                         </span>
                         <span className="text-xs text-pp-info">
-                          ({group.combinedCapacity} seats)
+                          {t('tables.groupSeats', { count: group.combinedCapacity, countText: String(group.combinedCapacity) })}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 mt-0.5">
                         <span className="text-xs text-pp-fg-soft">
-                          Tables: {group.members.map((m) => m.table.name).join(', ')}
+                          {t('tables.groupTables', { names: group.members.map((m) => m.table.name).join(', ') })}
                         </span>
                         {group.server && (
                           <span className="text-xs text-pp-info flex items-center gap-1">
@@ -468,7 +471,7 @@ export default function RestaurantTablesPage() {
                       ) : (
                         <Unlink size={12} />
                       )}
-                      Split
+                      {t('tables.split')}
                     </button>
                   </div>
                 ))}
@@ -481,7 +484,7 @@ export default function RestaurantTablesPage() {
         {mergeMode && (
           <div className="mx-4 mt-4 bg-pp-info-soft border border-pp-info/30 rounded px-3 py-2">
             <p className="text-sm text-pp-info">
-              Select 2 or more tables to merge into a group. Tables already in a group or marked as unavailable cannot be selected.
+              {t('tables.mergeHint')}
             </p>
           </div>
         )}
@@ -490,8 +493,8 @@ export default function RestaurantTablesPage() {
           {tables.length === 0 ? (
             <div className="col-span-full text-center py-8 text-pp-fg-muted">
               {search || statusFilter
-                ? 'No tables match your filters'
-                : 'No tables yet. Create your first table!'}
+                ? t('tables.noMatch')
+                : t('tables.empty')}
             </div>
           ) : (
             tables.map((table) => {
@@ -552,7 +555,7 @@ export default function RestaurantTablesPage() {
                   {groupMateNames.length > 0 && (
                     <div className="mb-2 flex items-center gap-1 text-xs text-pp-info bg-pp-info-soft rounded px-2 py-1">
                       <Link2 size={12} />
-                      <span className="truncate">Merged with: {groupMateNames.join(', ')}</span>
+                      <span className="truncate">{t('tables.mergedWith', { names: groupMateNames.join(', ') })}</span>
                     </div>
                   )}
 
@@ -581,7 +584,7 @@ export default function RestaurantTablesPage() {
                           <UserCheck size={12} />
                         )}
                         <span className="flex-1 truncate">
-                          {serverName || 'Assign server...'}
+                          {serverName || t('tables.assignServer')}
                         </span>
                         <ChevronDown size={12} />
                       </button>
@@ -605,12 +608,12 @@ export default function RestaurantTablesPage() {
                                 }}
                                 className="min-h-[44px] xl:min-h-0 w-full text-start px-3 py-2 text-xs text-pp-danger hover:bg-pp-danger-soft border-b border-pp-border"
                               >
-                                Unassign server
+                                {t('tables.unassignServer')}
                               </button>
                             )}
                             {servers.length === 0 ? (
                               <div className="px-3 py-2 text-xs text-pp-fg-muted">
-                                No eligible servers found
+                                {t('tables.noEligibleServers')}
                               </div>
                             ) : (
                               servers.map((server) => (
@@ -639,7 +642,7 @@ export default function RestaurantTablesPage() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1 text-pp-fg-soft">
                       <Users size={16} />
-                      <span className="text-sm">{table.capacity} seats</span>
+                      <span className="text-sm">{t('tables.seats', { count: table.capacity, countText: String(table.capacity) })}</span>
                     </div>
                     <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[table.status]}`}>
                       {statusLabels[table.status]}
@@ -669,7 +672,7 @@ export default function RestaurantTablesPage() {
           setShowFormModal(false)
           setEditingTable(null)
         }}
-        title={editingTable ? 'Edit Table' : 'New Table'}
+        title={editingTable ? t('tables.form.editTitle') : t('tables.form.newTitle')}
         size="md"
         footer={
           <ModalFooter>
@@ -682,7 +685,7 @@ export default function RestaurantTablesPage() {
               }}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none rounded transition-colors dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('tables.form.cancel')}
             </Button>
             <Button
               type="button"
@@ -694,36 +697,36 @@ export default function RestaurantTablesPage() {
               {saving ? (
                 <span className="flex items-center gap-2">
                   <Loader2 size={16} className="animate-spin" />
-                  Saving...
+                  {t('tables.form.saving')}
                 </span>
-              ) : editingTable ? 'Update Table' : 'Create Table'}
+              ) : editingTable ? t('tables.form.update') : t('tables.form.create')}
             </Button>
           </ModalFooter>
         }
       >
         <div className="space-y-4">
           <div>
-            <FormLabel required>Table Name</FormLabel>
+            <FormLabel required>{t('tables.form.name')}</FormLabel>
             <FormInput
               type="text"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              placeholder="e.g., Table 1, Booth A"
+              placeholder={t('tables.form.namePlaceholder')}
             />
           </div>
 
           <div>
-            <FormLabel optional>Area / Section</FormLabel>
+            <FormLabel optional>{t('tables.form.area')}</FormLabel>
             <FormInput
               type="text"
               value={formData.area}
               onChange={(e) => setFormData({ ...formData, area: e.target.value })}
-              placeholder="e.g., Main Hall, Patio, VIP"
+              placeholder={t('tables.form.areaPlaceholder')}
             />
           </div>
 
           <div>
-            <FormLabel>Seating Capacity</FormLabel>
+            <FormLabel>{t('tables.form.capacity')}</FormLabel>
             <FormInput
               type="number"
               min={1}
@@ -742,7 +745,7 @@ export default function RestaurantTablesPage() {
           setShowMergeModal(false)
           setMergeFormData({ name: '', serverId: '', notes: '' })
         }}
-        title="Merge Tables"
+        title={t('tables.merge.title')}
         size="md"
         footer={
           <ModalFooter>
@@ -755,7 +758,7 @@ export default function RestaurantTablesPage() {
               }}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none rounded transition-colors dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('tables.merge.cancel')}
             </Button>
             <Button
               type="button"
@@ -767,12 +770,12 @@ export default function RestaurantTablesPage() {
               {merging ? (
                 <span className="flex items-center gap-2">
                   <Loader2 size={16} className="animate-spin" />
-                  Merging...
+                  {t('tables.merge.merging')}
                 </span>
               ) : (
                 <span className="flex items-center gap-2">
                   <Link2 size={16} />
-                  Merge Tables
+                  {t('tables.merge.submit')}
                 </span>
               )}
             </Button>
@@ -782,7 +785,7 @@ export default function RestaurantTablesPage() {
         <div className="space-y-4">
           {/* Selected tables summary */}
           <div>
-            <FormLabel>Selected Tables</FormLabel>
+            <FormLabel>{t('tables.merge.selectedTables')}</FormLabel>
             <div className="flex flex-wrap gap-2 mt-1">
               {selectedTableIds.map((id) => {
                 const table = tables.find((t) => t.id === id)
@@ -792,34 +795,39 @@ export default function RestaurantTablesPage() {
                     className="inline-flex items-center gap-1 px-2.5 py-1 text-sm bg-pp-info-soft text-pp-info rounded-md"
                   >
                     {table.name}
-                    <span className="text-pp-fg-muted text-xs">({table.capacity} seats)</span>
+                    <span className="text-pp-fg-muted text-xs">({t('tables.seats', { count: table.capacity, countText: String(table.capacity) })})</span>
                   </span>
                 ) : null
               })}
             </div>
             <p className="text-xs text-pp-fg-muted mt-1">
-              Combined capacity:{' '}
-              {tables
-                .filter((t) => selectedTableIds.includes(t.id))
-                .reduce((sum, t) => sum + t.capacity, 0)}{' '}
-              seats
+              {t('tables.merge.combinedCapacity', {
+                count: tables
+                  .filter((table) => selectedTableIds.includes(table.id))
+                  .reduce((sum, table) => sum + table.capacity, 0),
+                countText: String(
+                  tables
+                    .filter((table) => selectedTableIds.includes(table.id))
+                    .reduce((sum, table) => sum + table.capacity, 0)
+                ),
+              })}
             </p>
           </div>
 
           <div>
-            <FormLabel optional>Group Name</FormLabel>
+            <FormLabel optional>{t('tables.merge.groupName')}</FormLabel>
             <FormInput
               type="text"
               value={mergeFormData.name}
               onChange={(e) =>
                 setMergeFormData({ ...mergeFormData, name: e.target.value })
               }
-              placeholder="Auto-generated if empty"
+              placeholder={t('tables.merge.groupNamePlaceholder')}
             />
           </div>
 
           <div>
-            <FormLabel optional>Assign Server</FormLabel>
+            <FormLabel optional>{t('tables.merge.assignServer')}</FormLabel>
             <select
               value={mergeFormData.serverId}
               onChange={(e) =>
@@ -827,7 +835,7 @@ export default function RestaurantTablesPage() {
               }
               className="min-h-[44px] xl:min-h-0 w-full h-9 px-2.5 py-1.5 text-sm rounded-md border bg-pp-surface border-pp-border-strong text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
             >
-              <option value="">No server assigned</option>
+              <option value="">{t('tables.merge.noServerAssigned')}</option>
               {servers.map((server) => (
                 <option key={server.id} value={server.id}>
                   {server.fullName} ({server.role})
@@ -837,13 +845,13 @@ export default function RestaurantTablesPage() {
           </div>
 
           <div>
-            <FormLabel optional>Notes</FormLabel>
+            <FormLabel optional>{t('tables.merge.notes')}</FormLabel>
             <textarea
               value={mergeFormData.notes}
               onChange={(e) =>
                 setMergeFormData({ ...mergeFormData, notes: e.target.value })
               }
-              placeholder="e.g., Large party, VIP event"
+              placeholder={t('tables.merge.notesPlaceholder')}
               rows={2}
               className="w-full px-2.5 py-1.5 text-sm rounded-md border bg-pp-surface border-pp-border-strong text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
             />

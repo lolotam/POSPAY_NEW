@@ -41,6 +41,30 @@
     cursor: default;
   }
 
+  /* The SectionCard value and copy buttons are raw SDK buttons rather than
+     the Button wrapper, so they carry their own marker. They keep the native
+     button they used to be: no border, no fill, the inherited font, and the
+     height and width their content needs. The attribute is repeated because
+     the theme's own button rule is more specific. */
+  [data-slot="button"][data-pospay-plain-button][data-pospay-plain-button] {
+    border-width: 0;
+    border-color: currentcolor;
+    border-radius: 0;
+    background-color: transparent;
+    color: inherit;
+    padding-inline: 0;
+    gap: normal;
+    cursor: default;
+    user-select: inherit;
+    height: auto;
+    font: inherit;
+    white-space: normal;
+  }
+
+  [data-slot="button"][data-pospay-plain-button][data-pospay-plain-button]:hover:not([data-disabled]) {
+    background-color: transparent;
+  }
+
   [data-slot="input"][data-pospay-input] {
     min-width: auto;
     color: inherit;
@@ -54,6 +78,12 @@
     outline-width: revert;
     outline-color: revert;
     outline-offset: revert;
+  }
+
+  /* These buttons never had `focus-visible:outline-none`, so they keep the
+     user agent's focus ring. */
+  [data-slot="button"][data-pospay-plain-button]:focus-visible {
+    outline: revert;
   }
 }
 
@@ -72,11 +102,13 @@
        wins over the `position` correction, because utilities come after this
        layer, so the loading overlay keeps its positioning context. */
     @media (pointer: coarse) {
-      [data-slot="button"][data-pospay-button] {
+      [data-slot="button"][data-pospay-button],
+      [data-slot="button"][data-pospay-plain-button] {
         position: static;
       }
 
-      button[data-slot="button"][data-pospay-button][data-pospay-button]::after {
+      button[data-slot="button"][data-pospay-button][data-pospay-button]::after,
+      button[data-slot="button"][data-pospay-plain-button][data-pospay-plain-button]::after {
         /* The attribute is repeated because the SDK's own overlay selector is
            more specific than a single attribute: it lists the slots it skips
            inside a `:not()`. Repeating the marker matches every button and

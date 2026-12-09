@@ -7,6 +7,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useTranslations } from 'next-intl'
 
 interface DiscountModalProps {
   isOpen: boolean
@@ -29,6 +30,7 @@ export function DiscountModal({
   maxDiscountPercent,
   allowDiscount,
 }: DiscountModalProps) {
+  const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
   const [type, setType] = useState<'percentage' | 'fixed'>(currentDiscount.type)
   const [value, setValue] = useState(currentDiscount.value > 0 ? String(currentDiscount.value) : '')
@@ -53,30 +55,30 @@ export function DiscountModal({
 
   function validate(): boolean {
     if (numericValue <= 0) {
-      setError('Discount value must be greater than 0')
+      setError(t('discount.errors.valueRequired'))
       return false
     }
     if (!reason.trim()) {
-      setError('Discount reason is required')
+      setError(t('discount.errors.reasonRequired'))
       return false
     }
     if (type === 'percentage' && numericValue > maxDiscountPercent) {
-      setError(`Maximum discount is ${maxDiscountPercent}%`)
+      setError(t('discount.errors.maxPercent', { maxPercent: String(maxDiscountPercent) }))
       return false
     }
     if (type === 'percentage' && numericValue > 100) {
-      setError('Percentage cannot exceed 100%')
+      setError(t('discount.errors.percentOver100'))
       return false
     }
     if (type === 'fixed' && numericValue > subtotal) {
-      setError('Discount cannot exceed subtotal')
+      setError(t('discount.errors.exceedsSubtotal'))
       return false
     }
     // Also check fixed amount against max percentage
     if (type === 'fixed' && subtotal > 0) {
       const effectivePercent = (numericValue / subtotal) * 100
       if (effectivePercent > maxDiscountPercent) {
-        setError(`Discount exceeds maximum allowed (${maxDiscountPercent}%)`)
+        setError(t('discount.errors.exceedsMax', { maxPercent: String(maxDiscountPercent) }))
         return false
       }
     }
@@ -99,7 +101,7 @@ export function DiscountModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={<span className="text-lg font-bold">Sale Discount</span>}
+      title={<span className="text-lg font-bold">{t('discount.title')}</span>}
       size="sm"
       footer={
         <div className="flex gap-3">
@@ -110,7 +112,7 @@ export function DiscountModal({
               className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2.5 border-2 border-pp-danger bg-transparent text-pp-danger rounded-md font-medium hover:bg-pp-danger-soft"
             >
               <Trash2 size={16} aria-hidden="true" />
-              Remove
+              {t('common.remove')}
             </button>
           )}
           <Button
@@ -119,7 +121,7 @@ export function DiscountModal({
             onClick={onClose}
             className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-2.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2 bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             type="button"
@@ -128,7 +130,7 @@ export function DiscountModal({
             disabled={!allowDiscount || numericValue <= 0}
             className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-2.5 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover disabled:opacity-50 active:bg-pp-primary-hover"
           >
-            Apply
+            {t('common.apply')}
           </Button>
         </div>
       }
@@ -136,13 +138,13 @@ export function DiscountModal({
       <div className="space-y-4">
         {!allowDiscount && (
           <div className="bg-pp-warning-soft border border-pp-warning rounded-md p-3 text-sm text-pp-warning">
-            Discounts are disabled for this POS profile.
+            {t('discount.disabled')}
           </div>
         )}
 
         {/* Discount Type Toggle */}
         <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-2">Discount Type</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-2">{t('discount.type')}</label>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -155,7 +157,7 @@ export function DiscountModal({
               }`}
             >
               <Percent size={18} aria-hidden="true" />
-              Percentage
+              {t('discount.percentage')}
             </button>
             <button
               type="button"
@@ -168,7 +170,7 @@ export function DiscountModal({
               }`}
             >
               <DollarSign size={18} aria-hidden="true" />
-              Fixed Amount
+              {t('discount.fixedAmount')}
             </button>
           </div>
         </div>
@@ -176,7 +178,9 @@ export function DiscountModal({
         {/* Discount Value */}
         <div>
           <label className="block text-sm font-medium text-pp-fg-soft mb-2">
-            {type === 'percentage' ? `Discount % (max ${maxDiscountPercent}%)` : 'Discount Amount'}
+            {type === 'percentage'
+              ? t('discount.percentLabel', { maxPercent: String(maxDiscountPercent) })
+              : t('discount.amount')}
           </label>
           <div className="relative">
             <Input
@@ -199,13 +203,13 @@ export function DiscountModal({
         {/* Calculated Amount Preview */}
         {numericValue > 0 && (
           <div className="bg-pp-info-soft border border-pp-primary rounded-md p-3 text-center">
-            <p className="text-sm text-pp-primary">Discount Amount</p>
+            <p className="text-sm text-pp-primary">{t('discount.amount')}</p>
             <p className="text-xl font-bold text-pp-primary">
               {currencyCode} {displayMoney(calculatedAmount, currencyCode)}
             </p>
             {type === 'percentage' && (
               <p className="text-xs text-pp-primary mt-1">
-                {numericValue}% of {currencyCode} {displayMoney(subtotal, currencyCode)}
+                {t('discount.percentPreview', { value: String(numericValue), currency: currencyCode, amount: displayMoney(subtotal, currencyCode) })}
               </p>
             )}
           </div>
@@ -213,13 +217,13 @@ export function DiscountModal({
 
         {/* Reason */}
         <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-2">Reason (required)</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-2">{t('discount.reason')}</label>
           <Input
             type="text"
             value={reason}
             onChange={(e) => { setReason(e.target.value); setError('') }}
             disabled={!allowDiscount}
-            placeholder="e.g., Loyal customer, Bulk purchase, Promotion"
+            placeholder={t('discount.reasonPlaceholder')}
             className="h-auto min-h-[44px] xl:min-h-0 w-full px-4 py-2.5 border-2 border-pp-border bg-pp-surface text-pp-fg rounded-md focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary placeholder:text-pp-fg-muted disabled:opacity-50"
           />
         </div>

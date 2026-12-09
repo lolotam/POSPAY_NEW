@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
 import { Loader2 } from 'lucide-react'
@@ -48,6 +49,7 @@ interface ShiftCloseModalProps {
 
 export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: ShiftCloseModalProps) {
   const { currency } = useCurrency()
+  const t = useTranslations('posCheckout')
   const [loading, setLoading] = useState(false)
   const [loadingDetails, setLoadingDetails] = useState(true)
   const [shiftDetails, setShiftDetails] = useState<Shift | null>(null)
@@ -91,11 +93,11 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
         })
         .catch(err => {
           console.error('Failed to load shift details:', err)
-          toast.error('Failed to load shift details')
+          toast.error(t('shiftClose.failedToLoad'))
         })
         .finally(() => setLoadingDetails(false))
     }
-  }, [isOpen, shift?.id])
+  }, [isOpen, shift?.id, t])
 
   const handleActualAmountChange = (paymentMethod: string, amount: number) => {
     setActualAmounts(prev => ({
@@ -116,7 +118,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
     e.preventDefault()
 
     if (!shiftDetails?.id) {
-      setError('No shift to close')
+      setError(t('shiftClose.noShift'))
       return
     }
 
@@ -142,19 +144,20 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
       const data = await res.json()
 
       if (res.ok) {
-        toast.success('Shift closed successfully')
+        toast.success(t('shiftClose.closed'))
         onShiftClosed()
         handleClose()
       } else {
-        setError(data.error || 'Failed to close shift')
+        setError(data.error || t('shiftClose.failedToClose'))
         // Handle missing payment methods
         if (data.missingMethods) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          toast.error(`Missing payment methods: ${data.missingMethods.map((m: any) => m.label).join(', ')}`)
+          const missingLabels = data.missingMethods.map((m: any) => m.label).join(', ')
+          toast.error(t('shiftClose.missingMethods', { methods: missingLabels }))
         }
       }
     } catch {
-      setError('Failed to close shift')
+      setError(t('shiftClose.failedToClose'))
     } finally {
       setLoading(false)
     }
@@ -169,7 +172,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title="Close Shift"
+      title={t('shiftClose.title')}
       size="xl"
     >
       {loadingDetails ? (
@@ -178,7 +181,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
         </div>
       ) : !shiftDetails ? (
         <div className="text-center py-8">
-          <p className="text-pp-fg-muted">Failed to load shift details</p>
+          <p className="text-pp-fg-muted">{t('shiftClose.failedToLoad')}</p>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -190,26 +193,26 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
 
           {/* Shift Summary */}
           <div className="bg-pp-surface-2 rounded p-4">
-            <h3 className="font-medium mb-3">Shift Summary</h3>
+            <h3 className="font-medium mb-3">{t('shiftClose.summary')}</h3>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div>
-                <p className="text-pp-fg-muted">Shift #</p>
-                <p className="font-medium">{shiftDetails.entryNumber}</p>
+                <p className="text-pp-fg-muted">{t('shiftClose.shiftNumber')}</p>
+                <p className="font-medium"><bdi dir="ltr">{shiftDetails.entryNumber}</bdi></p>
               </div>
               <div>
-                <p className="text-pp-fg-muted">Opened</p>
+                <p className="text-pp-fg-muted">{t('shiftClose.opened')}</p>
                 <p className="font-medium">
                   {new Date(shiftDetails.openingTime).toLocaleTimeString()}
                 </p>
               </div>
               <div>
-                <p className="text-pp-fg-muted">Total Sales</p>
+                <p className="text-pp-fg-muted">{t('shiftClose.totalSales')}</p>
                 <p className="font-medium text-pp-success">
                   {displayMoney(shiftDetails.calculatedTotals?.totalSales || 0, currency)}
                 </p>
               </div>
               <div>
-                <p className="text-pp-fg-muted">Transactions</p>
+                <p className="text-pp-fg-muted">{t('shiftClose.transactions')}</p>
                 <p className="font-medium">
                   {shiftDetails.calculatedTotals?.totalTransactions || 0}
                 </p>
@@ -218,13 +221,13 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
             {shiftDetails.calculatedTotals && shiftDetails.calculatedTotals.totalReturns > 0 && (
               <div className="mt-3 pt-3 border-t">
                 <div className="flex justify-between text-sm">
-                  <span className="text-pp-fg-muted">Returns</span>
+                  <span className="text-pp-fg-muted">{t('shiftClose.returns')}</span>
                   <span className="text-pp-danger">
                     -{displayMoney(shiftDetails.calculatedTotals.totalReturns, currency)}
                   </span>
                 </div>
                 <div className="flex justify-between text-sm font-medium mt-1">
-                  <span className="">Net Sales</span>
+                  <span className="">{t('shiftClose.netSales')}</span>
                   <span className="">
                     {displayMoney(shiftDetails.calculatedTotals.netSales, currency)}
                   </span>
@@ -235,9 +238,9 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
 
           {/* Payment Method Reconciliation Table */}
           <div>
-            <h3 className="font-medium mb-2">Payment Reconciliation</h3>
+            <h3 className="font-medium mb-2">{t('shiftClose.reconciliation')}</h3>
             <p className="text-sm text-pp-fg-muted mb-3">
-              Count the actual amounts for each payment method and enter them below
+              {t('shiftClose.reconciliationHint')}
             </p>
             {shiftDetails.paymentMethodBreakdown ? (
               <PaymentMethodReconciliationTable
@@ -249,20 +252,20 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
             ) : (
               <div className="p-4 bg-pp-warning-soft rounded">
                 <p className="text-sm text-pp-warning">
-                  Payment method breakdown not available. Using simplified reconciliation.
+                  {t('shiftClose.noBreakdown')}
                 </p>
               </div>
             )}
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1">Notes (optional)</label>
+            <label className="block text-sm font-medium mb-1">{t('shiftClose.notesLabel')}</label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               rows={2}
-              placeholder="Any notes about this shift closing..."
+              placeholder={t('shiftClose.notesPlaceholder')}
             />
           </div>
 
@@ -272,7 +275,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
               onClick={handleClose}
               className="px-4 py-2 border rounded hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('shiftClose.cancel')}
             </button>
             <button
               type="submit"
@@ -280,7 +283,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
               className="px-4 py-2 bg-pp-danger text-pp-primary-fg rounded hover:bg-pp-danger disabled:opacity-50 flex items-center gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}
-              Close Shift
+              {t('shiftClose.submit')}
             </button>
           </div>
         </form>

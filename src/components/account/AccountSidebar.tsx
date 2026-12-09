@@ -131,7 +131,7 @@ export function AccountSidebar({ mobileOpen = false, onMobileClose }: AccountSid
                 key={item.name}
                 href={item.href}
                 onClick={onMobileClose}
-                className={`group flex items-center gap-3 rounded px-3 py-2 text-sm font-medium transition-colors ${
+                className={`group flex items-center gap-3 rounded px-3 py-2 min-h-[44px] xl:min-h-0 text-sm font-medium transition-colors ${
                   active
                     ? 'bg-gray-900 dark:bg-gray-700 text-white'
                     : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
@@ -159,7 +159,7 @@ export function AccountSidebar({ mobileOpen = false, onMobileClose }: AccountSid
                 key={item.name}
                 href={item.href}
                 onClick={onMobileClose}
-                className={`group flex items-center gap-3 rounded px-3 py-2 text-sm font-medium transition-colors ${
+                className={`group flex items-center gap-3 rounded px-3 py-2 min-h-[44px] xl:min-h-0 text-sm font-medium transition-colors ${
                   active
                     ? 'bg-gray-900 dark:bg-gray-700 text-white'
                     : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
@@ -187,7 +187,7 @@ export function AccountSidebar({ mobileOpen = false, onMobileClose }: AccountSid
             <Link
               href="/account/wallet"
               onClick={onMobileClose}
-              className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
             >
               View
             </Link>
@@ -238,7 +238,7 @@ export function AccountSidebar({ mobileOpen = false, onMobileClose }: AccountSid
               <Link
                 key={item.name}
                 href={item.href}
-                className={`flex flex-col items-center px-3 py-2 text-xs ${
+                className={`flex flex-col items-center justify-center px-3 py-2 min-h-[44px] min-w-[44px] text-xs ${
                   active ? 'text-blue-600 dark:text-blue-400' : 'text-gray-600 dark:text-gray-400'
                 }`}
               >

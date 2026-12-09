@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
+import { useTranslations } from 'next-intl'
 
 export interface RegisterLayoutProps {
   itemCount: number
@@ -37,6 +38,8 @@ export function RegisterLayout({
   products,
   cart,
 }: RegisterLayoutProps) {
+  const t = useTranslations('pos')
+
   // Desktop first, like useBreakpoint, to avoid a hydration flash on desktop.
   const [isDesktop, setIsDesktop] = useState(true)
   const [view, setView] = useState<RegisterView>('products')
@@ -125,18 +128,18 @@ export function RegisterLayout({
         <>
           <TabsList
             ref={tablistRef}
-            aria-label="Register views"
+            aria-label={t('register.viewsLabel')}
             className="grid shrink-0 grid-cols-2 border-b border-pp-border bg-pp-surface"
           >
             <TabsTab value="products" className={PHONE_TAB_CLASS} data-view="products">
-              Products
+              {t('register.productsTab')}
             </TabsTab>
             <TabsTab value="cart" className={PHONE_TAB_CLASS} data-view="cart">
-              {`Cart (${itemCount})`}
+              {t('register.cartTab', { countText: String(itemCount) })}
             </TabsTab>
           </TabsList>
           <div role="status" aria-live="polite" className="sr-only">
-            {`Cart: ${itemCount} ${itemCount === 1 ? 'item' : 'items'}`}
+            {t('register.cartStatus', { count: itemCount, countText: String(itemCount) })}
           </div>
         </>
       )}

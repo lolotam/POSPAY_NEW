@@ -5,6 +5,7 @@ import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
 import { isZeroMoney, moneyInputStep, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { useCurrency } from '@/hooks/useCurrency'
 import { DollarSign, CreditCard, Banknote } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 
 export interface PaymentMethodBreakdown {
   openingBalances: Record<string, number>
@@ -30,14 +31,14 @@ export interface PaymentReconciliationRow {
   variance: number
 }
 
-const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  bank_transfer: 'Bank Transfer',
-  credit: 'Store Credit',
-  gift_card: 'Gift Card',
-  mobile_payment: 'Mobile Payment',
-}
+const RECONCILIATION_PAYMENT_METHODS = [
+  'cash',
+  'card',
+  'bank_transfer',
+  'credit',
+  'gift_card',
+  'mobile_payment',
+] as const
 
 const PAYMENT_METHOD_ICONS: Record<string, React.ReactNode> = {
   cash: <Banknote size={18} />,
@@ -62,7 +63,14 @@ export function PaymentMethodReconciliationTable({
   readOnly = false,
 }: PaymentMethodReconciliationTableProps) {
   const { currency } = useCurrency()
+  const t = useTranslations('posCheckout')
   const openingMethods = Object.keys(breakdown.openingBalances || {})
+
+  // A tender the shift does not know keeps its raw code as its caption.
+  const methodLabel = (method: string) =>
+    (RECONCILIATION_PAYMENT_METHODS as readonly string[]).includes(method)
+      ? t(`paymentMethods.shift.${method}` as Parameters<typeof t>[0])
+      : method
   const selectedMethods = resolveReconciledMethods(openingMethods)
 
   // Transform breakdown into table rows
@@ -74,7 +82,7 @@ export function PaymentMethodReconciliationTable({
 
     return {
       paymentMethod: method,
-      label: PAYMENT_METHOD_LABELS[method] || method,
+      label: methodLabel(method),
       icon: PAYMENT_METHOD_ICONS[method] || <DollarSign size={18} />,
       openingBalance: Number(roundMoney(breakdown.openingBalances[method] ?? 0, currency)),
       netSales: Number(roundMoney(salesData.netSales, currency)),
@@ -100,22 +108,22 @@ export function PaymentMethodReconciliationTable({
           <thead className="bg-pp-surface-2">
             <tr>
               <th className="text-start p-3 text-sm font-medium text-pp-fg-muted">
-                Payment Method
+                {t('reconciliation.paymentMethod')}
               </th>
               <th className="text-end p-3 text-sm font-medium text-pp-fg-muted">
-                Opening Balance
+                {t('reconciliation.openingBalance')}
               </th>
               <th className="text-end p-3 text-sm font-medium text-pp-fg-muted">
-                Net Sales
+                {t('reconciliation.netSales')}
               </th>
               <th className="text-end p-3 text-sm font-medium text-pp-fg-muted">
-                Expected
+                {t('reconciliation.expected')}
               </th>
               <th className="text-end p-3 text-sm font-medium text-pp-fg-muted">
-                Actual
+                {t('reconciliation.actual')}
               </th>
               <th className="text-end p-3 text-sm font-medium text-pp-fg-muted">
-                Variance
+                {t('reconciliation.variance')}
               </th>
             </tr>
           </thead>
@@ -183,7 +191,7 @@ export function PaymentMethodReconciliationTable({
           </tbody>
           <tfoot className="bg-pp-surface-2 border-t border-pp-border">
             <tr>
-              <td className="p-3 text-sm font-medium">Total</td>
+              <td className="p-3 text-sm font-medium">{t('reconciliation.total')}</td>
               <td className="p-3 text-end text-sm font-medium">
                 {displayMoney(totals.openingBalance, currency)}
               </td>
@@ -218,13 +226,13 @@ export function PaymentMethodReconciliationTable({
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-pp-info-soft rounded p-4">
-          <div className="text-sm text-pp-primary mb-1">Opening Balance</div>
+          <div className="text-sm text-pp-primary mb-1">{t('reconciliation.openingBalance')}</div>
           <div className="text-xl font-bold">
             {displayMoney(totals.openingBalance, currency)}
           </div>
         </div>
         <div className="bg-pp-success-soft rounded p-4">
-          <div className="text-sm text-pp-success mb-1">Net Sales</div>
+          <div className="text-sm text-pp-success mb-1">{t('reconciliation.netSales')}</div>
           <div className="text-xl font-bold">
             {displayMoney(totals.netSales, currency)}
           </div>
@@ -236,7 +244,7 @@ export function PaymentMethodReconciliationTable({
             ? 'bg-pp-info-soft'
             : 'bg-pp-danger-soft'
         }`}>
-          <div className="text-sm text-pp-fg-soft mb-1">Total Variance</div>
+          <div className="text-sm text-pp-fg-soft mb-1">{t('reconciliation.totalVariance')}</div>
           <div className={`text-xl font-bold ${
             isZeroMoney(totals.variance, currency)
               ? 'text-pp-success'
@@ -249,7 +257,7 @@ export function PaymentMethodReconciliationTable({
           </div>
           {!isZeroMoney(totals.variance, currency) && (
             <div className="text-xs mt-1 text-pp-fg-soft">
-              {totals.variance > 0 ? 'Overage' : 'Shortage'} detected
+              {totals.variance > 0 ? t('reconciliation.overageDetected') : t('reconciliation.shortageDetected')}
             </div>
           )}
         </div>

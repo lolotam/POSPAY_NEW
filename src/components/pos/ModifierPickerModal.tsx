@@ -6,6 +6,7 @@ import { Loader2, Check } from 'lucide-react'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
+import { useTranslations } from 'next-intl'
 import type { ModifierGroupForPOS, SelectedModifier } from './types'
 
 interface ModifierPickerModalProps {
@@ -17,6 +18,7 @@ interface ModifierPickerModalProps {
 }
 
 export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfirm }: ModifierPickerModalProps) {
+  const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
   const [groups, setGroups] = useState<ModifierGroupForPOS[]>([])
   const [loading, setLoading] = useState(false)
@@ -110,7 +112,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
     for (const group of groups) {
       const selected = selections[group.id]?.size || 0
       if (group.isRequired && selected < group.minSelections) {
-        return `"${group.name}" requires at least ${group.minSelections} selection${group.minSelections > 1 ? 's' : ''}`
+        return t('modifier.requiresAtLeast', { groupName: group.name, count: group.minSelections, countText: String(group.minSelections) })
       }
     }
     return null
@@ -156,7 +158,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
       onClose={onClose}
       title={
         <span className="block">
-          <span className="block font-bold text-lg">Customize</span>
+          <span className="block font-bold text-lg">{t('modifier.title')}</span>
           <span className="block text-sm text-pp-fg-muted">{itemName}</span>
         </span>
       }
@@ -165,7 +167,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
         <>
           {totalModPrice > 0 && (
             <p className="text-sm text-pp-fg-muted mb-2 text-center">
-              Modifier total: +{currencyCode} {displayMoney(totalModPrice, currencyCode)}
+              {t('modifier.total', { currency: currencyCode, amount: displayMoney(totalModPrice, currencyCode) })}
             </p>
           )}
           <Button
@@ -175,7 +177,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
             disabled={loading || !!validationError}
             className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed active:bg-pp-primary-hover"
           >
-            Add to Cart
+            {t('common.addToCart')}
           </Button>
         </>
       }
@@ -184,12 +186,12 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
         {loading && (
           <div className="flex items-center justify-center py-8">
             <Loader2 size={20} className="animate-spin text-pp-primary me-2" />
-            <span className="text-pp-fg-muted">Loading modifiers...</span>
+            <span className="text-pp-fg-muted">{t('modifier.loading')}</span>
           </div>
         )}
 
         {!loading && groups.length === 0 && (
-          <p className="text-center text-pp-fg-muted py-8">No modifier groups for this item</p>
+          <p className="text-center text-pp-fg-muted py-8">{t('modifier.empty')}</p>
         )}
 
         {groups.map(group => {
@@ -202,13 +204,13 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
                 <div>
                   <h4 className="font-semibold text-sm text-pp-fg">{group.name}</h4>
                   <p className="text-xs text-pp-fg-muted">
-                    {group.isRequired ? 'Required' : 'Optional'}
-                    {group.minSelections > 0 && ` · Min ${group.minSelections}`}
-                    {group.maxSelections && ` · Max ${group.maxSelections}`}
+                    {group.isRequired ? t('modifier.required') : t('modifier.optional')}
+                    {group.minSelections > 0 && ` ${t('modifier.min', { countText: String(group.minSelections) })}`}
+                    {group.maxSelections && ` ${t('modifier.max', { countText: String(group.maxSelections) })}`}
                   </p>
                 </div>
                 {!isValid && (
-                  <span className="text-xs text-pp-danger font-medium">Select {group.minSelections - selected} more</span>
+                  <span className="text-xs text-pp-danger font-medium">{t('modifier.selectMore', { countText: String(group.minSelections - selected) })}</span>
                 )}
               </div>
               <div className="space-y-1.5">

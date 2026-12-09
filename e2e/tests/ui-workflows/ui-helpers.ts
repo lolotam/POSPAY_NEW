@@ -1,4 +1,4 @@
-import { Page, expect, APIRequestContext } from '@playwright/test'
+import { Page, expect, APIRequestContext, BrowserContext } from '@playwright/test'
 import * as fs from 'fs'
 import * as path from 'path'
 
@@ -74,6 +74,22 @@ const TERMINOLOGY: Record<string, {
 
 export function getTerms(type: string) {
   return TERMINOLOGY[type] || TERMINOLOGY.retail
+}
+
+// ──────────────────────────────────────────
+// Language
+// ──────────────────────────────────────────
+
+/** The address the tests run against. */
+export const E2E_BASE_URL = process.env.TEST_BASE_URL || 'http://localhost:3000'
+
+/**
+ * The app reads the language of every request from the `pp_locale` cookie.
+ * The product default is Arabic, so a flow that registers an account or
+ * checks English labels has to say so first.
+ */
+export async function setLocaleCookie(context: BrowserContext, locale: 'ar' | 'en'): Promise<void> {
+  await context.addCookies([{ name: 'pp_locale', value: locale, url: E2E_BASE_URL }])
 }
 
 // ──────────────────────────────────────────

@@ -247,7 +247,7 @@ function CompanyCard({
             <button
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
-              className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors opacity-0 group-hover:opacity-100"
+              className="flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors opacity-0 group-hover:opacity-100"
             >
               <MoreHorizontal className="w-5 h-5" />
             </button>
@@ -261,7 +261,7 @@ function CompanyCard({
                   <Link
                     href={`/account/subscription/${company.id}`}
                     onClick={() => setMenuOpen(false)}
-                    className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                    className="flex items-center gap-3 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
                   >
                     <Settings className="w-4 h-4" />
                     Manage Plan
@@ -269,7 +269,7 @@ function CompanyCard({
                   <Link
                     href={`/account/usage/${company.id}`}
                     onClick={() => setMenuOpen(false)}
-                    className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                    className="flex items-center gap-3 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
                   >
                     <Database className="w-4 h-4" />
                     View Usage
@@ -282,7 +282,7 @@ function CompanyCard({
                         onDelete(company)
                         setMenuOpen(false)
                       }}
-                      className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50"
+                      className="flex items-center gap-3 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50"
                     >
                       <Trash2 className="w-4 h-4" />
                       Delete Site
@@ -432,7 +432,7 @@ function CompanyCard({
               setOpening(false)
             }
           }}
-          className={`w-full flex items-center justify-center gap-2 px-4 py-3 ${
+          className={`w-full flex items-center justify-center min-h-[44px] xl:min-h-0 gap-2 px-4 py-3 ${
             company.setupCompletedAt
               ? 'bg-gray-900 text-white hover:bg-gray-800'
               : 'bg-blue-600 text-white hover:bg-blue-700'
@@ -509,7 +509,7 @@ function PlanCard({ plan }: { plan: Plan }) {
 
       <Link
         href="/account/billing"
-        className="block w-full py-3 px-4 rounded-md font-medium text-center transition-all bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 shadow-md hover:shadow-lg"
+        className="block w-full min-h-[44px] xl:min-h-0 py-3 px-4 rounded-md font-medium text-center transition-all bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 shadow-md hover:shadow-lg"
       >
         View Subscription
       </Link>
@@ -741,7 +741,7 @@ export default function AccountDashboard() {
             setLoading(true)
             fetchData()
           }}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-gray-900 text-white rounded hover:bg-gray-800 transition-colors"
+          className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 gap-2 px-4 py-2 bg-gray-900 text-white rounded hover:bg-gray-800 transition-colors"
         >
           Try Again
         </button>
@@ -811,7 +811,7 @@ export default function AccountDashboard() {
           </div>
           <Link
             href="/account/companies/new"
-            className="inline-flex items-center gap-2 px-6 py-3 bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-md hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors font-medium shadow-lg"
+            className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 gap-2 px-6 py-3 bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-md hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors font-medium shadow-lg"
           >
             <Plus className="w-5 h-5" />
             New Company
@@ -854,7 +854,7 @@ export default function AccountDashboard() {
           <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Your Companies</h2>
           <Link
             href="/account/companies/new"
-            className="text-sm font-medium text-blue-600 hover:text-blue-700 flex items-center gap-1"
+            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm font-medium text-blue-600 hover:text-blue-700 flex items-center gap-1"
           >
             <Plus className="w-4 h-4" />
             Add New
@@ -982,7 +982,7 @@ export default function AccountDashboard() {
                     setDeletePassword('')
                 
                   }}
-                  className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors"
+                  className="flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors"
                 >
                   <X className="w-5 h-5 text-gray-400" />
                 </button>
@@ -1025,7 +1025,7 @@ export default function AccountDashboard() {
                     setDeletePassword('')
                 
                   }}
-                  className="flex-1 px-4 py-3 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
+                  className="flex-1 inline-flex items-center justify-center min-h-[44px] xl:min-h-0 px-4 py-3 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
                 >
                   Cancel
                 </button>
@@ -1033,7 +1033,7 @@ export default function AccountDashboard() {
                   type="button"
                   onClick={handleDelete}
                   disabled={!deletePassword || deleting}
-                  className="flex-1 px-4 py-3 bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 font-medium"
+                  className="flex-1 inline-flex items-center justify-center min-h-[44px] xl:min-h-0 px-4 py-3 bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 font-medium"
                 >
                   {deleting ? (
                     <>
