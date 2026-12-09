@@ -3,7 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { stockTransfers, stockTransferItems, warehouseStock, stockMovements, warehouses, items as itemsTable, itemSerialNumbers } from '@/lib/db/schema'
-import { eq, and, sql, inArray } from 'drizzle-orm'
+import { eq, and, sql } from 'drizzle-orm'
 import { transferSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logStatusChange } from '@/lib/utils/activity-log'
@@ -17,6 +17,7 @@ import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireAnyBranchAccess, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single stock transfer
@@ -163,20 +164,19 @@ export async function PUT(
           const permError = requirePermission(session, 'manageInventory')
           if (permError) return permError
 
-          // Salon station 4.2: a service is never stock-tracked, so it
-          // cannot be moved between stock locations. The check runs before
-          // any write, so a rejected update changes nothing.
+          // Salon 4.2: services carry no stock. The check runs before any
+          // write, so a rejected update changes nothing.
           if (updatedItems) {
-            const serviceItems = await db.query.items.findMany({
-              where: inArray(itemsTable.id, updatedItems.map((item) => item.itemId)),
-            })
-            const service = serviceItems.find((item) => item.kind === 'service')
+            const serviceItems = await findServiceItems(
+              db,
+              session.user.tenantId,
+              updatedItems.map((item) => item.itemId)
+            )
 
-            if (service) {
-              return NextResponse.json({
-                error: `"${service.name}" is a service and cannot be moved between stock locations.`,
-                code: 'SERVICE_ITEM',
-              }, { status: 400 })
+            if (serviceItems.length > 0) {
+              return NextResponse.json(serviceItemResponse(
+                `"${serviceItems[0].name}" is a service and cannot be moved between stock locations.`
+              ), { status: 400 })
             }
           }
 

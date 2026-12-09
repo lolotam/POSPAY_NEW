@@ -4,6 +4,10 @@
 // duration in minutes and it is never stock-tracked. The API routes, the
 // import and the screens all use these rules, so they live in one place.
 
+import { and, eq, inArray } from 'drizzle-orm'
+import { items } from '@/lib/db/schema'
+import type { TenantDb } from '@/lib/db/tenant-context'
+
 export const ITEM_KINDS = ['product', 'service'] as const
 export type ItemKind = (typeof ITEM_KINDS)[number]
 
@@ -94,6 +98,52 @@ export function serviceItemError(name: string): { error: string; code: string } 
     error: `"${name}" is a service and cannot be given a stock.`,
     code: SERVICE_ITEM_ERROR_CODE,
   }
+}
+
+/** A service a route must not give a stock. */
+export interface ServiceItem {
+  id: string
+  name: string
+}
+
+/**
+ * The services among the items of a tenant.
+ *
+ * Every route that writes a stock calls this before it writes and refuses
+ * the request when the list is not empty. The list is empty when every
+ * item is a product, so the guard of a route stays one clear check.
+ *
+ * The tenant is named in the query as well, so the guard does not rely on
+ * the row level security alone (WSR-012).
+ */
+export async function findServiceItems(
+  tx: TenantDb,
+  tenantId: string,
+  itemIds: string[]
+): Promise<ServiceItem[]> {
+  const ids = Array.from(new Set(itemIds.filter((itemId) => Boolean(itemId))))
+  if (ids.length === 0) return []
+
+  return tx
+    .select({ id: items.id, name: items.name })
+    .from(items)
+    .where(and(
+      eq(items.tenantId, tenantId),
+      inArray(items.id, ids),
+      eq(items.kind, 'service')
+    ))
+}
+
+/**
+ * The body of the 400 a route returns when a service reaches a route that
+ * writes stock.
+ *
+ * `error` is the sentence the route shows. The code is the same in every
+ * route, so a client can tell this refusal apart from any other bad
+ * request.
+ */
+export function serviceItemResponse(error: string): { error: string; code: string } {
+  return { error, code: SERVICE_ITEM_ERROR_CODE }
 }
 
 /**

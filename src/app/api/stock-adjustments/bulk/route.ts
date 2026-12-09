@@ -13,6 +13,7 @@ import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { BranchScopeError } from '@/lib/branches/errors'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { findServiceItems, SERVICE_ITEM_ERROR_CODE } from '@/lib/items/item-kind'
 
 // POST - Apply bulk stock adjustments
 export async function POST(request: NextRequest) {
@@ -57,16 +58,11 @@ export async function POST(request: NextRequest) {
 
     for (const adj of body.adjustments) {
       try {
-        // Salon station 4.2: a service is never stock-tracked, so it is
-        // skipped and reported with the other errors of this route.
-        const [serviceItem] = await tx
-          .select({ name: items.name, kind: items.kind })
-          .from(items)
-          .where(eq(items.id, adj.itemId))
-          .limit(1)
-
-        if (serviceItem?.kind === 'service') {
-          errors.push(`Item ${adj.itemId}: is a service and cannot be given a stock (SERVICE_ITEM)`)
+        // Salon 4.2: services carry no stock. The row is skipped and
+        // reported with the other errors of this route.
+        const serviceItems = await findServiceItems(tx, session.user.tenantId, [adj.itemId])
+        if (serviceItems.length > 0) {
+          errors.push(`Item ${adj.itemId}: is a service and cannot be given a stock (${SERVICE_ITEM_ERROR_CODE})`)
           continue
         }
 

@@ -14,6 +14,7 @@ import { resolveBranch } from '@/lib/branches/operations'
 import { stockTransferInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET all stock transfers (with pagination)
 export async function GET(request: NextRequest) {
@@ -175,13 +176,12 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: `Item ${item.itemId} not found` }, { status: 404 })
         }
 
-        // Salon station 4.2: a service is never stock-tracked, so it cannot
-        // be moved between stock locations.
-        if (itemExists.kind === 'service') {
-          return NextResponse.json({
-            error: `"${itemExists.name}" is a service and cannot be moved between stock locations.`,
-            code: 'SERVICE_ITEM',
-          }, { status: 400 })
+        // Salon 4.2: services carry no stock.
+        const serviceItems = await findServiceItems(db, session.user.tenantId, [item.itemId])
+        if (serviceItems.length > 0) {
+          return NextResponse.json(serviceItemResponse(
+            `"${serviceItems[0].name}" is a service and cannot be moved between stock locations.`
+          ), { status: 400 })
         }
 
         // Check stock availability in source warehouse (FOR UPDATE to prevent over-commit)

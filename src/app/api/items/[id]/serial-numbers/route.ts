@@ -15,6 +15,7 @@ import {
 import { validateSearchParams, validateBody, validateParams } from '@/lib/validation/helpers'
 import { itemSerialNumbersListSchema, createItemSerialNumbersSchema } from '@/lib/validation/schemas/items'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET - List serial numbers for an item (paginated)
 export async function GET(
@@ -155,10 +156,8 @@ export async function POST(
     const userId = session!.user.id
 
     return await withTenantTransaction(session!, async (tx) => {
-      // Salon station 4.2: a service is never stock-tracked, so it has no
-      // serial numbers.
       const [item] = await tx
-        .select({ id: itemsTable.id, name: itemsTable.name, kind: itemsTable.kind })
+        .select({ id: itemsTable.id })
         .from(itemsTable)
         .where(eq(itemsTable.id, itemId))
         .limit(1)
@@ -167,11 +166,12 @@ export async function POST(
         return NextResponse.json({ error: 'Item not found' }, { status: 404 })
       }
 
-      if (item.kind === 'service') {
-        return NextResponse.json({
-          error: `"${item.name}" is a service and cannot have serial numbers.`,
-          code: 'SERVICE_ITEM',
-        }, { status: 400 })
+      // Salon 4.2: services carry no stock.
+      const serviceItems = await findServiceItems(tx, tenantId, [itemId])
+      if (serviceItems.length > 0) {
+        return NextResponse.json(serviceItemResponse(
+          `"${serviceItems[0].name}" is a service and cannot have serial numbers.`
+        ), { status: 400 })
       }
 
       // Check for duplicate serial numbers within this item

@@ -18,6 +18,7 @@ import { branchOfWarehouse } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET warehouse stock (with pagination)
 export async function GET(
@@ -183,13 +184,12 @@ export async function POST(
         return NextResponse.json({ error: 'Item not found' }, { status: 404 })
       }
 
-      // Salon station 4.2: a service is something the company performs, not a
-      // good it keeps, so it can never be given a stock.
-      if (item.kind === 'service') {
-        return NextResponse.json({
-          error: `"${item.name}" is a service and cannot be given a stock.`,
-          code: 'SERVICE_ITEM',
-        }, { status: 400 })
+      // Salon 4.2: services carry no stock.
+      const serviceItems = await findServiceItems(tx, session!.user.tenantId, [itemId])
+      if (serviceItems.length > 0) {
+        return NextResponse.json(serviceItemResponse(
+          `"${serviceItems[0].name}" is a service and cannot be given a stock.`
+        ), { status: 400 })
       }
 
       // Get or create stock record with FOR UPDATE lock

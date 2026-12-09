@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { purchases, purchaseItems, purchasePayments, suppliers, warehouses, users, purchaseOrders, purchaseOrderItems, items as itemsTable, warehouseStock, stockMovements, supplierBalanceAudit, itemSerialNumbers, serialNumberMovements, itemSupplierCosts, itemCostHistory } from '@/lib/db/schema'
-import { eq, and, sql, inArray } from 'drizzle-orm'
+import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postPurchaseToGL, postVoidToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
@@ -20,6 +20,7 @@ import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET single purchase with items
 export async function GET(
@@ -565,28 +566,16 @@ export async function PUT(
         .from(purchaseItems)
         .where(eq(purchaseItems.purchaseId, id))
 
-      // Salon station 4.2: a service is something the company performs, not a
-      // good it buys, so it can never enter the stock.
+      // Salon 4.2: services carry no stock.
       const purchasedItemIds = purchaseItemsList
         .map((item) => item.itemId)
         .filter((value): value is string => Boolean(value))
 
-      if (purchasedItemIds.length > 0) {
-        const serviceItems = await tx
-          .select({ id: itemsTable.id, name: itemsTable.name })
-          .from(itemsTable)
-          .where(and(
-            eq(itemsTable.tenantId, session.user.tenantId),
-            inArray(itemsTable.id, purchasedItemIds),
-            eq(itemsTable.kind, 'service')
-          ))
-
-        if (serviceItems.length > 0) {
-          return { error: NextResponse.json({
-            error: `A purchase cannot put a service into the stock: ${serviceItems.map((item) => item.name).join(', ')}.`,
-            code: 'SERVICE_ITEM',
-          }, { status: 400 }) }
-        }
+      const serviceItems = await findServiceItems(tx, session.user.tenantId, purchasedItemIds)
+      if (serviceItems.length > 0) {
+        return { error: NextResponse.json(serviceItemResponse(
+          `A purchase cannot put a service into the stock: ${serviceItems.map((item) => item.name).join(', ')}.`
+        ), { status: 400 }) }
       }
 
       // Try template-based tax calculation

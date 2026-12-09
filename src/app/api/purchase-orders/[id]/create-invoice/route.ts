@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
-import { purchaseOrders, purchaseOrderItems, purchases, purchaseItems, suppliers, warehouseStock, stockMovements, items } from '@/lib/db/schema'
-import { eq, and, sql, inArray } from 'drizzle-orm'
+import { purchaseOrders, purchaseOrderItems, purchases, purchaseItems, suppliers, warehouseStock, stockMovements } from '@/lib/db/schema'
+import { eq, and, sql } from 'drizzle-orm'
 import { addMoney, compareMoney, mulDivMoney, mulMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -20,6 +20,7 @@ import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // POST create invoice from purchase order
 export async function POST(
@@ -139,25 +140,13 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Purchase order has no items' }, { status: 400 }) }
     }
 
-    // Salon station 4.2: a service is something the company performs, not a
-    // good it keeps, so it can never be invoiced into a stock location.
+    // Salon 4.2: services carry no stock.
     const linkedItemIds = orderItems.map(item => item.itemId).filter((value): value is string => Boolean(value))
-    if (linkedItemIds.length > 0) {
-      const serviceItems = await tx
-        .select({ id: items.id, name: items.name })
-        .from(items)
-        .where(and(
-          eq(items.tenantId, session.user.tenantId),
-          inArray(items.id, linkedItemIds),
-          eq(items.kind, 'service')
-        ))
-
-      if (serviceItems.length > 0) {
-        return { error: NextResponse.json({
-          error: `Cannot invoice a service into a stock location: ${serviceItems.map(item => item.name).join(', ')}.`,
-          code: 'SERVICE_ITEM',
-        }, { status: 400 }) }
-      }
+    const serviceItems = await findServiceItems(tx, session.user.tenantId, linkedItemIds)
+    if (serviceItems.length > 0) {
+      return { error: NextResponse.json(serviceItemResponse(
+        `Cannot invoice a service into a stock location: ${serviceItems.map(item => item.name).join(', ')}.`
+      ), { status: 400 }) }
     }
 
     // Issue #37: Validate received quantities before processing

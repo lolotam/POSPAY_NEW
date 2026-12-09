@@ -9,6 +9,7 @@ import { validateSearchParams, validateBody } from '@/lib/validation'
 import { itemBatchesForItemListSchema, createItemBatchForItemSchema } from '@/lib/validation/schemas/items'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET - List batches for an item
 export async function GET(
@@ -77,10 +78,8 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
-    // Salon station 4.2: a service is never stock-tracked, so it has no
-    // batches.
     const [item] = await tx
-      .select({ id: items.id, name: items.name, kind: items.kind })
+      .select({ id: items.id })
       .from(items)
       .where(eq(items.id, id))
       .limit(1)
@@ -89,11 +88,12 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Item not found' }, { status: 404 }) }
     }
 
-    if (item.kind === 'service') {
-      return { error: NextResponse.json({
-        error: `"${item.name}" is a service and cannot have batches.`,
-        code: 'SERVICE_ITEM',
-      }, { status: 400 }) }
+    // Salon 4.2: services carry no stock.
+    const serviceItems = await findServiceItems(tx, session.user.tenantId, [id])
+    if (serviceItems.length > 0) {
+      return { error: NextResponse.json(serviceItemResponse(
+        `"${serviceItems[0].name}" is a service and cannot have batches.`
+      ), { status: 400 }) }
     }
 
     const [batch] = await tx.insert(itemBatches).values({

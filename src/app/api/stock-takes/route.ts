@@ -11,6 +11,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { stockTakesListSchema, createStockTakeSchema } from '@/lib/validation/schemas/stock'
 import { toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { findServiceItems } from '@/lib/items/item-kind'
 
 // GET - List stock takes with pagination and filters
 export async function GET(request: NextRequest) {
@@ -121,15 +122,22 @@ export async function POST(request: NextRequest) {
     })
       .from(warehouseStock)
       .innerJoin(items, eq(warehouseStock.itemId, items.id))
-      // Salon station 4.2: a service is never stock-tracked, so it is not
-      // counted.
-      .where(and(...stockConditions, sql`${items.kind} <> 'service'`))
+      .where(and(...stockConditions))
       .orderBy(items.name)
 
+    // Salon 4.2: services carry no stock, so they are not counted.
+    const serviceItems = await findServiceItems(
+      tx,
+      session.user.tenantId,
+      stockItems.map((row) => row.itemId)
+    )
+    const serviceItemIds = new Set(serviceItems.map((item) => item.id))
+    const countableItems = stockItems.filter((row) => !serviceItemIds.has(row.itemId))
+
     // Filter by category if specified
-    let filteredItems = stockItems
+    let filteredItems = countableItems
     if (body.countType === 'category' && body.categoryId) {
-      filteredItems = stockItems.filter(s => s.categoryId === body.categoryId)
+      filteredItems = countableItems.filter(s => s.categoryId === body.categoryId)
     }
 
     // Create stock take

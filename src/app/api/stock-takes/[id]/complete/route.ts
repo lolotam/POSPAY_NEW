@@ -2,17 +2,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { stockTakes, stockTakeItems, warehouseStock, stockMovements, items } from '@/lib/db/schema'
-import { eq, and, inArray } from 'drizzle-orm'
+import { stockTakes, stockTakeItems, warehouseStock, stockMovements } from '@/lib/db/schema'
+import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postStockAdjustmentToGL } from '@/lib/accounting/auto-post'
-import { logError } from '@/lib/ai/error-logger'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { findServiceItems } from '@/lib/items/item-kind'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST - Complete stock take: apply variance adjustments to stock
@@ -67,27 +67,14 @@ export async function POST(
       .from(stockTakeItems)
       .where(eq(stockTakeItems.stockTakeId, id))
 
-    // Salon station 4.2: a service is never stock-tracked, so it gets no
-    // stock and no movement. It can only be in the count when the item
-    // became a service after the count started. The services are taken out
-    // before the counted check, so a service never blocks the completion.
+    // Salon 4.2: services carry no stock. The services are taken out before
+    // the counted check, so a service never blocks the completion.
     const countedItemIds = allItems
       .map((item) => item.itemId)
       .filter((value): value is string => Boolean(value))
 
-    const serviceItemIds = new Set<string>()
-    if (countedItemIds.length > 0) {
-      const serviceRows = await tx
-        .select({ id: items.id })
-        .from(items)
-        .where(and(
-          eq(items.tenantId, session.user.tenantId),
-          inArray(items.id, countedItemIds),
-          eq(items.kind, 'service')
-        ))
-
-      for (const row of serviceRows) serviceItemIds.add(row.id)
-    }
+    const serviceItems = await findServiceItems(tx, session.user.tenantId, countedItemIds)
+    const serviceItemIds = new Set(serviceItems.map((item) => item.id))
 
     // Verify all items are counted (a service carries no stock, so it is skipped)
     const uncounted = allItems.filter(
