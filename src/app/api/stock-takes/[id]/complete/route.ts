@@ -13,6 +13,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST - Complete stock take: apply variance adjustments to stock
 export async function POST(
@@ -107,6 +108,10 @@ export async function POST(
       }
 
       // Create stock movement record
+      // Station 1.9, K6: the movement lands in the branch of its own stock
+      // location, so that branch has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), stockTakeBranchId)
+
       const [movement] = await tx.insert(stockMovements).values(stockMovementInsert({
         tenantId: session.user.tenantId,
         warehouseId: stockTake.warehouseId,

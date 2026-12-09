@@ -17,6 +17,7 @@ import {
   resolveBranchForNewProfile,
   resolveEffectiveProfileBranch,
 } from '@/lib/branches'
+import { assertRowInScope, requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
 
 // GET a single POS profile
 export async function GET(
@@ -104,6 +105,10 @@ export async function PUT(
       if (!existing) {
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
+
+      // Station 1.9, K6: a scoped person may edit only the registers of their
+      // own branches.
+      assertRowInScope(scopeOf(session), existing)
 
       const {
         name,
@@ -200,6 +205,12 @@ export async function PUT(
           }
         }
 
+        // Station 1.9, K6: moving a register to another branch stays company
+        // scope (section 4 of the spec).
+        if (branchChanges) {
+          requireCompanyScope(scopeOf(session))
+        }
+
         branchUpdate = newBranchId
       }
 
@@ -237,6 +248,10 @@ export async function PUT(
 
       // If setting as default, unset other defaults
       if (isDefault === true && !existing.isDefault) {
+        // Station 1.9, K6: the other default registers are unset here, so the
+        // branch of this register has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), existing.branchId)
+
         await db.update(posProfiles)
           .set({ isDefault: false })
           .where(and(
@@ -441,6 +456,10 @@ export async function DELETE(
       if (!existing) {
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
+
+      // Station 1.9, K6: a scoped person may delete only the registers of their
+      // own branches.
+      assertRowInScope(scopeOf(session), existing)
 
       // Check if this is the only profile
       const profileCount = await db.query.posProfiles.findMany({

@@ -24,6 +24,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import {
   lockHierarchy,
 } from '@/lib/branches'
+import { scopeOf, visibleRow } from '@/lib/branches/scope'
 import {
   computeShiftKeptByMethod,
   groupPaymentsBySaleId,
@@ -366,6 +367,12 @@ export async function PUT(
         .for('update')
 
       if (!existing) {
+        return NextResponse.json({ error: 'Opening entry not found' }, { status: 404 })
+      }
+
+      // Station 1.9, K6: a shift of another branch is invisible to a scoped
+      // person, so it is answered like a shift that does not exist.
+      if (!visibleRow(scopeOf(session), existing)) {
         return NextResponse.json({ error: 'Opening entry not found' }, { status: 404 })
       }
 

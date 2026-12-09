@@ -1,9 +1,11 @@
 import { PoolClient } from 'pg'
 import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres'
 import * as schema from './schema'
+import { accountTenants, users } from './schema'
+import { and, eq } from 'drizzle-orm'
 import { getSharedPool, getTenantPool } from './pool'
 import { assertUnprivilegedLogin } from './login-checks'
-import { branchScopeSetting, getRequestScope, loadBranchScope, setRequestScope } from '@/lib/branches/scope'
+import { branchScopeSetting, getRequestScope, loadBranchScope, setRequestScope, type BranchScope } from '@/lib/branches/scope'
 import { isSystemTenant, type SystemTenant } from './system-tenant'
 
 // Use a more flexible type that works with both Pool and PoolClient
@@ -17,6 +19,8 @@ export interface TenantSessionContext {
   user: {
     id: string
     tenantId: string
+    /** The account of the person, when the session carries the account id. */
+    accountId?: string | null
   }
 }
 
@@ -145,9 +149,59 @@ async function resolveBranchScope(tx: TenantDb, ctx: TenantContext): Promise<str
   const known = getRequestScope(ctx)
   if (known) return branchScopeSetting(known)
 
-  const scope = await loadBranchScope(tx, ctx.user.tenantId, ctx.user.id)
+  const scope = await loadScopeOfPerson(tx, ctx)
   setRequestScope(ctx, scope)
   return branchScopeSetting(scope)
+}
+/**
+ * The scope of the person of a session.
+ *
+ * The session may carry an account id instead of a tenant user id
+ * (src/lib/auth/resolve-user.ts): the person is then the member of the
+ * account in this company. The scope belongs to that tenant user, so it is
+ * resolved before the scope is loaded.
+ *
+ * When the tenant user does not exist yet, the route provisions it when it
+ * needs an actor (resolveUserIdRequired). Such a user is a member of the
+ * company: its access mode is the company one, so the scope of the request is
+ * the scope of the company. Without an active membership there is no person
+ * at all, and the scope stays empty: the scope never opens by itself.
+ */
+async function loadScopeOfPerson(tx: TenantDb, ctx: TenantSessionContext): Promise<BranchScope> {
+  const tenantId = ctx.user.tenantId
+  const accountId = ctx.user.accountId ?? null
+
+  const [byId] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.tenantId, tenantId), eq(users.id, ctx.user.id)))
+    .limit(1)
+  if (byId) return loadBranchScope(tx, tenantId, byId.id)
+
+  if (!accountId) {
+    // An unknown person: no branch at all (the loader is fail closed).
+    return loadBranchScope(tx, tenantId, ctx.user.id)
+  }
+
+  const [byAccount] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.tenantId, tenantId), eq(users.accountId, accountId)))
+    .limit(1)
+  if (byAccount) return loadBranchScope(tx, tenantId, byAccount.id)
+
+  const [membership] = await tx
+    .select({ id: accountTenants.id })
+    .from(accountTenants)
+    .where(and(
+      eq(accountTenants.tenantId, tenantId),
+      eq(accountTenants.accountId, accountId),
+      eq(accountTenants.isActive, true),
+    ))
+    .limit(1)
+  if (membership) return { mode: 'company' }
+
+  return loadBranchScope(tx, tenantId, ctx.user.id)
 }
 
 /**

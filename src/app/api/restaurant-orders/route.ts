@@ -17,6 +17,7 @@ import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branche
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { restaurantOrderInsert } from '@/lib/branches/inserts'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET all restaurant orders for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -240,6 +241,10 @@ export async function POST(request: NextRequest) {
         const lastOrderNo = maxResult?.maxNo
         const nextNumber = lastOrderNo ? parseInt(lastOrderNo.replace(/\D/g, '')) + 1 : 1
         const orderNo = `RO-${String(nextNumber).padStart(6, '0')}`
+
+        // Station 1.9, K6: the order lands in this branch, so the branch has
+        // to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), orderBranchId)
 
         // Create the restaurant order
         const orderResult = await tx.insert(restaurantOrders).values(restaurantOrderInsert({

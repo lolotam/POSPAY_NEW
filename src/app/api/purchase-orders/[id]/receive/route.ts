@@ -13,6 +13,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST receive items for a purchase order (partial receiving)
 export async function POST(
@@ -50,6 +51,10 @@ export async function POST(
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
     }
+
+    // Station 1.9, K6: the order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), order)
 
     // Station 1.8: the goods of this receipt arrive in the stock location of
     // the order, and that stock location has to sit on the branch the order
@@ -177,6 +182,10 @@ export async function POST(
         }
 
         // Create stock movement record
+        // Station 1.9, K6: the movement lands in the branch of the order it
+        // receives, so that branch has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), receiptBranchId)
+
         await tx.insert(stockMovements).values(stockMovementInsert({
           tenantId: session.user.tenantId,
           warehouseId: order.warehouseId,

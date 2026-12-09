@@ -128,6 +128,25 @@ export function requireBranchAccess(
 }
 
 /**
+ * Refuses a write that only a company-wide person may do.
+ *
+ * Creating a resource in a branch, moving a resource between branches and the
+ * administration of the hierarchy stay company scope (section 4 of the spec),
+ * so a scoped person is refused even when the branch of the resource is
+ * inside their scope.
+ *
+ * @throws BranchScopeError with the reason BRANCH_OUT_OF_SCOPE
+ */
+export function requireCompanyScope(scope: BranchScope): void {
+  if (scope.mode === 'company') return
+
+  throw new BranchScopeError(
+    'BRANCH_OUT_OF_SCOPE',
+    'This action is reserved for company-wide users.'
+  )
+}
+
+/**
  * The filter a read must apply for a scoped user: nothing for a company user, the
  * branch ids for a scoped user, and a predicate that matches no row when the scope is
  * empty.
@@ -154,4 +173,175 @@ export function setRequestScope(session: object, scope: BranchScope): void {
 /** The scope of the session, when the request already loaded it. */
 export function getRequestScope(session: object): BranchScope | undefined {
   return requestScopes.get(session)
+}
+
+/**
+ * The scope of the request, read from the session.
+ *
+ * The scope is loaded inside the transaction of `withTenant(session, ...)` and
+ * kept on the session, so a writer that runs inside that transaction reads the
+ * same scope the transaction ran with.
+ *
+ * A person always has a scope: the loader is fail closed, so a person without
+ * a grant gets an empty scope and never the company scope. A session that
+ * carries no scope is therefore not a person: it is a system context (which
+ * sees every branch) or a tenant transaction that was replaced in a test. The
+ * check then acts for the company, which is what that transaction did.
+ *
+ * @param session - The session of the request (the object passed to `withTenant`)
+ */
+export function scopeOf(session: object): BranchScope {
+  return getRequestScope(session) ?? COMPANY_SCOPE
+}
+
+/**
+ * The scope of the request, or a failure when the request never loaded one.
+ *
+ * This is the strict reading of the scope: a caller that needs the scope of a
+ * person (and not the company) uses it, so a request that forgot to load its
+ * scope fails instead of acting for the company.
+ *
+ * @param session - The session of the request (the object passed to `withTenant`)
+ * @throws When the request never loaded a scope
+ */
+export function requireScopeOf(session: object): BranchScope {
+  const scope = getRequestScope(session)
+  if (!scope) {
+    throw new Error(
+      'The branch scope of this request was not loaded. Run the check inside withTenant(session, ...).'
+    )
+  }
+  return scope
+}
+
+/** A row that carries the branch it belongs to. */
+export interface BranchScopedRow {
+  branchId?: string | null
+}
+
+/**
+ * True when the row belongs to a branch the person may act in.
+ *
+ * A company user may act in every branch. A scoped user may act in the
+ * branches of their scope. A row without a branch stamp is outside the scope
+ * of a scoped user: an unknown branch is never a branch of the scope.
+ *
+ * A row that does not exist is in scope: there is nothing to hide, and the
+ * route answers its own not-found.
+ */
+export function isRowInScope(
+  scope: BranchScope,
+  row: BranchScopedRow | null | undefined
+): boolean {
+  if (scope.mode === 'company') return true
+  if (!row) return true
+  const branchId = row.branchId
+  if (typeof branchId !== 'string') return false
+  return scope.branchIds.includes(branchId)
+}
+
+/**
+ * Refuses the write when none of the branches is inside the scope of the person.
+ *
+ * A stock transfer has two ends: the write is allowed when the person may act
+ * in one of them (the cancellation of a transfer, for example, needs the
+ * branch it comes from or the branch it goes to).
+ *
+ * @throws BranchScopeError with the reason BRANCH_OUT_OF_SCOPE
+ */
+export function requireAnyBranchAccess(
+  scope: BranchScope,
+  ...branchIds: Array<string | null | undefined>
+): void {
+  if (scope.mode === 'company') return
+
+  for (const branchId of branchIds) {
+    if (branchId && scope.branchIds.includes(branchId)) return
+  }
+
+  throw new BranchScopeError(
+    'BRANCH_OUT_OF_SCOPE',
+    'None of the branches of this operation is inside your scope.'
+  )
+}
+
+/**
+ * The row when the person may see it, and null when it is outside their scope.
+ *
+ * This is the answer of a detail read by id: a row of another branch is
+ * answered like a row that does not exist, so the answer never tells the
+ * reader that the row is there.
+ */
+export function visibleRow<T extends BranchScopedRow>(
+  scope: BranchScope,
+  row: T | null | undefined
+): T | null {
+  if (isRowInScope(scope, row)) return row ?? null
+  return null
+}
+
+/**
+ * Refuses a row of a branch outside the scope of the person.
+ *
+ * This is the check of a write that touches a row of a table without RLS
+ * backing: the row is read with its branch stamp and the stamp is checked
+ * here. The answer is a 403 with the reason BRANCH_OUT_OF_SCOPE.
+ *
+ * @throws BranchScopeError with the reason BRANCH_OUT_OF_SCOPE
+ */
+export function assertRowInScope(
+  scope: BranchScope,
+  row: BranchScopedRow | null | undefined
+): void {
+  if (isRowInScope(scope, row)) return
+
+  throw new BranchScopeError(
+    'BRANCH_OUT_OF_SCOPE',
+    'This record belongs to a branch outside your scope.'
+  )
+}
+
+/**
+ * The handle the elevation needs: the transaction of the caller.
+ *
+ * The elevation runs its own statements on the connection of the transaction,
+ * so the setting it changes is the setting of that transaction.
+ */
+export interface ScopeElevationClient {
+  execute(query: SQL): Promise<{ rows?: Array<Record<string, unknown>> }>
+}
+
+/**
+ * Runs `fn` with the branch scope of the transaction lifted to every branch.
+ *
+ * The five money tables hide the rows of the other branches from a scoped
+ * user, so a write that has to read the original of a return (and the returns
+ * already posted against it) cannot read them under the scope of the person.
+ * The elevation lifts the scope of the transaction for the time of `fn` and
+ * restores the scope of the transaction afterwards, also when `fn` throws.
+ *
+ * The scope of the transaction is restored with the value it had before, so
+ * every write that follows the elevation runs under the scope of the person
+ * again.
+ *
+ * This is the only elevation of the codebase: it exists for the return path
+ * and the ratchet keeps it there.
+ */
+export async function withScopeElevated<T>(
+  client: ScopeElevationClient,
+  fn: () => Promise<T>
+): Promise<T> {
+  const current = await client.execute(
+    sql`SELECT current_setting('app.branch_ids', true) AS "value"`
+  )
+  const previous = current.rows?.[0]?.value
+  const restore = typeof previous === 'string' ? previous : ''
+
+  await client.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
+
+  try {
+    return await fn()
+  } finally {
+    await client.execute(sql`SELECT set_config('app.branch_ids', ${restore}, true)`)
+  }
 }

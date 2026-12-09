@@ -18,6 +18,7 @@ import { branchIdOf, lockBoundShift, resolveBranch } from '@/lib/branches/operat
 import { assertStampsAgree } from '@/lib/branches/writers'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
+import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single held sale (for recall)
@@ -290,6 +291,11 @@ export async function PUT(
           throw error
         }
 
+        // Station 1.9, K6: the hold is a row of a branch, so the branch it
+        // carries has to be inside the scope of the person before it is
+        // written.
+        assertRowInScope(scopeOf(session), currentHold)
+
         // The hold number is kept: the hold of the cashier stays the same hold.
         // F7: the hold is held again, so its expiry is renewed with the policy of a
         // new hold: an expired hold that is held again is listed again.
@@ -375,8 +381,29 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9, K6: the branch of the hold is read in the same
+      // transaction, so a scoped person can only delete a hold of their own
+      // branches. The read carries an explicit tenant predicate (WSR-012).
+      const [hold] = await db
+        .select({ id: heldSales.id, branchId: heldSales.branchId })
+        .from(heldSales)
+        .where(and(
+          eq(heldSales.id, id),
+          eq(heldSales.tenantId, session.user.tenantId),
+        ))
+        .limit(1)
+
+      if (!hold) {
+        return NextResponse.json({ error: 'Held sale not found' }, { status: 404 })
+      }
+
+      assertRowInScope(scopeOf(session), hold)
+
       const [deleted] = await db.delete(heldSales)
-        .where(eq(heldSales.id, id))
+        .where(and(
+          eq(heldSales.id, id),
+          eq(heldSales.tenantId, session.user.tenantId),
+        ))
         .returning()
 
       if (!deleted) {

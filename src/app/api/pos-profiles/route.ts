@@ -15,6 +15,7 @@ import {
   resolveBranchForNewProfile,
 } from '@/lib/branches'
 import { posProfileInsert } from '@/lib/branches/inserts'
+import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
 
 // GET current user's POS profiles (profiles they have access to)
 export async function GET(request: NextRequest) {
@@ -176,14 +177,26 @@ export async function POST(request: NextRequest) {
         throw error
       }
 
+      // Station 1.9, K6: creating a register is a resource that lands in a
+      // branch, and that stays company scope (section 4 of the spec).
+      requireCompanyScope(scopeOf(session))
+
       // If setting as default, unset other defaults
       if (isDefault) {
+        // Station 1.9, K6: the other default registers are unset here, so the
+        // branch of the new register has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), branchId)
+
         await db.update(posProfiles)
           .set({ isDefault: false })
           .where(and(eq(posProfiles.isDefault, true), eq(posProfiles.tenantId, session.user.tenantId)))
       }
 
       // Create the profile
+      // Station 1.9, K6: the register lands in this branch, so the branch has
+      // to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), branchId)
+
       const [profile] = await db.insert(posProfiles).values(posProfileInsert({
         tenantId: session.user.tenantId,
         name: name.trim(),

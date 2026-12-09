@@ -24,6 +24,7 @@ import {
   resolveBranch,
 } from '@/lib/branches'
 import { posOpeningEntryInsert } from '@/lib/branches/inserts'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 
 // GET list of opening entries (shifts)
@@ -204,6 +205,13 @@ export async function POST(request: NextRequest) {
           shiftBranchId = branchIdOf(defaultBranch)
 
           if (shiftBranchId) {
+            // Station 1.9, K6: linking a register or a stock location to a
+            // branch moves a resource between branches, and that stays company
+            // scope (section 4 of the spec). A resource without a branch is
+            // outside the scope of a scoped person, so the move is refused.
+            assertRowInScope(scopeOf(session), profile)
+            assertRowInScope(scopeOf(session), warehouseRows[0])
+
             await db
               .update(posProfiles)
               .set({ branchId: shiftBranchId })
@@ -253,6 +261,11 @@ export async function POST(request: NextRequest) {
       // withTenant already wraps in a transaction — no nested db.transaction()
       // (nested transactions reset SET LOCAL RLS context on commit).
       const entryNumber = await nextDailyCounterNumber(db, session.user.tenantId, 'POS', new Date())
+
+      // Station 1.9, K6: the shift lands in this branch, so the branch has to
+      // be inside the scope of the person. The check runs before the insert,
+      // so the answer of a scoped person is a 403.
+      requireBranchAccess(scopeOf(session), shiftBranchId)
 
       // Create opening entry
       const [openingEntry] = await db.insert(posOpeningEntries).values(posOpeningEntryInsert({

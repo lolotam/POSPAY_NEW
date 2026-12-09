@@ -3,7 +3,8 @@
 
 import { createGLEntries, type GLEntryInput } from './gl'
 import { accountingSettings, paymentEntries, paymentLedger, paymentSchedules, sales, purchases } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
+import { assertRowInScope, type BranchScope } from '@/lib/branches/scope'
 import { percentOf, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/round'
@@ -229,10 +230,42 @@ export async function postPaymentEntryToGL(
 export async function updateInvoiceOutstanding(
   tx: DbOrTx,
   references: PaymentEntryData['references'],
-  currency: string
+  currency: string,
+  options?: { tenantId?: string; scope?: BranchScope }
 ): Promise<void> {
   for (const ref of references) {
     const allocated = toDbAmount(toAmountText(ref.allocatedAmount), currency, { integerDigits: 13 })
+
+    // Station 1.9, K6: the branch of every invoice the allocation belongs to
+    // is read in this transaction and checked, so a scoped person never writes
+    // an invoice of a branch outside their scope. An invoice of another
+    // branch is invisible on the money tables, so the read answers with
+    // nothing and the update touches no row.
+    if (options?.scope && options.tenantId) {
+      if (ref.referenceType === 'sale') {
+        const [targetSale] = await tx
+          .select({ id: sales.id, branchId: sales.branchId })
+          .from(sales)
+          .where(and(
+            eq(sales.id, ref.referenceId),
+            eq(sales.tenantId, options.tenantId),
+          ))
+          .limit(1)
+
+        assertRowInScope(options.scope, targetSale)
+      } else if (ref.referenceType === 'purchase') {
+        const [targetPurchase] = await tx
+          .select({ id: purchases.id, branchId: purchases.branchId })
+          .from(purchases)
+          .where(and(
+            eq(purchases.id, ref.referenceId),
+            eq(purchases.tenantId, options.tenantId),
+          ))
+          .limit(1)
+
+        assertRowInScope(options.scope, targetPurchase)
+      }
+    }
 
     if (ref.referenceType === 'sale') {
       // Update sale paidAmount

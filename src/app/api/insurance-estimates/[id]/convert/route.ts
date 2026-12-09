@@ -20,6 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 /**
  * A conflict of the hierarchy resolver that happened INSIDE the transaction
@@ -421,6 +422,10 @@ export async function POST(
           // carried OUT of it, so the caller gets the 409 and not a 500.
           throw new ConversionConflictError(error)
         }
+
+        // Station 1.9, K6: the work order lands in this branch, so the branch
+        // has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), workOrderBranchId)
 
         const [newWorkOrder] = await tx.insert(workOrders).values(workOrderInsert({
           tenantId: session.user.tenantId,

@@ -7,6 +7,7 @@ import { eq, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { purchaseOrderBulkActionSchema } from '@/lib/validation/schemas/purchases'
+import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
 
 // Valid status transitions (same as single PO route)
 const validTransitions: Record<string, string[]> = {
@@ -37,6 +38,7 @@ export async function POST(request: NextRequest) {
       id: purchaseOrders.id,
       orderNo: purchaseOrders.orderNo,
       status: purchaseOrders.status,
+      branchId: purchaseOrders.branchId,
     })
       .from(purchaseOrders)
       .where(inArray(purchaseOrders.id, orderIds))
@@ -47,6 +49,11 @@ export async function POST(request: NextRequest) {
 
     for (const order of orders) {
       try {
+        // Station 1.9, K6: every order of the batch is a row of a branch, so
+        // its branch has to be inside the scope of the person before it is
+        // written.
+        assertRowInScope(scopeOf(session), order)
+
         if (action === 'delete') {
           // Only draft orders can be deleted
           if (order.status !== 'draft') {

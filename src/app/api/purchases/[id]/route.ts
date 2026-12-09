@@ -19,6 +19,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET single purchase with items
 export async function GET(
@@ -161,6 +162,10 @@ export async function PUT(
         .where(eq(purchases.id, id))
         .for('update')
 
+      // Station 1.9, K6: the invoice is a row of a branch, so the branch it
+      // carries has to be inside the scope of the person before it is written.
+      assertRowInScope(scopeOf(session), currentPurchase)
+
       if (!currentPurchase) {
         return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
       }
@@ -289,6 +294,11 @@ export async function PUT(
                 })
                 .where(eq(warehouseStock.id, existingStock.id))
             }
+
+            // Station 1.9, K6: the movement lands in the branch of its own
+            // stock location, so that branch has to be inside the scope of the
+            // person.
+            requireBranchAccess(scopeOf(session), cancellationBranchId)
 
             await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
@@ -501,6 +511,10 @@ export async function PUT(
         .where(eq(purchases.id, id))
         .for('update')
 
+      // Station 1.9, K6: the invoice is a row of a branch, so the branch it
+      // carries has to be inside the scope of the person before it is written.
+      assertRowInScope(scopeOf(session), currentPurchase)
+
       if (!currentPurchase) {
         return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
       }
@@ -647,6 +661,11 @@ export async function PUT(
             }
 
             // Create stock movement record
+            // Station 1.9, K6: the movement lands in the branch of its own
+            // stock location, so that branch has to be inside the scope of the
+            // person.
+            requireBranchAccess(scopeOf(session), submissionBranchId)
+
             await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
               warehouseId: effectiveWarehouseId,
@@ -862,6 +881,10 @@ export async function PUT(
       ))
       .for('update')
 
+    // Station 1.9, K6: the invoice is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), currentPurchase)
+
     if (!currentPurchase) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
     }
@@ -993,6 +1016,10 @@ export async function DELETE(
       .where(eq(purchases.id, id))
       .for('update')
 
+    // Station 1.9, K6: the invoice is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), currentPurchase)
+
     if (!currentPurchase) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
     }
@@ -1101,6 +1128,11 @@ export async function DELETE(
               })
               .where(eq(warehouseStock.id, existingStock.id))
           }
+
+          // Station 1.9, K6: the movement lands in the branch of its own
+          // stock location, so that branch has to be inside the scope of the
+          // person.
+          requireBranchAccess(scopeOf(session), deletionBranchId)
 
           await tx.insert(stockMovements).values(stockMovementInsert({
             tenantId: session.user.tenantId,

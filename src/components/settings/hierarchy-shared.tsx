@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Check, ChevronRight, Home, Plus, RefreshCw, ShieldX } from 'lucide-react'
-import type { BranchAccessReason, HierarchyReason } from '@/lib/branches/errors'
+import type { BranchAccessReason, BranchScopeReason, HierarchyReason } from '@/lib/branches/errors'
 import { isValidTimeZone } from '@/lib/branches/timezone'
 import { cn } from '@/lib/utils'
 
@@ -35,7 +35,16 @@ const KNOWN_HIERARCHY_REASONS: ReadonlySet<string> = new Set<HierarchyReason>([
   'BRANCH_CODE_TAKEN',
   'SHIFT_NOT_OPEN',
   'HELD_SHIFT_MISMATCH',
-  'RETURN_OTHER_BRANCH',
+])
+
+/**
+ * The refusals of the branch scope (station 1.9). They come with a 403 and a
+ * stable reason, and the user reads why the action was refused and not only
+ * that it was refused.
+ */
+const KNOWN_BRANCH_SCOPE_REASONS: ReadonlySet<string> = new Set<BranchScopeReason>([
+  'BRANCH_OUT_OF_SCOPE',
+  'RETURN_ORIGIN_NOT_ASSIGNED',
 ])
 
 /**
@@ -82,6 +91,9 @@ export function resolveHierarchyApiError(
   if (status === 403) {
     const accessReason = typeof payload?.reason === 'string' ? payload.reason : null
     if (accessReason && KNOWN_BRANCH_ACCESS_REASONS.has(accessReason)) {
+      return t(`reasons.${accessReason}` as Parameters<SettingsTranslator>[0])
+    }
+    if (accessReason && KNOWN_BRANCH_SCOPE_REASONS.has(accessReason)) {
       return t(`reasons.${accessReason}` as Parameters<SettingsTranslator>[0])
     }
     const serverMessage =

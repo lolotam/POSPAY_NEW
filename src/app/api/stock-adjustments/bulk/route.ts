@@ -11,6 +11,7 @@ import { postStockAdjustmentToGL } from '@/lib/accounting/auto-post'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST - Apply bulk stock adjustments
 export async function POST(request: NextRequest) {
@@ -75,6 +76,10 @@ export async function POST(request: NextRequest) {
           .where(eq(warehouseStock.id, existingStock.id))
 
         // Create stock movement record
+        // Station 1.9, K6: the movement lands in the branch of its own stock
+        // location, so that branch has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), adjustmentBranchId)
+
         const [movement] = await tx.insert(stockMovements).values(stockMovementInsert({
           tenantId: session.user.tenantId,
           warehouseId: body.warehouseId,

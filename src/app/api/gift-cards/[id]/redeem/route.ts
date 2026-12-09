@@ -17,6 +17,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { postGiftCardRedemptionToGL } from '@/lib/accounting/auto-post'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
+import { scopeOf } from '@/lib/branches/scope'
 
 // POST redeem/use gift card
 export async function POST(
@@ -231,6 +232,9 @@ export async function POST(
 
           return NextResponse.json(result)
         }, {
+          // Station 1.9, K8: the scope of the person decides whether a stored
+          // key may be replayed.
+          scope: scopeOf(session),
           // The written resource is the gift-card transaction, not the card.
           resourceIdFromBody: (body) => {
             const transactionId = (body as { transaction?: { id?: string } } | null)?.transaction?.id

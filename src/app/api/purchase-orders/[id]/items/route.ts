@@ -13,6 +13,7 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addPurchaseItemSchema, updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -149,6 +150,10 @@ export async function POST(
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
 
+    // Station 1.9, K6: the order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), order)
+
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
     }
@@ -262,6 +267,10 @@ export async function PUT(
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
 
+    // Station 1.9, K6: the order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), order)
+
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
     }
@@ -353,6 +362,10 @@ export async function DELETE(
       .select()
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
+
+    // Station 1.9, K6: the order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }

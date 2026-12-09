@@ -14,6 +14,7 @@ import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { resolveTaxTemplatesForItems, getDefaultTaxTemplate, getEffectiveTaxTemplate } from '@/lib/utils/tax-template-resolver'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
+import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { z } from 'zod'
 
 /**
@@ -36,7 +37,8 @@ async function recalculateOrderTotals(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: any,
   orderId: string,
-  tenantId: string
+  tenantId: string,
+  scope: BranchScope
 ) {
   // The currency of the tenant decides the number of decimals of every amount below.
   const currency = await getTenantCurrency(db, tenantId)
@@ -93,6 +95,10 @@ async function recalculateOrderTotals(
   const total = addMoney(addMoney(subtotal, exclusiveTax, currency), tipAmount, currency)
 
   // Update order totals
+  // Station 1.9, K6: the order is a row of a branch, so the branch it carries
+  // has to be inside the scope of the person before it is written.
+  assertRowInScope(scope, currentOrder)
+
   await db.update(restaurantOrders)
     .set({
       subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
@@ -263,7 +269,7 @@ export async function PUT(
 
         // Recalculate order totals if quantity changed
         if (quantity !== undefined) {
-          await recalculateOrderTotals(tx, orderId, session.user.tenantId)
+          await recalculateOrderTotals(tx, orderId, session.user.tenantId, scopeOf(session))
         }
 
         // Broadcast restaurant order update
@@ -375,7 +381,7 @@ export async function DELETE(
           ))
 
         // Recalculate order totals
-        await recalculateOrderTotals(tx, orderId, session.user.tenantId)
+        await recalculateOrderTotals(tx, orderId, session.user.tenantId, scopeOf(session))
 
         // Broadcast changes
         logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId)

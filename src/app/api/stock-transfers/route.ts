@@ -13,6 +13,7 @@ import { stockTransfersListSchema, createStockTransferSchema } from '@/lib/valid
 import { resolveBranch } from '@/lib/branches/operations'
 import { stockTransferInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET all stock transfers (with pagination)
 export async function GET(request: NextRequest) {
@@ -214,6 +215,10 @@ export async function POST(request: NextRequest) {
         }
       }
       const transferNo = `ST${year}${String(nextNum).padStart(5, '0')}`
+
+      // Station 1.9, K6: the transfer leaves the source, so the branch of the
+      // source has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), transferEnds.fromBranchId)
 
       // Create the transfer
       const [newTransfer] = await db.insert(stockTransfers).values(stockTransferInsert({

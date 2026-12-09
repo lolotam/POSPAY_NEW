@@ -91,6 +91,102 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', inserts: 3 },
 ]
 
+
+/**
+ * The paths that write as the system and not as a person.
+ *
+ * A system path sees every branch of the tenant, so there is no scope to
+ * check against: the cron that expires the holds of every tenant and the
+ * deletion of a whole tenant are not writes of a person.
+ */
+const SYSTEM_PATHS: ReadonlySet<string> = new Set([
+  'src/app/api/cron/cleanup-held-sales/route.ts',
+  'src/lib/billing/delete-tenant.ts',
+])
+
+interface MutationEntry {
+  file: string
+  table: string
+  mutations: number
+}
+
+/**
+ * The second manifest of the ratchet: every file that updates or deletes a
+ * row of a branch-stamped table, with the number of mutations it performs.
+ * A new file, a removed mutation or a changed count fails the ratchet until
+ * the manifest is updated on purpose (station 1.9, K6).
+ */
+const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
+  { file: 'src/app/api/accounting/payment-entries/[id]/cancel/route.ts', table: 'purchases', mutations: 1 },
+  { file: 'src/app/api/accounting/payment-entries/[id]/cancel/route.ts', table: 'sales', mutations: 1 },
+  { file: 'src/app/api/accounting/payment-reconciliation/reconcile/route.ts', table: 'purchases', mutations: 1 },
+  { file: 'src/app/api/accounting/payment-reconciliation/reconcile/route.ts', table: 'sales', mutations: 1 },
+  { file: 'src/app/api/accounting/payment-reconciliation/unreconcile/route.ts', table: 'purchases', mutations: 1 },
+  { file: 'src/app/api/accounting/payment-reconciliation/unreconcile/route.ts', table: 'sales', mutations: 1 },
+  { file: 'src/app/api/appointments/[id]/route.ts', table: 'appointments', mutations: 4 },
+  { file: 'src/app/api/appointments/[id]/route.ts', table: 'workOrders', mutations: 1 },
+  { file: 'src/app/api/branches/[id]/assignments/route.ts', table: 'posProfiles', mutations: 1 },
+  { file: 'src/app/api/branches/[id]/assignments/route.ts', table: 'warehouses', mutations: 1 },
+  { file: 'src/app/api/held-sales/[id]/route.ts', table: 'heldSales', mutations: 2 },
+  { file: 'src/app/api/pos-closing-entries/[id]/route.ts', table: 'posClosingEntries', mutations: 1 },
+  { file: 'src/app/api/pos-closing-entries/[id]/route.ts', table: 'posOpeningEntries', mutations: 1 },
+  { file: 'src/app/api/pos-opening-entries/[id]/close/route.ts', table: 'posOpeningEntries', mutations: 1 },
+  { file: 'src/app/api/pos-opening-entries/[id]/route.ts', table: 'posOpeningEntries', mutations: 1 },
+  { file: 'src/app/api/pos-opening-entries/route.ts', table: 'posProfiles', mutations: 1 },
+  { file: 'src/app/api/pos-opening-entries/route.ts', table: 'warehouses', mutations: 1 },
+  { file: 'src/app/api/pos-profiles/[id]/route.ts', table: 'posProfiles', mutations: 3 },
+  { file: 'src/app/api/pos-profiles/route.ts', table: 'posProfiles', mutations: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/create-invoice/route.ts', table: 'purchaseOrders', mutations: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/items/[itemId]/route.ts', table: 'purchaseOrders', mutations: 1 },
+  { file: 'src/app/api/purchase-orders/[id]/items/route.ts', table: 'purchaseOrders', mutations: 2 },
+  { file: 'src/app/api/purchase-orders/[id]/receive/route.ts', table: 'purchaseOrders', mutations: 2 },
+  { file: 'src/app/api/purchase-orders/[id]/route.ts', table: 'purchaseOrders', mutations: 2 },
+  { file: 'src/app/api/purchase-orders/bulk-action/route.ts', table: 'purchaseOrders', mutations: 2 },
+  { file: 'src/app/api/purchase-orders/route.ts', table: 'purchaseOrders', mutations: 2 },
+  { file: 'src/app/api/purchase-receipts/[id]/route.ts', table: 'purchaseOrders', mutations: 1 },
+  { file: 'src/app/api/purchase-requisitions/[id]/convert-to-po/route.ts', table: 'purchaseOrders', mutations: 1 },
+  { file: 'src/app/api/purchases/[id]/items/[itemId]/route.ts', table: 'purchases', mutations: 2 },
+  { file: 'src/app/api/purchases/[id]/items/route.ts', table: 'purchases', mutations: 2 },
+  { file: 'src/app/api/purchases/[id]/payments/route.ts', table: 'purchases', mutations: 1 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchaseOrders', mutations: 1 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchases', mutations: 4 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'stockMovements', mutations: 1 },
+  { file: 'src/app/api/purchases/route.ts', table: 'purchases', mutations: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/items/route.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'restaurantOrders', mutations: 2 },
+  { file: 'src/app/api/sales/[id]/payments/route.ts', table: 'sales', mutations: 1 },
+  { file: 'src/app/api/sales/[id]/route.ts', table: 'payments', mutations: 1 },
+  { file: 'src/app/api/sales/[id]/route.ts', table: 'sales', mutations: 1 },
+  { file: 'src/app/api/sales/route.ts', table: 'heldSales', mutations: 1 },
+  { file: 'src/app/api/sales/route.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/app/api/sales/route.ts', table: 'workOrders', mutations: 1 },
+  { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'stockTransfers', mutations: 8 },
+  { file: 'src/app/api/warehouses/[id]/route.ts', table: 'posProfiles', mutations: 1 },
+  { file: 'src/app/api/warehouses/[id]/route.ts', table: 'warehouses', mutations: 3 },
+  { file: 'src/app/api/warehouses/route.ts', table: 'warehouses', mutations: 1 },
+  { file: 'src/app/api/work-orders/[id]/invoice/route.ts', table: 'appointments', mutations: 1 },
+  { file: 'src/app/api/work-orders/[id]/invoice/route.ts', table: 'workOrders', mutations: 1 },
+  { file: 'src/app/api/work-orders/[id]/parts/route.ts', table: 'workOrders', mutations: 1 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'appointments', mutations: 4 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'payments', mutations: 1 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'sales', mutations: 1 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'workOrders', mutations: 2 },
+  { file: 'src/app/api/work-orders/[id]/services/route.ts', table: 'workOrders', mutations: 1 },
+  { file: 'src/lib/accounting/payment-entry.ts', table: 'purchases', mutations: 1 },
+  { file: 'src/lib/accounting/payment-entry.ts', table: 'sales', mutations: 1 },
+  { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
+  { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', mutations: 1 },
+]
+
+const MUTATION_PATTERN = /\.(update|delete)\(\s*([A-Za-z_][A-Za-z0-9_]*)/g
+
+/**
+ * The calls that check the branch of a row against the scope of the person.
+ * A writer that has none of them writes a branch it may not write.
+ */
+const SCOPE_CHECK_MARKERS = ['requireBranchAccess(', 'assertRowInScope(', 'visibleRow(']
+
 const INSERT_PATTERN = /\.insert\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)/g
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs']
 
@@ -212,6 +308,69 @@ function compareWriters(expected: WriterEntry[], discovered: WriterEntry[]): str
   return problems
 }
 
+
+interface MutationDiscovery {
+  entries: MutationEntry[]
+}
+
+function discoverMutations(): MutationDiscovery {
+  const entries: MutationEntry[] = []
+
+  for (const root of SCAN_ROOTS) {
+    const rootDir = path.join(REPO_ROOT, root)
+    if (!fs.existsSync(rootDir)) continue
+
+    for (const filePath of collectSourceFiles(rootDir)) {
+      const content = fs.readFileSync(filePath, 'utf8')
+      const relPath = path.relative(REPO_ROOT, filePath).replace(/\\/g, '/')
+      if (SYSTEM_PATHS.has(relPath)) continue
+
+      let match: RegExpExecArray | null
+      MUTATION_PATTERN.lastIndex = 0
+      while ((match = MUTATION_PATTERN.exec(content)) !== null) {
+        const identifier = match[2]
+        if (!TARGET_TABLES[identifier]) continue
+
+        const existing = entries.find(
+          (entry) => entry.file === relPath && entry.table === identifier,
+        )
+        if (existing) existing.mutations += 1
+        else entries.push({ file: relPath, table: identifier, mutations: 1 })
+      }
+    }
+  }
+
+  entries.sort((a, b) => (a.file === b.file ? a.table.localeCompare(b.table) : a.file.localeCompare(b.file)))
+  return { entries }
+}
+
+/** The problems between the manifest and what the sources really do. */
+function compareMutations(expected: MutationEntry[], discovered: MutationEntry[]): string[] {
+  const problems: string[] = []
+
+  for (const entry of discovered) {
+    const match = expected.find((item) => item.file === entry.file && item.table === entry.table)
+    if (!match) {
+      problems.push(`New branch mutation not in the manifest: ${entry.file} -> ${entry.table}`)
+      continue
+    }
+    if (match.mutations !== entry.mutations) {
+      problems.push(
+        `Mutation count changed for ${entry.file} -> ${entry.table}: manifest ${match.mutations}, found ${entry.mutations}`,
+      )
+    }
+  }
+
+  for (const entry of expected) {
+    const match = discovered.find((item) => item.file === entry.file && item.table === entry.table)
+    if (!match) {
+      problems.push(`Stale manifest entry, no mutation found: ${entry.file} -> ${entry.table}`)
+    }
+  }
+
+  return problems
+}
+
 describe('branch writers ratchet (station 1.8, spec K4)', () => {
   it('every insert of a branch-stamped table is in the manifest, with the right count', () => {
     const { entries } = discoverWriters()
@@ -287,5 +446,96 @@ describe('branch writers ratchet (station 1.8, spec K4)', () => {
     expect(problems).toHaveLength(1)
     expect(problems[0]).toContain('src/app/api/stock-transfers/route.ts -> stock_transfers')
     expect(problems[0]).toContain('New branch writer not in the manifest')
+  })
+})
+
+describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
+  it('every update or delete of a branch-stamped table is in the manifest, with the right count', () => {
+    const { entries } = discoverMutations()
+    const problems = compareMutations(EXPECTED_BRANCH_MUTATIONS, entries)
+
+    if (problems.length > 0) {
+      throw new Error(
+        [
+          'Branch mutation ratchet failed.',
+          ...problems,
+          'How to add a new branch mutation:',
+          '  1. Read the branch of the row in the same transaction.',
+          '  2. Check it with requireBranchAccess, assertRowInScope or visibleRow.',
+          '  3. Add { file, table, mutations } to EXPECTED_BRANCH_MUTATIONS.',
+        ].join('\n'),
+      )
+    }
+
+    expect(entries).toEqual(EXPECTED_BRANCH_MUTATIONS)
+  })
+
+  it('every writer of a branch-stamped row checks the branch scope', () => {
+    const files = new Set<string>()
+    for (const entry of EXPECTED_BRANCH_WRITERS) files.add(entry.file)
+    for (const entry of EXPECTED_BRANCH_MUTATIONS) files.add(entry.file)
+
+    const missing: string[] = []
+    for (const file of files) {
+      const content = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
+      if (!SCOPE_CHECK_MARKERS.some((marker) => content.includes(marker))) {
+        missing.push(file)
+      }
+    }
+
+    if (missing.length > 0) {
+      throw new Error(
+        [
+          'Branch scope ratchet failed: these writers touch a branch-stamped row',
+          'without checking the branch against the scope of the person.',
+          ...missing.map((file) => `  ${file}`),
+        ].join('\n'),
+      )
+    }
+
+    expect(missing).toEqual([])
+  })
+
+  it('lifts the branch scope in one helper and one caller only', () => {
+    const callers: string[] = []
+    for (const root of SCAN_ROOTS) {
+      const rootDir = path.join(REPO_ROOT, root)
+      if (!fs.existsSync(rootDir)) continue
+      for (const filePath of collectSourceFiles(rootDir)) {
+        const content = fs.readFileSync(filePath, 'utf8')
+        if (content.includes('withScopeElevated')) {
+          callers.push(path.relative(REPO_ROOT, filePath).replace(/\\/g, '/'))
+        }
+      }
+    }
+
+    expect(callers.sort()).toEqual([
+      'src/app/api/sales/route.ts',
+      'src/lib/branches/scope.ts',
+    ])
+  })
+
+  it('lifts the branch scope in the return path of the sale route only', () => {
+    const content = fs.readFileSync(path.join(REPO_ROOT, 'src/app/api/sales/route.ts'), 'utf8')
+    const calls = content.split('withScopeElevated(').length - 1
+
+    expect(calls).toBe(1)
+    expect(content).toContain('if (isReturn && returnAgainst) {')
+  })
+
+  it('defines the elevation helper in one file only', () => {
+    const helpers: string[] = []
+    for (const root of SCAN_ROOTS) {
+      const rootDir = path.join(REPO_ROOT, root)
+      if (!fs.existsSync(rootDir)) continue
+      for (const filePath of collectSourceFiles(rootDir)) {
+        const content = fs.readFileSync(filePath, 'utf8')
+        if (content.includes('export async function withScopeElevated')) {
+          helpers.push(path.relative(REPO_ROOT, filePath).replace(/\\/g, '/'))
+        }
+      }
+    }
+
+    expect(helpers).toEqual(['src/lib/branches/scope.ts'])
   })
 })

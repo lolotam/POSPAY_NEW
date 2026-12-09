@@ -24,6 +24,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST convert work order to invoice
 export async function POST(
@@ -312,6 +313,10 @@ export async function POST(
           return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
         }
 
+        // Station 1.9, K6: the work order is a row of a branch, so the branch it
+        // carries has to be inside the scope of the person before it is written.
+        assertRowInScope(scopeOf(session), lockedWO)
+
         if (
           lockedWO.total !== workOrder.total ||
           lockedWO.customerId !== workOrder.customerId ||
@@ -406,6 +411,10 @@ export async function POST(
         // insert, after every check that returns an error, so a refused invoice never burns a
         // number (station 1.10, K8).
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
+
+        // Station 1.9, K6: the invoice lands in the branch of the work order,
+        // so that branch has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), saleBranchId)
 
         const saleResult = await tx.insert(sales).values(salesInsert({
           tenantId: session.user.tenantId,
@@ -525,6 +534,11 @@ export async function POST(
             }
 
             // Create stock movement
+            // Station 1.9, K6: the movement lands in the branch of its own
+            // stock location, so that branch has to be inside the scope of the
+            // person.
+            requireBranchAccess(scopeOf(session), movementBranchId)
+
             await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
               warehouseId: workOrder.warehouseId,
@@ -622,6 +636,9 @@ export async function POST(
           ))
 
         // Mark linked appointment as completed (if any)
+        // Station 1.9, K6: the linked appointment carries the branch of the
+        // work order it was converted from (the two stamps have to agree), so
+        // it is inside the scope of the person as well.
         await tx.update(appointments)
           .set({
             status: 'completed',

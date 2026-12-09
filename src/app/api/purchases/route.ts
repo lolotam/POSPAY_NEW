@@ -21,6 +21,7 @@ import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET all purchases for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -278,6 +279,10 @@ export async function POST(request: NextRequest) {
       const purchaseNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseInvoice, `PI-${dateStr}-`)
 
       // Create purchase invoice
+      // Station 1.9, K6: the invoice lands in the branch of the receiving
+      // stock location, so that branch has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), purchaseBranchId)
+
       const [newPurchase] = await tx.insert(purchases).values(purchaseInsert({
         tenantId: session.user.tenantId,
         purchaseNo,

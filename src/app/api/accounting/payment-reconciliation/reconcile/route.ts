@@ -11,6 +11,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationReconcileSchema } from '@/lib/validation/schemas/accounting'
+import { assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST: Execute reconciliation - allocate payments to invoices
 export async function POST(request: NextRequest) {
@@ -207,7 +209,27 @@ export async function POST(request: NextRequest) {
         }
 
         // Update invoice outstanding (same for both PE and JE-based)
+        //
+        // Station 1.9, K6: the branch of every invoice the payment is
+        // allocated to is read in this transaction and checked, so a scoped
+        // person never writes an invoice of a branch outside their scope. An
+        // invoice of another branch is invisible on the money tables, so it is
+        // answered like an invoice that does not exist.
+        const branchScope = scopeOf(session)
         if (referenceType === 'sale') {
+          const [targetSale] = await tx
+            .select({ id: sales.id, branchId: sales.branchId })
+            .from(sales)
+            .where(and(
+              eq(sales.id, referenceId),
+              eq(sales.tenantId, tenantId),
+            ))
+            .limit(1)
+
+          if (!visibleRow(branchScope, targetSale)) {
+            return NextResponse.json({ error: 'Invoice not found' }, { status: 404 })
+          }
+
           await tx.update(sales).set({
             paidAmount: sql`CAST(CAST(${sales.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
             status: sql`CASE
@@ -218,6 +240,25 @@ export async function POST(request: NextRequest) {
           }).where(eq(sales.id, referenceId))
           logAndBroadcast(tenantId, 'sale', 'updated', referenceId)
         } else if (referenceType === 'purchase') {
+          const [targetPurchase] = await tx
+            .select({ id: purchases.id, branchId: purchases.branchId })
+            .from(purchases)
+            .where(and(
+              eq(purchases.id, referenceId),
+              eq(purchases.tenantId, tenantId),
+            ))
+            .limit(1)
+
+          if (targetPurchase) {
+            try {
+              assertRowInScope(branchScope, targetPurchase)
+            } catch (error) {
+              const refusal = hierarchyErrorResponse(error)
+              if (refusal) return refusal
+              throw error
+            }
+          }
+
           await tx.update(purchases).set({
             paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
             status: sql`CASE
@@ -260,6 +301,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, reconciled: allocations.length })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     // The transaction rolled back; the request only carries a bad money amount.
     if ((error as Error).message?.startsWith('MONEY_INPUT:')) {
       return NextResponse.json(

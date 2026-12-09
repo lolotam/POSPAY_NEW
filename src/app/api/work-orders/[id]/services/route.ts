@@ -15,9 +15,10 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addWorkOrderServiceSchema, updateWorkOrderServiceSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
 
 // Helper function to recalculate work order totals with per-item tax templates
-async function recalculateWorkOrderTotals(db: TenantDb, workOrderId: string, tenantId: string) {
+async function recalculateWorkOrderTotals(db: TenantDb, workOrderId: string, tenantId: string, scope: BranchScope) {
   // The currency of the tenant decides the number of decimals of every amount below.
   const currency = await getTenantCurrency(db, tenantId)
 
@@ -75,6 +76,19 @@ async function recalculateWorkOrderTotals(db: TenantDb, workOrderId: string, ten
     currency,
   )
   const total = addMoney(subtotal, exclusiveTax, currency)
+
+  // Station 1.9, K6: the work order is a row of a branch, so the branch it
+  // carries has to be inside the scope of the person before it is written.
+  const [workOrder] = await db
+    .select({ id: workOrders.id, branchId: workOrders.branchId })
+    .from(workOrders)
+    .where(and(
+      eq(workOrders.id, workOrderId),
+      eq(workOrders.tenantId, tenantId),
+    ))
+    .limit(1)
+
+  assertRowInScope(scope, workOrder ?? null)
 
   await db.update(workOrders)
     .set({
@@ -181,7 +195,7 @@ export async function POST(
     }).returning()
 
     // Recalculate work order totals (inside transaction with work order locked)
-    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId)
+    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId, scopeOf(session))
 
     // Get the updated work order's updatedAt to prevent client conflicts
     const [updatedWorkOrder] = await db
@@ -328,7 +342,7 @@ export async function PUT(
     }
 
     // Recalculate work order totals (inside transaction with work order locked)
-    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId)
+    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId, scopeOf(session))
 
     // Get the updated work order's updatedAt to prevent client conflicts
     const [updatedWorkOrder] = await db
@@ -406,7 +420,7 @@ export async function DELETE(
     }
 
     // Recalculate work order totals (inside transaction with work order locked)
-    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId)
+    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId, scopeOf(session))
 
     // Get the updated work order's updatedAt to prevent client conflicts
     const [updatedWorkOrder] = await db

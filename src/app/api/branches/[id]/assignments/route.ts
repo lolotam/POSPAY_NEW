@@ -9,6 +9,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchAssignmentsSchema } from '@/lib/validation/schemas/branches'
+import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
 import {
   assertAssignmentAgreement,
   assertBranchActive,
@@ -222,6 +223,12 @@ export async function PATCH(
           warehouseIds: movedWarehouseIds,
           posProfileIds: movedPosProfileIds,
         })
+
+        // Station 1.9, K6: moving a stock location or a register to another
+        // branch stays company scope (section 4 of the spec), and the branch
+        // the resources move to has to be inside the scope of the person.
+        requireCompanyScope(scopeOf(session))
+        requireBranchAccess(scopeOf(session), branchId)
 
         if (movedWarehouseIds.length > 0) {
           await db

@@ -9,6 +9,7 @@ import { updatePurchaseOrderSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
 
 // Valid status transitions
 // Note: 'partially_received' and 'fully_received' are set by the /receive endpoint, not direct status changes
@@ -147,6 +148,10 @@ export async function PUT(
     if (!currentOrder) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
     }
+
+    // Station 1.9, K6: the order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), currentOrder)
 
     // Optimistic locking check
     if (expectedUpdatedAt) {
@@ -318,6 +323,10 @@ export async function DELETE(
     if (!currentOrder) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
     }
+
+    // Station 1.9, K6: the order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), currentOrder)
 
     // Can only delete draft orders
     if (currentOrder.status !== 'draft') {

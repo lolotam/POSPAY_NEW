@@ -15,6 +15,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, branchOfDefault, assertStampsAgree } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // A-C6: Helper to validate date/time is not in the past
 // 8L: Uses configurable tenant timezone instead of hardcoded offset
@@ -118,12 +119,19 @@ export async function PUT(
       const [lockedAppointment] = await tx
         .select()
         .from(appointments)
-        .where(eq(appointments.id, id))
+        .where(and(
+          eq(appointments.id, id),
+          eq(appointments.tenantId, session.user.tenantId),
+        ))
         .for('update')
 
       if (!lockedAppointment) {
         return { error: NextResponse.json({ error: 'Appointment not found' }, { status: 404 }) }
       }
+
+      // Station 1.9, K6: the appointment is a row of a branch, so the branch it
+      // carries has to be inside the scope of the person before it is written.
+      assertRowInScope(scopeOf(session), lockedAppointment)
 
       if (lockedAppointment.workOrderId) {
         return { error: NextResponse.json({ error: 'Work order already exists for this appointment' }, { status: 400 }) }
@@ -224,6 +232,10 @@ export async function PUT(
       const initialAmount = defaultHours * defaultRate
 
       const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.workOrder)
+
+      // Station 1.9, K6: the work order lands in the branch of the
+      // appointment, so that branch has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), appointmentBranchId)
 
       // Create work order (AEW-1: now includes warehouseId)
       const [newWorkOrder] = await tx.insert(workOrders).values(workOrderInsert({
@@ -442,6 +454,10 @@ export async function PUT(
         if (linkedWorkOrder.customerComplaint) {
           newComplaint = `${linkedWorkOrder.customerComplaint}\n\n[From Appointment ${currentAppointment.scheduledDate}]\n${currentAppointment.notes}`
         }
+        // Station 1.9, K6: the linked work order is a row of a branch too, so
+        // its branch has to be inside the scope of the person.
+        assertRowInScope(scopeOf(session), linkedWorkOrder)
+
         await db.update(workOrders)
           .set({ customerComplaint: newComplaint, updatedAt: new Date() })
           .where(and(
@@ -470,6 +486,10 @@ export async function PUT(
       updateData.cancellationReason = cancellationReason || null
       updateData.cancelledAt = new Date()
     }
+
+    // Station 1.9, K6: the appointment is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), currentAppointment)
 
     const [updated] = await db.update(appointments)
       .set(updateData)
@@ -619,6 +639,10 @@ export async function DELETE(
         }
       }
     }
+
+    // Station 1.9, K6: the appointment and its recurring children are rows of
+    // a branch, so the branch has to be inside the scope of the person.
+    assertRowInScope(scopeOf(session), existingAppointment)
 
     // Delete all child appointments first
     if (childAppointments.length > 0) {

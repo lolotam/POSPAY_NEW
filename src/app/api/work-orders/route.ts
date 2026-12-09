@@ -19,6 +19,7 @@ import { workOrdersListSchema, createWorkOrderSchema } from '@/lib/validation/sc
 import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // Helper function to get available stock (current - reserved from draft work orders)
 // Requires RLS-aware db connection to be passed in
@@ -371,6 +372,10 @@ export async function POST(request: NextRequest) {
 
       // withTenant already runs in one transaction: the order number lock and all inserts share it, no nested transaction
       const orderNo = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.workOrder)
+
+      // Station 1.9, K6: the work order lands in this branch, so the branch
+      // has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), workOrderBranchId)
 
       const [result] = await db.insert(workOrders).values(workOrderInsert({
         tenantId: session.user.tenantId,

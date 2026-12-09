@@ -18,6 +18,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
@@ -173,6 +174,10 @@ export async function PUT(
         // the stamp of the site the order was taken at. The invoice of the
         // order and the stock movements of its recipes carry that branch.
         const orderBranchId = currentOrder.branchId
+
+        // Station 1.9, K6: the order is a row of a branch, so the branch it
+        // carries has to be inside the scope of the person before it is written.
+        assertRowInScope(scopeOf(session), currentOrder)
 
         // ── The sale that invoices the order (station 1.10, R3) ──────────────────
         // The POS pays the sale and completes the order afterwards. The totals of the
@@ -432,6 +437,10 @@ export async function PUT(
               // The invoice number comes from the per-tenant counter, taken right before the insert.
               const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
+              // Station 1.9, K6: the invoice lands in the branch of the order,
+              // so that branch has to be inside the scope of the person.
+              requireBranchAccess(scopeOf(session), orderBranchId)
+
               // Create sale record with tax template data
               const saleResult = await tx.insert(sales).values(salesInsert({
                 tenantId: session.user.tenantId,
@@ -582,6 +591,11 @@ export async function PUT(
                     ))
 
                   // Create stock movement record
+                  // Station 1.9, K6: the movement lands in the branch of its
+                  // own stock location, so that branch has to be inside the
+                  // scope of the person.
+                  requireBranchAccess(scopeOf(session), stockRow.warehouseBranchId)
+
                   await tx.insert(stockMovements).values(stockMovementInsert({
                     tenantId: session.user.tenantId,
                     warehouseId: stockRecord.warehouseId,
@@ -771,6 +785,10 @@ export async function DELETE(
 
           logAndBroadcast(session.user.tenantId, 'table', 'updated', currentOrder.tableId)
         }
+
+        // Station 1.9, K6: the order is a row of a branch, so the branch it
+        // carries has to be inside the scope of the person before it is deleted.
+        assertRowInScope(scopeOf(session), currentOrder)
 
         // Delete the order
         await tx.delete(restaurantOrders)

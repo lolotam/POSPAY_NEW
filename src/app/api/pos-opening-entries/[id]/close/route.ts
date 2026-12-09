@@ -27,6 +27,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation'
 import { closePosShiftSchema } from '@/lib/validation/schemas/pos'
 import { validateParams } from '@/lib/validation/helpers'
+import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { absMoney, addMoney, compareMoneyExact, isZeroMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, toMinor } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
@@ -121,6 +122,12 @@ export async function POST(
         return NextResponse.json({ 
           error: 'Opening entry not found or already closed' 
         }, { status: 404 })
+      }
+
+      // Station 1.9, K6: a shift of another branch is invisible to a scoped
+      // person, so it is answered like a shift that does not exist.
+      if (!visibleRow(scopeOf(session), openingEntry)) {
+        return NextResponse.json({ error: 'Opening entry not found or already closed' }, { status: 404 })
       }
 
       // Only the owner of the shift or manager/owner can close
@@ -317,6 +324,10 @@ export async function POST(
       // counter of the day, not from the rows the session can see.
       // (no nested db.transaction(): nested transactions reset SET LOCAL RLS context on commit).
       const entryNumber = await nextDailyCounterNumber(db, session.user.tenantId, 'CLOSE', new Date())
+
+      // Station 1.9, K6: the closing lands in the branch of the shift it
+      // closes, so that branch has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), openingEntry.branchId)
 
       // Create closing entry
       const [closingEntry] = await db.insert(posClosingEntries).values(posClosingEntryInsert({

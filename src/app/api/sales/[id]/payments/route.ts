@@ -20,6 +20,7 @@ import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIde
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { paymentInsert } from '@/lib/branches/inserts'
+import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -299,6 +300,16 @@ export async function POST(
               throw new Error('NOT_FOUND')
             }
 
+            // Station 1.9, K6: an invoice of another branch is invisible to a
+            // scoped person, so it is answered like an invoice that does not
+            // exist. The payments of the invoice carry its branch, so that
+            // branch has to be inside the scope of the person as well.
+            if (!visibleRow(scopeOf(session), sale)) {
+              throw new Error('NOT_FOUND')
+            }
+
+            requireBranchAccess(scopeOf(session), sale.branchId)
+
             // A voided sale must never receive payments (would revive it via the status update below)
             if (sale.status === 'void') {
               throw new Error('SALE_VOID')
@@ -538,7 +549,7 @@ export async function POST(
 
           return NextResponse.json(result)
 
-        }, { resourceIdFromBody: () => saleId, operationBranch: () => operationBranchId })
+        }, { resourceIdFromBody: () => saleId, operationBranch: () => operationBranchId, scope: scopeOf(session) })
       })
     )
 

@@ -10,6 +10,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { scopeOf } from '@/lib/branches/scope'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const paramsParsed = validateParams(await params, idParamSchema)
@@ -88,7 +89,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     // 2. Update invoice outstanding amounts
     if (references.length > 0) {
-      await updateInvoiceOutstanding(tx, data.references, currency)
+      await updateInvoiceOutstanding(tx, data.references, currency, {
+        tenantId: session.user.tenantId,
+        scope: scopeOf(session),
+      })
     }
 
     // 3. Create payment ledger entries

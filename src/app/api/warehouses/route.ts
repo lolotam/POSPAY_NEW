@@ -12,6 +12,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { warehousesListSchema, createWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { getDefaultBranch, hierarchyConflictResponse, lockHierarchy } from '@/lib/branches'
 import { warehouseInsert } from '@/lib/branches/inserts'
+import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
 
 // GET all warehouses for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -150,6 +151,11 @@ export async function POST(request: NextRequest) {
         )
       }
 
+      // Station 1.9, K6: creating a resource in a branch stays company scope
+      // (section 4 of the spec), so a scoped person may not create a stock
+      // location, not even in a branch of their own scope.
+      requireCompanyScope(scopeOf(session!))
+
       // Check for duplicate warehouse code within tenant
       const existingWarehouse = await db.query.warehouses.findFirst({
         where: and(
@@ -163,10 +169,18 @@ export async function POST(request: NextRequest) {
 
       // If this warehouse is being set as default, unset the current default
       if (isDefault) {
+        // Station 1.9, K6: the default stock location of the default branch is
+        // unset here, so that branch has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session!), defaultBranch.id)
+
         await db.update(warehouses)
           .set({ isDefault: false })
           .where(and(eq(warehouses.isDefault, true), eq(warehouses.tenantId, session!.user.tenantId)))
       }
+
+      // Station 1.9, K6: the stock location lands in the default branch, so
+      // that branch has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session!), defaultBranch.id)
 
       const [newWarehouse] = await db.insert(warehouses).values(warehouseInsert({
         tenantId: session!.user.tenantId,

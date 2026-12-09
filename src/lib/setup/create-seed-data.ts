@@ -43,6 +43,7 @@ import { categoryNameKey, dedupeCategoryNames, normalizeCategoryName } from './c
 import { isRealCalendarDate } from './fiscal-year'
 import { getDefaultBranch, resolveBranchForNewProfile } from '@/lib/branches'
 import { posProfileInsert, warehouseInsert } from '@/lib/branches/inserts'
+import { COMPANY_SCOPE, requireBranchAccess } from '@/lib/branches/scope'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
@@ -221,6 +222,10 @@ export async function createSeedData(
   }
 
   // 4. Create POS profile linked to default warehouse
+  // Station 1.9, K6: the seed runs as the company (the setup path), so every
+  // branch of the company is writable for it.
+  requireBranchAccess(COMPANY_SCOPE, defaultWarehouse.branchId ?? defaultBranchId)
+
   const [posProfile] = await tx.insert(posProfiles).values(posProfileInsert({
     tenantId,
     name: data.posProfileName || 'Default POS',
@@ -405,6 +410,8 @@ export async function createSeedData(
     }
 
     if (Object.keys(posUpdate).length > 0) {
+      requireBranchAccess(COMPANY_SCOPE, posProfile.branchId)
+
       await tx.update(posProfiles)
         .set(posUpdate)
         .where(and(eq(posProfiles.id, posProfile.id), eq(posProfiles.tenantId, tenantId)))
@@ -448,6 +455,8 @@ async function seedWarehouses(
       const isDefault = !defaultFound && wh.isDefault
       if (isDefault) defaultFound = true
 
+      requireBranchAccess(COMPANY_SCOPE, branchId)
+
       const [created] = await tx.insert(warehouses).values(warehouseInsert({
         tenantId,
         name,
@@ -464,6 +473,8 @@ async function seedWarehouses(
     }
     // If no default was set, mark the first inserted warehouse as default
     if (!defaultWarehouse && firstCreatedId) {
+      requireBranchAccess(COMPANY_SCOPE, branchId)
+
       const [first] = await tx.update(warehouses)
         .set({ isDefault: true })
         .where(eq(warehouses.id, firstCreatedId))
@@ -474,6 +485,8 @@ async function seedWarehouses(
   }
 
   // Backward compat: single warehouse
+  requireBranchAccess(COMPANY_SCOPE, branchId)
+
   const [warehouse] = await tx.insert(warehouses).values(warehouseInsert({
     tenantId,
     name: data.warehouseName || 'Main Warehouse',
@@ -920,6 +933,8 @@ export async function createMinimalDefaults(
   }
   const defaultBranchId = defaultBranch.id
 
+  requireBranchAccess(COMPANY_SCOPE, defaultBranchId)
+
   const [warehouse] = await tx.insert(warehouses).values(warehouseInsert({
     tenantId,
     name: 'Main Warehouse',
@@ -928,6 +943,8 @@ export async function createMinimalDefaults(
     isDefault: true,
     isActive: true,
   })).returning()
+
+  requireBranchAccess(COMPANY_SCOPE, defaultBranchId)
 
   const [posProfile] = await tx.insert(posProfiles).values(posProfileInsert({
     tenantId,
@@ -978,6 +995,8 @@ export async function createMinimalDefaults(
     await tx.update(accountingSettings)
       .set({ defaultCostCenterId: createdCostCenters[0].id })
       .where(eq(accountingSettings.tenantId, tenantId))
+
+    requireBranchAccess(COMPANY_SCOPE, posProfile.branchId)
 
     await tx.update(posProfiles)
       .set({ costCenterId: createdCostCenters[0].id })

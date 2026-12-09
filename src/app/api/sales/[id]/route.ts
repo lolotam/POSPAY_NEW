@@ -21,6 +21,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { currentBranchOfWarehouse } from '@/lib/branches/writers'
+import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 // GET single sale
 export async function GET(
@@ -145,6 +146,17 @@ export async function PUT(
         if (!sale) {
           throw new Error('NOT_FOUND')
         }
+
+        // Station 1.9, K6: an invoice of another branch is invisible to a
+        // scoped person, so it is answered like an invoice that does not
+        // exist. The movements of the void carry the branch of the invoice
+        // they undo, so that branch has to be inside the scope of the person
+        // as well. The payments and the invoice itself carry the same branch.
+        if (!visibleRow(scopeOf(session), sale)) {
+          throw new Error('NOT_FOUND')
+        }
+
+        requireBranchAccess(scopeOf(session), sale.branchId)
 
         // Station 1.8: the movements of the void carry the branch of the
         // invoice they undo. Every invoice carries that branch after the

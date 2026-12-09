@@ -10,6 +10,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET - Single purchase receipt detail
 export async function GET(
@@ -188,6 +189,10 @@ export async function DELETE(
         }
 
         // Create reversal stock movement
+        // Station 1.9, K6: the reversal lands in the branch of the receipt
+        // it undoes, so that branch has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), reversalBranchId)
+
         await tx.insert(stockMovements).values(stockMovementInsert({
           tenantId: session.user.tenantId,
           warehouseId: receipt.warehouseId,

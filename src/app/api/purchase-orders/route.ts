@@ -18,6 +18,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { purchaseOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { purchaseOrdersListSchema, createPurchaseOrderSchema } from '@/lib/validation/schemas/purchases'
 
 /**
@@ -239,6 +240,10 @@ export async function POST(request: NextRequest) {
     const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseOrder, `PO-${dateStr}-`)
 
     // Create purchase order
+    // Station 1.9, K6: the order lands in the branch of its receiving stock
+    // location, so that branch has to be inside the scope of the person.
+    requireBranchAccess(scopeOf(session), orderBranchId)
+
     const [newOrder] = await tx.insert(purchaseOrders).values(purchaseOrderInsert({
       tenantId: session.user.tenantId,
       orderNo,

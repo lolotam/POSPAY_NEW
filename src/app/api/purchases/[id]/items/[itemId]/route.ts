@@ -9,6 +9,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseItemSchema } from '@/lib/validation/schemas/purchases'
 import { z } from 'zod'
+import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
 import { addMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -44,6 +45,10 @@ export async function PUT(
         .select()
         .from(purchases)
         .where(eq(purchases.id, id))
+
+      // Station 1.9, K6: the invoice is a row of a branch, so the branch it
+      // carries has to be inside the scope of the person before it is written.
+      assertRowInScope(scopeOf(session), purchase)
 
       if (!purchase) {
         return NextResponse.json({ error: 'Purchase not found' }, { status: 404 })
@@ -173,6 +178,10 @@ export async function DELETE(
         .select()
         .from(purchases)
         .where(eq(purchases.id, id))
+
+      // Station 1.9, K6: the invoice is a row of a branch, so the branch it
+      // carries has to be inside the scope of the person before it is written.
+      assertRowInScope(scopeOf(session), purchase)
 
       if (!purchase) {
         return NextResponse.json({ error: 'Purchase not found' }, { status: 404 })

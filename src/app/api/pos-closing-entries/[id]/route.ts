@@ -17,6 +17,7 @@ import {
   hierarchyErrorResponse,
   lockHierarchy,
 } from '@/lib/branches'
+import { scopeOf, visibleRow } from '@/lib/branches/scope'
 
 // GET a single closing entry
 export async function GET(
@@ -134,6 +135,14 @@ export async function PUT(
       })
 
       if (!existing) {
+        return { error: NextResponse.json({ error: 'Closing entry not found' }, { status: 404 }) }
+      }
+
+      // Station 1.9, K6: a closing of another branch is invisible to a scoped
+      // person, so it is answered like a closing that does not exist. The
+      // shift it reopens carries the same branch, so the same check answers
+      // for it.
+      if (!visibleRow(scopeOf(session), existing)) {
         return { error: NextResponse.json({ error: 'Closing entry not found' }, { status: 404 }) }
       }
 

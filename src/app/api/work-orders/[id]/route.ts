@@ -20,6 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -279,6 +280,10 @@ export async function PUT(
         throw new Error('NOT_FOUND')
       }
 
+      // Station 1.9, K6: the work order is a row of a branch, so the branch it
+      // carries has to be inside the scope of the person before it is written.
+      assertRowInScope(scopeOf(session), currentWorkOrder)
+
       // Optimistic locking - check if record was modified since client fetched it
       if (expectedUpdatedAt) {
         const clientUpdatedAt = new Date(expectedUpdatedAt).getTime()
@@ -464,6 +469,9 @@ export async function PUT(
         if (currentWorkOrder.status === 'invoiced') {
           if (sale && !saleAlreadyVoided) {
             // Issue 12: Void all associated payments
+            // Station 1.9, K6: the payments and the invoice of the work order
+            // carry the branch of the work order, which was checked above, so
+            // they are inside the scope of the person as well.
             const voidedPayments = await tx.update(payments)
               .set({ voidedAt: new Date() })
               .where(eq(payments.saleId, sale.id))
@@ -581,6 +589,11 @@ export async function PUT(
               }
 
               // Create stock movement record for traceability
+              // Station 1.9, K6: the movement lands in the branch of its own
+              // stock location, so that branch has to be inside the scope of
+              // the person.
+              requireBranchAccess(scopeOf(session), reversalBranchId)
+
               await tx.insert(stockMovements).values(stockMovementInsert({
                 tenantId: session.user.tenantId,
                 warehouseId: currentWorkOrder.warehouseId,
@@ -615,6 +628,10 @@ export async function PUT(
         })
 
         for (const linkedAppt of linkedAppointmentsList) {
+          // Station 1.9, K6: the linked appointment is a row of a branch, so
+          // its branch has to be inside the scope of the person.
+          assertRowInScope(scopeOf(session), linkedAppt)
+
           if (appointmentAction === 'cancel') {
             // Cancel the linked appointment too
             await tx.update(appointments)
@@ -881,6 +898,11 @@ export async function DELETE(
         if (workOrder.status !== 'draft') {
           throw new Error('NOT_DRAFT')
         }
+
+        // Station 1.9, K6: the work order is a row of a branch, so the branch
+        // it carries has to be inside the scope of the person before it is
+        // deleted.
+        assertRowInScope(scopeOf(session), workOrder)
 
         // Issue 5: Clear workOrderId from linked appointments before deletion
         await tx.update(appointments)
