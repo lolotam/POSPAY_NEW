@@ -402,7 +402,7 @@ The database refuses what an application filter might forget, on the tables wher
 
 The 11 branch-stamped tables without branch RLS, decided one by one:
 
-| Table | RLS in 0149 | Reason |
+| Table | RLS in 0150 | Reason |
 |---|---|---|
 | `held_sales` | Yes | Single branch; read only by POS of that branch |
 | `restaurant_orders` | Yes | Single branch |
@@ -418,9 +418,9 @@ The 11 branch-stamped tables without branch RLS, decided one by one:
 
 This widens 1.9 decision C3 ("branch RLS on the five money tables"). It is open decision OD-1.
 
-### 6.3 Migration 0149
+### 6.3 Migration 0150
 
-File `drizzle/0149_branch_rls_operational.sql` plus the journal entry. **The PM must confirm that 0149 is still the
+File `drizzle/0150_branch_rls_operational.sql` plus the journal entry. **The PM must confirm that 0150 is still the
 next free number at merge time** (main may have taken it; `npm run validate:migrations` fails on a duplicate).
 
 Contents, in this order:
@@ -475,9 +475,9 @@ this station's work; it runs only in PGlite tests and at deploy.
 
 ### 6.5 Order of work
 
-1. B26 with its seeds in 0149 (counters first; safe without policies). Tests.
+1. B26 with its seeds in 0150 (counters first; safe without policies). Tests.
 2. B27 and B28 sweep, table by table, still without policies: behaviour is unchanged for company users.
-3. Policies and indexes in 0149; `rls-coverage` and catalog tests; scoped behaviour tests.
+3. Policies and indexes in 0150; `rls-coverage` and catalog tests; scoped behaviour tests.
 4. Full CI gates with the flag still `false`.
 5. B30 and B31 in one final commit.
 
@@ -485,13 +485,13 @@ this station's work; it runs only in PGlite tests and at deploy.
 
 | File | Proves |
 |---|---|
-| `src/lib/db/__tests__/migration-0149-branch-rls.pglite.test.ts` | Policy exists, is RESTRICTIVE, `TO app_user`, on exactly the eight tables; the two transfer expressions; indexes; counter seeds equal the old maximum for a tenant with documents in two branches |
+| `src/lib/db/__tests__/migration-0150-branch-rls.pglite.test.ts` | Policy exists, is RESTRICTIVE, `TO app_user`, on exactly the eight tables; the two transfer expressions; indexes; counter seeds equal the old maximum for a tenant with documents in two branches |
 | `src/lib/branches/__tests__/scope-rls-operational.pglite.test.ts` | Per table as `app_user`: scoped to A selects A only, cannot insert or update a B row, empty scope sees nothing, company sees all; transfer A→B visible to A and to B, hidden from C |
 | `src/lib/db/__tests__/document-number-rls.pglite.test.ts` | B26: A-scoped and B-scoped sessions creating work orders, purchase orders, purchases, holds, restaurant orders and transfers in turn get strictly increasing, unique numbers; formats equal today's |
 | `src/app/api/__tests__/branch-scope-strict-404.pglite.test.ts` | B27: one write per table against a B row as A-scoped answers 404 `ROW_NOT_FOUND`, writes nothing, broadcasts nothing; batch routes roll back |
 | `src/app/api/__tests__/branch-scope-cross-branch-writers.pglite.test.ts` | B28: each named cross-branch flow succeeds for the scope the business rule allows and is refused otherwise |
 | `src/__tests__/rls-coverage.test.ts` (existing) | Updated lists |
-| `src/__tests__/migrations-from-empty.pglite.test.ts` (existing) | 0149 applies from empty |
+| `src/__tests__/migrations-from-empty.pglite.test.ts` (existing) | 0150 applies from empty |
 | `src/__tests__/branch-scope-ratchet.test.ts` | B29, B31 |
 | `src/app/api/__tests__/branch-scope-operations.pglite.test.ts` (existing) | The scope PUT now accepts `accessMode: 'scoped'`; the 409 gate test is removed |
 
@@ -502,13 +502,13 @@ this station's work; it runs only in PGlite tests and at deploy.
 | A duplicate document number after the policies | B26 lands first; the numbering test runs two scoped sessions |
 | A writer silently skips a hidden row and commits a partial result | B27 strict assertion; the strict-404 test includes batch routes |
 | A policy hides a row a legitimate flow needs | B28 list reviewed against `docs/pospay/specs/branch-writer-map.md`; elevation only by name |
-| The policy functions of 0148 are evaluated per row on large tables | They are `STABLE`; if the plan shows per-row evaluation on `work_orders` or `purchases`, wrap the calls in `(SELECT …)` in 0149 for the new policies. Check with `EXPLAIN` in the PGlite test |
-| Migration number taken on main | PM confirms 0149 at merge; rebase renumbers file, journal and test name together |
+| The policy functions of 0148 are evaluated per row on large tables | They are `STABLE`; if the plan shows per-row evaluation on `work_orders` or `purchases`, wrap the calls in `(SELECT …)` in 0150 for the new policies. Check with `EXPLAIN` in the PGlite test |
+| Migration number taken on main | PM confirms 0150 at merge; rebase renumbers file, journal and test name together |
 | The flag ships and a gap is found later | Setting the flag back to `false` blocks new scoped grants only; existing scoped users stay scoped and fail closed. Rollback note in the PR |
 
 ### 6.8 Done
 
-- 0149 applies from empty and on top of 0148 in PGlite; `validate:migrations` passes.
+- 0150 applies from empty and on top of 0148 in PGlite; `validate:migrations` passes.
 - The ratchet proves B31 and the flag is `true`.
 - A manual run on a local throwaway database: create a scoped user for branch A, sign in, open every module of the
   sidebar, an export and the POS; nothing of branch B appears, nothing answers 500. Listed in the PR under
@@ -1029,3 +1029,19 @@ work-orders/[id]/invoice  POST
 work-orders/[id]/parts  POST PUT DELETE
 work-orders/[id]/services  POST PUT DELETE
 ```
+
+## Decisions (2026-12-10)
+
+OD-1 and OD-3 were decided by the owner; the others by the project manager.
+
+| Id | Decision |
+|---|---|
+| OD-1 | Option 1: RESTRICTIVE branch RLS on the eight tables listed in section 6 (widens 1.9 decision C3; owner approved). |
+| OD-2 | Option 1: `stock_movements` is filtered in the application only. |
+| OD-3 | Option 1: families with no branch link answer 403 to scoped users (D4; owner approved). The PR body lists them as follow-ups. |
+| OD-4 | Option 2: a new error code `COMPANY_SCOPE_REQUIRED` for company-only screens, distinct from `BRANCH_OUT_OF_SCOPE`. |
+| OD-5 | Option 1: the connection scope is loaded on the server and refreshed in place after a scope change (keeps K11). |
+| OD-6 | Option 1: one named elevated read for `returnStatus` on the sales list. |
+| OD-7 | Option 1: a names-only lookup of other branches' warehouses for transfer destinations. |
+
+Migration number: **0150** (`0150_branch_rls_operational.sql`); 0149 is reserved for salon station 4.2.
