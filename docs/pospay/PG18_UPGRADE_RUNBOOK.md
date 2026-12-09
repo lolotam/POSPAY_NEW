@@ -63,6 +63,9 @@ docker exec <C16> psql -U pospay_owner -d pospay -Atc "select rolname, rolsuper,
 ```sh
 docker exec <C16> psql -U pospay_owner -d pospay -Atc "select count(*) from pg_db_role_setting; select extname from pg_extension order by 1"
 ```
+```sh
+docker exec <C16> psql -U pospay_owner -d pospay -Atc "select name, setting, source from pg_settings where source not in ('default','override') order by 1"
+```
 
 What to expect:
 
@@ -70,13 +73,19 @@ What to expect:
   password instead of copying the verifier, because 18 deprecates MD5 passwords.
 - `pg_db_role_setting` returns 0. Any row there is not in the dump and must be repeated by hand on 18.
 - `pg_extension` lists only `plpgsql`.
+- The `pg_settings` list holds the settings that are not built-in defaults. A stock image already shows
+  about 15 rows with source `configuration file`, written by `initdb` (`max_connections` 100,
+  `shared_buffers` 16384, `listen_addresses` `*`, locale and time-zone rows). Keep this output. Rows with
+  source `command line`, or values different from those, come from the 16 service's settings. A dump
+  does not carry them, so step 3 sets them on 18 and compares.
 
 ## 1. Agree the window
 
 - The owner says yes, through the PM session.
 - Pick a quiet hour. The app is down from step 5 to step 9, about 10-15 minutes at today's size.
-- No `pospay` pull request with a migration is merged during the window. Auto Deploy would run it
-  against 16.
+- **Freeze deploys.** The owner turns off Auto Deploy on `pospay-app` before step 5 and back on after
+  step 9 passes. The PM session merges no pull request in between. Any deploy in that span restarts
+  the app on 16 after the dump, and whatever it writes is lost at the switch.
 
 ## 2. Backup of the 16 database to R2
 
@@ -97,14 +106,18 @@ Dokploy → `pospay-production` → Create Service → Database → PostgreSQL:
 - Docker Image `postgres:18`.
 - No external port.
 
-**Before the first Deploy,** open the service's Advanced → Volumes and read the data mount path:
+Also set any non-default server setting found in step 0.
 
-- If the mount is `/var/lib/postgresql`, nothing to do.
-- If the mount is `/var/lib/postgresql/data` (the 16 layout), add the environment variable
-  `PGDATA=/var/lib/postgresql/data` to the service. This keeps the data on the volume and survives
-  restarts; it was tested locally with `postgres:18`. Without it the container exits at start.
+Deploy. Dokploy's own data volume may not be listed under Advanced → Volumes, so judge by the result:
 
-Deploy, then check that the data directory is on the volume:
+- The container runs: go on to the checks below.
+- The container exits, and its log says it looks like "upgrading the Docker image without upgrading
+  the underlying database": the volume sits at the 16 path `/var/lib/postgresql/data`. Add the
+  environment variable `PGDATA=/var/lib/postgresql/data` to the service and deploy again. The volume
+  is still empty at this point, so nothing is lost. This keeps the data on the volume and survives
+  restarts; it was tested locally with `postgres:18`.
+
+Then check that the data directory is on the volume:
 
 ```sh
 docker ps --filter name=pospayproduction-pospaydb18 --format '{{.Names}} {{.Image}} {{.Status}}'
@@ -118,6 +131,10 @@ docker inspect <C18> --format '{{range .Mounts}}{{.Destination}} {{end}}'
 
 The `data_directory` must start with one of the mount destinations. If it does not, the data would live
 in the container layer and be lost at the next restart: stop here and fix the mount.
+
+Run the `pg_settings` query from step 0 on `<C18>` and compare it with the 16 output. Rows that differ
+only because of version-specific defaults are expected, for example `autovacuum_worker_slots`, which is
+new in 18. Any value the 16 service set itself must match.
 
 ## 4. Roles on 18 (before the restore)
 
@@ -155,6 +172,9 @@ app connection is left on 16 (expect 0):
 docker exec <C16> psql -U pospay_owner -d pospay -Atc "select count(*) from pg_stat_activity where datname = 'pospay' and usename in ('pospay_tenant','pospay_owner') and pid <> pg_backend_pid()"
 ```
 
+Then run one more manual backup of `pospay-db` to R2 (as in step 2). It holds the final state of 16,
+so R2 has it too, not only the server's disk.
+
 ## 6. Dump from 16, restore into 18
 
 Both containers use their local Unix socket, which the official image trusts, so no password appears in
@@ -174,7 +194,7 @@ docker exec <C18> pg_restore -U pospay_owner -d pospay --exit-on-error /tmp/posp
 ```
 
 `pg_restore` must exit with code 0. On an error, stop: the app is still stopped and 16 is untouched, so
-starting the app again (step 10, without changing URLs) undoes the attempt.
+starting the app again (Start, without changing URLs) undoes the attempt.
 
 Refresh planner statistics; a dump/restore does not carry them:
 
@@ -234,8 +254,11 @@ Keep a copy of the three old values, for the rollback.
 
 ## 9. Start and check (downtime ends)
 
-Dokploy → `pospay-app` → Save, then **Reload** (or Deploy). At start the app runs `db:migrate` (expect
-no new migration), then `server.ts` checks both logins and refuses to start if either is wrong.
+Dokploy → `pospay-app` → Save, then **Start**, because the app was stopped in step 5. If Start does not
+pick up the new environment, use **Deploy**. At start the app runs `db:migrate` (expect no new
+migration), then `server.ts` checks both logins and refuses to start if either is wrong.
+
+After every check below passes, the owner turns Auto Deploy back on.
 
 Checks, in order:
 
