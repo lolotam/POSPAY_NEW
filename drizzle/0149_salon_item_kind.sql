@@ -12,7 +12,7 @@ ALTER TABLE "public"."items" ADD COLUMN "duration_minutes" integer;
 -- The three rules below are the backstop of the service rules of the API.
 -- They are added NOT VALID first, so the table keeps a short lock, and are
 -- validated right after.
-ALTER TABLE "public"."items" ADD CONSTRAINT "items_service_duration" CHECK ("items"."kind" <> 'service' OR "items"."duration_minutes" > 0) NOT VALID;
+ALTER TABLE "public"."items" ADD CONSTRAINT "items_service_duration" CHECK ("items"."kind" <> 'service' OR ("items"."duration_minutes" IS NOT NULL AND "items"."duration_minutes" > 0)) NOT VALID;
 --> statement-breakpoint
 ALTER TABLE "public"."items" VALIDATE CONSTRAINT "items_service_duration";
 --> statement-breakpoint

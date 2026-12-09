@@ -1985,7 +1985,7 @@ export const items = pgTable('items', {
   uniqueIndex('items_tenant_sku_unique').on(table.tenantId, table.sku).where(sql`${table.sku} IS NOT NULL AND ${table.sku} != ''`),
   // A service always states how long it takes and is never stock-tracked; a
   // product never carries a service duration.
-  check('items_service_duration', sql`${table.kind} <> 'service' OR ${table.durationMinutes} > 0`),
+  check('items_service_duration', sql`${table.kind} <> 'service' OR (${table.durationMinutes} IS NOT NULL AND ${table.durationMinutes} > 0)`),
   check('items_product_no_duration', sql`${table.kind} = 'service' OR ${table.durationMinutes} IS NULL`),
   check('items_service_no_stock', sql`${table.kind} <> 'service' OR (${table.trackStock} = false AND ${table.trackBatches} = false AND ${table.trackSerialNumbers} = false)`),
 ])

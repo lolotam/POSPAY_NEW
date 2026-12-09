@@ -14537,7 +14537,7 @@
       "checkConstraints": {
         "items_service_duration": {
           "name": "items_service_duration",
-          "value": "\"items\".\"kind\" <> 'service' OR \"items\".\"duration_minutes\" > 0"
+          "value": "\"items\".\"kind\" <> 'service' OR (\"items\".\"duration_minutes\" IS NOT NULL AND \"items\".\"duration_minutes\" > 0)"
         },
         "items_product_no_duration": {
           "name": "items_product_no_duration",
