@@ -44,7 +44,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const estimate = await db.query.insuranceEstimates.findFirst({
         where: eq(insuranceEstimates.id, id),
         with: {
@@ -265,7 +265,7 @@ export async function PUT(
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Validate foreign keys belong to tenant (prevent cross-tenant reference)
       if (customerId) {
         const customer = await db.query.customers.findFirst({
@@ -631,7 +631,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Fetch attachments before deletion (for file cleanup)
       const attachmentsToDelete = await db.query.insuranceEstimateAttachments.findMany({
         where: eq(insuranceEstimateAttachments.estimateId, id),

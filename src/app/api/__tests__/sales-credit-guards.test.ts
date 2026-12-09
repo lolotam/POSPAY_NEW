@@ -3,6 +3,7 @@ import crypto from 'crypto'
 import { NextRequest } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
+import { COMPANY_SCOPE, setRequestScope } from '@/lib/branches/scope'
 import { sales, customers, customerCreditTransactions, warehouses, branches, activities } from '@/lib/db/schema'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -110,6 +111,18 @@ function makeSelectChain(rowsFor: (table: unknown) => unknown[]) {
   return build()
 }
 
+/** Sets the request scope inside the mocked `withTenant`, matching production. */
+function applyWithTenantMock(dbHandle: unknown) {
+  mockWithTenant.mockImplementation(
+    async (sessionOrContext: object, cb: (tx: unknown) => Promise<unknown>) => {
+      if (typeof sessionOrContext === 'object' && sessionOrContext !== null) {
+        setRequestScope(sessionOrContext, COMPANY_SCOPE)
+      }
+      return cb(dbHandle)
+    }
+  )
+}
+
 describe('Sales and payment store-credit guards', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -138,32 +151,29 @@ describe('Sales and payment store-credit guards', () => {
         return []
       })
 
-      mockWithTenant.mockImplementation(
-        async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-          cb({
-            query: {
-              warehouses: {
-                findFirst: jest.fn().mockResolvedValue({ id: warehouseId, isActive: true }),
-              },
-              items: {
-                findMany: jest.fn().mockResolvedValue([
-                  { id: itemId, name: 'Test Item', costPrice: '50', trackStock: false },
-                ]),
-                findFirst: jest.fn().mockResolvedValue({
-                  id: itemId,
-                  name: 'Test Item',
-                  trackStock: false,
-                }),
-              },
-              heldSales: {
-                findMany: jest.fn().mockResolvedValue([]),
-              },
-            },
-            select: jest.fn(() => selectChain),
-            transaction: transactionSpy,
-            insert: insertSpy,
-          })
-      )
+      applyWithTenantMock({
+        query: {
+          warehouses: {
+            findFirst: jest.fn().mockResolvedValue({ id: warehouseId, isActive: true }),
+          },
+          items: {
+            findMany: jest.fn().mockResolvedValue([
+              { id: itemId, name: 'Test Item', costPrice: '50', trackStock: false },
+            ]),
+            findFirst: jest.fn().mockResolvedValue({
+              id: itemId,
+              name: 'Test Item',
+              trackStock: false,
+            }),
+          },
+          heldSales: {
+            findMany: jest.fn().mockResolvedValue([]),
+          },
+        },
+        select: jest.fn(() => selectChain),
+        transaction: transactionSpy,
+        insert: insertSpy,
+      })
 
       return { warehouseId, itemId, transactionSpy, insertSpy }
     }
@@ -225,35 +235,32 @@ describe('Sales and payment store-credit guards', () => {
     it('rejects payment using credit when loaded sale has customerId null', async () => {
       const saleId = crypto.randomUUID()
 
-      mockWithTenant.mockImplementation(
-        async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-          cb({
-            transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
-              const tx = {
-                select: jest.fn(() => ({
-                  from: jest.fn(() => ({
-                    where: jest.fn(() => ({
-                      for: jest.fn().mockResolvedValue([
-                        {
-                          id: saleId,
-                          customerId: null,
-                          total: '100.00',
-                          status: 'pending',
-                          invoiceNo: 'INV-001',
-                          costCenterId: null,
-                        },
-                      ]),
-                    })),
-                  })),
+      applyWithTenantMock({
+        transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
+          const tx = {
+            select: jest.fn(() => ({
+              from: jest.fn(() => ({
+                where: jest.fn(() => ({
+                  for: jest.fn().mockResolvedValue([
+                    {
+                      id: saleId,
+                      customerId: null,
+                      total: '100.00',
+                      status: 'pending',
+                      invoiceNo: 'INV-001',
+                      costCenterId: null,
+                    },
+                  ]),
                 })),
-                query: {
-                  payments: { findMany: jest.fn().mockResolvedValue([]) },
-                },
-              }
-              return txCb(tx)
+              })),
+            })),
+            query: {
+              payments: { findMany: jest.fn().mockResolvedValue([]) },
             },
-          })
-      )
+          }
+          return txCb(tx)
+        },
+      })
 
       const request = new NextRequest(`http://localhost/api/sales/${saleId}/payments`, {
         method: 'POST',
@@ -281,43 +288,40 @@ describe('Sales and payment store-credit guards', () => {
       const saleId = crypto.randomUUID()
       const customerId = crypto.randomUUID()
 
-      mockWithTenant.mockImplementation(
-        async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-          cb({
-            transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
-              const tx = {
-                select: jest.fn(() => ({
-                  from: jest.fn((table: unknown) => ({
-                    where: jest.fn(() => ({
-                      for: jest.fn().mockImplementation(async () => {
-                        if (table === sales) {
-                          return [
-                            {
-                              id: saleId,
-                              customerId,
-                              total: '100.00',
-                              status: 'pending',
-                              invoiceNo: 'INV-002',
-                              costCenterId: null,
-                            },
-                          ]
-                        }
-                        if (table === customers) {
-                          return [{ id: customerId, balance: '10.00' }]
-                        }
-                        return []
-                      }),
-                    })),
-                  })),
+      applyWithTenantMock({
+        transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
+          const tx = {
+            select: jest.fn(() => ({
+              from: jest.fn((table: unknown) => ({
+                where: jest.fn(() => ({
+                  for: jest.fn().mockImplementation(async () => {
+                    if (table === sales) {
+                      return [
+                        {
+                          id: saleId,
+                          customerId,
+                          total: '100.00',
+                          status: 'pending',
+                          invoiceNo: 'INV-002',
+                          costCenterId: null,
+                        },
+                      ]
+                    }
+                    if (table === customers) {
+                      return [{ id: customerId, balance: '10.00' }]
+                    }
+                    return []
+                  }),
                 })),
-                query: {
-                  payments: { findMany: jest.fn().mockResolvedValue([]) },
-                },
-              }
-              return txCb(tx)
+              })),
+            })),
+            query: {
+              payments: { findMany: jest.fn().mockResolvedValue([]) },
             },
-          })
-      )
+          }
+          return txCb(tx)
+        },
+      })
 
       const request = new NextRequest(`http://localhost/api/sales/${saleId}/payments`, {
         method: 'POST',
@@ -367,67 +371,64 @@ describe('Sales and payment store-credit guards', () => {
         }),
       }))
 
-      mockWithTenant.mockImplementation(
-        async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-          cb({
+      applyWithTenantMock({
+        query: {
+          warehouses: {
+            findFirst: jest.fn().mockResolvedValue({ id: warehouseId, isActive: true }),
+          },
+          customers: {
+            // Pre-transaction unlocked read passes with balance 100.00 >= 50
+            findFirst: jest.fn().mockResolvedValue({
+              id: customerId,
+              name: 'Concurrent Customer',
+              balance: '100.00',
+            }),
+          },
+          items: {
+            findMany: jest.fn().mockResolvedValue([
+              { id: itemId, name: 'Test Item', costPrice: '50', trackStock: false },
+            ]),
+            findFirst: jest.fn().mockResolvedValue({
+              id: itemId,
+              name: 'Test Item',
+              trackStock: false,
+            }),
+          },
+          heldSales: {
+            findMany: jest.fn().mockResolvedValue([]),
+          },
+        },
+        select: jest.fn(() => selectChain),
+        transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
+          const tx = {
+            // The invoice number comes from the per-tenant counter: the counter insert
+            // answers with the new last_value.
+            execute: jest.fn().mockResolvedValue({ rows: [{ last_value: '1' }] }),
+            // The route reads the active loyalty program before the counter, to know
+            // whether the customer row has to be locked for update (station 1.10, F6).
             query: {
-              warehouses: {
-                findFirst: jest.fn().mockResolvedValue({ id: warehouseId, isActive: true }),
-              },
-              customers: {
-                // Pre-transaction unlocked read passes with balance 100.00 >= 50
-                findFirst: jest.fn().mockResolvedValue({
-                  id: customerId,
-                  name: 'Concurrent Customer',
-                  balance: '100.00',
-                }),
-              },
-              items: {
-                findMany: jest.fn().mockResolvedValue([
-                  { id: itemId, name: 'Test Item', costPrice: '50', trackStock: false },
-                ]),
-                findFirst: jest.fn().mockResolvedValue({
-                  id: itemId,
-                  name: 'Test Item',
-                  trackStock: false,
-                }),
-              },
-              heldSales: {
-                findMany: jest.fn().mockResolvedValue([]),
+              loyaltyPrograms: {
+                findFirst: jest.fn().mockResolvedValue(null),
               },
             },
-            select: jest.fn(() => selectChain),
-            transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
-              const tx = {
-                // The invoice number comes from the per-tenant counter: the counter insert
-                // answers with the new last_value.
-                execute: jest.fn().mockResolvedValue({ rows: [{ last_value: '1' }] }),
-                // The route reads the active loyalty program before the counter, to know
-                // whether the customer row has to be locked for update (station 1.10, F6).
-                query: {
-                  loyaltyPrograms: {
-                    findFirst: jest.fn().mockResolvedValue(null),
-                  },
-                },
-                select: jest.fn(() => ({
-                  from: jest.fn((table: unknown) => ({
-                    where: jest.fn(() => {
-                      if (table === customers) {
-                        return {
-                          // Locked read inside transaction sees concurrent spend (10.00 < 50)
-                          for: jest.fn().mockResolvedValue([{ id: customerId, balance: '10.00' }]),
-                        }
-                      }
-                      return Promise.resolve([{ maxNo: null }])
-                    }),
-                  })),
-                })),
-                insert: txInsertSpy,
-              }
-              return txCb(tx)
-            },
-          })
-      )
+            select: jest.fn(() => ({
+              from: jest.fn((table: unknown) => ({
+                where: jest.fn(() => {
+                  if (table === customers) {
+                    return {
+                      // Locked read inside transaction sees concurrent spend (10.00 < 50)
+                      for: jest.fn().mockResolvedValue([{ id: customerId, balance: '10.00' }]),
+                    }
+                  }
+                  return Promise.resolve([{ maxNo: null }])
+                }),
+              })),
+            })),
+            insert: txInsertSpy,
+          }
+          return txCb(tx)
+        },
+      })
 
       const request = new NextRequest('http://localhost/api/sales', {
         method: 'POST',

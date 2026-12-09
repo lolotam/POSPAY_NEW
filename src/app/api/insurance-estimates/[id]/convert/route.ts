@@ -20,6 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 /**
  * A conflict of the hierarchy resolver that happened INSIDE the transaction
@@ -80,7 +81,7 @@ export async function POST(
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -422,6 +423,10 @@ export async function POST(
           throw new ConversionConflictError(error)
         }
 
+        // Station 1.9, K6: the work order lands in this branch, so the branch
+        // has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), workOrderBranchId)
+
         const [newWorkOrder] = await tx.insert(workOrders).values(workOrderInsert({
           tenantId: session.user.tenantId,
           orderNo,
@@ -731,6 +736,10 @@ export async function POST(
       const conflict = hierarchyErrorResponse(error.conflict)
       if (conflict) return conflict
     }
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500 (the scope refusal is not a conversion conflict).
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]/convert', error)
     // An amount that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {

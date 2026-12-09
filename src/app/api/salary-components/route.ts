@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     const { all, page, pageSize, search, type, active } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
 
@@ -128,7 +128,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check for duplicate abbreviation within tenant (case-insensitive) - RLS scopes
       const existing = await db.query.salaryComponents.findFirst({
         where: ilike(salaryComponents.abbreviation, abbreviation.trim()),

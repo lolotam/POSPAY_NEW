@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const asOfDate = searchParams.get('asOfDate') || undefined
 
-  const result = await withTenant(session.user.tenantId, async (db) => {
+  const result = await withTenant(session, async (db) => {
     const currency = await getTenantCurrency(db, session.user.tenantId)
     return getAgedPayables(db, session.user.tenantId, { asOfDate }, currency)
   })

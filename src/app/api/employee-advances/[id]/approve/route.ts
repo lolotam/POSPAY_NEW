@@ -37,7 +37,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { approvedAmount, approvalNotes } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const advance = await db.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),

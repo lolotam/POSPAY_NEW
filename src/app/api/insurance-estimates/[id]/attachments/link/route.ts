@@ -35,7 +35,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { attachmentIds } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const estimate = await db.query.insuranceEstimates.findFirst({
         where: eq(insuranceEstimates.id, estimateId),
       })

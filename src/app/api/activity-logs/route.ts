@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     const offset = (page - 1) * limit
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (RLS handles tenantId filtering)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const conditions: any[] = []

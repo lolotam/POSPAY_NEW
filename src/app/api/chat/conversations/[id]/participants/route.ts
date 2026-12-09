@@ -34,7 +34,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { userIds } = parsed.data
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify it's a group conversation
       const [conversation] = await db
         .select()
@@ -146,7 +146,7 @@ export async function DELETE(
     if (!parsed.success) return parsed.response
     const { userId: removeUserId } = parsed.data
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify it's a group and requester is admin
       const [myParticipation] = await db
         .select()

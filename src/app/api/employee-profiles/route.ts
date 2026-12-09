@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     const { all, page, pageSize, search, status } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where clause conditions
       const conditions = []
 
@@ -156,7 +156,7 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check for duplicate userId (one profile per user per tenant, RLS scopes the query)
       const existingProfile = await db.query.employeeProfiles.findFirst({
         where: eq(employeeProfiles.userId, userId),

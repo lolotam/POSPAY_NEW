@@ -39,6 +39,9 @@ const WAREHOUSE_ID = '44444444-4444-4444-8444-444444444444'
 const ITEM_ID = '55555555-5555-4555-8555-555555555555'
 
 jest.mock('@/lib/db', () => {
+  const { setRequestScope, COMPANY_SCOPE } = jest.requireActual<
+    typeof import('@/lib/branches/scope')
+  >('@/lib/branches/scope')
   const dbProxy = new Proxy(
     {},
     {
@@ -70,8 +73,13 @@ jest.mock('@/lib/db', () => {
   return {
     db: dbProxy,
     withAuthTenantTransaction: jest.fn(
-      async (cb: (sess: unknown, tx: unknown) => Promise<unknown>) =>
-        getTestDb().transaction((tx) => cb(session, tx) as never)
+      async (cb: (sess: unknown, tx: unknown) => Promise<unknown>) => {
+        // Station 1.9: the production helper loads the branch scope of the person
+        // and keeps it on the session. This mock replaces that helper, so it has
+        // to set the scope itself, otherwise the strict `scopeOf` refuses the request.
+        setRequestScope(session, COMPANY_SCOPE)
+        return getTestDb().transaction((tx) => cb(session, tx) as never)
+      }
     ),
   }
 })

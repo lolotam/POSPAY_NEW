@@ -11,6 +11,7 @@ jest.mock('../pool', () => ({
 }))
 
 import { sql } from 'drizzle-orm'
+import { systemTenant } from '@/lib/db/system-tenant'
 import {
   __resetAppRoleCheckForTests,
   withoutTenant,
@@ -60,7 +61,7 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
 
     const callback = jest.fn()
 
-    await expect(withTenant('tenant-123', callback)).rejects.toThrow(
+    await expect(withTenant(systemTenant('tenant-123', 'the test fixture'), callback)).rejects.toThrow(
       'Invalid DATABASE_APP_ROLE'
     )
 
@@ -68,6 +69,8 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
     expect(queries.map((q) => q.sql)).toEqual([
       'begin',
       "SELECT set_config('app.tenant_id', $1, true)",
+      "SELECT set_config('app.branch_ids', $1, true)",
+
       'rollback',
     ])
     expect(release).toHaveBeenCalledTimes(1)
@@ -78,12 +81,13 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
     const { pool, queries, release } = createFakePool()
     mockGetSharedPool.mockReturnValue(pool)
 
-    const result = await withTenant('tenant-abc', async () => 'ok')
+    const result = await withTenant(systemTenant('tenant-abc', 'the test fixture'), async () => 'ok')
 
     expect(result).toBe('ok')
     expect(queries).toEqual([
       { sql: 'begin', params: [] },
       { sql: "SELECT set_config('app.tenant_id', $1, true)", params: ['tenant-abc'] },
+      { sql: "SELECT set_config('app.branch_ids', $1, true)", params: ['*'] },
       { sql: 'SET LOCAL ROLE app_user', params: undefined },
       { sql: 'commit', params: [] },
     ])
@@ -96,7 +100,7 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
     mockGetSharedPool.mockReturnValue(pool)
 
     await expect(
-      withTenant('tenant-err', async () => {
+      withTenant(systemTenant('tenant-err', 'the test fixture'), async () => {
         throw new Error('callback boom')
       })
     ).rejects.toThrow('callback boom')
@@ -104,6 +108,8 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
     expect(queries.map((q) => q.sql)).toEqual([
       'begin',
       "SELECT set_config('app.tenant_id', $1, true)",
+      "SELECT set_config('app.branch_ids', $1, true)",
+
       'SET LOCAL ROLE app_user',
       'rollback',
     ])
@@ -114,12 +120,13 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
     const { pool, queries, release } = createFakePool()
     mockGetSharedPool.mockReturnValue(pool)
 
-    const result = await withTenant('tenant-no-role', async () => 'ok')
+    const result = await withTenant(systemTenant('tenant-no-role', 'the test fixture'), async () => 'ok')
 
     expect(result).toBe('ok')
     expect(queries).toEqual([
       { sql: 'begin', params: [] },
       { sql: "SELECT set_config('app.tenant_id', $1, true)", params: ['tenant-no-role'] },
+      { sql: "SELECT set_config('app.branch_ids', $1, true)", params: ['*'] },
       { sql: 'commit', params: [] },
     ])
     expect(queries.some((q) => q.sql.includes('SET LOCAL ROLE'))).toBe(false)
@@ -132,7 +139,7 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
     mockGetSharedPool.mockReturnValue(pool)
 
     let receivedClient: unknown
-    const result = await withTenantTransaction('tenant-tx', async (_db, rawClient) => {
+    const result = await withTenantTransaction(systemTenant('tenant-tx', 'the test fixture'), async (_db, rawClient) => {
       receivedClient = rawClient
       return 'tx-ok'
     })
@@ -142,6 +149,7 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
     expect(queries).toEqual([
       { sql: 'begin', params: [] },
       { sql: "SELECT set_config('app.tenant_id', $1, true)", params: ['tenant-tx'] },
+      { sql: "SELECT set_config('app.branch_ids', $1, true)", params: ['*'] },
       { sql: 'SET LOCAL ROLE app_user', params: undefined },
       { sql: 'commit', params: [] },
     ])
@@ -164,22 +172,22 @@ describe('withTenant and withTenantTransaction production guard', () => {
     {
       label: 'withTenant when DATABASE_APP_ROLE is unset',
       appRole: undefined,
-      invoke: (cb: jest.Mock) => withTenant('tenant-prod', cb),
+      invoke: (cb: jest.Mock) => withTenant(systemTenant('tenant-prod', 'the test fixture'), cb),
     },
     {
       label: 'withTenantTransaction when DATABASE_APP_ROLE is unset',
       appRole: undefined,
-      invoke: (cb: jest.Mock) => withTenantTransaction('tenant-prod', cb),
+      invoke: (cb: jest.Mock) => withTenantTransaction(systemTenant('tenant-prod', 'the test fixture'), cb),
     },
     {
       label: 'withTenant when DATABASE_APP_ROLE is empty string',
       appRole: '',
-      invoke: (cb: jest.Mock) => withTenant('tenant-prod', cb),
+      invoke: (cb: jest.Mock) => withTenant(systemTenant('tenant-prod', 'the test fixture'), cb),
     },
     {
       label: 'withTenantTransaction when DATABASE_APP_ROLE is empty string',
       appRole: '',
-      invoke: (cb: jest.Mock) => withTenantTransaction('tenant-prod', cb),
+      invoke: (cb: jest.Mock) => withTenantTransaction(systemTenant('tenant-prod', 'the test fixture'), cb),
     },
   ])(
     'rejects $label in production before acquiring a pool client',
@@ -225,13 +233,15 @@ describe('withTenant and withTenantTransaction production guard', () => {
     )
     mockGetSharedPool.mockReturnValue(pool)
 
-    const result = await withTenant('tenant-prod', async () => 'ok')
+    const result = await withTenant(systemTenant('tenant-prod', 'the test fixture'), async () => 'ok')
 
     expect(result).toBe('ok')
     expect(pool.connect).toHaveBeenCalledTimes(1)
     expect(queries.map((q) => q.sql)).toEqual([
       'begin',
       "SELECT set_config('app.tenant_id', $1, true)",
+      "SELECT set_config('app.branch_ids', $1, true)",
+
       'SET LOCAL ROLE app_user',
       'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
       expect.stringContaining('pg_has_role(session_user'),
@@ -280,42 +290,42 @@ describe('production DATABASE_APP_ROLE privilege check', () => {
   test.each([
     {
       fnName: 'withTenant',
-      invoke: (cb: jest.Mock) => withTenant('tenant-prod', cb),
+      invoke: (cb: jest.Mock) => withTenant(systemTenant('tenant-prod', 'the test fixture'), cb),
       scenario: 'has BYPASSRLS',
       pgRolesRows: [{ rolsuper: false, rolbypassrls: true }],
       errorPattern: /superuser or has BYPASSRLS/,
     },
     {
       fnName: 'withTenant',
-      invoke: (cb: jest.Mock) => withTenant('tenant-prod', cb),
+      invoke: (cb: jest.Mock) => withTenant(systemTenant('tenant-prod', 'the test fixture'), cb),
       scenario: 'is a superuser',
       pgRolesRows: [{ rolsuper: true, rolbypassrls: false }],
       errorPattern: /superuser or has BYPASSRLS/,
     },
     {
       fnName: 'withTenant',
-      invoke: (cb: jest.Mock) => withTenant('tenant-prod', cb),
+      invoke: (cb: jest.Mock) => withTenant(systemTenant('tenant-prod', 'the test fixture'), cb),
       scenario: 'is missing from pg_roles',
       pgRolesRows: [],
       errorPattern: /was not found in pg_roles/,
     },
     {
       fnName: 'withTenantTransaction',
-      invoke: (cb: jest.Mock) => withTenantTransaction('tenant-prod', cb),
+      invoke: (cb: jest.Mock) => withTenantTransaction(systemTenant('tenant-prod', 'the test fixture'), cb),
       scenario: 'has BYPASSRLS',
       pgRolesRows: [{ rolsuper: false, rolbypassrls: true }],
       errorPattern: /superuser or has BYPASSRLS/,
     },
     {
       fnName: 'withTenantTransaction',
-      invoke: (cb: jest.Mock) => withTenantTransaction('tenant-prod', cb),
+      invoke: (cb: jest.Mock) => withTenantTransaction(systemTenant('tenant-prod', 'the test fixture'), cb),
       scenario: 'is a superuser',
       pgRolesRows: [{ rolsuper: true, rolbypassrls: false }],
       errorPattern: /superuser or has BYPASSRLS/,
     },
     {
       fnName: 'withTenantTransaction',
-      invoke: (cb: jest.Mock) => withTenantTransaction('tenant-prod', cb),
+      invoke: (cb: jest.Mock) => withTenantTransaction(systemTenant('tenant-prod', 'the test fixture'), cb),
       scenario: 'is missing from pg_roles',
       pgRolesRows: [],
       errorPattern: /was not found in pg_roles/,
@@ -332,6 +342,8 @@ describe('production DATABASE_APP_ROLE privilege check', () => {
       expect(queries.map((q) => q.sql)).toEqual([
         'begin',
         "SELECT set_config('app.tenant_id', $1, true)",
+        "SELECT set_config('app.branch_ids', $1, true)",
+
         'SET LOCAL ROLE app_user',
         'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
         'rollback',
@@ -348,7 +360,7 @@ describe('production DATABASE_APP_ROLE privilege check', () => {
     const { queries, release } = setupMockedPool([{ rolsuper: false, rolbypassrls: false }], loginRows)
     const callback = jest.fn()
 
-    await expect(withTenant('tenant-prod', callback)).rejects.toThrow(/DATABASE_URL login can become/)
+    await expect(withTenant(systemTenant('tenant-prod', 'the test fixture'), callback)).rejects.toThrow(/DATABASE_URL login can become/)
 
     expect(callback).not.toHaveBeenCalled()
     expect(queries[queries.length - 1].sql).toBe('rollback')
@@ -359,10 +371,10 @@ describe('production DATABASE_APP_ROLE privilege check', () => {
     const { queries } = setupMockedPool([{ rolsuper: false, rolbypassrls: true }])
     const callback = jest.fn()
 
-    await expect(withTenant('tenant-prod', callback)).rejects.toThrow(
+    await expect(withTenant(systemTenant('tenant-prod', 'the test fixture'), callback)).rejects.toThrow(
       /superuser or has BYPASSRLS/
     )
-    await expect(withTenant('tenant-prod', callback)).rejects.toThrow(
+    await expect(withTenant(systemTenant('tenant-prod', 'the test fixture'), callback)).rejects.toThrow(
       /superuser or has BYPASSRLS/
     )
 
@@ -374,9 +386,9 @@ describe('production DATABASE_APP_ROLE privilege check', () => {
     const { queries } = setupMockedPool([{ rolsuper: false, rolbypassrls: false }])
     const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000)
 
-    await withTenant('tenant-prod', async () => 'first')
+    await withTenant(systemTenant('tenant-prod', 'the test fixture'), async () => 'first')
     now.mockReturnValue(1_000_000 + 5 * 60 * 1000)
-    await withTenant('tenant-prod', async () => 'second')
+    await withTenant(systemTenant('tenant-prod', 'the test fixture'), async () => 'second')
 
     now.mockRestore()
     expect(queries.filter((q) => q.sql.includes('reaches_owner'))).toHaveLength(2)
@@ -385,8 +397,8 @@ describe('production DATABASE_APP_ROLE privilege check', () => {
   it('caches a successful pg_roles check across consecutive withTenant calls', async () => {
     const { queries } = setupMockedPool([{ rolsuper: false, rolbypassrls: false }])
 
-    await expect(withTenant('tenant-prod', async () => 'first')).resolves.toBe('first')
-    await expect(withTenant('tenant-prod', async () => 'second')).resolves.toBe('second')
+    await expect(withTenant(systemTenant('tenant-prod', 'the test fixture'), async () => 'first')).resolves.toBe('first')
+    await expect(withTenant(systemTenant('tenant-prod', 'the test fixture'), async () => 'second')).resolves.toBe('second')
 
     expect(queries.filter((q) => q.sql.includes('FROM pg_roles'))).toHaveLength(1)
   })
@@ -403,8 +415,8 @@ describe('pool per helper (WSR-004)', () => {
     mockGetTenantPool.mockReturnValueOnce(tenant.pool).mockReturnValueOnce(tenant.pool)
     mockGetSharedPool.mockReturnValue(privileged.pool)
 
-    await withTenant('tenant-a', async () => 'ok')
-    await withTenantTransaction('tenant-a', async () => 'ok')
+    await withTenant(systemTenant('tenant-a', 'the test fixture'), async () => 'ok')
+    await withTenantTransaction(systemTenant('tenant-a', 'the test fixture'), async () => 'ok')
     await withoutTenant(async () => 'ok')
 
     expect(tenant.pool.connect).toHaveBeenCalledTimes(2)
@@ -432,12 +444,12 @@ describe('nested db.transaction inside the tenant transaction', () => {
   const runners = [
     {
       label: 'withTenant',
-      run: (cb: Parameters<typeof withTenant>[1]) => withTenant('tenant-nested', cb),
+      run: (cb: Parameters<typeof withTenant>[1]) => withTenant(systemTenant('tenant-nested', 'the test fixture'), cb),
     },
     {
       label: 'withTenantTransaction',
       run: (cb: Parameters<typeof withTenant>[1]) =>
-        withTenantTransaction('tenant-nested', (db) => cb(db)),
+        withTenantTransaction(systemTenant('tenant-nested', 'the test fixture'), (db) => cb(db)),
     },
     {
       label: 'withoutTenant',
@@ -502,7 +514,7 @@ describe('nested db.transaction inside the tenant transaction', () => {
     mockGetSharedPool.mockReturnValue(pool)
 
     await expect(
-      withTenant('tenant-outer-err', async (db) => {
+      withTenant(systemTenant('tenant-outer-err', 'the test fixture'), async (db) => {
         await db.transaction(async (tx) => {
           await tx.execute(sql`select 1`)
         })
@@ -511,9 +523,11 @@ describe('nested db.transaction inside the tenant transaction', () => {
     ).rejects.toThrow('outer boom')
 
     const sent = statements(queries)
-    expect(sent.slice(0, 3)).toEqual([
+    expect(sent.slice(0, 4)).toEqual([
       'begin',
       "select set_config('app.tenant_id', $1, true)",
+      "select set_config('app.branch_ids', $1, true)",
+
       'set local role app_user',
     ])
     expect(sent[sent.length - 1]).toBe('rollback')

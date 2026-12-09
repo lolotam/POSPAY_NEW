@@ -12,7 +12,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [result] = await db
         .select({
           totalUnread: sql<number>`COALESCE(SUM(${staffChatParticipants.unreadCount}), 0)::int`,

@@ -5,6 +5,7 @@ import { generateText, isAIEnabled } from './gemini'
 import { SYSTEM_PROMPTS, formatErrorForPrompt } from './prompts'
 import { eq, and, gte, sql, isNull } from 'drizzle-orm'
 import crypto from 'crypto'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 export type ErrorSource = 'system' | 'user_report' | 'frontend'
 
@@ -137,7 +138,7 @@ async function _logAsync(
   let result
   if (tenantId) {
     // Use withTenant for tenant-scoped errors
-    result = await withTenant(tenantId, performDbOperation)
+    result = await withTenant(systemTenant(tenantId, 'the error log is written by the system'), performDbOperation)
   } else {
     // Use withoutTenant for system-wide errors (no tenant context)
     result = await withoutTenant(performDbOperation)
@@ -151,7 +152,7 @@ async function _logAsync(
   if (level === 'error' && result.logEntry && isAIEnabled()) {
     // Skip AI analysis if tenant has AI disabled
     const shouldAnalyze = tenantId
-      ? await withTenant(tenantId, async (dbInst) => {
+      ? await withTenant(systemTenant(tenantId, 'the error log is written by the system'), async (dbInst) => {
           const [t] = await dbInst.select({ aiEnabled: tenants.aiEnabled }).from(tenants).where(eq(tenants.id, tenantId)).limit(1)
           return t?.aiEnabled ?? false
         })
@@ -198,7 +199,7 @@ async function analyzeErrorAsync(
     }
 
     if (tenantId) {
-      await withTenant(tenantId, updateOperation)
+      await withTenant(systemTenant(tenantId, 'the error log is written by the system'), updateOperation)
     } else {
       await withoutTenant(updateOperation)
     }

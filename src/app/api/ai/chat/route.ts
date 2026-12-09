@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return await withTenant(tenantId, async (db) => {
+  return await withTenant(session, async (db) => {
     // Fetch conversation history (last 10 messages)
     let conversationHistory: { role: string; content: string }[] = []
     try {

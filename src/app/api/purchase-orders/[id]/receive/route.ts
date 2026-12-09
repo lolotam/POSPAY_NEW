@@ -13,12 +13,14 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST receive items for a purchase order (partial receiving)
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -50,6 +52,10 @@ export async function POST(
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
     }
+
+    // Station 1.9, K6: the order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), order)
 
     // Station 1.8: the goods of this receipt arrive in the stock location of
     // the order, and that stock location has to sit on the branch the order
@@ -177,6 +183,10 @@ export async function POST(
         }
 
         // Create stock movement record
+        // Station 1.9, K6: the movement lands in the branch of the order it
+        // receives, so that branch has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), receiptBranchId)
+
         await tx.insert(stockMovements).values(stockMovementInsert({
           tenantId: session.user.tenantId,
           warehouseId: order.warehouseId,
@@ -322,4 +332,11 @@ export async function POST(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }

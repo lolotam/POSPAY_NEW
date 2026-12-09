@@ -32,7 +32,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: itemId } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const entries = await db
         .select({
           id: partCompatibility.id,
@@ -82,7 +82,7 @@ export async function POST(
       return NextResponse.json({ error: 'Year From must be less than or equal to Year To' }, { status: 400 })
     }
 
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check for duplicate
       const existing = await db
         .select({ id: partCompatibility.id })
@@ -149,7 +149,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'compatId is required' }, { status: 400 })
     }
 
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [deleted] = await db
         .delete(partCompatibility)
         .where(

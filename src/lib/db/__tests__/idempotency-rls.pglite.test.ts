@@ -13,6 +13,7 @@ jest.mock('../pool', () => ({
 }))
 
 import { withTenant } from '../tenant-context'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
 const TENANT_B = '22222222-2222-4222-8222-222222222222'
@@ -94,7 +95,7 @@ describe('idempotency_keys and document_counters grants & RLS (PGlite)', () => {
   it('allows app_user with app.tenant_id = A to select, insert, and update only tenant A rows in idempotency_keys', async () => {
     const keyInserted = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'
 
-    const visibleKeys = await withTenant(TENANT_A, async (db) => {
+    const visibleKeys = await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
       const seeded = await db.select({ key: idempotencyKeys.key, tenantId: idempotencyKeys.tenantId }).from(idempotencyKeys)
 
       await db.insert(idempotencyKeys).values({
@@ -120,7 +121,7 @@ describe('idempotency_keys and document_counters grants & RLS (PGlite)', () => {
   })
 
   it('allows app_user with app.tenant_id = A to select, insert, and update only tenant A rows in document_counters', async () => {
-    const visibleBefore = await withTenant(TENANT_A, async (db) => {
+    const visibleBefore = await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
       const seeded = await db
         .select({ tenantId: documentCounters.tenantId, series: documentCounters.series, lastValue: documentCounters.lastValue })
         .from(documentCounters)
@@ -147,7 +148,7 @@ describe('idempotency_keys and document_counters grants & RLS (PGlite)', () => {
   it('rejects cross-tenant INSERT into idempotency_keys and document_counters via RLS WITH CHECK', async () => {
     let idemErr: unknown
     try {
-      await withTenant(TENANT_A, async (db) => {
+      await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
         await db.insert(idempotencyKeys).values({
           tenantId: TENANT_B,
           scope: 'sale.create',
@@ -167,7 +168,7 @@ describe('idempotency_keys and document_counters grants & RLS (PGlite)', () => {
 
     let counterErr: unknown
     try {
-      await withTenant(TENANT_A, async (db) => {
+      await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
         await db.insert(documentCounters).values({
           tenantId: TENANT_B,
           series: 'VS',
@@ -186,7 +187,7 @@ describe('idempotency_keys and document_counters grants & RLS (PGlite)', () => {
   it('denies DELETE on idempotency_keys and document_counters for app_user', async () => {
     let idemDeleteErr: unknown
     try {
-      await withTenant(TENANT_A, async (db) => {
+      await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
         await db.delete(idempotencyKeys).where(eq(idempotencyKeys.key, KEY_A_SEEDED))
       })
     } catch (err) {
@@ -199,7 +200,7 @@ describe('idempotency_keys and document_counters grants & RLS (PGlite)', () => {
 
     let counterDeleteErr: unknown
     try {
-      await withTenant(TENANT_A, async (db) => {
+      await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
         await db.delete(documentCounters).where(eq(documentCounters.series, 'INV'))
       })
     } catch (err) {

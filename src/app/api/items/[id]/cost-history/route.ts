@@ -32,7 +32,7 @@ export async function GET(
     if (!qsParsed.success) return qsParsed.response
     const { page, pageSize } = qsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const whereCondition = eq(itemCostHistory.itemId, id)
 
       const [countResult] = await db

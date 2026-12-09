@@ -26,7 +26,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify group exists
       const group = await db.query.modifierGroups.findFirst({
         where: eq(modifierGroups.id, id),
@@ -93,7 +93,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { itemIds } = parsed.data
 
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify group exists
       const group = await db.query.modifierGroups.findFirst({
         where: eq(modifierGroups.id, id),

@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { vehicleInventoryId, category, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = []
       if (vehicleInventoryId) conditions.push(eq(vehicleExpenses.vehicleInventoryId, vehicleInventoryId))
       if (category) conditions.push(eq(vehicleExpenses.category, category))
@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const body = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [expense] = await db.insert(vehicleExpenses).values({
         tenantId: session.user.tenantId,
         vehicleInventoryId: body.vehicleInventoryId,

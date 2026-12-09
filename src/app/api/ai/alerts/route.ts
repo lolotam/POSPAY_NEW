@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
   const unreadOnly = searchParams.get('unread') === 'true'
   const all = searchParams.get('all') === 'true'
 
-  return await withTenant(session.user.tenantId, async (db) => {
+  return await withTenant(session, async (db) => {
     const conditions = []
 
     // Don't show dismissed alerts
@@ -89,7 +89,7 @@ export async function PUT(request: NextRequest) {
   if (!parsed.success) return parsed.response
   const { id, ids, action } = parsed.data
 
-  return await withTenant(session.user.tenantId, async (db) => {
+  return await withTenant(session, async (db) => {
     const targetIds = ids || (id ? [id] : [])
 
     for (const alertId of targetIds) {

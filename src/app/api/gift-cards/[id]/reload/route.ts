@@ -36,7 +36,7 @@ export async function POST(
     const { amount } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const currency = await getTenantCurrency(db, session!.user.tenantId)
       const parsedAmount = parseMoneyInput(toAmountText(amount), currency)
       if (!parsedAmount.ok) {

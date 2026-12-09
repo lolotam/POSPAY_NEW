@@ -35,7 +35,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { cancellationReason } = parsed.data
 
-    const result = await withTenantTransaction(session.user.tenantId, async (db) => {
+    const result = await withTenantTransaction(session, async (db) => {
       const run = await db.query.payrollRuns.findFirst({
         where: eq(payrollRuns.id, id),
       })

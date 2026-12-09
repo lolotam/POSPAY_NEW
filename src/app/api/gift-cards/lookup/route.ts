@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { cardNumber } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const card = await db.query.giftCards.findFirst({
         where: eq(giftCards.cardNumber, cardNumber.trim()),
         with: {

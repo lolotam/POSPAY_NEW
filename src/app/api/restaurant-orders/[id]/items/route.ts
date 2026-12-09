@@ -16,6 +16,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all items for a restaurant order
 export async function GET(
@@ -32,7 +34,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: orderId } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify order exists
       const order = await db.query.restaurantOrders.findFirst({
         where: eq(restaurantOrders.id, orderId),
@@ -52,6 +54,11 @@ export async function GET(
       return NextResponse.json(orderItems)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders/[id]/items', error)
     return NextResponse.json({ error: 'Failed to fetch order items' }, { status: 500 })
   }
@@ -77,7 +84,8 @@ async function recalculateOrderTotals(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: any,
   orderId: string,
-  tenantId: string
+  tenantId: string,
+  scope: BranchScope
 ) {
   // The currency of the tenant decides the number of decimals of every amount below.
   const currency = await getTenantCurrency(db, tenantId)
@@ -134,6 +142,10 @@ async function recalculateOrderTotals(
   const total = addMoney(addMoney(subtotal, exclusiveTax, currency), tipAmount, currency)
 
   // Update order totals
+  // Station 1.9, K6: the order is a row of a branch, so the branch it carries
+  // has to be inside the scope of the person before it is written.
+  assertRowInScope(scope, currentOrder)
+
   await db.update(restaurantOrders)
     .set({
       subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
@@ -171,7 +183,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { itemId, itemName, quantity, unitPrice, modifiers, notes } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       return await db.transaction(async (tx) => {
         // The currency of the tenant decides the number of decimals of every amount below.
         const currency = await getTenantCurrency(tx, session.user.tenantId)
@@ -242,7 +254,7 @@ export async function POST(
         }
 
         // Recalculate order totals
-        await recalculateOrderTotals(tx, orderId, session.user.tenantId)
+        await recalculateOrderTotals(tx, orderId, session.user.tenantId, scopeOf(session))
 
         // Broadcast changes
         logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId)
@@ -255,6 +267,11 @@ export async function POST(
       })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders/[id]/items', error)
     const message = error instanceof Error ? error.message : ''
 

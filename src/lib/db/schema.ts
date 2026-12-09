@@ -838,8 +838,13 @@ export const users = pgTable('users', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   dealerId: uuid('dealer_id').references(() => dealers.id), // References dealers table - for dealer portal users
   customRoleId: uuid('custom_role_id').references(() => customRoles.id),
+  // Station 1.9 (R1): the scope of the person. 'company' sees the whole company,
+  // 'scoped' sees only the branches of the grants in user_scopes.
+  accessMode: text('access_mode').notNull().default('company'),
 }, (table) => [
   index('idx_users_tenant_id').on(table.tenantId),
+  // The target of the composite foreign keys of user_scopes (R2).
+  unique('users_tenant_id_id_key').on(table.tenantId, table.id),
 ])
 
 // ==================== ACTIVITIES & BRANCHES ====================
@@ -892,6 +897,45 @@ export const branches = pgTable('branches', {
     columns: [table.tenantId, table.activityId],
     foreignColumns: [activities.tenantId, activities.id],
   }),
+])
+
+// ==================== USER SCOPES ====================
+
+// The branch scope of a person (station 1.9, R2).
+// One row per grant: an activity grant (activity_id) or a branch grant (branch_id),
+// never both. The composite keys carry the tenant on both sides, so a grant of
+// another tenant cannot be attached to a user of this tenant.
+export const userScopes = pgTable('user_scopes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  activityId: uuid('activity_id'),
+  branchId: uuid('branch_id'),
+  createdBy: uuid('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_user_scopes_tenant_user').on(table.tenantId, table.userId),
+  // Exactly one target: a grant names an activity or a branch, never both.
+  check('user_scopes_one_target_check', sql`(${table.activityId} IS NULL) <> (${table.branchId} IS NULL)`),
+  foreignKey({
+    name: 'user_scopes_tenant_id_user_id_users_tenant_id_id_fk',
+    columns: [table.tenantId, table.userId],
+    foreignColumns: [users.tenantId, users.id],
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'user_scopes_tenant_id_activity_id_activities_tenant_id_id_fk',
+    columns: [table.tenantId, table.activityId],
+    foreignColumns: [activities.tenantId, activities.id],
+  }),
+  foreignKey({
+    name: 'user_scopes_tenant_id_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  // The same activity (or the same branch) is not granted twice to the same user.
+  unique('user_scopes_tenant_id_user_id_activity_id_branch_id_key')
+    .on(table.tenantId, table.userId, table.activityId, table.branchId)
+    .nullsNotDistinct(),
 ])
 
 // ==================== WAREHOUSES ====================
@@ -1145,6 +1189,8 @@ export const posOpeningEntries = pgTable('pos_opening_entries', {
   index('idx_pos_opening_entries_tenant').on(table.tenantId),
   index('idx_pos_opening_entries_tenant_id').on(table.tenantId),
   index('idx_pos_opening_entries_user').on(table.userId),
+  // The read path of the branch scope (station 1.9): the rows of a branch per time.
+  index('idx_pos_opening_entries_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
   // The branch key of the shift stamp (station 1.8): the tenant is on both sides.
   unique('pos_opening_entries_tenant_id_branch_id_id_key').on(table.tenantId, table.branchId, table.id),
   foreignKey({
@@ -1204,6 +1250,8 @@ export const posClosingEntries = pgTable('pos_closing_entries', {
   index('idx_pos_closing_entries_opening').on(table.openingEntryId),
   index('idx_pos_closing_entries_tenant').on(table.tenantId),
   index('idx_pos_closing_entries_tenant_id').on(table.tenantId),
+  // The read path of the branch scope (station 1.9): the rows of a branch per time.
+  index('idx_pos_closing_entries_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
   foreignKey({
     name: 'pos_closing_entries_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],
@@ -2603,6 +2651,8 @@ export const refunds = pgTable('refunds', {
   index('idx_refunds_sale').on(table.saleId),
   index('idx_refunds_tenant').on(table.tenantId),
   index('idx_refunds_tenant_id').on(table.tenantId),
+  // The read path of the branch scope (station 1.9): the rows of a branch per time.
+  index('idx_refunds_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
   foreignKey({
     name: 'refunds_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],
@@ -4380,6 +4430,7 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   userWarehouses: many(userWarehouses),
   posProfileUsers: many(posProfileUsers),
   posOpeningEntries: many(posOpeningEntries),
+  scopes: many(userScopes),
 }))
 
 // Customer relations
@@ -4406,6 +4457,7 @@ export const customerCreditTransactionsRelations = relations(customerCreditTrans
 export const activitiesRelations = relations(activities, ({ one, many }) => ({
   tenant: one(tenants, { fields: [activities.tenantId], references: [tenants.id] }),
   branches: many(branches),
+  scopes: many(userScopes),
 }))
 
 // Branch relations
@@ -4417,6 +4469,24 @@ export const branchesRelations = relations(branches, ({ one, many }) => ({
   }),
   warehouses: many(warehouses),
   posProfiles: many(posProfiles),
+  scopes: many(userScopes),
+}))
+
+// User scope relations
+export const userScopesRelations = relations(userScopes, ({ one }) => ({
+  tenant: one(tenants, { fields: [userScopes.tenantId], references: [tenants.id] }),
+  user: one(users, {
+    fields: [userScopes.tenantId, userScopes.userId],
+    references: [users.tenantId, users.id],
+  }),
+  activity: one(activities, {
+    fields: [userScopes.tenantId, userScopes.activityId],
+    references: [activities.tenantId, activities.id],
+  }),
+  branch: one(branches, {
+    fields: [userScopes.tenantId, userScopes.branchId],
+    references: [branches.tenantId, branches.id],
+  }),
 }))
 
 // ==================== WAREHOUSE RELATIONS ====================

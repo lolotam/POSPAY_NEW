@@ -2,6 +2,7 @@
 import { withTenant } from '@/lib/db'
 import { sql } from 'drizzle-orm'
 import type { AuditModule, AuditFinding } from './types'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 export const supplierAuditModule: AuditModule = {
   category: 'suppliers',
@@ -10,7 +11,7 @@ export const supplierAuditModule: AuditModule = {
 }
 
 async function runSupplierAudit(tenantId: string): Promise<AuditFinding[]> {
-  return withTenant(tenantId, async (db) => {
+  return withTenant(systemTenant(tenantId, 'the audit runner reads every branch'), async (db) => {
     const findings: AuditFinding[] = []
 
     // Balance vs audit trail: supplier.balance should match latest newBalance in audit

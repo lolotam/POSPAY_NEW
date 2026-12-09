@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { page, pageSize } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const whereClause = eq(employeeAdvances.userId, session.user.id)
 
       const [{ count }] = await db
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { requestedAmount, recoveryMethod, recoveryInstallments, purpose, reason } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       // Find own employee profile
       const profile = await db.query.employeeProfiles.findFirst({

@@ -25,7 +25,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const kitchenOrder = await db.query.kitchenOrders.findFirst({
         where: eq(kitchenOrders.id, id),
         with: {
@@ -105,7 +105,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { status } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       return await db.transaction(async (tx) => {
         // Lock and get current kitchen order
         const [currentKitchenOrder] = await tx

@@ -29,7 +29,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const fy = await db.query.fiscalYears.findFirst({
         where: eq(fiscalYears.id, id),
       })
@@ -58,7 +58,7 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
     const { name, startDate, endDate, isClosed } = parsed.data
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const existing = await db.query.fiscalYears.findFirst({
         where: eq(fiscalYears.id, id),
       })
@@ -143,7 +143,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     const { id } = paramsParsed.data
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check dependencies before deletion
       const dependencies: string[] = []
 

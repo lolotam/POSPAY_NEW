@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     const { search, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where clause (tenantId filter handled by RLS)
       let whereClause = undefined
       if (search) {
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
     const { name, description, defaultHours, defaultRate, groupId } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check for duplicate service type name within tenant (RLS scopes the query)
       const existingServiceType = await db.query.serviceTypes.findFirst({
         where: ilike(serviceTypes.name, name.trim()),

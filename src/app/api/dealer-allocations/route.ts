@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { dealerId, vehicleInventoryId, status, search, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = []
       if (dealerId) {
         conditions.push(eq(dealerAllocations.dealerId, dealerId))
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { dealerId, vehicleInventoryId: vehInvId, askingPrice, minimumPrice, notes } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Validate dealer exists
       const dealer = await db.query.dealers.findFirst({
         where: eq(dealers.id, dealerId),

@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth'
 import { db, withTenant } from '@/lib/db'
 import { tenants, users, setupProgress } from '@/lib/db/schema'
 import { eq, and, desc } from 'drizzle-orm'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 export async function GET(
   request: NextRequest,
@@ -26,7 +27,7 @@ export async function GET(
     }
 
     // Verify user has access to this tenant
-    const userRecord = await withTenant(tenant.id, async (tdb) => {
+    const userRecord = await withTenant(systemTenant(tenant.id, 'the company setup wizard has no company session'), async (tdb) => {
       return tdb.query.users.findFirst({
         where: and(
           eq(users.id, session.user.id),
@@ -41,7 +42,7 @@ export async function GET(
     }
 
     // Get all setup progress entries for this tenant (uses withTenant for RLS)
-    const progressEntries = await withTenant(tenant.id, async (tdb) => {
+    const progressEntries = await withTenant(systemTenant(tenant.id, 'the company setup wizard has no company session'), async (tdb) => {
       return tdb.query.setupProgress.findMany({
         where: eq(setupProgress.tenantId, tenant.id),
         orderBy: [desc(setupProgress.stepIndex)],

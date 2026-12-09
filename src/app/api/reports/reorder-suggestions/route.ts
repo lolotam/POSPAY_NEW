@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
   const warehouseId = searchParams.get('warehouseId') || undefined
   const supplierId = searchParams.get('supplierId') || undefined
 
-  const result = await withTenant(session.user.tenantId, async (db) => {
+  const result = await withTenant(session, async (db) => {
     const currency = await getTenantCurrency(db, session.user.tenantId)
     return getReorderSuggestions(db, session.user.tenantId, { warehouseId, supplierId }, currency)
   })

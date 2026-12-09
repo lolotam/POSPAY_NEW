@@ -80,7 +80,7 @@ export async function GET() {
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const result = await db.query.settings.findFirst({
         where: eq(settings.key, PRINT_SETTINGS_KEY),
         orderBy: sql`${settings.tenantId} IS NULL`,
@@ -124,7 +124,7 @@ export async function PUT(request: NextRequest) {
     const body = rawBody as PartialDocumentPrintSettings
 
     // withTenant runs inside a single transaction, so the advisory lock and FOR UPDATE hold until commit
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Serialize concurrent first-save inserts for this tenant before checking existing row
       await db.execute(
         sql`SELECT pg_advisory_xact_lock(hashtext('print_settings_' || ${session.user.tenantId}))`

@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid chart key' }, { status: 400 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const data = await fetchChartData(db, key)
       if (!data) {
         return NextResponse.json({ error: 'Chart data not found' }, { status: 404 })

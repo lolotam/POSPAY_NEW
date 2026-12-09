@@ -27,7 +27,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get payout with user info
       const [payout] = await db
         .select({
@@ -112,7 +112,7 @@ export async function PUT(
     const { status, paymentMethod, paymentReference, notes } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Get current payout
       const existingPayout = await db.query.commissionPayouts.findFirst({
         where: eq(commissionPayouts.id, id),

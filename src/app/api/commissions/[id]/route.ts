@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [commission] = await db
         .select({
           id: commissions.id,
@@ -86,7 +86,7 @@ export async function PUT(
     const { status } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Get current commission
       const existingCommission = await db.query.commissions.findFirst({
         where: eq(commissions.id, id),

@@ -18,6 +18,7 @@ import { branchIdOf, lockBoundShift, resolveBranch } from '@/lib/branches/operat
 import { assertStampsAgree } from '@/lib/branches/writers'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
+import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single held sale (for recall)
@@ -36,7 +37,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const heldSale = await db.query.heldSales.findFirst({
         where: eq(heldSales.id, id),
         with: {
@@ -93,7 +94,7 @@ export async function PUT(
       )
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const normalizedCartItems = cartItems.map((item) => ({
         ...item,
@@ -290,6 +291,11 @@ export async function PUT(
           throw error
         }
 
+        // Station 1.9, K6: the hold is a row of a branch, so the branch it
+        // carries has to be inside the scope of the person before it is
+        // written.
+        assertRowInScope(scopeOf(session), currentHold)
+
         // The hold number is kept: the hold of the cashier stays the same hold.
         // F7: the hold is held again, so its expiry is renewed with the policy of a
         // new hold: an expired hold that is held again is listed again.
@@ -374,9 +380,30 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
+      // Station 1.9, K6: the branch of the hold is read in the same
+      // transaction, so a scoped person can only delete a hold of their own
+      // branches. The read carries an explicit tenant predicate (WSR-012).
+      const [hold] = await db
+        .select({ id: heldSales.id, branchId: heldSales.branchId })
+        .from(heldSales)
+        .where(and(
+          eq(heldSales.id, id),
+          eq(heldSales.tenantId, session.user.tenantId),
+        ))
+        .limit(1)
+
+      if (!hold) {
+        return NextResponse.json({ error: 'Held sale not found' }, { status: 404 })
+      }
+
+      assertRowInScope(scopeOf(session), hold)
+
       const [deleted] = await db.delete(heldSales)
-        .where(eq(heldSales.id, id))
+        .where(and(
+          eq(heldSales.id, id),
+          eq(heldSales.tenantId, session.user.tenantId),
+        ))
         .returning()
 
       if (!deleted) {
@@ -390,6 +417,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/held-sales/[id]', error)
     return NextResponse.json({ error: 'Failed to delete held sale' }, { status: 500 })
   }

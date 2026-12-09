@@ -25,7 +25,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const guide = await db.query.laborGuides.findFirst({
         where: eq(laborGuides.id, id),
         with: { serviceType: true, make: true, model: true },
@@ -60,7 +60,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { serviceTypeId, makeId, modelId, yearFrom, yearTo, hours } = parsed.data
 
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Build update data
       const updateData: Record<string, unknown> = {
         hours: String(hours),
@@ -113,7 +113,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [deleted] = await db.delete(laborGuides)
         .where(eq(laborGuides.id, id))
         .returning()

@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { search, status, type, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = []
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const body = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of the credit limit.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 

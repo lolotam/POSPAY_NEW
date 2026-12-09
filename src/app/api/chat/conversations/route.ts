@@ -18,7 +18,7 @@ export async function GET(_request: NextRequest) {
 
     const userId = session.user.id
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get conversation IDs where user is an active participant
       const myParticipations = await db
         .select({
@@ -132,7 +132,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Group name is required' }, { status: 400 })
     }
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // For DM: check if conversation already exists between these two users
       if (type === 'direct') {
         if (participantIds.length !== 1) {

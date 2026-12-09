@@ -9,6 +9,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchAssignmentsSchema } from '@/lib/validation/schemas/branches'
+import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
 import {
   assertAssignmentAgreement,
   assertBranchActive,
@@ -38,7 +39,7 @@ export async function GET(
     const { id } = paramsParsed.data
     const tenantId = session.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const branch = await getBranch(db, tenantId, id)
       if (!branch) {
         return NextResponse.json({ error: 'Branch not found' }, { status: 404 })
@@ -156,7 +157,7 @@ export async function PATCH(
         }
 
     try {
-      outcome = await withTenantTransaction(tenantId, async (db) => {
+      outcome = await withTenantTransaction(session, async (db) => {
         // The lock is taken before anything mutable is read.
         await lockHierarchy(db, tenantId)
 
@@ -223,6 +224,12 @@ export async function PATCH(
           posProfileIds: movedPosProfileIds,
         })
 
+        // Station 1.9, K6: moving a stock location or a register to another
+        // branch stays company scope (section 4 of the spec), and the branch
+        // the resources move to has to be inside the scope of the person.
+        requireCompanyScope(scopeOf(session))
+        requireBranchAccess(scopeOf(session), branchId)
+
         if (movedWarehouseIds.length > 0) {
           await db
             .update(warehouses)
@@ -277,6 +284,11 @@ export async function PATCH(
       posProfileIds: outcome.posProfileIds,
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/branches/[id]/assignments', error)
     return NextResponse.json({ error: 'Failed to move assignments' }, { status: 500 })
   }

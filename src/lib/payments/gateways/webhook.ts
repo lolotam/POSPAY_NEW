@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, like, ne, notInArray, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
+import type { TenantContext } from '@/lib/db/tenant-context'
 import {
   accounts,
   gatewayTransactions,
@@ -693,7 +694,7 @@ export async function applyGatewayStatus(
   row: GatewayTransactionRow,
   status: GatewayStatusResult,
   event: GatewayVerifiedEvent | null = null,
-  options: { allowReviewRetry?: boolean } = {},
+  options: { allowReviewRetry?: boolean; context?: TenantContext } = {},
 ): Promise<GatewayWebhookOutcome> {
   const mismatch = findPaymentMismatch(row, status)
   if (mismatch) {
@@ -739,6 +740,10 @@ export async function applyGatewayStatus(
   if (row.ownerScope === 'tenant') {
     const outcome = await applyTenantSalePayment(toTenantPaymentRow(row), event, status, {
       allowReviewRetry: options.allowReviewRetry === true,
+      // The person of the company that asks, when a person asks. The signed
+      // webhook of the provider carries no person: the payment is then applied
+      // by the system.
+      context: options.context,
     })
     switch (outcome.kind) {
       case 'applied':

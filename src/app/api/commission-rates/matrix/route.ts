@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     if (!paramsParsed.success) return paramsParsed.response
     const { userId } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get all categories
       const allCategories = await db.query.categories.findMany({
         orderBy: (cat, { asc }) => [asc(cat.name)],
@@ -108,7 +108,7 @@ export async function PUT(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { userId, rates: rateEntries } = parsed.data
 
-    return await withTenantTransaction(session.user.tenantId, async (db) => {
+    return await withTenantTransaction(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const preparedEntries: Array<{
         categoryId: string | null | undefined

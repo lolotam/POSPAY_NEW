@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseItemSchema } from '@/lib/validation/schemas/purchases'
 import { z } from 'zod'
+import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { addMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -35,7 +37,7 @@ export async function PUT(
     const { quantity, unitPrice, tax } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -44,6 +46,10 @@ export async function PUT(
         .select()
         .from(purchases)
         .where(eq(purchases.id, id))
+
+      // Station 1.9, K6: the invoice is a row of a branch, so the branch it
+      // carries has to be inside the scope of the person before it is written.
+      assertRowInScope(scopeOf(session), purchase)
 
       if (!purchase) {
         return NextResponse.json({ error: 'Purchase not found' }, { status: 404 })
@@ -140,6 +146,11 @@ export async function PUT(
       return NextResponse.json({ ...updated, purchaseUpdatedAt: updatedPurchase?.updatedAt })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/purchases/[id]/items/[itemId]', error)
     return NextResponse.json({ error: 'Failed to update item' }, { status: 500 })
   }
@@ -164,7 +175,7 @@ export async function DELETE(
     const { id, itemId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -173,6 +184,10 @@ export async function DELETE(
         .select()
         .from(purchases)
         .where(eq(purchases.id, id))
+
+      // Station 1.9, K6: the invoice is a row of a branch, so the branch it
+      // carries has to be inside the scope of the person before it is written.
+      assertRowInScope(scopeOf(session), purchase)
 
       if (!purchase) {
         return NextResponse.json({ error: 'Purchase not found' }, { status: 404 })
@@ -235,6 +250,11 @@ export async function DELETE(
       return NextResponse.json({ success: true, purchaseUpdatedAt: updatedPurchase?.updatedAt })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/purchases/[id]/items/[itemId]', error)
     return NextResponse.json({ error: 'Failed to delete item' }, { status: 500 })
   }

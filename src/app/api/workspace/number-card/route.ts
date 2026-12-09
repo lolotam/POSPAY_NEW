@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'No valid metric keys provided' }, { status: 400 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const results = await fetchMetrics(db, validKeys)
       return NextResponse.json(results)
     })

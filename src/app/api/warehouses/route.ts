@@ -12,6 +12,8 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { warehousesListSchema, createWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { getDefaultBranch, hierarchyConflictResponse, lockHierarchy } from '@/lib/branches'
 import { warehouseInsert } from '@/lib/branches/inserts'
+import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all warehouses for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -26,7 +28,7 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, search, all, userOnly, activeOnly } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
 
@@ -115,6 +117,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/warehouses', error)
     return NextResponse.json({ error: 'Failed to fetch warehouses' }, { status: 500 })
   }
@@ -135,7 +142,7 @@ export async function POST(request: NextRequest) {
     const { name, code, address, phone, email, isDefault } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // The hierarchy lock comes first: the default branch is read under it.
       await lockHierarchy(db, session!.user.tenantId)
 
@@ -150,6 +157,11 @@ export async function POST(request: NextRequest) {
         )
       }
 
+      // Station 1.9, K6: creating a resource in a branch stays company scope
+      // (section 4 of the spec), so a scoped person may not create a stock
+      // location, not even in a branch of their own scope.
+      requireCompanyScope(scopeOf(session!))
+
       // Check for duplicate warehouse code within tenant
       const existingWarehouse = await db.query.warehouses.findFirst({
         where: and(
@@ -163,10 +175,18 @@ export async function POST(request: NextRequest) {
 
       // If this warehouse is being set as default, unset the current default
       if (isDefault) {
+        // Station 1.9, K6: the default stock location of the default branch is
+        // unset here, so that branch has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session!), defaultBranch.id)
+
         await db.update(warehouses)
           .set({ isDefault: false })
           .where(and(eq(warehouses.isDefault, true), eq(warehouses.tenantId, session!.user.tenantId)))
       }
+
+      // Station 1.9, K6: the stock location lands in the default branch, so
+      // that branch has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session!), defaultBranch.id)
 
       const [newWarehouse] = await db.insert(warehouses).values(warehouseInsert({
         tenantId: session!.user.tenantId,
@@ -186,6 +206,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newWarehouse)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/warehouses', error)
     return NextResponse.json({ error: 'Failed to create warehouse' }, { status: 500 })
   }

@@ -37,6 +37,10 @@ export async function POST(
       await tx.execute(
         sql`SELECT set_config('app.tenant_id', '', true)`
       )
+      // K2: the branch scope of the transaction, next to the tenant scope.
+      await tx.execute(
+        sql`SELECT set_config('app.branch_ids', '*', true)`
+      )
 
       // The tenant id keys the hierarchy lock, so it is read first without a
       // row lock. The id never changes, and the row itself is re-read FOR
@@ -72,6 +76,10 @@ export async function POST(
       // Set the actual tenant context for RLS before querying tenant-scoped tables
       await tx.execute(
         sql`SELECT set_config('app.tenant_id', ${tenant.id}, true)`
+      )
+      // K2: the branch scope of the transaction, next to the tenant scope.
+      await tx.execute(
+        sql`SELECT set_config('app.branch_ids', '*', true)`
       )
 
       // Verify the user is an owner of this tenant

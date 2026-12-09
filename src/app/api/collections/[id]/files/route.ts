@@ -35,7 +35,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { fileIds } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify collection exists
       const collection = await db.query.collections.findFirst({
         where: eq(collections.id, id),
@@ -108,7 +108,7 @@ export async function DELETE(
     if (!parsed.success) return parsed.response
     const { fileId } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify collection exists
       const collection = await db.query.collections.findFirst({
         where: eq(collections.id, id),

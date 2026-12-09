@@ -29,7 +29,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const user = await db.query.users.findFirst({
         where: eq(users.id, id),
         columns: {
@@ -79,7 +79,7 @@ export async function PUT(
     const { fullName, email, role, isActive, password, expectedUpdatedAt } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Use transaction with FOR UPDATE lock for optimistic locking
       const result = await db.transaction(async (tx) => {
         // Get current user with lock (RLS scopes the query)
@@ -250,7 +250,7 @@ export async function DELETE(
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check user exists (RLS scopes the query)
       const user = await db.query.users.findFirst({
         where: eq(users.id, id),

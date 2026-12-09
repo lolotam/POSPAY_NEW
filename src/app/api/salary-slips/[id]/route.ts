@@ -26,7 +26,7 @@ export async function GET(
     const permError = requirePermission(session, 'viewPayroll')
     if (permError) return permError
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const slip = await db.query.salarySlips.findFirst({
         where: eq(salarySlips.id, id),
         with: {
@@ -67,7 +67,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const body = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const existing = await db.query.salarySlips.findFirst({
         where: eq(salarySlips.id, id),
       })

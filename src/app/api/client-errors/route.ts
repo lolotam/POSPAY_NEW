@@ -7,6 +7,7 @@ import crypto from 'crypto'
 import { validateBody } from '@/lib/validation/helpers'
 import { getClientIp } from '@/lib/http/client-ip'
 import { clientErrorsSchema } from '@/lib/validation/schemas/public'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 interface ClientError {
   message: string
@@ -117,7 +118,7 @@ export async function POST(request: NextRequest) {
 
       // Tenant sessions run under RLS; anonymous reports are system rows, written privileged
       if (tenantId) {
-        await withTenant(tenantId, logOne)
+        await withTenant(systemTenant(tenantId, 'the client error report may have no tenant'), logOne)
       } else {
         await withoutTenant(logOne)
       }

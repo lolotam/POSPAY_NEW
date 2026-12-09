@@ -8,7 +8,7 @@ import {
   posProfileUsers,
   warehouses,
 } from '@/lib/db/schema'
-import { eq, and, desc, sql } from 'drizzle-orm'
+import { eq, and, desc } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -24,6 +24,8 @@ import {
   resolveBranch,
 } from '@/lib/branches'
 import { posOpeningEntryInsert } from '@/lib/branches/inserts'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { nextDailyCounterNumber } from '@/lib/db/document-number'
 
 // GET list of opening entries (shifts)
 export async function GET(request: NextRequest) {
@@ -37,7 +39,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { status, userId, current } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // If requesting current user's open shift
       if (current) {
         const openShift = await db.query.posOpeningEntries.findFirst({
@@ -90,6 +92,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(entries)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-opening-entries', error)
     return NextResponse.json({ error: 'Failed to fetch opening entries' }, { status: 500 })
   }
@@ -113,7 +120,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { posProfileId, openingBalances = [], notes } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The hierarchy lock comes first, before the numbering lock: the branch
       // of the register and of its stock location are read under it, so a
       // branch edit cannot slip in between the check and the insert.
@@ -203,6 +210,13 @@ export async function POST(request: NextRequest) {
           shiftBranchId = branchIdOf(defaultBranch)
 
           if (shiftBranchId) {
+            // Station 1.9, K6: linking a register or a stock location to a
+            // branch moves a resource between branches, and that stays company
+            // scope (section 4 of the spec). A resource without a branch is
+            // outside the scope of a scoped person, so the move is refused.
+            assertRowInScope(scopeOf(session), profile)
+            assertRowInScope(scopeOf(session), warehouseRows[0])
+
             await db
               .update(posProfiles)
               .set({ branchId: shiftBranchId })
@@ -246,25 +260,17 @@ export async function POST(request: NextRequest) {
         }, { status: 400 })
       }
 
-      // Advisory lock for atomic entry number generation.
+      // Generate the entry number (station 1.9, K5): the number comes from the counter
+      // of the day, not from the rows the session can see, so a scoped session cannot
+      // take a number another branch already has.
       // withTenant already wraps in a transaction — no nested db.transaction()
       // (nested transactions reset SET LOCAL RLS context on commit).
-      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('pos_opening_entry_' || ${session.user.tenantId}))`)
+      const entryNumber = await nextDailyCounterNumber(db, session.user.tenantId, 'POS', new Date())
 
-      // Generate entry number
-      const today = new Date()
-      const datePrefix = `POS-${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`
-
-      // Count today's entries using SQL date comparison (server-side)
-      const [{ count: todayCount }] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(posOpeningEntries)
-        .where(and(
-          eq(posOpeningEntries.tenantId, session.user.tenantId),
-          sql`${posOpeningEntries.entryNumber} LIKE ${datePrefix + '-%'}`
-        ))
-
-      const entryNumber = `${datePrefix}-${String(Number(todayCount) + 1).padStart(3, '0')}`
+      // Station 1.9, K6: the shift lands in this branch, so the branch has to
+      // be inside the scope of the person. The check runs before the insert,
+      // so the answer of a scoped person is a 403.
+      requireBranchAccess(scopeOf(session), shiftBranchId)
 
       // Create opening entry
       const [openingEntry] = await db.insert(posOpeningEntries).values(posOpeningEntryInsert({
@@ -312,6 +318,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(completeEntry)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-opening-entries', error)
     console.error('POST /api/pos-opening-entries error:', error)
     return NextResponse.json({ error: 'Failed to start shift' }, { status: 500 })

@@ -20,6 +20,7 @@ import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIde
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { paymentInsert } from '@/lib/branches/inserts'
+import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -47,7 +48,7 @@ export async function GET(
     const { id: saleId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the decimals of the amounts below. The
       // lookup is one query; when the database cannot answer it the request continues
       // with the default currency and the write checks the amount against the column.
@@ -228,7 +229,7 @@ export async function POST(
     // The write and its idempotency key share one transaction: an error rolls both
     // back, so the same key can be retried. The side effects wait for the commit.
     const { value: response, effects } = await withDeferredEffects(async () =>
-      withTenant(session.user.tenantId, async (db) => {
+      withTenant(session, async (db) => {
         // The membership of the actor (K2): a replay must come from the same membership.
         const membership = idempotencyKey
           ? await resolveMembership(db, session.user.accountId, session.user.tenantId)
@@ -298,6 +299,16 @@ export async function POST(
             if (!sale) {
               throw new Error('NOT_FOUND')
             }
+
+            // Station 1.9, K6: an invoice of another branch is invisible to a
+            // scoped person, so it is answered like an invoice that does not
+            // exist. The payments of the invoice carry its branch, so that
+            // branch has to be inside the scope of the person as well.
+            if (!visibleRow(scopeOf(session), sale)) {
+              throw new Error('NOT_FOUND')
+            }
+
+            requireBranchAccess(scopeOf(session), sale.branchId)
 
             // A voided sale must never receive payments (would revive it via the status update below)
             if (sale.status === 'void') {
@@ -538,7 +549,7 @@ export async function POST(
 
           return NextResponse.json(result)
 
-        }, { resourceIdFromBody: () => saleId, operationBranch: () => operationBranchId })
+        }, { resourceIdFromBody: () => saleId, operationBranch: () => operationBranchId, scope: scopeOf(session) })
       })
     )
 

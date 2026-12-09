@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { search } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = []
 
       if (search) {
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { name, description, color, icon } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [newCollection] = await db.insert(collections).values({
         tenantId: session.user.tenantId,
         name: name.trim(),

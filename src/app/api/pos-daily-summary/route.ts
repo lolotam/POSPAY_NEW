@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
     const dayStart = new Date(dateStr + 'T00:00:00')
     const dayEnd = new Date(dateStr + 'T23:59:59.999')
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const branch = await resolveBranchFilter(db, session.user.tenantId, branchParam)
       if (!branch.ok) {
         return NextResponse.json({ error: branch.error }, { status: branch.status ?? 400 })

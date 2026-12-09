@@ -10,6 +10,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const paramsParsed = validateParams(await params, idParamSchema)
@@ -25,7 +27,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  let result
+  try {
+  result = await withAuthTenantTransaction(async (session, tx) => {
     const tenantId = session.user.tenantId
 
     // The currency of the tenant decides the decimals of every amount written here.
@@ -88,7 +92,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     // 2. Update invoice outstanding amounts
     if (references.length > 0) {
-      await updateInvoiceOutstanding(tx, data.references, currency)
+      await updateInvoiceOutstanding(tx, data.references, currency, {
+        tenantId: session.user.tenantId,
+        scope: scopeOf(session),
+      })
     }
 
     // 3. Create payment ledger entries
@@ -124,6 +131,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     return NextResponse.json(updated)
   })
+  } catch (error) {
+    // Station 1.9: the allocation of a payment entry writes the invoices it
+    // is allocated to, so the refusal of the branch scope and the missing
+    // invoice are answered with their own status. The transaction is already
+    // rolled back, so nothing of the posting survives.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   return result

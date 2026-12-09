@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { withTenant } from '@/lib/db'
 import { fileAuditLogs } from '@/lib/db/schema'
 import { getClientIp } from '@/lib/http/client-ip'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 interface AuditLogParams {
   tenantId: string
@@ -16,7 +17,7 @@ interface AuditLogParams {
 
 export async function logFileAudit(params: AuditLogParams): Promise<void> {
   try {
-    await withTenant(params.tenantId, async (db) => {
+    await withTenant(systemTenant(params.tenantId, 'the file audit log is written by the system'), async (db) => {
       await db.insert(fileAuditLogs).values({
         tenantId: params.tenantId,
         fileId: params.fileId || null,

@@ -33,7 +33,7 @@ export async function GET(
     if (!qsParsed.success) return qsParsed.response
     const { page, pageSize, search } = qsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const whereClause = search
         ? and(
             eq(itemSupplierCosts.supplierId, supplierId),

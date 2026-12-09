@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { status, tableId, date, fromDate, toDate, search, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions
       const conditions = []
 
@@ -144,7 +144,7 @@ export async function POST(request: NextRequest) {
       source,
     } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Validate table if provided
       if (tableId) {
         const table = await db.query.restaurantTables.findFirst({

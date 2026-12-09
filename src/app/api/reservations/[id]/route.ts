@@ -35,7 +35,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const reservation = await db.query.reservations.findFirst({
         where: eq(reservations.id, id),
         with: {
@@ -93,7 +93,7 @@ export async function PUT(
       expectedUpdatedAt,
     } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const result = await db.transaction(async (tx) => {
         // Lock and get current reservation
         const [current] = await tx
@@ -214,7 +214,7 @@ export async function DELETE(
     const parsed = await validateBody(request, deleteReservationSchema)
     const cancellationReason = parsed.success ? (parsed.data?.cancellationReason || null) : null
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const result = await db.transaction(async (tx) => {
         // Lock and get current reservation
         const [current] = await tx

@@ -12,6 +12,8 @@ import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addPurchasePaymentSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { addMoney, compareMoney, formatMoneyPlain, subMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -156,7 +158,9 @@ export async function POST(
   const acctError = await requireAccountingConfig(rawDb, preSession.user.tenantId, 'payment')
   if (acctError) return acctError
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  let result
+  try {
+  result = await withAuthTenantTransaction(async (session, tx) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -169,6 +173,10 @@ export async function POST(
       .from(purchases)
       .where(eq(purchases.id, id))
       .for('update')
+
+    // Station 1.9, K6: the invoice is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), purchase)
 
     if (!purchase) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
@@ -291,6 +299,13 @@ export async function POST(
       supplierId: purchase.supplierId,
     }
   })
+  } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 
   if (!result) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

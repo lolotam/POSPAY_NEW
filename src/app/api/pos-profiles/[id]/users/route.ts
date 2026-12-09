@@ -11,6 +11,8 @@ import { validateBody } from '@/lib/validation'
 import { posProfileUsersSchema, posProfileAddUserSchema } from '@/lib/validation/schemas/pos'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET users assigned to a POS profile
 export async function GET(
@@ -27,7 +29,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify profile exists
       const profile = await db.query.posProfiles.findFirst({
         where: and(
@@ -53,6 +55,11 @@ export async function GET(
       return NextResponse.json(users)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-profiles/[id]/users', error)
     return NextResponse.json({ error: 'Failed to fetch profile users' }, { status: 500 })
   }
@@ -82,7 +89,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { userIds, defaultUserId } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify profile exists (WSR-012: the tenant is filtered explicitly)
       const profile = await db.query.posProfiles.findFirst({
         where: and(
@@ -94,6 +101,13 @@ export async function POST(
       if (!profile) {
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
+
+      // Station 1.9, K7: the register is a row of a branch, so the branch it
+      // carries has to be inside the scope of the person. The assignments of
+      // a register are the proof of the cross-branch return (K7): a person who
+      // may not work in the branch of the register may not assign anybody to
+      // it.
+      assertRowInScope(scopeOf(session), profile)
 
       // withTenant already wraps in a transaction — no nested db.transaction() which resets SET LOCAL RLS context.
       //
@@ -141,6 +155,11 @@ export async function POST(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-profiles/[id]/users', error)
     return NextResponse.json({ error: 'Failed to update profile users' }, { status: 500 })
   }
@@ -167,7 +186,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { userId, isDefault } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify profile exists (WSR-012: the tenant is filtered explicitly)
       const profile = await db.query.posProfiles.findFirst({
         where: and(
@@ -179,6 +198,11 @@ export async function PUT(
       if (!profile) {
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
+
+      // Station 1.9, K7: the assignments of a register are the proof of the
+      // cross-branch return, so a person who may not work in the branch of
+      // the register may not assign anybody to it.
+      assertRowInScope(scopeOf(session), profile)
 
       // Check if user already assigned
       const existing = await db.query.posProfileUsers.findFirst({
@@ -234,6 +258,11 @@ export async function PUT(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-profiles/[id]/users', error)
     return NextResponse.json({ error: 'Failed to add user to profile' }, { status: 500 })
   }
@@ -263,7 +292,21 @@ export async function DELETE(
       return NextResponse.json({ error: 'userId query parameter is required' }, { status: 400 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
+      // Station 1.9, K7: the assignments of a register are the proof of the
+      // cross-branch return, so a person who may not work in the branch of
+      // the register may not remove anybody from it.
+      const profile = await db.query.posProfiles.findFirst({
+        where: and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ),
+      })
+      if (!profile) {
+        return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
+      }
+      assertRowInScope(scopeOf(session), profile)
+
       // Station 1.8, K2: the assignment that is removed is locked FOR
       // UPDATE before it is deleted, so a removal serializes with a
       // checkout that locks the same assignment row.
@@ -289,6 +332,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-profiles/[id]/users', error)
     return NextResponse.json({ error: 'Failed to remove user from profile' }, { status: 500 })
   }

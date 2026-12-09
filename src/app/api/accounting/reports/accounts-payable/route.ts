@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const asOfDate = parsed.data.asOfDate || new Date().toISOString().split('T')[0]
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       // Get all unpaid/partially paid purchases

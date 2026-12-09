@@ -8,6 +8,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { staffForgotPasswordSchema } from '@/lib/validation/schemas/auth'
 import { STAFF_PASSWORD_RESET_AUDIENCE } from '@/lib/auth/token-audience'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 // Rate limiting: max 3 requests per email per hour (in-memory)
 const forgotAttempts = new Map<string, { count: number; resetAt: number }>()
@@ -94,7 +95,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Find user in this tenant
-    const user = await withTenant(tenant.id, async (tdb) => {
+    const user = await withTenant(systemTenant(tenant.id, 'the staff password reset finds the tenant by its token'), async (tdb) => {
       return tdb.query.users.findFirst({
         where: and(
           eq(users.email, normalizedEmail),

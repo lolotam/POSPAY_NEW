@@ -31,7 +31,7 @@ export async function GET(
     const { id: customerId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get customer with balance (RLS scopes to tenant)
       const customer = await db.query.customers.findFirst({
         where: eq(customers.id, customerId),
@@ -99,7 +99,7 @@ export async function POST(
     const { amount, type, notes } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const currency = await getTenantCurrency(db, session!.user.tenantId)
       const parsedAmount = parseMoneyInput(toAmountText(amount), currency)
       if (!parsedAmount.ok) {

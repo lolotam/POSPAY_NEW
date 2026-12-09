@@ -59,7 +59,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     // The credentials are read under the lock of the row, and the call to the
     // provider happens outside the transaction: a provider that is slow must
     // not hold the lock of the company.
-    const prepared = await withTenantTransaction(tenantId, async (tx) => {
+    const prepared = await withTenantTransaction(auth.session, async (tx) => {
       const row = await lockConnector(tx, tenantId, params.data.id)
       const credentials = readCredentials(row, mode)
       if (!credentials || !credentials.apiKey) {
@@ -96,7 +96,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     // never came is a failure of nothing: the result says which one it was.
     const ok = result.outcome === 'accepted' ? true : result.outcome === 'rejected' ? false : null
 
-    const updated = await withTenantTransaction(tenantId, (tx) =>
+    const updated = await withTenantTransaction(auth.session, (tx) =>
       recordConnectorTest(tx, {
         tenantId,
         connectionId: params.data.id,

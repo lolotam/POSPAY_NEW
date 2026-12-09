@@ -34,7 +34,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [record] = await db
         .select()
         .from(vehicleImports)
@@ -68,7 +68,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const body = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [record] = await db
         .select()
         .from(vehicleImports)
@@ -274,7 +274,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [record] = await db
         .select()
         .from(vehicleImports)

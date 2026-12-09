@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { days } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const now = new Date()
       const futureDate = new Date()
       futureDate.setDate(futureDate.getDate() + days)

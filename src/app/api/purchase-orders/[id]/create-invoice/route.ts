@@ -19,12 +19,14 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST create invoice from purchase order
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -57,6 +59,10 @@ export async function POST(
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
     }
+
+    // Station 1.9, K6: the order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), order)
 
     // Station 1.8: this invoice belongs to the order it comes from. The
     // invoice and its movements use the stock location of the order, and that
@@ -214,6 +220,11 @@ export async function POST(
     const purchaseNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseInvoice, `PI-${dateStr}-`)
 
     // Create purchase invoice
+    // Station 1.9, K6: the invoice lands in the branch of the order it comes
+    // from, so that branch has to be inside the scope of the person. The
+    // movements of the invoice carry the same branch.
+    requireBranchAccess(scopeOf(session), invoiceBranchId)
+
     const [newPurchase] = await tx.insert(purchases).values(purchaseInsert({
       tenantId: session.user.tenantId,
       purchaseNo,
@@ -360,4 +371,11 @@ export async function POST(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }

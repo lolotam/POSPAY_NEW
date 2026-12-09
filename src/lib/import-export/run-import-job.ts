@@ -12,6 +12,7 @@ import { getJob, updateJob } from './import-job-store'
 import * as schema from '@/lib/db/schema'
 import { sql } from 'drizzle-orm'
 import type { EntityType } from '@/lib/websocket/events'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 const BATCH_SIZE = 500
 
@@ -86,7 +87,7 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
 
   try {
     // Phase 1: Pre-resolve all lookups in a single read transaction
-    await withTenantTransaction(tenantId, async (db) => {
+    await withTenantTransaction(systemTenant(tenantId, 'the import job reads every branch'), async (db) => {
       const lookupCache = new LookupCache(getSchemaTable, { ttl: 10 * 60 * 1000, batchSize: 500 })
 
       for (const field of lookupFields) {
@@ -164,7 +165,7 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
       const batch = batches[batchIdx]
 
       try {
-        await withTenantTransaction(tenantId, async (db) => {
+        await withTenantTransaction(systemTenant(tenantId, 'the import job reads every branch'), async (db) => {
           // Auto-create helpers scoped to this transaction's db
           async function autoCreateLookup(field: EntityFieldConfig, rawValue: string): Promise<string | null> {
             const lookup = field.lookup!

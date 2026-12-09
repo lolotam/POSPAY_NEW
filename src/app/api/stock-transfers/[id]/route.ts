@@ -16,6 +16,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireAnyBranchAccess, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single stock transfer
@@ -34,7 +35,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const transfer = await db.query.stockTransfers.findFirst({
         where: eq(stockTransfers.id, id),
         with: {
@@ -88,7 +89,7 @@ export async function PUT(
     const { action, notes, cancellationReason, items: updatedItems, receivedItems, expectedUpdatedAt } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get current transfer
       const transfer = await db.query.stockTransfers.findFirst({
         where: eq(stockTransfers.id, id),
@@ -106,6 +107,13 @@ export async function PUT(
       if (!transfer) {
         return NextResponse.json({ error: 'Stock transfer not found' }, { status: 404 })
       }
+
+      // Station 1.9, K6: a transfer touches two branches, so the person has to
+      // be allowed to act in one of them before the transfer is touched. The
+      // leg that moves the goods has its own check: the shipment is the leg of
+      // the source, the receipt the leg of the destination, and the
+      // cancellation either end.
+      requireAnyBranchAccess(scopeOf(session), transfer.fromBranchId, transfer.toBranchId)
 
       // Optimistic locking - check if transfer was modified since client fetched it
       if (expectedUpdatedAt) {
@@ -140,6 +148,11 @@ export async function PUT(
           return await handleCancel(db, session, transfer, cancellationReason || '', userId)
 
         case 'update':
+          // Station 1.9, K6: the draft changes the goods that leave the
+          // source branch, so the branch of the source has to be inside the
+          // scope of the person.
+          requireBranchAccess(scopeOf(session), transfer.fromBranchId)
+
           // Only allow updates in draft status
           if (transfer.status !== 'draft') {
             return NextResponse.json({
@@ -233,7 +246,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const transfer = await db.query.stockTransfers.findFirst({
         where: eq(stockTransfers.id, id),
       })
@@ -247,6 +260,10 @@ export async function DELETE(
           error: 'Can only delete transfers in draft status'
         }, { status: 400 })
       }
+
+      // Station 1.9, K6: the transfer touches two branches, so the person has
+      // to be allowed to act in one of them before it is deleted.
+      requireAnyBranchAccess(scopeOf(session!), transfer.fromBranchId, transfer.toBranchId)
 
       // Delete items first
       await db.delete(stockTransferItems).where(eq(stockTransferItems.transferId, id))
@@ -315,6 +332,10 @@ async function handleSubmitForApproval(db: any, session: any, transfer: any) {
   const permError = requirePermission({ user: session.user } as any, 'manageInventory')
   if (permError) return permError
 
+  // Station 1.9, K6: the transfer leaves the source branch, so the branch of
+  // the source has to be inside the scope of the person.
+  requireBranchAccess(scopeOf(session), transfer.fromBranchId)
+
   if (transfer.status !== 'draft') {
     return NextResponse.json({
       error: 'Can only submit draft transfers for approval'
@@ -375,6 +396,12 @@ async function handleApprove(db: any, session: any, transfer: any, userId: strin
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const permError = requirePermission({ user: session.user } as any, 'manageInventory')
   if (permError) return permError
+
+  // Station 1.9, K6: the approval reserves the stock at the SOURCE, so the
+  // branch of the source has to be inside the scope of the person. A person
+  // who may only act in the destination branch may not approve a transfer
+  // that reserves the stock of another branch.
+  requireBranchAccess(scopeOf(session), transfer.fromBranchId)
 
   if (transfer.status !== 'pending_approval') {
     return NextResponse.json({
@@ -464,6 +491,11 @@ async function handleReject(db: any, session: any, transfer: any, reason: string
   const permError = requirePermission({ user: session.user } as any, 'manageInventory')
   if (permError) return permError
 
+  // Station 1.9, K6: the rejection stops a transfer that leaves the source
+  // branch, so the branch of the source has to be inside the scope of the
+  // person.
+  requireBranchAccess(scopeOf(session), transfer.fromBranchId)
+
   if (transfer.status !== 'pending_approval') {
     return NextResponse.json({
       error: 'Can only reject transfers pending approval'
@@ -529,6 +561,10 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
       transfer.fromBranchId,
       'source stock location'
     )
+
+    // Station 1.9, K6: the shipment is the leg of the source, so the branch
+    // of the source has to be inside the scope of the person.
+    requireBranchAccess(scopeOf(session), sourceBranchId)
 
     // Deduct stock from source warehouse with FOR UPDATE locks
     for (const item of transfer.items) {
@@ -681,6 +717,10 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
       { historical: true }
     )
 
+    // Station 1.9, K6: the receipt is the leg of the destination, so the
+    // branch of the destination has to be inside the scope of the person.
+    requireBranchAccess(scopeOf(session), destinationBranchId)
+
     // Process each item
     for (const transferItem of transfer.items) {
       // STW-5: Match by transferItem.id (line-item ID) not itemId (product ID)
@@ -814,6 +854,10 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
   if (!reason) {
     return NextResponse.json({ error: 'Cancellation reason is required' }, { status: 400 })
   }
+
+  // Station 1.9, K6: the cancellation touches the legs that actually change,
+  // so the person has to be allowed to act in one of the two ends.
+  requireAnyBranchAccess(scopeOf(session), transfer.fromBranchId, transfer.toBranchId)
 
   // Wrap all stock modifications in a transaction with FOR UPDATE locks
   const previousStatus = transfer.status

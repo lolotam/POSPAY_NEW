@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid categoryId format' }, { status: 400 })
   }
 
-  const result = await withTenant(tenantId, async (db) => {
+  const result = await withTenant(session, async (db) => {
     const currency = await getTenantCurrency(db, tenantId)
     return getItemProfitability(db, tenantId, { fromDate, toDate, categoryId }, currency)
   })

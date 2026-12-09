@@ -21,6 +21,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { currentBranchOfWarehouse } from '@/lib/branches/writers'
+import { requireBranchAccess, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 
 // GET single sale
 export async function GET(
@@ -38,7 +39,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const sale = await db.query.sales.findFirst({
         where: eq(sales.id, id),
         with: {
@@ -126,7 +127,7 @@ export async function PUT(
     const { voidReason } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Use transaction for atomic operations
       const result = await db.transaction(async (tx) => {
         // The currency of the tenant decides the decimals of every amount below.
@@ -145,6 +146,17 @@ export async function PUT(
         if (!sale) {
           throw new Error('NOT_FOUND')
         }
+
+        // Station 1.9, K6: an invoice of another branch is invisible to a
+        // scoped person, so it is answered like an invoice that does not
+        // exist. The movements of the void carry the branch of the invoice
+        // they undo, so that branch has to be inside the scope of the person
+        // as well. The payments and the invoice itself carry the same branch.
+        if (!visibleRow(scopeOf(session), sale)) {
+          throw new Error('NOT_FOUND')
+        }
+
+        requireBranchAccess(scopeOf(session), sale.branchId)
 
         // Station 1.8: the movements of the void carry the branch of the
         // invoice they undo. Every invoice carries that branch after the
@@ -191,16 +203,25 @@ export async function PUT(
         })
 
         // Issue #2: Check for existing returns against this sale to avoid double-restoring stock
-        const existingReturns = await tx.query.sales.findMany({
-          where: and(
-            eq(sales.returnAgainst, id),
-            eq(sales.isReturn, true),
-            sql`${sales.status} != 'void'`
-          ),
-          with: {
-            items: true,
-          },
-        })
+        //
+        // Station 1.9, K7: the returns that are already posted against this
+        // invoice may live in ANOTHER branch (a cross-branch return), and the
+        // money tables hide the rows of the other branches from a scoped
+        // person. The read therefore runs with the branch scope of the
+        // transaction lifted, so the quantity that is already returned is
+        // always the real one and the stock is never restored twice.
+        const existingReturns = await withScopeElevated(tx as unknown as ScopeElevationClient, () =>
+          tx.query.sales.findMany({
+            where: and(
+              eq(sales.returnAgainst, id),
+              eq(sales.isReturn, true),
+              sql`${sales.status} != 'void'`
+            ),
+            with: {
+              items: true,
+            },
+          })
+        )
 
         // Build map of already-returned quantities per itemId
         const returnedQtyMap = new Map<string, number>()

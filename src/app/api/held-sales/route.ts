@@ -16,6 +16,7 @@ import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/r
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { heldSaleInsert } from '@/lib/branches/inserts'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET all held sales for the tenant
 // Query params:
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
     const { includeExpired } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where condition based on includeExpired flag
       const whereCondition = includeExpired
         ? undefined  // No filter - include all
@@ -81,7 +82,7 @@ export async function POST(request: NextRequest) {
     const expiresAt = computeHoldExpiry(expirationHours)
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const normalizedCartItems = cartItems.map((item) => ({
         ...item,
@@ -180,6 +181,10 @@ export async function POST(request: NextRequest) {
         const lastHoldNo = maxResult?.maxNo
         const nextNumber = lastHoldNo ? parseInt(lastHoldNo.replace(/\D/g, '')) + 1 : 1
         const holdNumber = `HOLD-${String(nextNumber).padStart(4, '0')}`
+
+        // Station 1.9, K6: the hold lands in this branch, so the branch has to
+        // be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), holdBranchId)
 
         const [newHeldSale] = await tx.insert(heldSales).values(heldSaleInsert({
           tenantId: session.user.tenantId,

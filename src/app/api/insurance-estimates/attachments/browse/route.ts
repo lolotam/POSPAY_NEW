@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { excludeEstimateId } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get all estimate attachment files
       const conditions = [eq(files.attachedToType, 'estimate')]
       if (excludeEstimateId) {

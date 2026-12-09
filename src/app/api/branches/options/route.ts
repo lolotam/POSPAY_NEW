@@ -38,7 +38,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const rows = await db
         .select({
           id: branches.id,

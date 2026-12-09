@@ -85,7 +85,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { status } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       return await db.transaction(async (tx) => {
         // Verify kitchen order exists
         const kitchenOrder = await tx.query.kitchenOrders.findFirst({

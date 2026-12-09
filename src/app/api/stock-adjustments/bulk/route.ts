@@ -11,9 +11,12 @@ import { postStockAdjustmentToGL } from '@/lib/accounting/auto-post'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { BranchScopeError } from '@/lib/branches/errors'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST - Apply bulk stock adjustments
 export async function POST(request: NextRequest) {
+  try {
   const parsed = await validateBody(request, bulkStockAdjustmentSchema)
   if (!parsed.success) return parsed.response
   const body = parsed.data
@@ -41,6 +44,13 @@ export async function POST(request: NextRequest) {
       if (conflict) return { error: conflict }
       throw error
     }
+
+    // Station 1.9, K6: the whole adjustment lands in the branch of its own
+    // stock location, so that branch has to be inside the scope of the
+    // person BEFORE anything is written. The check sits outside the loop
+    // and outside the per-item catch, so a refusal can never be swallowed
+    // by the error list of the items (station 1.9, fix round 2, item 4).
+    requireBranchAccess(scopeOf(session), adjustmentBranchId)
 
     let adjusted = 0
     const errors: string[] = []
@@ -113,7 +123,11 @@ export async function POST(request: NextRequest) {
 
         adjusted++
         logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', existingStock.id)
-      } catch {
+      } catch (error) {
+        // Station 1.9: a refusal of the branch scope is never swallowed. It
+        // would commit the change of the stock without the movement that
+        // explains it (station 1.9, fix round 2, item 4).
+        if (error instanceof BranchScopeError) throw error
         errors.push(`Item ${adj.itemId}: adjustment failed`)
       }
     }
@@ -126,4 +140,11 @@ export async function POST(request: NextRequest) {
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }

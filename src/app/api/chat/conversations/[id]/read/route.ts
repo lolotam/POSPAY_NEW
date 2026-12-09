@@ -22,7 +22,7 @@ export async function POST(
     const { id } = paramsParsed.data
     const userId = session.user.id
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       await db.update(staffChatParticipants).set({
         unreadCount: 0,
         lastReadAt: new Date(),

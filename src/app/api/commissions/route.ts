@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const { all, page, pageSize, search, userId, status, saleId, workOrderId, dateFrom, dateTo, unpaidOnly } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
 

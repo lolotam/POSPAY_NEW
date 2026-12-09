@@ -1,11 +1,37 @@
 import { PoolClient } from 'pg'
 import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres'
 import * as schema from './schema'
+import { accountTenants, users } from './schema'
+import { and, eq } from 'drizzle-orm'
 import { getSharedPool, getTenantPool } from './pool'
 import { assertUnprivilegedLogin } from './login-checks'
+import { branchScopeSetting, COMPANY_SCOPE, getRequestScope, loadBranchScope, setRequestScope, type BranchScope } from '@/lib/branches/scope'
+import { isSystemTenant, type SystemTenant } from './system-tenant'
 
 // Use a more flexible type that works with both Pool and PoolClient
 export type TenantDb = NodePgDatabase<typeof schema>
+
+/**
+ * The minimum a session must carry to be a tenant context: the person and the tenant
+ * of the company. A `CompanySession` satisfies it.
+ */
+export interface TenantSessionContext {
+  user: {
+    id: string
+    tenantId: string
+    /** The account of the person, when the session carries the account id. */
+    accountId?: string | null
+  }
+}
+
+/**
+ * The context of a tenant transaction (station 1.9, K1).
+ *
+ * It is either a person (the company session, whose branch scope is loaded inside the
+ * transaction) or the system (`systemTenant(tenantId, reason)`, which sees every
+ * branch). There is no bare tenant id: a call site states who acts.
+ */
+export type TenantContext = TenantSessionContext | SystemTenant
 
 
 /**
@@ -92,32 +118,123 @@ async function switchToAppRole(client: PoolClient, appRole: string): Promise<voi
  */
 async function runInTransaction<T>(
   client: PoolClient,
-  setup: () => Promise<void>,
+  setup: (tx: TenantDb) => Promise<void>,
   callback: (db: TenantDb) => Promise<T>
 ): Promise<T> {
   return drizzle(client, { schema }).transaction(async (tx) => {
-    await setup()
+    await setup(tx as unknown as TenantDb)
     // tx is a NodePgTransaction: same query API as NodePgDatabase, minus
     // $client/$cache, which no caller uses. Cast keeps every TenantDb user compiling.
     return callback(tx as unknown as TenantDb)
   })
 }
 
+/** The tenant the context runs in. */
+function tenantIdOf(ctx: TenantContext): string {
+  return isSystemTenant(ctx) ? ctx.tenantId : ctx.user.tenantId
+}
+
+/**
+ * The value of `app.branch_ids` for the context, and the scope it comes from.
+ *
+ * A system context sees every branch of the tenant. A person sees the branches of
+ * their scope, and the scope is kept on the session object, so the routes that need
+ * it read the same scope the transaction ran with.
+ */
+async function resolveBranchScope(tx: TenantDb, ctx: TenantContext): Promise<string> {
+  if (isSystemTenant(ctx)) return '*'
+
+  // The scope of the request is kept on the session: the second transaction of the
+  // same request reads the scope the first one loaded.
+  const known = getRequestScope(ctx)
+  if (known) return branchScopeSetting(known)
+
+  const scope = await loadScopeOfPerson(tx, ctx)
+  setRequestScope(ctx, scope)
+  return branchScopeSetting(scope)
+}
+/**
+ * The scope of the person of a session.
+ *
+ * The session may carry an account id instead of a tenant user id
+ * (src/lib/auth/resolve-user.ts): the person is then the member of the
+ * account in this company. The scope belongs to that tenant user, so it is
+ * resolved before the scope is loaded.
+ *
+ * When the tenant user does not exist yet, the route provisions it when it
+ * needs an actor (resolveUserIdRequired). A provisioned row is a member of
+ * the company with the company access mode, so the scope of the request is
+ * the scope of the company.
+ *
+ * A member of the company WITHOUT a row of its own has no branch at all: the
+ * scope belongs to that row, and the row does not exist yet. The only member
+ * that is company scope without a row is the owner of the company (K12).
+ * Without an active membership there is no person at all, and the scope stays
+ * empty: the scope never opens by itself.
+ */
+async function loadScopeOfPerson(tx: TenantDb, ctx: TenantSessionContext): Promise<BranchScope> {
+  const tenantId = ctx.user.tenantId
+  const accountId = ctx.user.accountId ?? null
+
+  const [byId] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.tenantId, tenantId), eq(users.id, ctx.user.id)))
+    .limit(1)
+  if (byId) return loadBranchScope(tx, tenantId, byId.id)
+
+  if (!accountId) {
+    // An unknown person: no branch at all (the loader is fail closed).
+    return loadBranchScope(tx, tenantId, ctx.user.id)
+  }
+
+  const [byAccount] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.tenantId, tenantId), eq(users.accountId, accountId)))
+    .limit(1)
+  if (byAccount) return loadBranchScope(tx, tenantId, byAccount.id)
+
+  const [membership] = await tx
+    .select({
+      id: accountTenants.id,
+      role: accountTenants.role,
+      isOwner: accountTenants.isOwner,
+    })
+    .from(accountTenants)
+    .where(and(
+      eq(accountTenants.tenantId, tenantId),
+      eq(accountTenants.accountId, accountId),
+      eq(accountTenants.isActive, true),
+    ))
+    .limit(1)
+
+  // Station 1.9, fail closed: a membership alone never opens the company.
+  // The owner of the company is company scope (K12); every other member
+  // without a row of its own in `users` has no branch at all, because its
+  // scope is the scope of that row and the row does not exist yet.
+  if (membership && (membership.role === 'owner' || membership.isOwner)) {
+    return COMPANY_SCOPE
+  }
+
+  return loadBranchScope(tx, tenantId, ctx.user.id)
+}
+
 /**
  * Execute database operations with tenant context for RLS.
- * Sets app.tenant_id session variable before running the callback.
+ * Sets app.tenant_id and app.branch_ids before running the callback.
  *
- * @param tenantId - The tenant UUID for RLS filtering
+ * @param ctx - The company session of the person, or a system tenant context
  * @param callback - Function receiving a tenant-scoped Drizzle instance
  * @returns The result of the callback
  *
  * @example
- * const items = await withTenant(session.user.tenantId, async (db) => {
+ * const items = await withTenant(session, async (db) => {
  *   return db.query.items.findMany() // RLS auto-filters by tenant
  * })
  */
 export async function withTenant<T>(
-  tenantId: string,
+  ctx: TenantContext,
   callback: (db: TenantDb) => Promise<T>
 ): Promise<T> {
   const appRole = resolveAppRole()
@@ -126,10 +243,14 @@ export async function withTenant<T>(
   try {
     return await runInTransaction(
       client,
-      async () => {
+      async (tx) => {
         // Set the tenant context - RLS policies use this value
         // Use set_config() instead of SET LOCAL because SET doesn't support parameterized queries
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId])
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantIdOf(ctx)])
+
+        // The branch scope of the transaction: every branch for the system, the
+        // branches of the scope of the person otherwise.
+        await client.query(`SELECT set_config('app.branch_ids', $1, true)`, [await resolveBranchScope(tx, ctx)])
 
         // Switch to non-superuser role so RLS policies are enforced.
         // Superusers bypass RLS by default - SET LOCAL ROLE makes the session
@@ -149,19 +270,19 @@ export async function withTenant<T>(
  * Execute database operations with tenant context inside an explicit transaction.
  * Use when you need access to the raw client for advanced operations.
  *
- * @param tenantId - The tenant UUID for RLS filtering
+ * @param ctx - The company session of the person, or a system tenant context
  * @param callback - Function receiving tenant-scoped db and raw client
  * @returns The result of the callback
  *
  * @example
- * const result = await withTenantTransaction(tenantId, async (db, client) => {
+ * const result = await withTenantTransaction(session, async (db, client) => {
  *   const [item] = await db.select().from(items).where(eq(items.id, id)).for('update')
  *   // ... more operations
  *   return item
  * })
  */
 export async function withTenantTransaction<T>(
-  tenantId: string,
+  ctx: TenantContext,
   callback: (db: TenantDb, client: PoolClient) => Promise<T>
 ): Promise<T> {
   const appRole = resolveAppRole()
@@ -170,9 +291,13 @@ export async function withTenantTransaction<T>(
   try {
     return await runInTransaction(
       client,
-      async () => {
+      async (tx) => {
         // Use set_config() instead of SET LOCAL because SET doesn't support parameterized queries
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId])
+        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantIdOf(ctx)])
+
+        // The branch scope of the transaction: every branch for the system, the
+        // branches of the scope of the person otherwise.
+        await client.query(`SELECT set_config('app.branch_ids', $1, true)`, [await resolveBranchScope(tx, ctx)])
 
         // Switch to non-superuser role so RLS policies are enforced.
         // SET LOCAL ROLE is automatically reset at transaction end.
@@ -230,6 +355,7 @@ export async function withoutTenant<T>(
         // connection (outside production both pools can be the same one).
         await client.query('RESET ROLE')
         await client.query(`RESET app.tenant_id`)
+        await client.query(`RESET app.branch_ids`)
       },
       callback
     )

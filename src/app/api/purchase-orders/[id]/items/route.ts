@@ -13,6 +13,8 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addPurchaseItemSchema, updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -134,7 +136,9 @@ export async function POST(
   if (!parsed.success) return parsed.response
   const { itemId, itemName, quantity, unitPrice, tax } = parsed.data
 
-  const result = await withAuthTenant(async (session, db) => {
+  let result
+  try {
+  result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -148,6 +152,10 @@ export async function POST(
       .select()
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
+
+    // Station 1.9, K6: the order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
@@ -227,6 +235,13 @@ export async function POST(
 
     return { data: { success: true, orderUpdatedAt: updatedOrder?.updatedAt } }
   })
+  } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 
   if (!result) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -250,7 +265,9 @@ export async function PUT(
   if (!parsed.success) return parsed.response
   const { itemId: poItemId, quantity, unitPrice, tax } = parsed.data
 
-  const result = await withAuthTenant(async (session, db) => {
+  let result
+  try {
+  result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -261,6 +278,10 @@ export async function PUT(
       .select()
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
+
+    // Station 1.9, K6: the order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
@@ -317,6 +338,13 @@ export async function PUT(
 
     return { data: { success: true, orderUpdatedAt: updatedOrder?.updatedAt } }
   })
+  } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 
   if (!result) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -342,7 +370,9 @@ export async function DELETE(
     return NextResponse.json({ error: 'Item ID is required' }, { status: 400 })
   }
 
-  const result = await withAuthTenant(async (session, db) => {
+  let result
+  try {
+  result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -353,6 +383,10 @@ export async function DELETE(
       .select()
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
+
+    // Station 1.9, K6: the order is a row of a branch, so the branch it
+    // carries has to be inside the scope of the person before it is written.
+    assertRowInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
@@ -384,6 +418,13 @@ export async function DELETE(
 
     return { data: { success: true, orderUpdatedAt: updatedOrder?.updatedAt } }
   })
+  } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 
   if (!result) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

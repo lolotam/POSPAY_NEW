@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     const includeInactive = searchParams.get('includeInactive') === 'true'
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (tenantDb) => {
+    return await withTenant(session, async (tenantDb) => {
       // Get both system defaults (tenantId is null) and tenant-specific types
       // Note: RLS allows null tenantId for system defaults, and tenant's own records
       let whereClause = or(
@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
     const { name, bodyType, description, wheelCount } = body
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (tenantDb) => {
+    return await withTenant(session, async (tenantDb) => {
       const [newType] = await tenantDb.insert(vehicleTypes).values({
         tenantId: session.user.tenantId,
         name,

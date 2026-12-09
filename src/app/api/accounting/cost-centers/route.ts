@@ -67,7 +67,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { search, page, pageSize, all, tree } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Tree mode: return all cost centers in hierarchical structure
       if (tree) {
         const items = await db
@@ -142,7 +142,7 @@ export async function POST(request: NextRequest) {
 
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // If parentId is specified, verify the parent exists and is a group
       if (parentId) {
         const parent = await db

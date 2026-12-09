@@ -27,7 +27,7 @@ export async function GET(
     const { id: vehicleId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get appointments that are not cancelled, not completed, and not yet linked to a work order
       // RLS scopes to tenant automatically
       const pendingAppointments = await db.query.appointments.findMany({

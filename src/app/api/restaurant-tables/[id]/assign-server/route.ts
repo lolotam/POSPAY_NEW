@@ -31,7 +31,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { serverId } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify table exists
       const table = await db.query.restaurantTables.findFirst({
         where: eq(restaurantTables.id, id),

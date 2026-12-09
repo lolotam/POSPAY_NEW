@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { status, area, search, all, page, pageSize } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions
       const conditions = [eq(restaurantTables.isActive, true)]
 
@@ -102,7 +102,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { name, area, capacity, positionX, positionY, width, height, shape, rotation } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check for duplicate name
       const existing = await db.query.restaurantTables.findFirst({
         where: and(

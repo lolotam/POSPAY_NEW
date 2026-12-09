@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { search, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // All mode: return flat list (for dropdowns)
       if (all) {
         const accounts = await db
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
 
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       return await db.transaction(async (tx) => {
         // If isDefault is true, unset any existing default bank account
         if (isDefault) {

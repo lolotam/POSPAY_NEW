@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     // Get template if using one (within RLS context)
     let template: typeof notificationTemplates.$inferSelect | null = null
     if (templateId) {
-      template = await withTenant(session.user.tenantId, async (db) => {
+      template = await withTenant(session, async (db) => {
         const [t] = await db
           .select()
           .from(notificationTemplates)

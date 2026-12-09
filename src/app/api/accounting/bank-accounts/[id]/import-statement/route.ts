@@ -35,7 +35,7 @@ export async function POST(
 
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(db, tenantId)
 

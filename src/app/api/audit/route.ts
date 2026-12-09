@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
   const category = searchParams.get('category')
   const severity = searchParams.get('severity')
 
-  return await withTenant(session.user.tenantId, async (db) => {
+  return await withTenant(session, async (db) => {
     const conditions = [
       sql`${aiAlerts.metadata}->>'auditId' IS NOT NULL`,
       isNull(aiAlerts.dismissedAt),

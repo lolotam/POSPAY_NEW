@@ -18,7 +18,7 @@ export async function GET() {
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const result = await db.query.serviceTypeGroups.findMany({
         with: {
           serviceTypes: true,
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
     const { name, description } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [newGroup] = await db.insert(serviceTypeGroups).values({
         tenantId: session.user.tenantId,
         name,

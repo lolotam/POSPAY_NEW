@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     const { search, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where clause (tenantId filter handled by RLS)
       let whereClause = undefined
       if (search) {
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = creditLimit != null ? await getTenantCurrency(db, session.user.tenantId) : null
       // Check for duplicate phone number within tenant (RLS scopes the query)
       if (phone) {

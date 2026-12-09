@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth'
 import { db, withTenant } from '@/lib/db'
 import { tenants, users, setupProgress } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 export async function DELETE(
   request: NextRequest,
@@ -26,7 +27,7 @@ export async function DELETE(
     }
 
     // Verify user has access to this tenant and is owner
-    const userRecord = await withTenant(tenant.id, async (tdb) => {
+    const userRecord = await withTenant(systemTenant(tenant.id, 'the company setup wizard has no company session'), async (tdb) => {
       return tdb.query.users.findFirst({
         where: and(
           eq(users.id, session.user.id),
@@ -47,7 +48,7 @@ export async function DELETE(
     }
 
     // Delete all setup progress entries for this tenant (uses withTenant for RLS)
-    const result = await withTenant(tenant.id, async (tdb) => {
+    const result = await withTenant(systemTenant(tenant.id, 'the company setup wizard has no company session'), async (tdb) => {
       return tdb.delete(setupProgress)
         .where(eq(setupProgress.tenantId, tenant.id))
         .returning()

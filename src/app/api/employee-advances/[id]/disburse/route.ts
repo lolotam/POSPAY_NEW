@@ -36,7 +36,7 @@ export async function POST(
     const { disbursementMethod, disbursementReference } = parsed.data
     const tenantId = session.user.tenantId
 
-    const result = await withTenantTransaction(tenantId, async (tx) => {
+    const result = await withTenantTransaction(session, async (tx) => {
       const advance = await tx.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),
       })

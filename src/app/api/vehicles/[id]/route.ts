@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const vehicle = await db.query.vehicles.findFirst({
         where: eq(vehicles.id, id),
         with: {
@@ -65,7 +65,7 @@ export async function PUT(
     const { customerId, vehicleTypeId, make, model, year, vin, licensePlate, color, currentMileage, notes, expectedUpdatedAt } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Validate customerId belongs to tenant (RLS scopes the query)
       if (customerId) {
         const customer = await db.query.customers.findFirst({
@@ -217,7 +217,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check if vehicle is used in any work orders (RLS scopes the query)
       const workOrderUsingVehicle = await db.query.workOrders.findFirst({
         where: eq(workOrders.vehicleId, id),

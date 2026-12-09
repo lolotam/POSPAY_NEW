@@ -26,7 +26,7 @@ export async function GET(_request: NextRequest) {
 
     const tenantId = session.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check if any opening balance GL entries exist
       const [openingCheck] = await db
         .select({ count: sql<number>`count(*)::int` })
@@ -131,7 +131,7 @@ export async function POST(request: NextRequest) {
     const tenantId = session!.user.tenantId
 
     // Prevent duplicate opening balance postings
-    const existingCheck = await withTenant(tenantId, async (db) => {
+    const existingCheck = await withTenant(session!, async (db) => {
       const [check] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(glEntries)
@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate posting date against configured fiscal year
-    const fyValidation = await withTenant(tenantId, async (db) => {
+    const fyValidation = await withTenant(session!, async (db) => {
       const [settings] = await db.select().from(accountingSettings).where(eq(accountingSettings.tenantId, tenantId)).limit(1)
       if (settings?.currentFiscalYearId) {
         const [fy] = await db.select({ startDate: fiscalYears.startDate, endDate: fiscalYears.endDate })
@@ -164,7 +164,7 @@ export async function POST(request: NextRequest) {
 
     // Import from existing data (shortcut mode)
     if (importFromExisting) {
-      const result = await withTenantTransaction(tenantId, async (db) => {
+      const result = await withTenantTransaction(session!, async (db) => {
         // The currency of the tenant decides the decimals of every amount.
         const currency = await getTenantCurrency(db, tenantId)
 
@@ -335,7 +335,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Build GL entry inputs
-    const result = await withTenantTransaction(tenantId, async (db) => {
+    const result = await withTenantTransaction(session!, async (db) => {
       // The currency of the tenant decides the decimals of every amount.
       const currency = await getTenantCurrency(db, tenantId)
 

@@ -48,6 +48,9 @@ function getTestDb() {
 }
 
 jest.mock('@/lib/db', () => {
+  const { setRequestScope, COMPANY_SCOPE } = jest.requireActual<
+    typeof import('@/lib/branches/scope')
+  >('@/lib/branches/scope')
   const dbProxy = new Proxy(
     {},
     {
@@ -64,12 +67,14 @@ jest.mock('@/lib/db', () => {
     // The production `withTenant` runs its callback inside ONE transaction
     // (src/lib/db/tenant-context.ts), so the harness does the same: a write that fails
     // half way leaves nothing behind, exactly as it does in production.
-    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-      getTestDb().transaction((tx) => cb(tx) as never),
-    ),
-    withTenantTransaction: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-      getTestDb().transaction((tx) => cb(tx) as never),
-    ),
+    withTenant: jest.fn(async (session: object, cb: (tx: unknown) => Promise<unknown>) => {
+      setRequestScope(session, COMPANY_SCOPE)
+      return getTestDb().transaction((tx) => cb(tx) as never)
+    }),
+    withTenantTransaction: jest.fn(async (session: object, cb: (tx: unknown) => Promise<unknown>) => {
+      setRequestScope(session, COMPANY_SCOPE)
+      return getTestDb().transaction((tx) => cb(tx) as never)
+    }),
   }
 })
 

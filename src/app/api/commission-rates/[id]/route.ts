@@ -29,7 +29,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [rate] = await db
         .select({
           id: commissionRates.id,
@@ -80,7 +80,7 @@ export async function PUT(
     const { userId, serviceTypeId, categoryId, rate, rateType, isActive } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const currency = await getTenantCurrency(db, session!.user.tenantId)
       // Check if rate exists
       const existingRate = await db.query.commissionRates.findFirst({
@@ -219,7 +219,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [deleted] = await db.delete(commissionRates)
         .where(eq(commissionRates.id, id))
         .returning()

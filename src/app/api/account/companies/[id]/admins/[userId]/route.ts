@@ -59,6 +59,8 @@ export async function PUT(
 
     const result = await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT set_config('app.tenant_id', ${companyId}, true)`)
+      // K2: the branch scope of the transaction, next to the tenant scope.
+      await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
 
       // Read first, in the same tenant-scoped transaction, so a linked user is refused
       // before any field (not just the password) is written.

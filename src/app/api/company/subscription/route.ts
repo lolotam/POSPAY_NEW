@@ -14,7 +14,7 @@ export async function GET() {
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (tenantDb) => {
+    return await withTenant(session, async (tenantDb) => {
       // Get subscription (subscriptions has no RLS, so filter by tenant explicitly)
       const subscription = await tenantDb.query.subscriptions.findFirst({
         where: eq(subscriptions.tenantId, session.user.tenantId),

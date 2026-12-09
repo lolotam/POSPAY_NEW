@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     const slug = session.user.tenantSlug
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get tenant's currency for proper formatting
       const tenant = await db.query.tenants.findFirst({
         where: eq(tenants.id, session.user.tenantId),

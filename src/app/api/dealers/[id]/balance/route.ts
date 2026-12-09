@@ -29,7 +29,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of the balances below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 

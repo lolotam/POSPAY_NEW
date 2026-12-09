@@ -29,6 +29,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 export async function POST(
   request: NextRequest,
@@ -329,6 +330,11 @@ export async function POST(
       const returnPurchaseNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseReturn, `PR-${dateStr}-`)
 
       // Create the return purchase record with template tax breakdown
+      // Station 1.9, K6: the return of an invoice belongs to the branch that
+      // invoice was stamped with, so that branch has to be inside the scope of
+      // the person. The movements of the return carry the same branch.
+      requireBranchAccess(scopeOf(session), returnBranchId)
+
       const [returnPurchase] = await tx.insert(purchases).values(purchaseInsert({
         tenantId: session.user.tenantId,
         purchaseNo: returnPurchaseNo,

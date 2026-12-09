@@ -4,6 +4,7 @@ import { broadcastChange } from '@/lib/websocket/broadcast'
 import { addMoney, formatMoneyPlain, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 interface SaleAuditData {
   id: string
@@ -43,7 +44,7 @@ export function auditSaleCalculation(sale: SaleAuditData): void {
 }
 
 async function _auditSaleAsync(sale: SaleAuditData): Promise<void> {
-  await withTenant(sale.tenantId, async (db) => {
+  await withTenant(systemTenant(sale.tenantId, 'the calculation audit reads every branch'), async (db) => {
     const currency = await getTenantCurrency(db, sale.tenantId)
     const result = verifySaleCalculation(sale, currency)
 
@@ -165,7 +166,7 @@ export function auditWorkOrderCalculation(workOrder: WorkOrderAuditData): void {
 }
 
 async function _auditWorkOrderAsync(workOrder: WorkOrderAuditData): Promise<void> {
-  await withTenant(workOrder.tenantId, async (db) => {
+  await withTenant(systemTenant(workOrder.tenantId, 'the calculation audit reads every branch'), async (db) => {
     const currency = await getTenantCurrency(db, workOrder.tenantId)
     const result = verifyWorkOrderCalculation(workOrder, currency)
 

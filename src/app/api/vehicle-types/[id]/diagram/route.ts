@@ -27,7 +27,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const vehicleType = await db.query.vehicleTypes.findFirst({
         where: and(
           eq(vehicleTypes.id, id),
@@ -111,7 +111,7 @@ export async function POST(
     }
     const contentHash = computeFileHash(buffer)
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const vehicleType = await db.query.vehicleTypes.findFirst({
         where: and(
           eq(vehicleTypes.id, id),
@@ -248,7 +248,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const vehicleType = await db.query.vehicleTypes.findFirst({
         where: and(
           eq(vehicleTypes.id, id),

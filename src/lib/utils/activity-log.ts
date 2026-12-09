@@ -1,6 +1,7 @@
 import { db, withTenant } from '@/lib/db'
 import { activityLogs } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 // X4: Activity logging utility
 export type ActivityAction = 'create' | 'update' | 'delete' | 'status_change' |
@@ -22,7 +23,7 @@ export interface LogActivityParams {
 
 export async function logActivity(params: LogActivityParams): Promise<void> {
   try {
-    await withTenant(params.tenantId, async (db) => {
+    await withTenant(systemTenant(params.tenantId, 'the activity log is written by the system'), async (db) => {
       await db.insert(activityLogs).values({
         tenantId: params.tenantId,
         userId: params.userId || null,

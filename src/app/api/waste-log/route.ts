@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     const { search, startDate, endDate, page, pageSize } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions: ReturnType<typeof eq>[] = []
 
@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
     const recordedBy = await resolveUserIdRequired(session!)
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const currency = await getTenantCurrency(db, session!.user.tenantId)
       // Get item to calculate cost amount
       const item = await db.query.items.findFirst({

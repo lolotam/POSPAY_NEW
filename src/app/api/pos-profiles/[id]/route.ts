@@ -17,6 +17,7 @@ import {
   resolveBranchForNewProfile,
   resolveEffectiveProfileBranch,
 } from '@/lib/branches'
+import { assertRowInScope, requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
 
 // GET a single POS profile
 export async function GET(
@@ -33,7 +34,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const profile = await db.query.posProfiles.findFirst({
         where: and(
           eq(posProfiles.id, id),
@@ -91,7 +92,7 @@ export async function PUT(
     const parsed = await validateBody(request, updatePosProfileSchema)
     if (!parsed.success) return parsed.response
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The hierarchy lock comes first: the register and its stock location
       // are read under it, so a branch edit cannot slip in between.
       await lockHierarchy(db, session.user.tenantId)
@@ -104,6 +105,10 @@ export async function PUT(
       if (!existing) {
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
+
+      // Station 1.9, K6: a scoped person may edit only the registers of their
+      // own branches.
+      assertRowInScope(scopeOf(session), existing)
 
       const {
         name,
@@ -200,6 +205,12 @@ export async function PUT(
           }
         }
 
+        // Station 1.9, K6: moving a register to another branch stays company
+        // scope (section 4 of the spec).
+        if (branchChanges) {
+          requireCompanyScope(scopeOf(session))
+        }
+
         branchUpdate = newBranchId
       }
 
@@ -237,6 +248,10 @@ export async function PUT(
 
       // If setting as default, unset other defaults
       if (isDefault === true && !existing.isDefault) {
+        // Station 1.9, K6: the other default registers are unset here, so the
+        // branch of this register has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), existing.branchId)
+
         await db.update(posProfiles)
           .set({ isDefault: false })
           .where(and(
@@ -405,6 +420,11 @@ export async function PUT(
       )
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/pos-profiles/[id]', error)
     console.error('PUT /api/pos-profiles/[id] error:', error)
     return NextResponse.json({ error: 'Failed to update POS profile' }, { status: 500 })
@@ -429,7 +449,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check if profile exists (WSR-012: the tenant is filtered explicitly)
       const existing = await db.query.posProfiles.findFirst({
         where: and(
@@ -441,6 +461,10 @@ export async function DELETE(
       if (!existing) {
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
+
+      // Station 1.9, K6: a scoped person may delete only the registers of their
+      // own branches.
+      assertRowInScope(scopeOf(session), existing)
 
       // Check if this is the only profile
       const profileCount = await db.query.posProfiles.findMany({
@@ -467,6 +491,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/pos-profiles/[id]', error)
     return NextResponse.json({ error: 'Failed to delete POS profile' }, { status: 500 })
   }

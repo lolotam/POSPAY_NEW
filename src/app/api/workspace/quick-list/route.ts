@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const limitParam = request.nextUrl.searchParams.get('limit')
     const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 5, 1), 50) : 5
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const data = await fetchQuickListData(db, key, limit)
       if (!data) {
         return NextResponse.json({ error: 'Quick list data not found' }, { status: 404 })

@@ -1,6 +1,7 @@
 import { withoutTenant, withTenant } from '@/lib/db'
 import { users, accounts, accountTenants } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, isNull } from 'drizzle-orm'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 /**
  * Resolves a valid user ID from the session.
@@ -31,7 +32,7 @@ export async function resolveUserId(
     return null
   }
 
-  return await withTenant(targetTenantId, async (db) => {
+  return await withTenant(systemTenant(targetTenantId, 'the session user resolution has no company session'), async (db) => {
     // First check if session.user.id is a valid users.id
     const userExists = await db.query.users.findFirst({
       where: eq(users.id, session.user.id),
@@ -95,20 +96,49 @@ async function autoCreateUserFromAccount(
     if (!result) return null
 
     // Create the user record within tenant RLS context
-    const [newUser] = await withTenant(tenantId, async (tdb) => {
-      return tdb.insert(users).values({
+    const newUser = await withTenant(systemTenant(tenantId, 'the session user resolution has no company session'), async (tdb) => {
+      const email = result.account.email || sessionEmail || ''
+
+      // Station 1.9: a legacy row (a staff-only row with no account, or a
+      // row created before the account was linked) keeps its own scope.
+      // Linking it instead of inserting a second row avoids a fresh row
+      // with the default 'company' access mode, which would silently widen
+      // the access of a scoped person.
+      const existingUnlinked = email
+        ? await tdb.query.users.findFirst({
+            where: and(
+              eq(users.tenantId, tenantId),
+              eq(users.email, email),
+              isNull(users.accountId),
+            ),
+          })
+        : undefined
+
+      if (existingUnlinked) {
+        // Only the account link is written: `access_mode`, `is_active` and
+        // the role of the row stay as they are.
+        const [linked] = await tdb
+          .update(users)
+          .set({ accountId })
+          .where(eq(users.id, existingUnlinked.id))
+          .returning({ id: users.id })
+        return linked
+      }
+
+      const [created] = await tdb.insert(users).values({
         tenantId,
         accountId,
-        email: result.account.email || sessionEmail || '',
+        email,
         fullName: result.account.fullName || sessionName || result.account.email?.split('@')[0] || '',
         passwordHash: '',
         role: result.membership.role || sessionRole || 'cashier',
         isActive: true,
         isSuperAdmin: false,
       }).returning({ id: users.id })
+      return created
     })
 
-    console.log(`[resolve-user] Auto-created user ${newUser.id} for account ${accountId} in tenant ${tenantId}`)
+    console.log(`[resolve-user] Resolved user ${newUser.id} for account ${accountId} in tenant ${tenantId}`)
     return newUser
   } catch (error) {
     // Don't let auto-creation failure crash the request — log and return null

@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 
   const groupBy = searchParams.get('groupBy') as 'supplier' | 'month' | undefined
 
-  const result = await withTenant(tenantId, async (db) => {
+  const result = await withTenant(session, async (db) => {
     const currency = await getTenantCurrency(db, tenantId)
     return getPurchaseSummary(db, tenantId, { fromDate, toDate, groupBy }, currency)
   })

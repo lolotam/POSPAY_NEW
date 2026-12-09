@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { page, pageSize, search, month, year, status, employeeProfileId, payrollRunId } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = []
       if (search) conditions.push(ilike(salarySlips.employeeName, `%${escapeLikePattern(search)}%`))
       if (month) conditions.push(eq(salarySlips.payrollMonth, month))
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
       commissionAmount,
     } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Load employee profile with user
       const profile = await db.query.employeeProfiles.findFirst({
         where: eq(employeeProfiles.id, employeeProfileId),

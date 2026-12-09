@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders } from '@/lib/db/schema'
+import { sales, saleItems, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posProfileUsers, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -29,6 +29,8 @@ import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sale
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, withScopeElevated } from '@/lib/branches/scope'
+import { BranchScopeError } from '@/lib/branches/errors'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { paymentInsert, refundInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
@@ -92,7 +94,7 @@ export async function GET(request: NextRequest) {
     const { search, status, customerId, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the decimals of the amounts compared below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -356,7 +358,7 @@ export async function POST(request: NextRequest) {
     // Execute with RLS tenant context. The write and its idempotency key share one
     // transaction: an error rolls both back, so the same key can be retried.
     const { value: response, effects } = await withDeferredEffects(async () =>
-      withTenant(session.user.tenantId, async (db) => {
+      withTenant(session, async (db) => {
         // The membership of the actor (K2): a replay must come from the same membership.
         const membership = idempotencyKey
           ? await resolveMembership(db, session.user.accountId, session.user.tenantId)
@@ -692,6 +694,13 @@ export async function POST(request: NextRequest) {
           }
 
           operationBranchId = resolvedBranchId
+
+          // Station 1.9, K6: the sale, its payments, its refunds and its stock
+          // movements all land in this branch, so the branch has to be inside
+          // the scope of the person. The check runs before the write, so the
+          // answer of a scoped person is a 403 and not a row the database
+          // refuses with a WITH CHECK error.
+          requireBranchAccess(scopeOf(session), resolvedBranchId)
 
           // The stock location of the sale: the one of the shift, else the one
           // of the hold, else the one of the work order, else the requested
@@ -1446,16 +1455,60 @@ export async function POST(request: NextRequest) {
             let originalSaleBranchId: string | null = null
 
             if (isReturn && returnAgainst) {
-              // F7: the original sale is locked before the customer row, the same order
-              // the payment route (sale then customer) and the void route use.
-              const [originalSale] = await tx
-                .select()
-                .from(sales)
-                .where(and(
-                  eq(sales.id, returnAgainst),
-                  eq(sales.tenantId, session.user.tenantId),
-                ))
-                .for('update')
+              // Station 1.9, K7: the origin of the return and the returns that are
+              // already posted against it are read with the branch scope of the
+              // transaction lifted. The money tables hide the rows of the other
+              // branches, so a scoped person could neither read the invoice the
+              // return answers nor the refunds that already reduce its cap. The
+              // scope of the transaction is restored right after the read, also
+              // when the read fails.
+              const origin = await withScopeElevated(tx, async () => {
+                // F7: the original sale is locked before the customer row, the same order
+                // the payment route (sale then customer) and the void route use.
+                const [lockedSale] = await tx
+                  .select()
+                  .from(sales)
+                  .where(and(
+                    eq(sales.id, returnAgainst),
+                    eq(sales.tenantId, session.user.tenantId),
+                  ))
+                  .for('update')
+
+                const postedReturns = await tx
+                  .select()
+                  .from(sales)
+                  .where(and(
+                    eq(sales.tenantId, session.user.tenantId),
+                    eq(sales.returnAgainst, returnAgainst),
+                    eq(sales.isReturn, true),
+                    ne(sales.status, 'void'),
+                  ))
+
+                return { originalSale: lockedSale ?? null, existingReturns: postedReturns }
+              })
+
+              const originalSale = origin.originalSale
+              const existingReturns = origin.existingReturns
+
+              // Station 1.9, K7: a return may be posted in another branch. The
+              // scope of the person has to contain the branch of the original
+              // sale AND the branch the return is posted in, and the 1.8 proof
+              // has to hold for the origin: the actor is assigned to an active
+              // register of the branch the invoice was sold in. The original
+              // sale is locked above, so the branch it carries cannot change
+              // between these checks and the write; all of them run before any
+              // refund and before any stock change.
+              //
+              // The check on the origin runs BEFORE the answers about the
+              // state of the invoice: those answers tell the reader that the
+              // invoice exists and whether it is a return or a voided sale, so
+              // they must not be given to a person who may not work in the
+              // branch of that invoice (station 1.9, fix round 1, item 6).
+              const branchScope = scopeOf(session)
+              if (originalSale) {
+                requireBranchAccess(branchScope, originalSale.branchId)
+              }
+              requireBranchAccess(branchScope, operationBranchId)
 
               if (!originalSale) {
                 return { errorResponse: NextResponse.json({ error: 'Original sale not found' }, { status: 400 }) }
@@ -1467,20 +1520,31 @@ export async function POST(request: NextRequest) {
                 return { errorResponse: NextResponse.json({ error: 'Cannot process return against a voided sale' }, { status: 400 }) }
               }
 
-              // Station 1.8, K9: a return is posted only in the branch of the
-              // original sale. The original sale is locked above, so the
-              // branch it carries cannot change between this check and the
-              // write; the refusal happens before any refund and before any
-              // stock change.
               originalSaleBranchId = originalSale.branchId
-              if (originalSale.branchId !== operationBranchId) {
-                return {
-                  errorResponse: NextResponse.json(
-                    {
-                      error: 'Returns for this invoice are made at the branch where it was sold.',
-                      reason: 'RETURN_OTHER_BRANCH',
-                    },
-                    { status: 409 }
+
+              if (originalSaleBranchId !== operationBranchId) {
+                const originAssignments = await tx
+                  .select({ id: posProfileUsers.id })
+                  .from(posProfileUsers)
+                  .innerJoin(
+                    posProfiles,
+                    and(
+                      eq(posProfiles.id, posProfileUsers.posProfileId),
+                      eq(posProfiles.tenantId, session.user.tenantId),
+                    )
+                  )
+                  .where(and(
+                    eq(posProfileUsers.tenantId, session.user.tenantId),
+                    eq(posProfileUsers.userId, userId),
+                    eq(posProfiles.status, 'active'),
+                    eq(posProfiles.branchId, originalSaleBranchId),
+                  ))
+                  .limit(1)
+
+                if (originAssignments.length === 0) {
+                  throw new BranchScopeError(
+                    'RETURN_ORIGIN_NOT_ASSIGNED',
+                    'This return leaves the branch of the original sale, and you are not assigned to an active register of that branch.'
                   )
                 }
               }
@@ -1514,16 +1578,6 @@ export async function POST(request: NextRequest) {
                 .where(and(
                   eq(saleItems.saleId, returnAgainst),
                   eq(saleItems.tenantId, session.user.tenantId),
-                ))
-
-              const existingReturns = await tx
-                .select()
-                .from(sales)
-                .where(and(
-                  eq(sales.tenantId, session.user.tenantId),
-                  eq(sales.returnAgainst, returnAgainst),
-                  eq(sales.isReturn, true),
-                  ne(sales.status, 'void'),
                 ))
 
               const existingReturnIds = existingReturns.map((r) => r.id)
@@ -2724,7 +2778,7 @@ export async function POST(request: NextRequest) {
 
           }
           return NextResponse.json(result)
-        }, { operationBranch: () => operationBranchId })
+        }, { operationBranch: () => operationBranchId, scope: scopeOf(session) })
       })
     )
 

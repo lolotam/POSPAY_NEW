@@ -14,6 +14,8 @@ import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { resolveTaxTemplatesForItems, getDefaultTaxTemplate, getEffectiveTaxTemplate } from '@/lib/utils/tax-template-resolver'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
+import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { z } from 'zod'
 
 /**
@@ -36,7 +38,8 @@ async function recalculateOrderTotals(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: any,
   orderId: string,
-  tenantId: string
+  tenantId: string,
+  scope: BranchScope
 ) {
   // The currency of the tenant decides the number of decimals of every amount below.
   const currency = await getTenantCurrency(db, tenantId)
@@ -93,6 +96,10 @@ async function recalculateOrderTotals(
   const total = addMoney(addMoney(subtotal, exclusiveTax, currency), tipAmount, currency)
 
   // Update order totals
+  // Station 1.9, K6: the order is a row of a branch, so the branch it carries
+  // has to be inside the scope of the person before it is written.
+  assertRowInScope(scope, currentOrder)
+
   await db.update(restaurantOrders)
     .set({
       subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
@@ -175,7 +182,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { quantity, modifiers, notes, status } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       return await db.transaction(async (tx) => {
         // The currency of the tenant decides the number of decimals of every amount below.
         const currency = await getTenantCurrency(tx, session.user.tenantId)
@@ -263,7 +270,7 @@ export async function PUT(
 
         // Recalculate order totals if quantity changed
         if (quantity !== undefined) {
-          await recalculateOrderTotals(tx, orderId, session.user.tenantId)
+          await recalculateOrderTotals(tx, orderId, session.user.tenantId, scopeOf(session))
         }
 
         // Broadcast restaurant order update
@@ -273,6 +280,11 @@ export async function PUT(
       })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders/[id]/items/[itemId]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -322,7 +334,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: orderId, itemId } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       return await db.transaction(async (tx) => {
         // Verify order exists and is open
         const order = await tx.query.restaurantOrders.findFirst({
@@ -375,7 +387,7 @@ export async function DELETE(
           ))
 
         // Recalculate order totals
-        await recalculateOrderTotals(tx, orderId, session.user.tenantId)
+        await recalculateOrderTotals(tx, orderId, session.user.tenantId, scopeOf(session))
 
         // Broadcast changes
         logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId)
@@ -387,6 +399,11 @@ export async function DELETE(
       })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders/[id]/items/[itemId]', error)
     const message = error instanceof Error ? error.message : ''
 

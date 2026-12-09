@@ -16,7 +16,7 @@ export async function GET() {
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Today
       const [today] = await db
         .select({

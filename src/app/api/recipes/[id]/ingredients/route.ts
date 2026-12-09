@@ -27,7 +27,7 @@ export async function GET(
     const { id: recipeId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify recipe exists (RLS scopes the query)
       const recipe = await db.query.recipes.findFirst({
         where: eq(recipes.id, recipeId),
@@ -75,7 +75,7 @@ export async function POST(
     const { ingredientItemId, quantity, unit, wastePercentage, notes, sortOrder } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify recipe exists (RLS scopes the query)
       const recipe = await db.query.recipes.findFirst({
         where: eq(recipes.id, recipeId),

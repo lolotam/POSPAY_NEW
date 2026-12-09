@@ -29,7 +29,6 @@ export type HierarchyReason =
   | 'BRANCH_CODE_TAKEN'
   | 'SHIFT_NOT_OPEN'
   | 'HELD_SHIFT_MISMATCH'
-  | 'RETURN_OTHER_BRANCH'
 
 /** A rule of the hierarchy was broken; the route turns it into a 409. */
 export class HierarchyConflictError extends Error {
@@ -64,6 +63,50 @@ export class BranchAccessError extends Error {
     super(message)
     this.name = 'BranchAccessError'
     this.reason = reason
+  }
+}
+
+/**
+ * The reasons of the branch scope check (station 1.9).
+ *
+ * A scoped person may not act on a branch outside their scope. The reason is stable,
+ * so the UI can translate it; it is an access refusal (403), not a hierarchy conflict.
+ */
+export type BranchScopeReason = 'BRANCH_OUT_OF_SCOPE' | 'RETURN_ORIGIN_NOT_ASSIGNED'
+
+/**
+ * The branch is outside the scope of the person: the write names a branch the person
+ * may not work in.
+ *
+ * The second reason is the register proof of a cross-branch return: the actor has
+ * no active assignment on an active register of the branch the original sale was
+ * made in, so the return may not be posted (station 1.9, K7).
+ */
+export class BranchScopeError extends Error {
+  readonly reason: BranchScopeReason
+
+  constructor(reason: BranchScopeReason, message: string) {
+    super(message)
+    this.name = 'BranchScopeError'
+    this.reason = reason
+  }
+}
+
+/**
+ * The row does not exist, or the RLS policies hide it.
+ *
+ * On the five money tables the rows of the other branches are invisible to a
+ * scoped person, so a missing row and a hidden row are the same thing there.
+ * The resolver answers such a row with its own not-found code (section 11, K4),
+ * never with a 403 that would tell the reader that the row exists somewhere.
+ */
+export class BranchRowNotFoundError extends Error {
+  readonly reason = 'ROW_NOT_FOUND'
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'BranchRowNotFoundError'
+    this.reason = 'ROW_NOT_FOUND'
   }
 }
 

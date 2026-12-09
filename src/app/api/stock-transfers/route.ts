@@ -13,6 +13,7 @@ import { stockTransfersListSchema, createStockTransferSchema } from '@/lib/valid
 import { resolveBranch } from '@/lib/branches/operations'
 import { stockTransferInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET all stock transfers (with pagination)
 export async function GET(request: NextRequest) {
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, search, all, status, warehouseId } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
 
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest) {
     const { fromWarehouseId, toWarehouseId, items: transferItems, notes } = parsed.data
 
     // Execute with RLS tenant context in a transaction for atomicity
-    return await withTenantTransaction(session.user.tenantId, async (db) => {
+    return await withTenantTransaction(session, async (db) => {
       // Verify warehouses exist and belong to tenant (RLS scopes the query)
       const fromWarehouse = await db.query.warehouses.findFirst({
         where: and(
@@ -215,6 +216,10 @@ export async function POST(request: NextRequest) {
       }
       const transferNo = `ST${year}${String(nextNum).padStart(5, '0')}`
 
+      // Station 1.9, K6: the transfer leaves the source, so the branch of the
+      // source has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), transferEnds.fromBranchId)
+
       // Create the transfer
       const [newTransfer] = await db.insert(stockTransfers).values(stockTransferInsert({
         tenantId: session.user.tenantId,
@@ -262,6 +267,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(completeTransfer)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { all, page, pageSize, search, active } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = []
       if (search) conditions.push(ilike(salaryStructures.name, `%${escapeLikePattern(search)}%`))
       if (active) conditions.push(eq(salaryStructures.isActive, true))
@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { name, description, components: componentEntries } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Create structure
       const [structure] = await db
         .insert(salaryStructures)

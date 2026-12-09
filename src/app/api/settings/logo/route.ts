@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
     }
 
-    const result = await withTenant(session.user.tenantId, async (db) => {
+    const result = await withTenant(session, async (db) => {
 
       // Delete old logo from R2 if exists
       const oldLogo = await db.query.tenants.findFirst({

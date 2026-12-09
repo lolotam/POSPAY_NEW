@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { search, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = []
       if (search) {
         conditions.push(ilike(fiscalYears.name, `%${escapeLikePattern(search)}%`))
@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
 
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check for overlapping fiscal years
       const [{ count }] = await db
         .select({ count: sql<number>`count(*)::int` })

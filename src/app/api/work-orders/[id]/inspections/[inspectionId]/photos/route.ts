@@ -30,7 +30,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const workOrder = await db.query.workOrders.findFirst({
         where: eq(workOrders.id, workOrderId),
       })
@@ -115,7 +115,7 @@ export async function POST(
     }
     const contentHash = computeFileHash(buffer)
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const workOrder = await db.query.workOrders.findFirst({
         where: eq(workOrders.id, workOrderId),
       })
@@ -226,7 +226,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Photo ID is required' }, { status: 400 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const workOrder = await db.query.workOrders.findFirst({
         where: eq(workOrders.id, workOrderId),
       })

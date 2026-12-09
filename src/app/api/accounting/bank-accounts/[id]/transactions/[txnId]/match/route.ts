@@ -32,7 +32,7 @@ export async function POST(
     const quotaError = await requireQuota(tenantId, 'standard')
     if (quotaError) return quotaError
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify bank account exists
       const account = await db.query.bankAccounts.findFirst({
         where: eq(bankAccounts.id, id),

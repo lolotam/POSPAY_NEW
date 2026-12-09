@@ -39,7 +39,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const body = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [record] = await db
         .select()
         .from(vehicleImports)

@@ -10,6 +10,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertWarehouseBranchAgreement, hierarchyErrorResponse, lockHierarchy } from '@/lib/branches'
+import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
 
 // GET single warehouse with summary
 export async function GET(
@@ -27,7 +28,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const warehouse = await db.query.warehouses.findFirst({
         where: eq(warehouses.id, id),
       })
@@ -83,7 +84,7 @@ export async function PUT(
     const { name, code, address, phone, email, isDefault, isActive, expectedUpdatedAt } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // The hierarchy lock comes first: the branch of the stock location and
       // of its registers are read under it.
       await lockHierarchy(db, session!.user.tenantId)
@@ -96,6 +97,10 @@ export async function PUT(
       if (!existing) {
         return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 })
       }
+
+      // Station 1.9, K6: a scoped person may edit only the stock locations of
+      // their own branches.
+      assertRowInScope(scopeOf(session!), existing)
 
       // Check for concurrent modification
       if (expectedUpdatedAt) {
@@ -208,7 +213,7 @@ export async function PUT(
           isActive: isActive ?? existing.isActive,
           updatedAt: new Date(),
         })
-        .where(eq(warehouses.id, id))
+        .where(and(eq(warehouses.id, id), eq(warehouses.tenantId, session!.user.tenantId)))
         .returning()
 
       // Broadcast the change to connected clients
@@ -217,6 +222,11 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/warehouses/[id]', error)
     return NextResponse.json({ error: 'Failed to update warehouse' }, { status: 500 })
   }
@@ -237,7 +247,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Verify warehouse exists (RLS scopes the query)
       const existing = await db.query.warehouses.findFirst({
         where: eq(warehouses.id, id),
@@ -246,6 +256,11 @@ export async function DELETE(
       if (!existing) {
         return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 })
       }
+
+      // Station 1.9, K6: a scoped person may delete only the stock locations of
+      // their own branches. The registers of the stock location sit on the
+      // same branch, so the check answers for them too.
+      assertRowInScope(scopeOf(session!), existing)
 
       // Cannot delete default warehouse
       if (existing.isDefault) {
@@ -286,8 +301,12 @@ export async function DELETE(
       }
 
       // Delete related records first (in order) - RLS scopes all queries
-      // 1. Delete POS profiles
-      await db.delete(posProfiles).where(eq(posProfiles.warehouseId, id))
+      // 1. Delete POS profiles (the registers of this stock location sit on
+      //    its branch, which was checked above)
+      await db.delete(posProfiles).where(and(
+        eq(posProfiles.warehouseId, id),
+        eq(posProfiles.tenantId, session!.user.tenantId),
+      ))
 
       // 2. Delete user-warehouse assignments
       await db.delete(userWarehouses).where(eq(userWarehouses.warehouseId, id))
@@ -297,7 +316,7 @@ export async function DELETE(
 
       // 4. Delete the warehouse
       const [deleted] = await db.delete(warehouses)
-        .where(eq(warehouses.id, id))
+        .where(and(eq(warehouses.id, id), eq(warehouses.tenantId, session!.user.tenantId)))
         .returning()
 
       if (!deleted) {
@@ -310,6 +329,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/warehouses/[id]', error)
     return NextResponse.json({ error: 'Failed to delete warehouse' }, { status: 500 })
   }

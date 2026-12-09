@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth'
 import { db, withTenant } from '@/lib/db'
 import { tenants, users } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 export async function GET(
   _request: NextRequest,
@@ -29,7 +30,7 @@ export async function GET(
     }
 
     // Verify the user has access to this tenant
-    const userRecord = await withTenant(tenant.id, async (tdb) => {
+    const userRecord = await withTenant(systemTenant(tenant.id, 'the company setup wizard has no company session'), async (tdb) => {
       return tdb.query.users.findFirst({
         where: and(
           eq(users.id, session.user.id),

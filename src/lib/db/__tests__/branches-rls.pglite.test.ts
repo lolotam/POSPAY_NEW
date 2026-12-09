@@ -13,6 +13,7 @@ jest.mock('../pool', () => ({
 }))
 
 import { withTenant } from '../tenant-context'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
 const TENANT_B = '22222222-2222-4222-8222-222222222222'
@@ -139,7 +140,7 @@ describe('activities and branches grants, RLS, and catalog policies (PGlite)', (
   })
 
   it('allows app_user with app.tenant_id = A to select, insert, and update only tenant A activities', async () => {
-    const visibleBefore = await withTenant(TENANT_A, async (db) => {
+    const visibleBefore = await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
       const seeded = await db
         .select({ id: activities.id, tenantId: activities.tenantId, name: activities.name })
         .from(activities)
@@ -178,7 +179,7 @@ describe('activities and branches grants, RLS, and catalog policies (PGlite)', (
   })
 
   it('allows app_user with app.tenant_id = A to select, insert, and update only tenant A branches', async () => {
-    const visibleBefore = await withTenant(TENANT_A, async (db) => {
+    const visibleBefore = await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
       const seeded = await db
         .select({ id: branches.id, tenantId: branches.tenantId, code: branches.code })
         .from(branches)
@@ -221,7 +222,7 @@ describe('activities and branches grants, RLS, and catalog policies (PGlite)', (
     {
       table: 'activities',
       insertAsTenantAForTenantB: async () => {
-        await withTenant(TENANT_A, async (db) => {
+        await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
           await db.insert(activities).values({
             tenantId: TENANT_B,
             name: 'Cross-Tenant Activity',
@@ -233,7 +234,7 @@ describe('activities and branches grants, RLS, and catalog policies (PGlite)', (
     {
       table: 'branches',
       insertAsTenantAForTenantB: async () => {
-        await withTenant(TENANT_A, async (db) => {
+        await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
           await db.insert(branches).values({
             tenantId: TENANT_B,
             activityId: ACT_B_SEEDED,
@@ -260,7 +261,7 @@ describe('activities and branches grants, RLS, and catalog policies (PGlite)', (
     {
       table: 'activities',
       deleteRow: async () => {
-        await withTenant(TENANT_A, async (db) => {
+        await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
           await db.delete(activities).where(eq(activities.id, ACT_A_SEEDED))
         })
       },
@@ -268,7 +269,7 @@ describe('activities and branches grants, RLS, and catalog policies (PGlite)', (
     {
       table: 'branches',
       deleteRow: async () => {
-        await withTenant(TENANT_A, async (db) => {
+        await withTenant(systemTenant(TENANT_A, 'the test fixture'), async (db) => {
           await db.delete(branches).where(eq(branches.id, BRANCH_A_SEEDED))
         })
       },

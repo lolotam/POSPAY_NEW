@@ -82,6 +82,7 @@ const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
 const TENANT_ID = '11111111-1111-4111-8111-111111111111'
 const USER_1 = '22222222-2222-4222-8222-222222222221'
 const USER_2 = '22222222-2222-4222-8222-222222222222'
+const USER_3 = '22222222-2222-4222-8222-222222222223'
 const COST_CENTER_ID = '33333333-3333-4333-8333-333333333331'
 const CUSTOMER_ID = '44444444-4444-4444-8444-444444444441'
 const ITEM_ID = '55555555-5555-4555-8555-555555555551'
@@ -265,6 +266,7 @@ async function seedBaseline() {
     await tx.insert(schema.posProfileUsers).values([
       { tenantId: TENANT_ID, posProfileId: PROFILE_A, userId: USER_1, isDefault: true },
       { tenantId: TENANT_ID, posProfileId: PROFILE_A, userId: USER_2, isDefault: false },
+      { tenantId: TENANT_ID, posProfileId: PROFILE_A, userId: USER_3, isDefault: false },
       { tenantId: TENANT_ID, posProfileId: PROFILE_B1, userId: USER_1, isDefault: false },
       { tenantId: TENANT_ID, posProfileId: PROFILE_B1, userId: USER_2, isDefault: true },
       { tenantId: TENANT_ID, posProfileId: PROFILE_B2, userId: USER_1, isDefault: false },
@@ -359,6 +361,14 @@ describe('Station 1.8 dispatch 2: branch stamps on shifts, sales, returns, payme
           email: 'cashier@example.com',
           passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
           fullName: 'Cashier Two',
+          role: 'cashier',
+        },
+        {
+          id: USER_3,
+          tenantId: TENANT_ID,
+          email: 'cashier3@example.com',
+          passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+          fullName: 'Cashier Three',
           role: 'cashier',
         },
       ])
@@ -715,7 +725,7 @@ describe('Station 1.8 dispatch 2: branch stamps on shifts, sales, returns, payme
       expect(idemRow.branchId).toBe(BRANCH_B)
     })
 
-    it('return from another branch returns 409 RETURN_OTHER_BRANCH with no refund or stock change', async () => {
+    it('return from another branch posts the return in the returning branch when the actor is assigned to an active register of the origin branch', async () => {
       const openingB = await openShiftViaApi(PROFILE_B1)
       const saleRes = await createSale(
         makeRequest(
@@ -727,7 +737,9 @@ describe('Station 1.8 dispatch 2: branch stamps on shifts, sales, returns, payme
       expect(saleRes.status).toBe(200)
       const originalSale = (await saleRes.json()) as { id: string }
 
-      // Manager 2 opens a shift in Branch A and attempts to return Branch B's sale
+      // Manager 2 opens a shift in Branch A and returns the invoice of Branch B.
+      // Station 1.9, K7: the return may cross the branches when the actor is
+      // assigned to an active register of the branch the invoice was sold in.
       useActor(USER_2, 'manager')
       const openingA = await openShiftViaApi(PROFILE_A)
       const returnRes = await createSale(
@@ -744,9 +756,76 @@ describe('Station 1.8 dispatch 2: branch stamps on shifts, sales, returns, payme
           refundMethod: 'cash',
         })
       )
-      expect(returnRes.status).toBe(409)
+      expect(returnRes.status).toBe(200)
+      const returnSale = (await returnRes.json()) as { id: string }
+
+      const [retRow] = await withoutTenant((tx) =>
+        tx.select().from(schema.sales).where(eq(schema.sales.id, returnSale.id))
+      )
+      const [refundRow] = await withoutTenant((tx) =>
+        tx.select().from(schema.refunds).where(eq(schema.refunds.saleId, returnSale.id))
+      )
+      const [retPayment] = await withoutTenant((tx) =>
+        tx.select().from(schema.payments).where(eq(schema.payments.saleId, returnSale.id))
+      )
+      const [retMovement] = await withoutTenant((tx) =>
+        tx.select().from(schema.stockMovements).where(eq(schema.stockMovements.referenceId, returnSale.id))
+      )
+
+      // The money and the stock go to the returning branch, the origin is kept.
+      expect(retRow.branchId).toBe(BRANCH_A)
+      expect(retRow.originalBranchId).toBe(BRANCH_B)
+      expect(retRow.returnAgainst).toBe(originalSale.id)
+      expect(refundRow.branchId).toBe(BRANCH_A)
+      expect(refundRow.originalSaleId).toBe(originalSale.id)
+      expect(retPayment.branchId).toBe(BRANCH_A)
+      expect(retMovement.branchId).toBe(BRANCH_A)
+      expect(retMovement.type).toBe('in')
+
+      const [stockA, stockB1] = await withoutTenant((tx) =>
+        Promise.all([
+          tx.select().from(schema.warehouseStock).where(eq(schema.warehouseStock.warehouseId, WH_A)),
+          tx.select().from(schema.warehouseStock).where(eq(schema.warehouseStock.warehouseId, WH_B1)),
+        ])
+      )
+      expect(parseFloat(stockA[0].currentStock)).toBe(21)
+      expect(parseFloat(stockB1[0].currentStock)).toBe(18)
+    })
+
+    it('return from another branch without an assignment to the origin branch returns 403 RETURN_ORIGIN_NOT_ASSIGNED', async () => {
+      const openingB = await openShiftViaApi(PROFILE_B1)
+      const saleRes = await createSale(
+        makeRequest(
+          'http://localhost/api/sales',
+          'POST',
+          buildSalePayload({ posOpeningEntryId: openingB.id, warehouseId: WH_B1 })
+        )
+      )
+      expect(saleRes.status).toBe(200)
+      const originalSale = (await saleRes.json()) as { id: string }
+
+      // The third user only holds a register of Branch A, so the register proof
+      // of the origin branch does not hold and the return is refused before any
+      // refund and before any stock change.
+      useActor(USER_3, 'manager')
+      const openingA = await openShiftViaApi(PROFILE_A)
+      const returnRes = await createSale(
+        makeRequest('http://localhost/api/sales', 'POST', {
+          customerId: CUSTOMER_ID,
+          isReturn: true,
+          returnAgainst: originalSale.id,
+          posOpeningEntryId: openingA.id,
+          warehouseId: WH_A,
+          cartItems: [{ itemId: ITEM_ID, name: 'Brake Pad', quantity: 1, unitPrice: 10, discount: 0 }],
+          subtotal: 10,
+          total: 10,
+          refundAmount: 10,
+          refundMethod: 'cash',
+        })
+      )
+      expect(returnRes.status).toBe(403)
       const body = (await returnRes.json()) as { reason?: string }
-      expect(body.reason).toBe('RETURN_OTHER_BRANCH')
+      expect(body.reason).toBe('RETURN_ORIGIN_NOT_ASSIGNED')
 
       const [refundRows, allSales, stockA, stockB1] = await withoutTenant((tx) =>
         Promise.all([

@@ -120,6 +120,8 @@ export async function POST(
         for (const assignment of assignments) {
           // Set tenant context for RLS
           await tx.execute(sql`SELECT set_config('app.tenant_id', ${assignment.tenantId}, true)`)
+          // K2: the branch scope of the transaction, next to the tenant scope.
+          await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
 
           // Create user record for this tenant
           const existingUser = await tx.query.users.findFirst({
@@ -130,12 +132,30 @@ export async function POST(
           })
 
           if (existingUser) {
-            if (!existingUser.isActive) {
+            // Station 1.9: a staff-only row (account_id IS NULL) that is
+            // linked to the account of the invite keeps its own scope in the
+            // `users` row, and the loader reads the scope of THAT row. The
+            // link is written here, so the account membership never decides
+            // the scope of the person on its own.
+            const linkToAccount = existingUser.accountId === null
+
+            // The patch is built first and the update only runs when it
+            // changes something: an update with an empty set is refused by
+            // Drizzle ("No values to set"), which would fail the whole
+            // invite for a user that is already active and already linked.
+            const patch: Partial<typeof users.$inferInsert> = {
+              ...(existingUser.isActive ? {} : { isActive: true }),
+              ...(linkToAccount
+                ? {
+                    accountId: existingAccount.id,
+                    passwordHash: existingAccount.passwordHash,
+                  }
+                : {}),
+            }
+
+            if (Object.keys(patch).length > 0) {
               await tx.update(users)
-                .set({
-                  isActive: true,
-                  role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
-                })
+                .set(patch)
                 .where(eq(users.id, existingUser.id))
             }
           } else {
@@ -213,6 +233,8 @@ export async function POST(
           for (const assignment of assignments) {
             // Set tenant context for RLS
             await tx.execute(sql`SELECT set_config('app.tenant_id', ${assignment.tenantId}, true)`)
+          // K2: the branch scope of the transaction, next to the tenant scope.
+          await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
 
             // Check if user already exists for this tenant
             const existingUser = await tx.query.users.findFirst({

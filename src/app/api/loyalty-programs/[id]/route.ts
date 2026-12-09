@@ -31,7 +31,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { status } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [updated] = await db.update(loyaltyPrograms)
         .set({
           ...(status && { status }),
@@ -72,7 +72,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [updated] = await db.update(loyaltyPrograms)
         .set({ status: 'inactive', updatedAt: new Date() })
         .where(eq(loyaltyPrograms.id, id))

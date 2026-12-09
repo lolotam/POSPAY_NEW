@@ -26,7 +26,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [template] = await db
         .select()
         .from(notificationTemplates)
@@ -77,7 +77,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
       isActive,
     } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check if template exists
       const [existing] = await db
         .select()
@@ -142,7 +142,7 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check if template exists
       const [existing] = await db
         .select()

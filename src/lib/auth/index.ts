@@ -12,6 +12,7 @@ import { isAccountActive } from '@/lib/auth/account-status'
 import { COMPANY_TRANSFER_AUDIENCE } from '@/lib/auth/token-audience'
 import { consumeTransferTokenId } from '@/lib/auth/transfer-token'
 import { isPlanPastGrace } from '@/lib/billing/plan-expiry'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 // ---------------------------------------------------------------------------
 // Brute-force rate limiter (database-backed)
@@ -108,7 +109,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
 
           // 2. Find user in users table by email + tenantId
-          const user = await withTenant(tenant.id, async (tdb) => {
+          const user = await withTenant(systemTenant(tenant.id, 'the authentication callbacks have no company session'), async (tdb) => {
             return tdb.query.users.findFirst({
               where: and(
                 eq(users.email, email),
@@ -152,14 +153,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
           // Update user last login and activity
           try {
-            await withTenant(tenant.id, async (tdb) => {
+            await withTenant(systemTenant(tenant.id, 'the authentication callbacks have no company session'), async (tdb) => {
               return tdb.update(users)
                 .set({ lastLoginAt: now, lastActiveAt: now })
                 .where(eq(users.id, user.id))
             })
           } catch {
             // Fallback: lastActiveAt column may not exist yet (pre-migration)
-            await withTenant(tenant.id, async (tdb) => {
+            await withTenant(systemTenant(tenant.id, 'the authentication callbacks have no company session'), async (tdb) => {
               return tdb.update(users)
                 .set({ lastLoginAt: now })
                 .where(eq(users.id, user.id))
@@ -272,7 +273,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
 
           // Find or create user record
-          let user = await withTenant(tenant.id, async (tdb) => {
+          let user = await withTenant(systemTenant(tenant.id, 'the authentication callbacks have no company session'), async (tdb) => {
             return tdb.query.users.findFirst({
               where: and(
                 eq(users.accountId, accountId),
@@ -282,7 +283,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           })
 
           if (!user) {
-            const [newUser] = await withTenant(tenant.id, async (tdb) => {
+            const [newUser] = await withTenant(systemTenant(tenant.id, 'the authentication callbacks have no company session'), async (tdb) => {
               return tdb.insert(users).values({
                 tenantId: tenant.id,
                 accountId: accountId,
@@ -305,7 +306,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
           // Update user's lastActiveAt so /api/auth/validate doesn't
           // reject the brand-new session for inactivity
-          await withTenant(tenant.id, async (tdb) => {
+          await withTenant(systemTenant(tenant.id, 'the authentication callbacks have no company session'), async (tdb) => {
             return tdb.update(users)
               .set({ lastActiveAt: now })
               .where(eq(users.id, user.id))
@@ -448,7 +449,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
 
           // 2. Validate user is still active in users table
-          const userRecord = await withTenant(token.tenantId as string, async (tdb) => {
+          const userRecord = await withTenant(systemTenant(token.tenantId as string, 'the authentication callbacks have no company session'), async (tdb) => {
             return tdb.query.users.findFirst({
               where: and(
                 eq(users.id, token.id as string),

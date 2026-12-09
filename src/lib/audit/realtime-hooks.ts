@@ -6,6 +6,7 @@ import { aiAlerts } from '@/lib/db/schema'
 import { broadcastChange } from '@/lib/websocket/broadcast'
 import { sql } from 'drizzle-orm'
 import { roundDecimal } from '@/lib/money'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 interface RealtimeFinding {
   tenantId: string
@@ -19,7 +20,7 @@ interface RealtimeFinding {
 
 async function storeFinding(finding: RealtimeFinding): Promise<void> {
   try {
-    const [alert] = await withTenant(finding.tenantId, async (db) =>
+    const [alert] = await withTenant(systemTenant(finding.tenantId, 'the audit runner reads every branch'), async (db) =>
       db.insert(aiAlerts).values({
         tenantId: finding.tenantId,
         type: 'anomaly',
@@ -54,7 +55,7 @@ export function auditSaleIntegrity(saleId: string, tenantId: string): void {
 
 async function _auditSale(saleId: string, tenantId: string): Promise<void> {
   // Check payment match
-  const result = await withTenant(tenantId, async (db) =>
+  const result = await withTenant(systemTenant(tenantId, 'the audit runner reads every branch'), async (db) =>
     db.execute<{
       invoice_no: string; paid_amount: string; pay_sum: string
     }>(sql`
@@ -97,7 +98,7 @@ export function auditPurchaseIntegrity(purchaseId: string, tenantId: string): vo
 
 async function _auditPurchase(purchaseId: string, tenantId: string): Promise<void> {
   // Check total vs item sum
-  const result = await withTenant(tenantId, async (db) =>
+  const result = await withTenant(systemTenant(tenantId, 'the audit runner reads every branch'), async (db) =>
     db.execute<{
       purchase_no: string; total: string; item_sum: string
     }>(sql`
@@ -139,7 +140,7 @@ export function auditWorkOrderInvoiceIntegrity(workOrderId: string, tenantId: st
 }
 
 async function _auditWorkOrderInvoice(workOrderId: string, tenantId: string): Promise<void> {
-  const result = await withTenant(tenantId, async (db) =>
+  const result = await withTenant(systemTenant(tenantId, 'the audit runner reads every branch'), async (db) =>
     db.execute<{
       order_no: string; wo_total: string; sale_total: string | null
     }>(sql`

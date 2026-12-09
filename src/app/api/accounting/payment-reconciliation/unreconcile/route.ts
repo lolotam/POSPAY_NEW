@@ -8,13 +8,17 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationUnreconcileSchema } from '@/lib/validation/schemas/accounting'
+import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST: Reverse a reconciliation (unallocate a payment entry reference)
 export async function POST(request: NextRequest) {
   const parsed = await validateBody(request, paymentReconciliationUnreconcileSchema)
   if (!parsed.success) return parsed.response
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  let result
+  try {
+  result = await withAuthTenantTransaction(async (session, tx) => {
     const denied = requirePermission(session, 'manageAccounting')
     if (denied) return denied
 
@@ -45,7 +49,29 @@ export async function POST(request: NextRequest) {
       // For JE-based (sourceJeItemId): no PE to update, allocation tracked via references
 
       // Reverse invoice outstanding
+      //
+      // Station 1.9, K6: the branch of every invoice the allocation belongs
+      // to is read in this transaction and checked, so a scoped person never
+      // writes an invoice of a branch outside their scope. An invoice of
+      // another branch is invisible on the money tables, so it is answered
+      // like an invoice that does not exist.
+      const branchScope = scopeOf(session)
       if (ref.referenceType === 'sale') {
+        const [targetSale] = await tx
+          .select({ id: sales.id, branchId: sales.branchId })
+          .from(sales)
+          .where(and(
+            eq(sales.id, ref.referenceId),
+            eq(sales.tenantId, tenantId),
+          ))
+          .limit(1)
+
+        // The refusal is THROWN, not returned: the amounts of the payment
+        // entry are already reversed at this point, so a response returned
+        // from inside the transaction would commit the reversal and leave the
+        // invoice reconciled (station 1.9, fix round 1, item 4).
+        assertRowFoundInScope(branchScope, targetSale)
+
         await tx.update(sales).set({
           paidAmount: sql`CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3))`,
           status: sql`CASE
@@ -55,6 +81,17 @@ export async function POST(request: NextRequest) {
           END`,
         }).where(eq(sales.id, ref.referenceId))
       } else if (ref.referenceType === 'purchase') {
+        const [targetPurchase] = await tx
+          .select({ id: purchases.id, branchId: purchases.branchId })
+          .from(purchases)
+          .where(and(
+            eq(purchases.id, ref.referenceId),
+            eq(purchases.tenantId, tenantId),
+          ))
+          .limit(1)
+
+        assertRowFoundInScope(branchScope, targetPurchase)
+
         await tx.update(purchases).set({
           paidAmount: sql`CAST(GREATEST(CAST(${purchases.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3))`,
           status: sql`CASE
@@ -104,6 +141,15 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, unreconciled })
   })
+
+  } catch (error) {
+    // Station 1.9: the refusal of the branch scope and the missing row are
+    // answered with their own status, and the transaction is already rolled
+    // back, so nothing of the reversal survives.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   return result

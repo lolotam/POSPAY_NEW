@@ -19,6 +19,7 @@ import { workOrdersListSchema, createWorkOrderSchema } from '@/lib/validation/sc
 import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // Helper function to get available stock (current - reserved from draft work orders)
 // Requires RLS-aware db connection to be passed in
@@ -77,7 +78,7 @@ export async function GET(request: NextRequest) {
     const { status, search, customerId, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where clause (tenantId filter handled by RLS)
       const conditions = []
       if (customerId) {
@@ -256,7 +257,7 @@ export async function POST(request: NextRequest) {
     const { customerId, vehicleId, priority, odometerIn, customerComplaint, assignedTo, warehouseId, costCenterId, services, parts, confirmCustomerMismatch } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Validate customerId belongs to tenant (RLS scopes the query)
       let customerSnapshot: string | null = null
       if (customerId) {
@@ -372,6 +373,10 @@ export async function POST(request: NextRequest) {
       // withTenant already runs in one transaction: the order number lock and all inserts share it, no nested transaction
       const orderNo = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.workOrder)
 
+      // Station 1.9, K6: the work order lands in this branch, so the branch
+      // has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), workOrderBranchId)
+
       const [result] = await db.insert(workOrders).values(workOrderInsert({
         tenantId: session.user.tenantId,
         orderNo,
@@ -443,6 +448,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error: unknown) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

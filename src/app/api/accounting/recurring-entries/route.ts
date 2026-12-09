@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { page, pageSize, search, status } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = []
       if (search) {
         conditions.push(ilike(recurringJournalTemplates.name, `%${escapeLikePattern(search)}%`))
@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
     const tenantId = session!.user.tenantId
 
     // Validate party and cost center requirements
-    const validationResult = await withTenant(tenantId, async (db) => {
+    const validationResult = await withTenant(session!, async (db) => {
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(db, tenantId)
 
@@ -193,7 +193,7 @@ export async function POST(request: NextRequest) {
     // If end date is set and next run date is past it, template starts inactive
     const isActive = !(endDate && nextRunDate > endDate)
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [created] = await db.insert(recurringJournalTemplates).values({
         tenantId,
         name: name.trim(),

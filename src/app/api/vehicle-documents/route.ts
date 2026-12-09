@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { vehicleInventoryId, vehicleImportId, dealerId, documentType, status, search, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = []
       if (vehicleInventoryId) {
         conditions.push(eq(vehicleDocuments.vehicleInventoryId, vehicleInventoryId))
@@ -128,7 +128,7 @@ export async function POST(request: NextRequest) {
       notes,
     } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Validate vehicleInventoryId if provided
       if (vehInvId) {
         const vehicle = await db.query.vehicleInventory.findFirst({

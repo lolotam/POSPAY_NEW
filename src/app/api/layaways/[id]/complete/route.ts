@@ -22,6 +22,7 @@ import { stripNullValues, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
@@ -320,6 +321,11 @@ export async function POST(
     const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
     // Create sale from layaway
+    // Station 1.9, K6: the sale lands in the branch of its own stock
+    // location, so that branch has to be inside the scope of the person. The
+    // movements and the payments of the sale carry the same branch.
+    requireBranchAccess(scopeOf(session), saleBranchId)
+
     const saleResult = await tx.insert(sales).values(salesInsert({
       tenantId: session.user.tenantId,
       invoiceNo,

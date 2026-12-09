@@ -241,6 +241,7 @@ jest.mock('@/lib/ai/calculation-auditor', () => ({
 
 import { authWithCompany } from '@/lib/auth'
 import { closeAllPools, withTenant } from '@/lib/db'
+import { systemTenant } from '@/lib/db/system-tenant'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { customers, sales, vehicleInventory } from '@/lib/db/schema'
 import { salesInsert } from '@/lib/branches/inserts'
@@ -666,7 +667,7 @@ describePg('F1: invoicing routes vs POS sale lock order (real PostgreSQL)', () =
     // outer-join FOR UPDATE.
     const { posRes, invoiceRes, posPausedOnce, invoiceReleasedPos, observedOrder } =
       await runInterleavedPosVsInvoice(fixture, async () =>
-        withTenant(fixture.tenantId, async (db) => {
+        withTenant(systemTenant(fixture.tenantId, 'the deadlock fixture has no person'), async (db) => {
           const insertedSale = await db.transaction(async (tx) => {
             await tx
               .select()

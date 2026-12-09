@@ -15,6 +15,7 @@ import {
   resolveBranchForNewProfile,
 } from '@/lib/branches'
 import { posProfileInsert } from '@/lib/branches/inserts'
+import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
 
 // GET current user's POS profiles (profiles they have access to)
 export async function GET(request: NextRequest) {
@@ -28,7 +29,7 @@ export async function GET(request: NextRequest) {
     const all = searchParams.get('all') === 'true'
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // For settings page (all=true), managers/owners see ALL tenant profiles
       if (all) {
         const canManage = ['owner', 'manager', 'system_manager'].includes(session.user.role)
@@ -147,7 +148,7 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The hierarchy lock comes first: the branch of the register is read
       // under it, so a branch edit cannot slip in between.
       await lockHierarchy(db, session.user.tenantId)
@@ -176,14 +177,26 @@ export async function POST(request: NextRequest) {
         throw error
       }
 
+      // Station 1.9, K6: creating a register is a resource that lands in a
+      // branch, and that stays company scope (section 4 of the spec).
+      requireCompanyScope(scopeOf(session))
+
       // If setting as default, unset other defaults
       if (isDefault) {
+        // Station 1.9, K6: the other default registers are unset here, so the
+        // branch of the new register has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), branchId)
+
         await db.update(posProfiles)
           .set({ isDefault: false })
           .where(and(eq(posProfiles.isDefault, true), eq(posProfiles.tenantId, session.user.tenantId)))
       }
 
       // Create the profile
+      // Station 1.9, K6: the register lands in this branch, so the branch has
+      // to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), branchId)
+
       const [profile] = await db.insert(posProfiles).values(posProfileInsert({
         tenantId: session.user.tenantId,
         name: name.trim(),
@@ -259,6 +272,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(completeProfile)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/pos-profiles', error)
     const message = error instanceof Error ? error.message : 'Unknown error'
 

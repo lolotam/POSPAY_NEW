@@ -21,7 +21,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const result = await db.query.settings.findFirst({
         where: eq(settings.key, LABEL_SETTINGS_KEY),
         orderBy: sql`${settings.tenantId} IS NULL`,
@@ -69,7 +69,7 @@ export async function PUT(request: NextRequest) {
 
     const newSettings = { codeWord: uniqueCodeWord }
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Own row only: RLS also exposes shared rows, which this tenant cannot update
       const existing = await db.query.settings.findFirst({
         where: and(eq(settings.key, LABEL_SETTINGS_KEY), eq(settings.tenantId, session.user.tenantId)),

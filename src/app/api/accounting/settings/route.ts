@@ -16,7 +16,7 @@ export async function GET(_request: NextRequest) {
     if (permError) return permError
 
     const tenantId = session!.user.tenantId
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const settings = await db.query.accountingSettings.findFirst({
         where: eq(accountingSettings.tenantId, tenantId),
       })
@@ -71,7 +71,7 @@ export async function PUT(request: NextRequest) {
 
     const tenantId = session!.user.tenantId
 
-    return await withTenant(tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check if settings exist
       const existing = await db.query.accountingSettings.findFirst({
         where: eq(accountingSettings.tenantId, tenantId),

@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
   const resolutionStatus = searchParams.get('resolutionStatus') // 'open' | 'investigating' | 'resolved' | 'wont_fix'
   const includeStats = searchParams.get('includeStats') === 'true'
 
-  return await withTenant(session.user.tenantId, async (db) => {
+  return await withTenant(session, async (db) => {
     const conditions = []
 
     if (level) {
@@ -141,7 +141,7 @@ export async function PUT(request: NextRequest) {
   if (!parsed.success) return parsed.response
   const { id, action, resolutionStatus, resolutionNotes } = parsed.data
 
-  return await withTenant(session.user.tenantId, async (db) => {
+  return await withTenant(session, async (db) => {
     // User-reported logs: only sys-control can change status; tenant users cannot change after submit
     const [existing] = await db
       .select({ errorSource: aiErrorLogs.errorSource })

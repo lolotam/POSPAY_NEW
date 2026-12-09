@@ -16,7 +16,7 @@ export async function GET() {
     const today = new Date().toISOString().split('T')[0]
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Today's appointments count (RLS scopes to tenant)
       const [todayAppointmentsResult] = await db
         .select({ count: sql<number>`COUNT(*)` })

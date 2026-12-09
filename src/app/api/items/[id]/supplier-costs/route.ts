@@ -26,7 +26,7 @@ export async function GET(
     const { searchParams } = new URL(request.url)
     const supplierId = searchParams.get('supplierId')
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const conditions = [eq(itemSupplierCosts.itemId, id)]
       if (supplierId) {
         conditions.push(eq(itemSupplierCosts.supplierId, supplierId))

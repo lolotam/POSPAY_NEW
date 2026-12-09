@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const option = await db.query.financingOptions.findFirst({
         where: eq(financingOptions.id, id),
       })
@@ -66,7 +66,7 @@ export async function PUT(
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [updated] = await db.update(financingOptions)
         .set({
           lenderName: lenderName!,
@@ -115,7 +115,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Soft delete - set isActive to false
       const [updated] = await db.update(financingOptions)
         .set({

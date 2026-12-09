@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { db as rawDb, withTenantTransaction } from '@/lib/db'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import {
   posOpeningEntries,
   posClosingEntries,
@@ -27,6 +27,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation'
 import { closePosShiftSchema } from '@/lib/validation/schemas/pos'
 import { validateParams } from '@/lib/validation/helpers'
+import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { absMoney, addMoney, compareMoneyExact, isZeroMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, toMinor } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
@@ -61,7 +63,7 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { actualAmounts, notes, version: _version, posProfileId } = parsed.data
 
-    return await withTenantTransaction(session.user.tenantId, async (db) => {
+    return await withTenantTransaction(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       // Station 1.8, K2: the shift row is locked FOR UPDATE BEFORE the sales
@@ -121,6 +123,12 @@ export async function POST(
         return NextResponse.json({ 
           error: 'Opening entry not found or already closed' 
         }, { status: 404 })
+      }
+
+      // Station 1.9, K6: a shift of another branch is invisible to a scoped
+      // person, so it is answered like a shift that does not exist.
+      if (!visibleRow(scopeOf(session), openingEntry)) {
+        return NextResponse.json({ error: 'Opening entry not found or already closed' }, { status: 404 })
       }
 
       // Only the owner of the shift or manager/owner can close
@@ -313,11 +321,14 @@ export async function POST(
       )
       const totalVariance = Number(totalVarianceStr)
 
-      // Generate closing entry number on this transaction's handle
+      // Generate the closing entry number (station 1.9, K5): the number comes from the
+      // counter of the day, not from the rows the session can see.
       // (no nested db.transaction(): nested transactions reset SET LOCAL RLS context on commit).
-      const today = new Date()
-      const datePrefix = `CLOSE-${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}-`
-      const entryNumber = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.posClosingEntry, datePrefix)
+      const entryNumber = await nextDailyCounterNumber(db, session.user.tenantId, 'CLOSE', new Date())
+
+      // Station 1.9, K6: the closing lands in the branch of the shift it
+      // closes, so that branch has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), openingEntry.branchId)
 
       // Create closing entry
       const [closingEntry] = await db.insert(posClosingEntries).values(posClosingEntryInsert({
@@ -444,6 +455,11 @@ export async function POST(
       })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-opening-entries/[id]/close', error)
     const message = error instanceof Error ? error.message : 'Unknown error'
     return NextResponse.json({ 

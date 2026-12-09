@@ -1,5 +1,7 @@
 import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
-import { withTenantTransaction } from '@/lib/db/tenant-context'
+import { withTenantTransaction, type TenantContext } from '@/lib/db/tenant-context'
+import { isSystemTenant, systemTenant } from '@/lib/db/system-tenant'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { gatewayTransactions, payments, sales, tenants } from '@/lib/db/schema'
 import { addMoney, compareMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
@@ -83,6 +85,15 @@ export interface ApplyTenantSalePaymentOptions {
    * for a review may be applied again.
    */
   allowReviewRetry?: boolean
+  /**
+   * The person of the company that asks for the payment to be applied.
+   *
+   * The transaction then runs with the branch scope of that person, and the
+   * branch of the sale is checked against it. Without it the payment is
+   * applied by the system (the signed webhook of the provider), which sees
+   * every branch of the company.
+   */
+  context?: TenantContext
 }
 
 /**
@@ -151,10 +162,17 @@ export async function applyTenantSalePayment(
 
   const allowReviewRetry = options.allowReviewRetry === true
 
+  // The transaction runs for the person that asks, or for the system when
+  // nobody asks: the signed webhook of the provider carries no person, so it
+  // sees every branch of the company.
+  const context: TenantContext =
+    options.context ??
+    systemTenant(tenantId, 'the webhook of the provider applies the payment of the customer')
+
   let outcome: TenantPaymentOutcome
 
   try {
-    outcome = await withTenantTransaction(tenantId, async (tx) => {
+    outcome = await withTenantTransaction(context, async (tx) => {
     // The row of the link comes first: it is the row that every other write
     // of this transaction belongs to.
     const [locked] = await tx
@@ -261,6 +279,14 @@ export async function applyTenantSalePayment(
       const reason = 'The sale of the payment is gone'
       await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
+    }
+
+    // K6: the money of the customer is written in the branch of the sale, so
+    // the branch of the sale is checked against the scope of the person that
+    // asks. The system (the webhook of the provider) writes what the provider
+    // paid, whatever the branch of the sale is.
+    if (!isSystemTenant(context)) {
+      requireBranchAccess(scopeOf(context), sale.branchId)
     }
 
     if (sale.status === 'void' || sale.isReturn) {

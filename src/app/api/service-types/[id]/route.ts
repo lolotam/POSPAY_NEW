@@ -26,7 +26,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const serviceType = await db.query.serviceTypes.findFirst({
         where: eq(serviceTypes.id, id),
         with: {
@@ -64,7 +64,7 @@ export async function PUT(
     const { name, description, defaultHours, defaultRate, isActive, groupId } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Check for duplicate service type name (excluding current service type) - RLS scopes
       const existingServiceType = await db.query.serviceTypes.findFirst({
         where: and(
@@ -118,7 +118,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const [deleted] = await db.delete(serviceTypes)
         .where(eq(serviceTypes.id, id))
         .returning()

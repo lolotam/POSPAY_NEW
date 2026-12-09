@@ -27,7 +27,7 @@ export async function GET(
     const { id: workOrderId, inspectionId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
         where: eq(workOrders.id, workOrderId),
@@ -91,7 +91,7 @@ export async function POST(
     const body = parsed.data
 
     // Execute with RLS tenant context + transaction for atomicity of bulk updates
-    return await withTenantTransaction(session.user.tenantId, async (db) => {
+    return await withTenantTransaction(session, async (db) => {
       // Verify access and that inspection is not completed (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
         where: eq(workOrders.id, workOrderId),

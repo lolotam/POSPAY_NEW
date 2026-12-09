@@ -19,9 +19,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { search, accountId, fromDate, toDate, partyType, partyId, voucherType, voucherId, costCenterId, page, pageSize } = parsed.data
 
-    const tenantId = session!.user.tenantId
-
-    return await withTenant(tenantId, async (db) => {
+        return await withTenant(session!, async (db) => {
       // Build filter conditions
       const conditions: ReturnType<typeof eq>[] = []
 

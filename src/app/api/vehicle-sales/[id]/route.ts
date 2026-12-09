@@ -24,7 +24,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const result = await db
         .select({
           vehicleSale: vehicleSaleDetails,
@@ -101,7 +101,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { deliveryDate, deliveryNotes, warrantyType, warrantyMonths, warrantyMileage, warrantyPrice, commissionAmount } = parsed.data
 
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const existing = await db.query.vehicleSaleDetails.findFirst({
         where: eq(vehicleSaleDetails.id, id),
       })
@@ -148,7 +148,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session!.user.tenantId, async (db) => {
+    return await withTenant(session!, async (db) => {
       const existing = await db.query.vehicleSaleDetails.findFirst({
         where: eq(vehicleSaleDetails.id, id),
         with: { sale: true },

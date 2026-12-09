@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     const costCenterId = parsed.data.costCenterId || undefined
     const compareAsOfDate = parsed.data.compareAsOfDate || null
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       // Try to get fiscal year start date from settings
       let fiscalYearStartDate: string | undefined

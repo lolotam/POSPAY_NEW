@@ -14,6 +14,7 @@ import { createAppointmentSchema } from '@/lib/validation/schemas/work-orders'
 import { branchOfDefault } from '@/lib/branches/writers'
 import { appointmentInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // A-C6: Helper to validate date/time is not in the past
 // 8L: Uses configurable tenant timezone instead of hardcoded offset
@@ -282,6 +283,11 @@ export async function POST(request: NextRequest) {
       throw error
     }
 
+    // Station 1.9, K6: the appointment lands in this branch, so the branch
+    // has to be inside the scope of the person. The recurring children copy
+    // the stamp of the parent, so the same check answers for them.
+    requireBranchAccess(scopeOf(session), appointmentBranchId)
+
     // Create the first (parent) appointment
     const [parent] = await tx.insert(appointments).values(appointmentInsert({
       tenantId: session.user.tenantId,
@@ -362,6 +368,11 @@ export async function POST(request: NextRequest) {
   }
   return NextResponse.json(result.data)
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

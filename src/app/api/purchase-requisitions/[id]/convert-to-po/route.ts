@@ -14,12 +14,14 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { purchaseOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST - Convert approved requisition to purchase order
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -92,6 +94,10 @@ export async function POST(
     // Create PO
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
     const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseOrder, `PO-${dateStr}-`)
+
+    // Station 1.9, K6: the order lands in the branch of the receiving stock
+    // location, so that branch has to be inside the scope of the person.
+    requireBranchAccess(scopeOf(session), orderBranchId)
 
     const [newOrder] = await tx.insert(purchaseOrders).values(purchaseOrderInsert({
       tenantId: session.user.tenantId,
@@ -174,4 +180,11 @@ export async function POST(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data, { status: 201 })
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }

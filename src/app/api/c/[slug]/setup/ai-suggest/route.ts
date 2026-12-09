@@ -10,6 +10,7 @@ import { getDefaultFiscalYear } from '@/lib/setup/seed-data'
 import { getTaxSuggestionForCountryCode } from '@/lib/setup/country-wise-tax'
 import { validateBody } from '@/lib/validation/helpers'
 import { setupAiSuggestSchema } from '@/lib/validation/schemas/ai'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 /** Check if AI is enabled at both server and tenant level */
 function isTenantAIEnabled(tenant: { aiEnabled: boolean }): boolean {
@@ -45,7 +46,7 @@ export async function POST(
       return NextResponse.json({ error: 'Company not found' }, { status: 404 })
     }
 
-    const userRecord = await withTenant(tenant.id, async (tdb) => {
+    const userRecord = await withTenant(systemTenant(tenant.id, 'the company setup wizard has no company session'), async (tdb) => {
       return tdb.query.users.findFirst({
         where: and(
           eq(users.id, session.user.id),

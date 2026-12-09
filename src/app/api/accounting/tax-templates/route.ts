@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { search, page, pageSize, all } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // All mode: return flat list with items (for dropdowns)
       if (all) {
         const templates = await db.query.taxTemplates.findMany({
@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
 
     const tenantId = session!.user.tenantId
 
-    return await withTenantTransaction(tenantId, async (tx) => {
+    return await withTenantTransaction(session!, async (tx) => {
       // Create tax template
       const [newTemplate] = await tx.insert(taxTemplates).values({
         tenantId,

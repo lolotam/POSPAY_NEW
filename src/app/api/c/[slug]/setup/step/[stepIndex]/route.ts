@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm'
 import { validateBody } from '@/lib/validation/helpers'
 import { setupStepSchema } from '@/lib/validation/schemas/settings'
 import { requireQuota } from '@/lib/db/storage-quota'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 export async function POST(
   request: NextRequest,
@@ -39,7 +40,7 @@ export async function POST(
     }
 
     // Verify user has access to this tenant
-    const userRecord = await withTenant(tenant.id, async (tdb) => {
+    const userRecord = await withTenant(systemTenant(tenant.id, 'the company setup wizard has no company session'), async (tdb) => {
       return tdb.query.users.findFirst({
         where: and(
           eq(users.id, session.user.id),
@@ -71,7 +72,7 @@ export async function POST(
     const markAsCompleted = body.completed
 
     // Upsert the setup progress entry (uses withTenant for RLS context)
-    const progress = await withTenant(tenant.id, async (tdb) => {
+    const progress = await withTenant(systemTenant(tenant.id, 'the company setup wizard has no company session'), async (tdb) => {
       const [row] = await tdb
         .insert(setupProgress)
         .values({

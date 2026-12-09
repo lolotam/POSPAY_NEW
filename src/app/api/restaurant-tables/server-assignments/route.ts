@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Get all active tables with server info
       const tablesWithServers = await db
         .select({

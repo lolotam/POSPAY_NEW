@@ -24,7 +24,7 @@ export async function GET(
     const permError = requirePermission(session, 'viewPayroll')
     if (permError) return permError
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const run = await db.query.payrollRuns.findFirst({
         where: eq(payrollRuns.id, id),
       })

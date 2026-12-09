@@ -27,7 +27,7 @@ export async function GET(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify access to this vehicle type - allow system defaults (null tenantId) or tenant's own
       const vehicleType = await db.query.vehicleTypes.findFirst({
         where: and(
@@ -80,7 +80,7 @@ export async function POST(
     const { viewName, imageUrl, imageWidth, imageHeight, sortOrder } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify ownership - can only add to tenant's own vehicle types
       const vehicleType = await db.query.vehicleTypes.findFirst({
         where: and(

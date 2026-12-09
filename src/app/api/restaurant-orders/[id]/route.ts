@@ -18,7 +18,8 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { HierarchyConflictError } from '@/lib/branches/errors'
+import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
 // Status workflow: open -> closed -> completed OR cancelled
@@ -44,7 +45,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const order = await db.query.restaurantOrders.findFirst({
         where: and(
           eq(restaurantOrders.id, id),
@@ -114,7 +115,7 @@ export async function PUT(
       driverName, driverPhone, estimatedDeliveryTime, deliveryFee,
       skipSaleCreation, saleId: providedSaleId } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -173,6 +174,10 @@ export async function PUT(
         // the stamp of the site the order was taken at. The invoice of the
         // order and the stock movements of its recipes carry that branch.
         const orderBranchId = currentOrder.branchId
+
+        // Station 1.9, K6: the order is a row of a branch, so the branch it
+        // carries has to be inside the scope of the person before it is written.
+        assertRowInScope(scopeOf(session), currentOrder)
 
         // ── The sale that invoices the order (station 1.10, R3) ──────────────────
         // The POS pays the sale and completes the order afterwards. The totals of the
@@ -432,6 +437,10 @@ export async function PUT(
               // The invoice number comes from the per-tenant counter, taken right before the insert.
               const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
+              // Station 1.9, K6: the invoice lands in the branch of the order,
+              // so that branch has to be inside the scope of the person.
+              requireBranchAccess(scopeOf(session), orderBranchId)
+
               // Create sale record with tax template data
               const saleResult = await tx.insert(sales).values(salesInsert({
                 tenantId: session.user.tenantId,
@@ -573,6 +582,14 @@ export async function PUT(
 
                   const stockRecord = stockRow.stock
 
+                  // Station 1.9, K6: the movement lands in the branch of its
+                  // own stock location, so that branch has to be inside the
+                  // scope of the person. The check runs BEFORE the stock is
+                  // deducted: a refusal after the write would leave the
+                  // stock of another branch changed without its movement
+                  // (station 1.9, fix round 2, item 4).
+                  requireBranchAccess(scopeOf(session), stockRow.warehouseBranchId)
+
                   const newStock = Math.max(0, parseFloat(String(stockRecord.currentStock)) - deductQty)
                   await tx.update(warehouseStock)
                     .set({ currentStock: String(newStock), updatedAt: new Date() })
@@ -581,7 +598,6 @@ export async function PUT(
                       eq(warehouseStock.tenantId, session.user.tenantId),
                     ))
 
-                  // Create stock movement record
                   await tx.insert(stockMovements).values(stockMovementInsert({
                     tenantId: session.user.tenantId,
                     warehouseId: stockRecord.warehouseId,
@@ -605,6 +621,11 @@ export async function PUT(
               // completion rolls back, so the order is never completed against
               // a stock location of another branch.
               if (stockError instanceof HierarchyConflictError) throw stockError
+              // Station 1.9: a refusal of the branch scope is not a soft
+              // failure either. Swallowing it would complete the order with
+              // the stock of a branch outside the scope deducted, and without
+              // the movement that explains it (fix round 2, item 4).
+              if (stockError instanceof BranchScopeError) throw stockError
               logError('api/restaurant-orders/[id]', stockError)
               // Don't fail the order completion if stock deduction fails
             }
@@ -702,7 +723,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       await db.transaction(async (tx) => {
         // Lock and get current order
         const [currentOrder] = await tx
@@ -735,6 +756,12 @@ export async function DELETE(
         if (items.length > 0) {
           throw new Error('CANNOT_DELETE_WITH_ITEMS')
         }
+
+        // Station 1.9, K6: the order is a row of a branch, so the branch it
+        // carries has to be inside the scope of the person BEFORE the
+        // kitchen order, the table and the order itself are touched
+        // (station 1.9, fix round 2, item 4).
+        assertRowInScope(scopeOf(session), currentOrder)
 
         // Delete kitchen order first (cascade)
         const kitchenOrder = await tx.query.kitchenOrders.findFirst({
@@ -788,6 +815,11 @@ export async function DELETE(
   } catch (error) {
     logError('api/restaurant-orders/[id]', error)
     const message = error instanceof Error ? error.message : ''
+
+    // Station 1.9: a refusal of the branch scope and a missing row are
+    // answered with their own status, never with a 500.
+    const hierarchyResponse = hierarchyErrorResponse(error)
+    if (hierarchyResponse) return hierarchyResponse
 
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })

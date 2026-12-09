@@ -17,6 +17,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET warehouse stock (with pagination)
 export async function GET(
@@ -34,7 +35,7 @@ export async function GET(
     const { id: warehouseId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify warehouse exists (RLS scopes to tenant)
       const warehouse = await db.query.warehouses.findFirst({
         where: eq(warehouses.id, warehouseId),
@@ -146,7 +147,7 @@ export async function POST(
     const { itemId, quantity, type, notes, binLocation, minStock, reorderQty, costCenterId } = parsed.data
 
     // Issue #62: Use transaction with FOR UPDATE lock for stock adjustments
-    return await withTenantTransaction(session!.user.tenantId, async (tx) => {
+    return await withTenantTransaction(session!, async (tx) => {
       // Verify warehouse exists (RLS scopes to tenant)
       const warehouse = await tx.query.warehouses.findFirst({
         where: eq(warehouses.id, warehouseId),
@@ -279,6 +280,10 @@ export async function POST(
         .returning()
 
       // Record stock movement
+      // Station 1.9, K6: the movement lands in the branch of its own stock
+      // location, so that branch has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session!), movementBranchId)
+
       const [movement] = await tx.insert(stockMovements).values(stockMovementInsert({
         tenantId: session!.user.tenantId,
         warehouseId,
@@ -326,6 +331,11 @@ export async function POST(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/warehouses/[id]/stock', error)
     return NextResponse.json({ error: 'Failed to adjust warehouse stock' }, { status: 500 })
   }

@@ -23,6 +23,7 @@ import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { isPublicTenantPath } from '@/lib/navigation/tenant-public-paths'
 import { AppIntlProvider } from '@/components/i18n/AppIntlProvider'
 import { getSalonTerms } from '@/lib/terminology-salon'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 interface CompanyLayoutProps {
   children: React.ReactNode
@@ -120,7 +121,7 @@ async function CompanyLayoutContent({
   }
 
   // Verify user has access to this company
-  const userRecord = await withTenant(tenant.id, async (tdb) => {
+  const userRecord = await withTenant(systemTenant(tenant.id, 'the company setup layout finds the company by its slug'), async (tdb) => {
     return tdb.query.users.findFirst({
       where: and(
         eq(users.id, session.user.id),

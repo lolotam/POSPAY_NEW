@@ -24,6 +24,8 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import {
   lockHierarchy,
 } from '@/lib/branches'
+import { scopeOf, visibleRow } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import {
   computeShiftKeptByMethod,
   groupPaymentsBySaleId,
@@ -47,7 +49,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const entry = await db.query.posOpeningEntries.findFirst({
         where: eq(posOpeningEntries.id, id),
@@ -320,6 +322,11 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-opening-entries/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch opening entry' }, { status: 500 })
   }
@@ -345,7 +352,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { notes, status, cancellationReason } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The hierarchy lock comes first: the branch of the register and of its
       // stock location are read under it, so a move cannot slip in between
       // the check and the write.
@@ -366,6 +373,12 @@ export async function PUT(
         .for('update')
 
       if (!existing) {
+        return NextResponse.json({ error: 'Opening entry not found' }, { status: 404 })
+      }
+
+      // Station 1.9, K6: a shift of another branch is invisible to a scoped
+      // person, so it is answered like a shift that does not exist.
+      if (!visibleRow(scopeOf(session), existing)) {
         return NextResponse.json({ error: 'Opening entry not found' }, { status: 404 })
       }
 
@@ -444,6 +457,11 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9: a branch outside the scope of the person is a 403, not a
+    // server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-opening-entries/[id]', error)
     return NextResponse.json({ error: 'Failed to update opening entry' }, { status: 500 })
   }

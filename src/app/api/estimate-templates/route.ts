@@ -19,7 +19,7 @@ export async function GET() {
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const templates = await db.query.estimateTemplates.findMany({
         where: eq(estimateTemplates.isActive, true),
         with: {
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
     const { name, description, itemsTemplate } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const [template] = await db.insert(estimateTemplates).values({
         tenantId: session.user.tenantId,
         name: name.trim(),

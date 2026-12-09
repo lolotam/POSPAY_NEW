@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
 
     const folderName = name
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Check for duplicate name in same parent
       const parentCondition = folderId
         ? eq(files.folderId, folderId)

@@ -18,6 +18,7 @@ import { createSalesInvoiceSchema } from '@/lib/validation/schemas/sales'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
@@ -228,6 +229,11 @@ export async function POST(
     const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
     // Create sales invoice (sale record) with salesOrderId
+    // Station 1.9, K6: the invoice lands in the branch of its own stock
+    // location, so that branch has to be inside the scope of the person. The
+    // movements of the invoice carry the same branch.
+    requireBranchAccess(scopeOf(session), saleBranchId)
+
     const [newSale] = await tx.insert(sales).values(salesInsert({
       tenantId: session.user.tenantId,
       invoiceNo,

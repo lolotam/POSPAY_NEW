@@ -13,6 +13,7 @@ import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleSalesListSchema, createVehicleSaleSchema } from '@/lib/validation/schemas/vehicles'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { salesInsert } from '@/lib/branches/inserts'
 
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
     const { search, customerId, vehicleInventoryId, page, pageSize, all } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Build where clause (the tenant is filtered explicitly, WSR-012)
       const conditions = []
       conditions.push(eq(vehicleSaleDetails.tenantId, session.user.tenantId))
@@ -158,7 +159,7 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const result = await db.transaction(async (tx) => {
         // Validate vehicle exists and is available for sale
         const vehicleResult = await tx
@@ -258,6 +259,10 @@ export async function POST(request: NextRequest) {
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'VS')
 
         // Create the sale record
+        // Station 1.9, K6: the sale lands in the branch of its own stock
+        // location, so that branch has to be inside the scope of the person.
+        requireBranchAccess(scopeOf(session), saleBranchId)
+
         const [newSale] = await tx.insert(sales).values(salesInsert({
           tenantId: session.user.tenantId,
           invoiceNo,

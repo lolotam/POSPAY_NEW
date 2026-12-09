@@ -45,7 +45,7 @@ export async function PUT(
 
     // Execute with RLS tenant context
     // withTenant already wraps in a transaction — no nested db.transaction() which resets SET LOCAL RLS context.
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 

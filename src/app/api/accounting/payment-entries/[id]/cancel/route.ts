@@ -11,6 +11,8 @@ import { validateBody } from '@/lib/validation'
 import { cancelPaymentEntrySchema } from '@/lib/validation/schemas/accounting'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const paramsParsed = validateParams(await params, idParamSchema)
@@ -28,7 +30,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  let result
+  try {
+  result = await withAuthTenantTransaction(async (session, tx) => {
     const denied = requirePermission(session, 'manageAccounting')
     if (denied) return denied
 
@@ -47,8 +51,32 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     await reverseGLEntries(tx, tenantId, 'payment_entry', id, entry.postingDate)
 
     // 2. Reverse invoice outstanding updates
+    //
+    // Station 1.9, K6: the branch of every invoice the entry is allocated to
+    // is read in this transaction and checked, so a scoped person never
+    // writes an invoice of a branch outside their scope. An invoice of
+    // another branch is invisible on the money tables, so it is answered like
+    // an invoice that does not exist.
+    //
+    // The refusal is THROWN, not returned: the GL entries are already
+    // reversed at this point, so a response returned from inside the
+    // transaction would commit the reversal and leave the invoice paid
+    // (station 1.9, fix round 1, item 4). A thrown error rolls the whole
+    // transaction back and is mapped to its answer outside.
+    const branchScope = scopeOf(session)
     for (const ref of references) {
       if (ref.referenceType === 'sale') {
+        const [targetSale] = await tx
+          .select({ id: sales.id, branchId: sales.branchId })
+          .from(sales)
+          .where(and(
+            eq(sales.id, ref.referenceId),
+            eq(sales.tenantId, tenantId),
+          ))
+          .limit(1)
+
+        assertRowFoundInScope(branchScope, targetSale)
+
         await tx.update(sales).set({
           paidAmount: sql`CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3))`,
           status: sql`CASE
@@ -58,6 +86,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           END`,
         }).where(eq(sales.id, ref.referenceId))
       } else if (ref.referenceType === 'purchase') {
+        const [targetPurchase] = await tx
+          .select({ id: purchases.id, branchId: purchases.branchId })
+          .from(purchases)
+          .where(and(
+            eq(purchases.id, ref.referenceId),
+            eq(purchases.tenantId, tenantId),
+          ))
+          .limit(1)
+
+        assertRowFoundInScope(branchScope, targetPurchase)
+
         await tx.update(purchases).set({
           paidAmount: sql`CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3))`,
           status: sql`CASE
@@ -109,6 +148,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     return NextResponse.json(updated)
   })
+
+  } catch (error) {
+    // Station 1.9: the refusal of the branch scope and the missing row are
+    // answered with their own status, and the transaction is already rolled
+    // back, so nothing of the cancellation survives.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   return result

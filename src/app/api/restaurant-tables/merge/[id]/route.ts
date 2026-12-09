@@ -25,7 +25,7 @@ export async function GET(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       const group = await db.query.tableGroups.findFirst({
         where: eq(tableGroups.id, id),
         with: {
@@ -80,7 +80,7 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { name, serverId, notes } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify group exists and is active
       const existing = await db.query.tableGroups.findFirst({
         where: and(eq(tableGroups.id, id), eq(tableGroups.status, 'active')),
@@ -153,7 +153,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
+    return await withTenant(session, async (db) => {
       // Verify group exists and is active
       const existing = await db.query.tableGroups.findFirst({
         where: and(eq(tableGroups.id, id), eq(tableGroups.status, 'active')),

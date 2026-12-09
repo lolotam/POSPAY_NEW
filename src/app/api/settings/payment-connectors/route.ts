@@ -46,7 +46,7 @@ export async function GET() {
       })),
     )
 
-    const connections = await withTenant(tenantId, (db) => listConnectors(db, tenantId))
+    const connections = await withTenant(auth.session, (db) => listConnectors(db, tenantId))
 
     return NextResponse.json({
       visibilityUnknown: visibility.some((entry) => entry.state.unknown),
@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const created = await withTenantTransaction(tenantId, async (tx) => {
+    const created = await withTenantTransaction(auth.session, async (tx) => {
       const existing = await tx
         .select({ id: paymentConnections.id })
         .from(paymentConnections)

@@ -6,6 +6,7 @@ import { accountingSettings } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { withTenant, type TenantDb } from '@/lib/db'
+import { systemTenant } from '@/lib/db/system-tenant'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbOrTx = any
@@ -106,7 +107,7 @@ export async function requireAccountingConfig(
   // it instead, so the check sees the same snapshot as the write it guards.
   const settings = options?.readThroughHandle
     ? await readAccountingSettings(_db as DbOrTx, tenantId)
-    : await withTenant(tenantId, async (tdb) => readAccountingSettings(tdb, tenantId))
+    : await withTenant(systemTenant(tenantId, 'the accounting configuration check has no session'), async (tdb) => readAccountingSettings(tdb, tenantId))
 
   // No accounting settings at all — auto-posting won't happen, so no error
   if (!settings) return null

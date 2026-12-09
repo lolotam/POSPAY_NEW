@@ -30,7 +30,7 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
     const parsed = await validateBody(request, setLabelSchema)
     if (!parsed.success) return parsed.response
 
-    const updated = await withTenantTransaction(tenantId, (tx) =>
+    const updated = await withTenantTransaction(auth.session, (tx) =>
       setConnectorLabel(tx, {
         tenantId,
         connectionId: params.data.id,
