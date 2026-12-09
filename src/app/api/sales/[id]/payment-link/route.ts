@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { and, desc, eq, lt, sql } from 'drizzle-orm'
+import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
@@ -56,6 +56,17 @@ import { logError } from '@/lib/ai/error-logger'
 /** How long a link stays open. */
 const LINK_TTL_HOURS = 24
 const LINK_TTL_MS = LINK_TTL_HOURS * 60 * 60 * 1000
+
+/**
+ * How long a link that carries no address of the customer stays open.
+ *
+ * The address is written right after the provider is asked, so a link
+ * without one is a creation that was cut in the middle: the customer never
+ * got it, and it holds the sale hostage for nothing. The grace is longer
+ * than the answer of the provider takes, so a link that is being created is
+ * never closed under the feet of the member of the company.
+ */
+const LINK_CREATION_GRACE_MINUTES = 2
 
 /** The index that holds one open link per sale. */
 const OPEN_LINK_CONSTRAINT = 'gateway_transactions_open_link_per_sale_key'
@@ -241,6 +252,10 @@ export async function POST(
 
       // A link that is older than a day is closed before a new one is made:
       // the customer may still pay it, and that money waits for a person.
+      //
+      // A link that carries no address of the customer is closed much
+      // sooner: it is a creation that was cut in the middle, and it would
+      // hold the sale hostage for a whole day for nothing.
       await db
         .update(gatewayTransactions)
         .set({ status: 'cancelled', updatedAt: new Date() })
@@ -249,9 +264,18 @@ export async function POST(
             eq(gatewayTransactions.tenantId, tenantId),
             eq(gatewayTransactions.saleId, saleId),
             eq(gatewayTransactions.status, 'pending'),
-            lt(
-              gatewayTransactions.createdAt,
-              sql`now() - (${LINK_TTL_HOURS} * interval '1 hour')`,
+            or(
+              lt(
+                gatewayTransactions.createdAt,
+                sql`now() - (${LINK_TTL_HOURS} * interval '1 hour')`,
+              ),
+              and(
+                isNull(gatewayTransactions.paymentUrl),
+                lt(
+                  gatewayTransactions.createdAt,
+                  sql`now() - (${LINK_CREATION_GRACE_MINUTES} * interval '1 minute')`,
+                ),
+              ),
             ),
           ),
         )
@@ -416,26 +440,40 @@ export async function POST(
 
     // Step 3: the address of the customer and the reference of the provider
     // are written on the row, in a short transaction of their own.
-    await withTenant(tenantId, async (db) => {
-      await db
-        .update(gatewayTransactions)
-        .set({
-          providerRef: checkout.providerRef,
-          paymentUrl: checkout.redirectUrl,
-          updatedAt: new Date(),
-        })
-        .where(eq(gatewayTransactions.id, prepared.linkId))
+    //
+    // A failure of this step is a failure of the link: the customer has no
+    // address to pay, so the row is closed instead of waiting for a day
+    // with nothing in it. The reference of the provider is kept, because the
+    // money of the customer may arrive under it.
+    try {
+      await withTenant(tenantId, async (db) => {
+        await db
+          .update(gatewayTransactions)
+          .set({
+            providerRef: checkout.providerRef,
+            paymentUrl: checkout.redirectUrl,
+            updatedAt: new Date(),
+          })
+          .where(eq(gatewayTransactions.id, prepared.linkId))
 
-      await logActivityTx(db as never, {
-        tenantId,
-        userId,
-        action: 'create',
-        entityType: 'sale',
-        entityId: saleId,
-        entityName: prepared.invoiceNo,
-        metadata: { provider, orderRef: prepared.orderRef, amount: prepared.amount },
+        await logActivityTx(db as never, {
+          tenantId,
+          userId,
+          action: 'create',
+          entityType: 'sale',
+          entityId: saleId,
+          entityName: prepared.invoiceNo,
+          metadata: { provider, orderRef: prepared.orderRef, amount: prepared.amount },
+        })
       })
-    })
+    } catch (error) {
+      logError('api/sales/[id]/payment-link', error)
+      await markLinkFailed(tenantId, prepared.linkId, checkout.providerRef)
+      return NextResponse.json(
+        { error: 'The payment link could not be saved' },
+        { status: 502 },
+      )
+    }
 
     logAndBroadcast(tenantId, 'sale', 'updated', saleId)
 
@@ -456,13 +494,35 @@ export async function POST(
  *
  * The row stays in the file of the sale: the customer may still pay it, and
  * that money waits for a person.
+ *
+ * Only a row that is still open is closed, so a row that somebody else
+ * settled in the meantime is never touched. The reference of the provider is
+ * kept when the row carries none: the money of the customer may arrive under
+ * it, and a person has to see it.
  */
-async function markLinkFailed(tenantId: string, linkId: string): Promise<void> {
+async function markLinkFailed(
+  tenantId: string,
+  linkId: string,
+  providerRef?: string | null,
+): Promise<void> {
   await withTenant(tenantId, async (db) => {
     await db
       .update(gatewayTransactions)
-      .set({ status: 'failed', updatedAt: new Date() })
-      .where(eq(gatewayTransactions.id, linkId))
+      .set({
+        status: 'failed',
+        ...(providerRef
+          ? {
+              providerRef: sql`coalesce(${gatewayTransactions.providerRef}, ${providerRef})`,
+            }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(gatewayTransactions.id, linkId),
+          eq(gatewayTransactions.status, 'pending'),
+        ),
+      )
   })
 }
 

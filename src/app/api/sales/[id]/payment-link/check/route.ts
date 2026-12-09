@@ -42,13 +42,15 @@ import { logError } from '@/lib/ai/error-logger'
 const CHECKABLE_STATUSES = ['pending', 'failed', 'needs_review', 'cancelled'] as const
 
 /**
- * The order the rows are looked at in.
+ * The order the rows are looked at in, when the member of the company names
+ * no row.
  *
- * The money of the customer comes first: a row that waits for a person is
- * asked about before a row that is simply open, so a closed link that was
- * paid anyway is never hidden behind the link that was opened after it.
+ * The link that is open comes first: the customer is waiting for it, and it
+ * is the row the screen shows. A row that waits for a person comes after it:
+ * the member of the company names that row when they ask about it, so a
+ * closed link never hides the link that is open.
  */
-const CHECK_PRIORITY = ['needs_review', 'cancelled', 'failed', 'pending'] as const
+const CHECK_PRIORITY = ['pending', 'needs_review', 'cancelled', 'failed'] as const
 
 /** The row the member of the company names, when they name one. */
 const checkPaymentLinkSchema = z.object({
@@ -206,11 +208,12 @@ export async function POST(
 }
 
 /**
- * The row that is asked about.
+ * The row that is asked about, when the member of the company names no row.
  *
- * The money of the customer comes first: a row that waits for a person is
- * asked about before a row that is simply open, so a closed link that was
- * paid anyway is never hidden behind the link that was opened after it.
+ * The link that is open comes first: the customer is waiting for it, and it
+ * is the row the screen shows. A row that waits for a person comes after it:
+ * the member of the company names that row when they ask about it, so a
+ * closed link never hides the link that is open.
  */
 function pickRowToCheck<
   T extends { status: string; createdAt: Date },

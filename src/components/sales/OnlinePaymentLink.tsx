@@ -73,6 +73,9 @@ export function OnlinePaymentLink({
   const [provider, setProvider] = useState('')
   const [amount, setAmount] = useState('')
   const [busy, setBusy] = useState<'create' | 'check' | null>(null)
+  // The row the provider is being asked about. The member of the company may
+  // ask about one row and not about the other ones.
+  const [checkingLinkId, setCheckingLinkId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   // The words of the screen for the state of a link. The states the provider
@@ -140,11 +143,23 @@ export function OnlinePaymentLink({
     }
   }
 
-  async function checkStatus() {
+  /**
+   * Asks the provider about one row of the sale.
+   *
+   * The row is named when the member of the company presses the button of a
+   * row: the provider is asked about that row and not about another one. A
+   * row that is not named is the open link of the sale.
+   */
+  async function checkStatus(linkId?: string) {
     setBusy('check')
+    setCheckingLinkId(linkId ?? null)
     setError(null)
     try {
-      const res = await fetch(`/api/sales/${saleId}/payment-link/check`, { method: 'POST' })
+      const res = await fetch(`/api/sales/${saleId}/payment-link/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(linkId ? { linkId } : {}),
+      })
       const payload = await res.json().catch(() => null)
       if (!res.ok) {
         setError(payload?.error ?? t('onlinePayment.providerUnreachable'))
@@ -155,6 +170,7 @@ export function OnlinePaymentLink({
       setError(t('onlinePayment.providerUnreachable'))
     } finally {
       setBusy(null)
+      setCheckingLinkId(null)
     }
   }
 
@@ -270,12 +286,14 @@ export function OnlinePaymentLink({
 
             <Button
               type="button"
-              onClick={() => void checkStatus()}
+              onClick={() => void checkStatus(link.id)}
               disabled={busy !== null || link.status === 'success'}
               className="min-h-[44px]"
             >
               <RefreshCw size={14} />
-              {busy === 'check' ? t('onlinePayment.checking') : t('onlinePayment.check')}
+              {busy === 'check' && checkingLinkId === link.id
+                ? t('onlinePayment.checking')
+                : t('onlinePayment.check')}
             </Button>
           </div>
         ) : null}
@@ -293,6 +311,17 @@ export function OnlinePaymentLink({
                   <span>{row.amount}</span>
                 </div>
                 {row.reason ? <p className="mt-1 text-pp-xs">{row.reason}</p> : null}
+                <Button
+                  type="button"
+                  onClick={() => void checkStatus(row.id)}
+                  disabled={busy !== null}
+                  className="mt-2 min-h-[44px] w-full sm:w-auto"
+                >
+                  <RefreshCw size={14} />
+                  {busy === 'check' && checkingLinkId === row.id
+                    ? t('onlinePayment.checking')
+                    : t('onlinePayment.checkRow')}
+                </Button>
               </div>
             ))}
           </div>

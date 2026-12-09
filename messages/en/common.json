@@ -30,6 +30,7 @@
     "creating": "Creating the link...",
     "check": "Check status",
     "checking": "Asking the provider...",
+    "checkRow": "Check this payment",
     "copy": "Copy",
     "copied": "The link was copied",
     "copyFailed": "The link could not be copied",

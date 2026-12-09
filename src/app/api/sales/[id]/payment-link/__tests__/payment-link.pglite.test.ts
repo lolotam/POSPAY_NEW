@@ -181,6 +181,7 @@ const CONN_A = '44444444-4444-4444-8444-444444444444'
 const CONN_UPAY = '4d4d4d4d-4444-4444-8444-444444444444'
 const SALE_A = '66666666-6666-4666-8666-666666666666'
 const SALE_B = '77777777-7777-4777-8777-777777777777'
+const SALE_C = '66666666-6666-4666-8666-66666666666c'
 const FISCAL_YEAR_A = '88888888-8888-4888-8888-888888888888'
 const SETTINGS_A = '99999999-9999-4999-8999-999999999999'
 const ACC_RECEIVABLE = 'a0000000-0000-4000-8000-000000000001'
@@ -223,6 +224,13 @@ function buildSession(tenantId: string) {
 let invoiceStatus = 'Paid'
 /** The currency the provider names on the invoice of a checkout, when it names one. */
 let checkoutCurrency: string | null = null
+/**
+ * The write that gives the row its address of the customer fails on purpose.
+ *
+ * The client of the database is a seam, and the test breaks it once: the
+ * third step of the creation of a link is cut in the middle.
+ */
+let failTheAddressWrite = false
 
 const fakeCheckoutFetch: GatewayFetch = (async (url: string, options?: unknown) => {
   if (url.includes('/SendPayment')) {
@@ -278,11 +286,11 @@ function linkRequest(saleId: string, body: Record<string, unknown>) {
   })
 }
 
-function checkRequest(saleId: string) {
+function checkRequest(saleId: string, body: Record<string, unknown> = {}) {
   return new NextRequest(`http://localhost/api/sales/${saleId}/payment-link/check`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify(body),
   })
 }
 
@@ -296,6 +304,18 @@ beforeAll(async () => {
   const fakeClient = {
     async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
       const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+
+      // The write that gives the row the address of the customer fails once,
+      // the way a lost connection fails it in the product.
+      if (
+        failTheAddressWrite &&
+        text.trimStart().startsWith('update') &&
+        text.includes('"provider_ref"')
+      ) {
+        failTheAddressWrite = false
+        throw new Error('the connection to the database was lost')
+      }
+
       const params =
         values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
       const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
@@ -509,6 +529,16 @@ beforeAll(async () => {
       paidAmount: '0.000',
       status: 'pending',
     },
+    {
+      id: SALE_C,
+      tenantId: TENANT_A,
+      branchId: BRANCH_A,
+      invoiceNo: 'INV-A-2',
+      subtotal: '100.000',
+      total: '100.000',
+      paidAmount: '0.000',
+      status: 'pending',
+    },
   ])
 }, 240_000)
 
@@ -521,6 +551,7 @@ beforeEach(async () => {
   jest.clearAllMocks()
   invoiceStatus = 'Paid'
   checkoutCurrency = null
+  failTheAddressWrite = false
   setGatewayFetchImpl(fakeCheckoutFetch)
   mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A))
   mockResolveUserIdRequired.mockResolvedValue(USER_A)
@@ -541,6 +572,50 @@ async function linksOf(saleId: string) {
     .select()
     .from(schema.gatewayTransactions)
     .where(eq(schema.gatewayTransactions.saleId, saleId))
+}
+
+/**
+ * Two links of a sale: one that was closed and was never paid, and one that
+ * is open and waits for the customer.
+ */
+async function insertClosedAndOpenLinks(saleId: string) {
+  const inserted = await testDb
+    .insert(schema.gatewayTransactions)
+    .values([
+      {
+        provider: 'myfatoorah',
+        ownerScope: 'tenant',
+        tenantId: TENANT_A,
+        connectionId: tenantConnectionId(CONN_A, 'sandbox'),
+        saleId,
+        createdBy: USER_A,
+        orderRef: 'S-11111111-closedclo',
+        providerRef: '5001',
+        amount: '100.000',
+        currency: 'KWD',
+        status: 'cancelled',
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      {
+        provider: 'myfatoorah',
+        ownerScope: 'tenant',
+        tenantId: TENANT_A,
+        connectionId: tenantConnectionId(CONN_A, 'sandbox'),
+        saleId,
+        createdBy: USER_A,
+        orderRef: 'S-11111111-openope12',
+        providerRef: '5002',
+        amount: '100.000',
+        currency: 'KWD',
+        status: 'pending',
+      },
+    ])
+    .returning()
+
+  const closed = inserted.find((row) => row.status === 'cancelled')
+  const open = inserted.find((row) => row.status === 'pending')
+  if (!closed || !open) throw new Error('the two links of the sale were not written')
+  return { closed, open }
 }
 
 describe('the link of the payment of a company (PGlite)', () => {
@@ -792,6 +867,96 @@ describe('the money of the customer of a company (PGlite)', () => {
     expect(links[0].paymentUrl).toBeNull()
   })
 
+  it('closes the link and keeps the reference of the provider when the address cannot be saved', async () => {
+    // The provider answered, and the write of the address of the customer
+    // fails: the customer has nothing to pay, so the row is closed instead
+    // of waiting for a day with nothing in it.
+    failTheAddressWrite = true
+
+    const response = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(502)
+
+    const links = await linksOf(SALE_A)
+    expect(links).toHaveLength(1)
+    expect(links[0].status).toBe('failed')
+    expect(links[0].paymentUrl).toBeNull()
+
+    // The reference of the provider is kept: the money of the customer may
+    // arrive under it, and a person has to see it.
+    expect(links[0].providerRef).toBe('5001')
+  })
+
+  it('closes a link that was never given to the customer', async () => {
+    // The creation of a link was cut in the middle: the row is open and it
+    // carries no address. It must not hold the sale hostage for a day.
+    await testDb.insert(schema.gatewayTransactions).values({
+      provider: 'myfatoorah',
+      ownerScope: 'tenant',
+      tenantId: TENANT_A,
+      connectionId: tenantConnectionId(CONN_A, 'sandbox'),
+      saleId: SALE_A,
+      createdBy: USER_A,
+      orderRef: 'S-11111111-orphanorph',
+      providerRef: null,
+      amount: '100.000',
+      currency: 'KWD',
+      status: 'pending',
+      createdAt: new Date(Date.now() - 3 * 60 * 1000),
+    })
+
+    const response = await createPaymentLink(linkRequest(SALE_A, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(200)
+
+    const links = await linksOf(SALE_A)
+    expect(links).toHaveLength(2)
+
+    // The link that carries no address is closed, and the new one is open.
+    const orphan = links.find((link) => link.orderRef === 'S-11111111-orphanorph')
+    expect(orphan?.status).toBe('cancelled')
+    expect(orphan?.paymentUrl).toBeNull()
+
+    const open = links.find((link) => link.status === 'pending')
+    expect(open?.paymentUrl).toBe(CHECKOUT_URL)
+  })
+
+  it('keeps a link that the customer has', async () => {
+    // The customer got the link three minutes ago: it is open, and a new
+    // checkout is not started under it.
+    await testDb.insert(schema.gatewayTransactions).values({
+      provider: 'myfatoorah',
+      ownerScope: 'tenant',
+      tenantId: TENANT_A,
+      connectionId: tenantConnectionId(CONN_A, 'sandbox'),
+      saleId: SALE_C,
+      createdBy: USER_A,
+      orderRef: 'S-11111111-openope13',
+      providerRef: '5003',
+      paymentUrl: CHECKOUT_URL,
+      amount: '100.000',
+      currency: 'KWD',
+      status: 'pending',
+      createdAt: new Date(Date.now() - 3 * 60 * 1000),
+    })
+
+    const response = await createPaymentLink(linkRequest(SALE_C, { provider: 'myfatoorah' }), {
+      params: Promise.resolve({ id: SALE_C }),
+    })
+
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('PAYMENT_IN_PROGRESS')
+
+    const links = await linksOf(SALE_C)
+    expect(links).toHaveLength(1)
+    expect(links[0].status).toBe('pending')
+    expect(links[0].paymentUrl).toBe(CHECKOUT_URL)
+  })
+
   it('answers the state of a row the provider cannot look up, without asking anybody', async () => {
     // UPayments knows a payment by the track id of the attempt only, and the
     // row carries none yet: the provider is not asked at all, and the
@@ -824,41 +989,14 @@ describe('the money of the customer of a company (PGlite)', () => {
     expect(second.status).toBe(200)
   })
 
-  it('asks about the link that was closed and not the link that is open', async () => {
+  it('asks about the row the member of the company names', async () => {
     // The customer paid the first link after it was closed: the money of the
-    // customer is taken. The second link is open, and the button must not
-    // hide the first one behind it.
-    await testDb.insert(schema.gatewayTransactions).values([
-      {
-        provider: 'myfatoorah',
-        ownerScope: 'tenant',
-        tenantId: TENANT_A,
-        connectionId: tenantConnectionId(CONN_A, 'sandbox'),
-        saleId: SALE_A,
-        createdBy: USER_A,
-        orderRef: 'S-11111111-closedclo',
-        providerRef: '5001',
-        amount: '100.000',
-        currency: 'KWD',
-        status: 'cancelled',
-        createdAt: new Date('2026-01-01T00:00:00Z'),
-      },
-      {
-        provider: 'myfatoorah',
-        ownerScope: 'tenant',
-        tenantId: TENANT_A,
-        connectionId: tenantConnectionId(CONN_A, 'sandbox'),
-        saleId: SALE_A,
-        createdBy: USER_A,
-        orderRef: 'S-11111111-openope12',
-        providerRef: '5002',
-        amount: '100.000',
-        currency: 'KWD',
-        status: 'pending',
-      },
-    ])
+    // customer is taken. The second link is open. The member of the company
+    // names the row they want to hear about, so the provider is asked about
+    // that row and not about the other one.
+    const { closed, open } = await insertClosedAndOpenLinks(SALE_A)
 
-    const response = await checkPaymentLink(checkRequest(SALE_A), {
+    const response = await checkPaymentLink(checkRequest(SALE_A, { linkId: closed.id }), {
       params: Promise.resolve({ id: SALE_A }),
     })
 
@@ -870,8 +1008,35 @@ describe('the money of the customer of a company (PGlite)', () => {
     // The link that is open is not touched, and no money of the customer is
     // applied.
     const links = await linksOf(SALE_A)
-    expect(links.find((link) => link.status === 'pending')).toBeDefined()
+    expect(links.find((link) => link.id === open.id)?.status).toBe('pending')
     expect(await testDb.select().from(schema.payments)).toHaveLength(0)
+  })
+
+  it('asks about the open link and not about the link that was closed', async () => {
+    // The link that was closed was never paid, and the customer is waiting
+    // for the open one. The button of the screen asks about the open link,
+    // so the closed link never hides it.
+    const { closed, open } = await insertClosedAndOpenLinks(SALE_A)
+
+    const response = await checkPaymentLink(checkRequest(SALE_A), {
+      params: Promise.resolve({ id: SALE_A }),
+    })
+
+    expect(response.status).toBe(200)
+    expect((await response.json()).status).toBe('applied')
+
+    // The money of the customer is a payment of the sale, and it is the
+    // money of the link that is open.
+    const payments = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, SALE_A))
+    expect(payments).toHaveLength(1)
+    expect(payments[0].amount).toBe('100.000')
+
+    const links = await linksOf(SALE_A)
+    expect(links.find((link) => link.id === open.id)?.status).toBe('success')
+    expect(links.find((link) => link.id === closed.id)?.status).toBe('cancelled')
   })
 
   it('applies a row that waits for a person and closes its review', async () => {

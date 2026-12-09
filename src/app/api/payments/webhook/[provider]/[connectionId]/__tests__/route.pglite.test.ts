@@ -48,16 +48,34 @@ jest.mock('@/lib/db', () => {
     },
   )
 
+  // The work of a company runs as the role of the company: the rows of
+  // another company are hidden, the way they are hidden in the product.
+  const tenantTransaction = async (
+    tenantId: string,
+    cb: (tx: unknown) => Promise<unknown>,
+  ) =>
+    getTestDb().transaction(async (tx) => {
+      const safeTenantId = String(tenantId).replace(/[^0-9a-fA-F-]/g, '')
+      await tx.execute(`SELECT set_config('app.tenant_id', '${safeTenantId}', true)`)
+      await tx.execute('SET LOCAL ROLE pospay_tenant')
+      return cb(tx)
+    })
+
   return {
     db: dbProxy,
-    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-      cb(getTestDb()),
-    ),
-    withTenantTransaction: jest.fn(
-      async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-        getTestDb().transaction((tx) => cb(tx) as never),
-    ),
-    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
+    withTenant: jest.fn(tenantTransaction),
+    withTenantTransaction: jest.fn(tenantTransaction),
+    // The privileged read of the connections of a company runs on another
+    // connection in the product. Here it is the same one, so the role of the
+    // company is put back for the length of the read and restored after it.
+    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
+      await getTestDb().execute('RESET ROLE')
+      try {
+        return await cb(getTestDb())
+      } finally {
+        await getTestDb().execute('SET LOCAL ROLE pospay_tenant')
+      }
+    }),
   }
 })
 
@@ -73,16 +91,29 @@ jest.mock('@/lib/db/tenant-context', () => {
     },
   )
 
+  const tenantTransaction = async (
+    tenantId: string,
+    cb: (tx: unknown) => Promise<unknown>,
+  ) =>
+    getTestDb().transaction(async (tx) => {
+      const safeTenantId = String(tenantId).replace(/[^0-9a-fA-F-]/g, '')
+      await tx.execute(`SELECT set_config('app.tenant_id', '${safeTenantId}', true)`)
+      await tx.execute('SET LOCAL ROLE pospay_tenant')
+      return cb(tx)
+    })
+
   return {
     db: dbProxy,
-    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-      cb(getTestDb()),
-    ),
-    withTenantTransaction: jest.fn(
-      async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-        getTestDb().transaction((tx) => cb(tx) as never),
-    ),
-    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
+    withTenant: jest.fn(tenantTransaction),
+    withTenantTransaction: jest.fn(tenantTransaction),
+    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
+      await getTestDb().execute('RESET ROLE')
+      try {
+        return await cb(getTestDb())
+      } finally {
+        await getTestDb().execute('SET LOCAL ROLE pospay_tenant')
+      }
+    }),
     withAuthTenant: jest.fn(async () => null),
     withAuthTenantTransaction: jest.fn(async () => null),
     isUnauthorized: jest.fn(() => true),
@@ -101,6 +132,7 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
 
+import { withTenant } from '@/lib/db'
 import { encryptSecret, paymentConnectionAad } from '@/lib/crypto/secret-box'
 import {
   MYFATOORAH_SIGNATURE_FIELDS,
@@ -114,10 +146,12 @@ import { POST as tenantWebhook } from '@/app/api/payments/webhook/[provider]/[co
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
 const TENANT_B = '22222222-2222-4222-8222-222222222222'
 const BRANCH_A = 'b0000000-0000-4000-8000-00000000000a'
+const BRANCH_B = 'b0000000-0000-4000-8000-00000000000b'
 const USER_A = '33333333-3333-4333-8333-333333333333'
 const CONN_A = '44444444-4444-4444-8444-444444444444'
 const CONN_NO_SECRET = '55555555-5555-4555-8555-555555555555'
 const SALE_A = '66666666-6666-4666-8666-666666666666'
+const SALE_B = '77777777-7777-4777-8777-777777777777'
 const FISCAL_YEAR_A = '88888888-8888-4888-8888-888888888888'
 const SETTINGS_A = '99999999-9999-4999-8999-999999999999'
 const ACC_RECEIVABLE = 'a0000000-0000-4000-8000-000000000001'
@@ -125,39 +159,61 @@ const ACC_CASH = 'a0000000-0000-4000-8000-000000000002'
 const ACC_PAYABLE = 'a0000000-0000-4000-8000-000000000003'
 const ACC_BANK = 'a0000000-0000-4000-8000-000000000004'
 
+const JE_SUBMITTED = 'c0000000-0000-4000-8000-000000000001'
+const JE_ITEM = 'd0000000-0000-4000-8000-000000000001'
+const PE_PAID = 'e0000000-0000-4000-8000-000000000001'
+const PE_CANCELLED = 'e0000000-0000-4000-8000-000000000002'
+
 const API_KEY = 'myfatoorah_fake_api_key_1234'
 const WEBHOOK_SECRET = 'myfatoorah_fake_webhook_secret'
 const ORDER_REF = 'S-11111111-aaaaaaaaaaaa'
 
 const FAKE_SECRETS_KEY = crypto.randomBytes(32).toString('base64')
 
-/** The answer of the provider about the status of the invoice. */
-const fakeStatusFetch: GatewayFetch = (async () => ({
-  ok: true,
-  status: 200,
-  json: async () => ({
-    Data: {
-      InvoiceId: 9001,
-      InvoiceStatus: 'Paid',
-      InvoiceValue: '100.000',
-      Currency: 'KWD',
-      CustomerReference: ORDER_REF,
-      InvoiceTransactions: [
-        { TransactionStatus: 'Succss', TransactionDate: '2026-01-01T00:00:00Z' },
-      ],
-    },
-  }),
-  text: async () => '{}',
-})) as GatewayFetch
+/** The amount the provider names on the invoice it answers about. */
+let invoiceValue = '100.000'
+
+/**
+ * The answer of the provider about the status of the invoice.
+ *
+ * The provider is asked about the reference it gave, and it answers about
+ * the row that carries that reference: the reference of the order and the
+ * amount of the invoice come from the row of the link.
+ */
+const fakeStatusFetch: GatewayFetch = (async (_url: string, options?: unknown) => {
+  const body = JSON.parse(String((options as { body?: string }).body ?? '{}')) as { Key?: string }
+  const [row] = await testDb
+    .select()
+    .from(schema.gatewayTransactions)
+    .where(eq(schema.gatewayTransactions.providerRef, body.Key ?? ''))
+
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({
+      Data: {
+        InvoiceId: 9001,
+        InvoiceStatus: 'Paid',
+        InvoiceValue: invoiceValue,
+        Currency: 'KWD',
+        CustomerReference: row?.orderRef ?? ORDER_REF,
+        InvoiceTransactions: [
+          { TransactionStatus: 'Succss', TransactionDate: '2026-01-01T00:00:00Z' },
+        ],
+      },
+    }),
+    text: async () => '{}',
+  }
+}) as GatewayFetch
 
 /** The payload of a payment of MyFatoorah. */
-function paymentPayload() {
+function paymentPayload(orderRef = ORDER_REF, invoiceId = 9001, amount = '100.000') {
   return {
     Event: { Code: 1, Name: 'PAYMENT_STATUS_CHANGED' },
     Data: {
-      Invoice: { Id: 9001, Status: 'Paid', ExternalIdentifier: ORDER_REF },
+      Invoice: { Id: invoiceId, Status: 'Paid', ExternalIdentifier: orderRef },
       Transaction: { Status: 'Paid', PaymentId: 'PAY-9001' },
-      Amount: { ValueInBaseCurrency: '100.000', BaseCurrency: 'KWD' },
+      Amount: { ValueInBaseCurrency: amount, BaseCurrency: 'KWD' },
     },
   }
 }
@@ -390,10 +446,18 @@ beforeEach(async () => {
   // The provider is never reached over the network: the client of the
   // gateways is a seam, and the test replaces it.
   setGatewayFetchImpl(fakeStatusFetch)
+  invoiceValue = '100.000'
 
   await testDb.delete(schema.glEntries)
   await testDb.delete(schema.payments)
   await testDb.delete(schema.gatewayTransactions)
+  await testDb.delete(schema.paymentEntryReferences)
+  await testDb.delete(schema.paymentEntries)
+  await testDb.delete(schema.journalEntryItems)
+  await testDb.delete(schema.journalEntries)
+  await testDb.delete(schema.sales).where(eq(schema.sales.id, SALE_B))
+  await testDb.delete(schema.branches).where(eq(schema.branches.id, BRANCH_B))
+  await testDb.delete(schema.activities).where(eq(schema.activities.id, BRANCH_B))
   await testDb
     .update(schema.sales)
     .set({ paidAmount: '0.000', status: 'pending' })
@@ -401,7 +465,12 @@ beforeEach(async () => {
 })
 
 /** The row of the link of a payment of a company. */
-async function insertLink() {
+async function insertLink(
+  amount = '100.000',
+  orderRef = ORDER_REF,
+  providerRef = '9001',
+  saleId = SALE_A,
+) {
   const [row] = await testDb
     .insert(schema.gatewayTransactions)
     .values({
@@ -409,11 +478,11 @@ async function insertLink() {
       ownerScope: 'tenant',
       tenantId: TENANT_A,
       connectionId: 'tenant:' + CONN_A + ':sandbox',
-      saleId: SALE_A,
+      saleId,
       createdBy: USER_A,
-      orderRef: ORDER_REF,
-      providerRef: '9001',
-      amount: '100.000',
+      orderRef,
+      providerRef,
+      amount,
       currency: 'KWD',
       status: 'pending',
     })
@@ -514,6 +583,200 @@ describe('the webhook of the provider of a company (PGlite)', () => {
     expect(payments).toHaveLength(1)
     expect(payments[0].method).toBe('online')
     expect(payments[0].amount).toBe('100.000')
+
+    const [after] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.id, row.id))
+    expect(after.status).toBe('success')
+    expect(after.paymentId).toBe(payments[0].id)
+  })
+
+  it('hides the rows of another company from the work of a company', async () => {
+    // The work of a company runs as the role of the company: the rows of
+    // another company are hidden, the way they are hidden in the product.
+    await testDb.insert(schema.activities).values({
+      id: BRANCH_B,
+      tenantId: TENANT_B,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+
+    await testDb.insert(schema.branches).values({
+      id: BRANCH_B,
+      tenantId: TENANT_B,
+      activityId: BRANCH_B,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+
+    await testDb.insert(schema.sales).values({
+      id: SALE_B,
+      tenantId: TENANT_B,
+      branchId: BRANCH_B,
+      invoiceNo: 'INV-B-1',
+      subtotal: '100.000',
+      total: '100.000',
+      paidAmount: '0.000',
+      status: 'pending',
+    })
+
+    await testDb.insert(schema.gatewayTransactions).values({
+      provider: 'myfatoorah',
+      ownerScope: 'tenant',
+      tenantId: TENANT_B,
+      connectionId: 'tenant:' + CONN_A + ':sandbox',
+      saleId: SALE_B,
+      createdBy: USER_A,
+      orderRef: 'S-22222222-otheroth',
+      providerRef: '9999',
+      amount: '100.000',
+      currency: 'KWD',
+      status: 'pending',
+    })
+
+    const rows = await withTenant(TENANT_A, (db) =>
+      db.select().from(schema.gatewayTransactions),
+    )
+
+    expect(rows).toHaveLength(0)
+  })
+
+  it('applies the money of the customer on what is still due', async () => {
+    // The money of the counter is already in the books of the company: 20.000
+    // was allocated to the sale directly, and 10.000 came through a journal
+    // entry that was submitted. The payment entry that carried it was
+    // cancelled, so that money counts as the money of the journal entry only.
+    // What is left to pay is 70.000, and that is the money of the customer.
+    await testDb.insert(schema.journalEntries).values({
+      id: JE_SUBMITTED,
+      tenantId: TENANT_A,
+      entryNumber: 'JE-1',
+      postingDate: '2026-01-01',
+      totalDebit: '10.000',
+      totalCredit: '10.000',
+      status: 'submitted',
+      createdBy: USER_A,
+    })
+
+    await testDb.insert(schema.journalEntryItems).values({
+      id: JE_ITEM,
+      tenantId: TENANT_A,
+      journalEntryId: JE_SUBMITTED,
+      accountId: ACC_RECEIVABLE,
+      debit: '10.000',
+      credit: '0.000',
+    })
+
+    await testDb.insert(schema.paymentEntries).values([
+      {
+        id: PE_PAID,
+        tenantId: TENANT_A,
+        entryNumber: 'PE-1',
+        paymentType: 'receive',
+        postingDate: '2026-01-04',
+        paidAmount: '20.000',
+        receivedAmount: '20.000',
+        totalAllocatedAmount: '20.000',
+        unallocatedAmount: '0.000',
+        status: 'submitted',
+        createdBy: USER_A,
+      },
+      {
+        id: PE_CANCELLED,
+        tenantId: TENANT_A,
+        entryNumber: 'PE-2',
+        paymentType: 'receive',
+        postingDate: '2026-01-05',
+        paidAmount: '10.000',
+        receivedAmount: '10.000',
+        totalAllocatedAmount: '10.000',
+        unallocatedAmount: '0.000',
+        status: 'cancelled',
+        cancelledAt: new Date('2026-01-06T00:00:00Z'),
+        cancellationReason: 'The entry was wrong',
+        createdBy: USER_A,
+      },
+    ])
+
+    await testDb.insert(schema.paymentEntryReferences).values([
+      {
+        tenantId: TENANT_A,
+        paymentEntryId: PE_PAID,
+        referenceType: 'sale',
+        referenceId: SALE_A,
+        totalAmount: '20.000',
+        outstandingAmount: '0.000',
+        allocatedAmount: '20.000',
+      },
+      {
+        tenantId: TENANT_A,
+        paymentEntryId: PE_CANCELLED,
+        sourceJeItemId: JE_ITEM,
+        referenceType: 'sale',
+        referenceId: SALE_A,
+        totalAmount: '10.000',
+        outstandingAmount: '0.000',
+        allocatedAmount: '10.000',
+      },
+    ])
+
+    // The customer paid 85.000: the money of the counter took 30.000 of the
+    // sale already, so only 70.000 was due, and the payment is more than
+    // that. The money is taken, so the row waits for a person.
+    invoiceValue = '85.000'
+    await insertLink('85.000', 'S-11111111-bbbbbbbbbbbb', '9002')
+    const tooMuchPayload = paymentPayload('S-11111111-bbbbbbbbbbbb', 9002, '85.000')
+
+    const tooMuch = await tenantWebhook(
+      webhookRequest(
+        'myfatoorah',
+        CONN_A,
+        JSON.stringify(tooMuchPayload),
+        signatureOf(tooMuchPayload.Data),
+      ),
+      { params: Promise.resolve({ provider: 'myfatoorah', connectionId: CONN_A }) },
+    )
+
+    expect(tooMuch.status).toBe(200)
+    expect((await tooMuch.json()).status).toBe('needs_review')
+
+    // The row carries the reason, and no money of the customer is applied.
+    const [waiting] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.providerRef, '9002'))
+    expect(waiting.status).toBe('needs_review')
+    expect(waiting.reviewRequired).toBe(true)
+    expect(waiting.reviewReason).toBe('The payment is more than what was due on the sale')
+    expect(await testDb.select().from(schema.payments)).toHaveLength(0)
+
+    // The customer paid what was left to pay: the payment is 70.000 of the
+    // 100.000 of the sale, and the 30.000 of the counter is not paid twice.
+    invoiceValue = '70.000'
+    const row = await insertLink('70.000', 'S-11111111-cccccccccccc', '9003')
+    const payload = paymentPayload('S-11111111-cccccccccccc', 9003, '70.000')
+
+    const response = await tenantWebhook(
+      webhookRequest('myfatoorah', CONN_A, JSON.stringify(payload), signatureOf(payload.Data)),
+      { params: Promise.resolve({ provider: 'myfatoorah', connectionId: CONN_A }) },
+    )
+
+    expect(response.status).toBe(200)
+    expect((await response.json()).status).toBe('applied')
+
+    // Only what was still due is applied: the money of the counter is never
+    // paid twice.
+    const payments = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, SALE_A))
+    expect(payments).toHaveLength(1)
+    expect(payments[0].amount).toBe('70.000')
 
     const [after] = await testDb
       .select()
