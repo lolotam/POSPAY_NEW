@@ -122,7 +122,7 @@ export default function AccountsReceivablePage() {
   }
 
   // The status is a code from the API: the label is translated, the code
-  // itself stays for the logic and for the export.
+  // itself stays for the logic.
   function statusLabel(status: string | null) {
     if (!status) return '-'
     if (status === 'pending') return t('status.pending')
@@ -130,6 +130,14 @@ export default function AccountsReceivablePage() {
     if (status === 'completed') return t('status.completed')
     if (status === 'void') return t('status.void')
     return status
+  }
+
+  // The source of a credit is a code from the API: the badge and the export
+  // row show its label in the language of the screen.
+  function sourceTypeLabel(sourceType: string) {
+    if (sourceType === 'journal_entry') return tc('sourceTypes.journalEntry')
+    if (sourceType === 'payment_entry') return tc('sourceTypes.paymentEntry')
+    return sourceType
   }
 
   const inputClass =
@@ -158,8 +166,8 @@ export default function AccountsReceivablePage() {
         {data && data.rows.length > 0 && <ReportExportButton
           data={data.rows.flatMap(row => [
             { customerName: row.customerName, type: '', ref: '', date: '', amount: '', paid: '', outstanding: '', status: '', current: row.current, days31to60: row.days31to60, days61to90: row.days61to90, over90: row.over90, total: row.total },
-            ...row.invoices.map(inv => ({ customerName: '', type: 'Invoice', ref: inv.invoiceNo || '-', date: inv.date, amount: inv.total, paid: inv.paidAmount, outstanding: inv.outstanding, status: inv.status || '', current: '', days31to60: '', days61to90: '', over90: '', total: '' })),
-            ...row.payments.map(pmt => ({ customerName: '', type: 'Credit', ref: pmt.entryNumber, date: pmt.date, amount: pmt.totalAmount, paid: pmt.allocatedAmount, outstanding: -pmt.unallocated, status: pmt.sourceType === 'journal_entry' ? 'JE' : 'PE', current: '', days31to60: '', days61to90: '', over90: '', total: '' })),
+            ...row.invoices.map(inv => ({ customerName: '', type: t('columns.invoice'), ref: inv.invoiceNo || '-', date: inv.date, amount: inv.total, paid: inv.paidAmount, outstanding: inv.outstanding, status: statusLabel(inv.status), current: '', days31to60: '', days61to90: '', over90: '', total: '' })),
+            ...row.payments.map(pmt => ({ customerName: '', type: t('columns.credit'), ref: pmt.entryNumber, date: pmt.date, amount: pmt.totalAmount, paid: pmt.allocatedAmount, outstanding: -pmt.unallocated, status: sourceTypeLabel(pmt.sourceType), current: '', days31to60: '', days61to90: '', over90: '', total: '' })),
           ]) as unknown as Record<string, unknown>[]}
           columns={[
             { key: 'customerName', header: t('columns.customer'), width: 20 },
@@ -332,7 +340,7 @@ export default function AccountsReceivablePage() {
                                             ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
                                             : 'bg-pp-info-soft text-pp-info'
                                         }`}>
-                                          {pmt.sourceType === 'journal_entry' ? 'JE' : 'PE'}
+                                          {sourceTypeLabel(pmt.sourceType)}
                                         </span>
                                       </td>
                                       <td className="py-1.5 px-3 text-pp-success">{pmt.date}</td>

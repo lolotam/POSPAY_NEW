@@ -137,11 +137,11 @@ export default function ProfitAndLossPage() {
   ]
 
   const exportData = data ? [
-    ...data.income.map(r => ({ type: 'Income', ...r })),
-    { type: '', accountNumber: '', accountName: 'Total Income', amount: data.totalIncome },
-    ...data.expenses.map(r => ({ type: 'Expense', ...r })),
-    { type: '', accountNumber: '', accountName: 'Total Expenses', amount: data.totalExpenses },
-    { type: '', accountNumber: '', accountName: data.netProfitLoss >= 0 ? 'Net Profit' : 'Net Loss', amount: data.netProfitLoss },
+    ...data.income.map(r => ({ type: t('sections.income'), ...r })),
+    { type: '', accountNumber: '', accountName: t('summary.totalIncome'), amount: data.totalIncome },
+    ...data.expenses.map(r => ({ type: t('sections.expenses'), ...r })),
+    { type: '', accountNumber: '', accountName: t('summary.totalExpenses'), amount: data.totalExpenses },
+    { type: '', accountNumber: '', accountName: data.netProfitLoss >= 0 ? t('summary.netProfit') : t('summary.netLoss'), amount: data.netProfitLoss },
   ] : []
 
   const inputClass =

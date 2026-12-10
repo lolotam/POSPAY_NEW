@@ -111,15 +111,15 @@ export default function CashFlowPage() {
           <div className="flex justify-end">
             <ReportExportButton
               data={[
-                ...data.operating.items.map(i => ({ section: 'Operating', label: i.label, amount: i.amount })),
-                { section: '', label: 'Net Cash from Operating', amount: data.operating.total },
-                ...data.investing.items.map(i => ({ section: 'Investing', label: i.label, amount: i.amount })),
-                { section: '', label: 'Net Cash from Investing', amount: data.investing.total },
-                ...data.financing.items.map(i => ({ section: 'Financing', label: i.label, amount: i.amount })),
-                { section: '', label: 'Net Cash from Financing', amount: data.financing.total },
-                { section: '', label: 'Net Cash Flow', amount: data.netCashFlow },
-                { section: '', label: 'Opening Cash Balance', amount: data.openingBalance },
-                { section: '', label: 'Closing Cash Balance', amount: data.closingBalance },
+                ...data.operating.items.map(i => ({ section: t('sections.operating'), label: lineLabel(i.label), amount: i.amount })),
+                { section: '', label: t('sections.operatingTotal'), amount: data.operating.total },
+                ...data.investing.items.map(i => ({ section: t('sections.investing'), label: lineLabel(i.label), amount: i.amount })),
+                { section: '', label: t('sections.investingTotal'), amount: data.investing.total },
+                ...data.financing.items.map(i => ({ section: t('sections.financing'), label: lineLabel(i.label), amount: i.amount })),
+                { section: '', label: t('sections.financingTotal'), amount: data.financing.total },
+                { section: '', label: t('summary.netCashFlow'), amount: data.netCashFlow },
+                { section: '', label: t('summary.openingCashBalance'), amount: data.openingBalance },
+                { section: '', label: t('summary.closingCashBalance'), amount: data.closingBalance },
               ]}
               columns={[
                 { key: 'section', header: t('columns.section'), width: 15 },

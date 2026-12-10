@@ -47,6 +47,10 @@
       "failedToGenerate": "Failed to generate report",
       "errorGenerating": "Error generating report"
     },
+    "sourceTypes": {
+      "journalEntry": "JE",
+      "paymentEntry": "PE"
+    },
     "paymentMethods": {
       "cash": "Cash",
       "card": "Card",

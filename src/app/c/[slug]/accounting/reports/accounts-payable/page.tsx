@@ -123,7 +123,7 @@ export default function AccountsPayablePage() {
   }
 
   // The status is a code from the API: the label is translated, the code
-  // itself stays for the logic and for the export.
+  // itself stays for the logic.
   function statusLabel(status: string | null) {
     if (!status) return '-'
     if (status === 'draft') return t('status.draft')
@@ -132,6 +132,14 @@ export default function AccountsPayablePage() {
     if (status === 'paid') return t('status.paid')
     if (status === 'cancelled') return t('status.cancelled')
     return status
+  }
+
+  // The source of a credit is a code from the API: the badge and the export
+  // row show its label in the language of the screen.
+  function sourceTypeLabel(sourceType: string) {
+    if (sourceType === 'journal_entry') return tc('sourceTypes.journalEntry')
+    if (sourceType === 'payment_entry') return tc('sourceTypes.paymentEntry')
+    return sourceType
   }
 
   const inputClass =
@@ -160,8 +168,8 @@ export default function AccountsPayablePage() {
         {data && data.rows.length > 0 && <ReportExportButton
           data={data.rows.flatMap(row => [
             { supplierName: row.supplierName, type: '', ref: '', supplierInvoiceNo: '', date: '', amount: '', paid: '', outstanding: '', status: '', current: row.current, days31to60: row.days31to60, days61to90: row.days61to90, over90: row.over90, total: row.total },
-            ...row.invoices.map(inv => ({ supplierName: '', type: 'Invoice', ref: inv.purchaseNo || '-', supplierInvoiceNo: inv.supplierInvoiceNo || '-', date: inv.date, amount: inv.total, paid: inv.paidAmount, outstanding: inv.outstanding, status: inv.status || '', current: '', days31to60: '', days61to90: '', over90: '', total: '' })),
-            ...row.payments.map(pmt => ({ supplierName: '', type: 'Credit', ref: pmt.entryNumber, supplierInvoiceNo: '-', date: pmt.date, amount: pmt.totalAmount, paid: pmt.allocatedAmount, outstanding: -pmt.unallocated, status: pmt.sourceType === 'journal_entry' ? 'JE' : 'PE', current: '', days31to60: '', days61to90: '', over90: '', total: '' })),
+            ...row.invoices.map(inv => ({ supplierName: '', type: t('columns.invoice'), ref: inv.purchaseNo || '-', supplierInvoiceNo: inv.supplierInvoiceNo || '-', date: inv.date, amount: inv.total, paid: inv.paidAmount, outstanding: inv.outstanding, status: statusLabel(inv.status), current: '', days31to60: '', days61to90: '', over90: '', total: '' })),
+            ...row.payments.map(pmt => ({ supplierName: '', type: t('columns.credit'), ref: pmt.entryNumber, supplierInvoiceNo: '-', date: pmt.date, amount: pmt.totalAmount, paid: pmt.allocatedAmount, outstanding: -pmt.unallocated, status: sourceTypeLabel(pmt.sourceType), current: '', days31to60: '', days61to90: '', over90: '', total: '' })),
           ]) as unknown as Record<string, unknown>[]}
           columns={[
             { key: 'supplierName', header: t('columns.supplier'), width: 20 },
@@ -338,7 +346,7 @@ export default function AccountsPayablePage() {
                                             ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
                                             : 'bg-pp-info-soft text-pp-info'
                                         }`}>
-                                          {pmt.sourceType === 'journal_entry' ? 'JE' : 'PE'}
+                                          {sourceTypeLabel(pmt.sourceType)}
                                         </span>
                                       </td>
                                       <td className="py-1.5 px-3 text-pp-success">{pmt.date}</td>

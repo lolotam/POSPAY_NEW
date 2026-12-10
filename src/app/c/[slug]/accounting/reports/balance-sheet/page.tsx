@@ -303,13 +303,13 @@ export default function BalanceSheetPage() {
         <h1 className="text-xl font-semibold text-pp-fg">{t('title')}</h1>
         {data && <ReportExportButton
           data={[
-            ...data.assets.map(r => ({ section: 'Assets', accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
-            { section: '', accountNumber: '', accountName: 'Total Assets', amount: data.totalAssets },
-            ...data.liabilities.map(r => ({ section: 'Liabilities', accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
-            { section: '', accountNumber: '', accountName: 'Total Liabilities', amount: data.totalLiabilities },
-            ...data.equity.map(r => ({ section: 'Equity', accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
-            { section: 'Equity', accountNumber: '', accountName: 'Net Profit (Current Period)', amount: data.netProfit },
-            { section: '', accountNumber: '', accountName: 'Total Equity', amount: data.totalEquity + data.netProfit },
+            ...data.assets.map(r => ({ section: t('sections.assets'), accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
+            { section: '', accountNumber: '', accountName: t('summary.totalAssets'), amount: data.totalAssets },
+            ...data.liabilities.map(r => ({ section: t('sections.liabilities'), accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
+            { section: '', accountNumber: '', accountName: t('summary.totalLiabilities'), amount: data.totalLiabilities },
+            ...data.equity.map(r => ({ section: t('sections.equity'), accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
+            { section: t('sections.equity'), accountNumber: '', accountName: t('summary.netProfitCurrentPeriod'), amount: data.netProfit },
+            { section: '', accountNumber: '', accountName: t('summary.totalEquity'), amount: data.totalEquity + data.netProfit },
           ]}
           columns={[
             { key: 'section', header: t('columns.section'), width: 12 },

@@ -47,6 +47,10 @@
       "failedToGenerate": "تعذّر توليد التقرير",
       "errorGenerating": "خطأ أثناء توليد التقرير"
     },
+    "sourceTypes": {
+      "journalEntry": "قيد يومية",
+      "paymentEntry": "قيد دفع"
+    },
     "paymentMethods": {
       "cash": "نقداً",
       "card": "بطاقة",

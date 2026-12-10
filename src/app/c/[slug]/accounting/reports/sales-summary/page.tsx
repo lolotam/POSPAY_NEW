@@ -166,8 +166,9 @@ export default function SalesSummaryPage() {
       hasData={!!data}
       emptyIcon={<TrendingUp size={40} />}
       emptyMessage={t('messages.empty')}
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      exportData={data?.data as any}
+      // The group of a row is a name of the company or a code of the report:
+      // the export row shows the same name the table shows.
+      exportData={data?.data.map((row) => ({ ...row, group: groupLabel(row.group) }))}
       exportColumns={exportColumns}
       exportName="Sales Summary"
       summaryCards={data ? <>

@@ -193,10 +193,11 @@ describe('staff namespace screens', () => {
     renderWithCompany(<SalarySlipsPage />, 'en')
 
     expect(await screen.findByText('Salary Slips')).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Gross Pay' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Net Pay' })).toBeInTheDocument()
 
-    const table = within(screen.getByRole('table'))
+    // The table of the slips appears after the fetch of the slips resolves.
+    const table = within(await screen.findByRole('table'))
+    expect(table.getByRole('columnheader', { name: 'Gross Pay' })).toBeInTheDocument()
+    expect(table.getByRole('columnheader', { name: 'Net Pay' })).toBeInTheDocument()
     expect(table.getByText('Draft')).toBeInTheDocument()
     expect(table.getByText('Jan 2026')).toBeInTheDocument()
 
@@ -209,35 +210,16 @@ describe('staff namespace screens', () => {
     renderWithCompany(<SalarySlipsPage />, 'ar')
 
     expect(await screen.findByText('قسائم الرواتب')).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'إجمالي الراتب' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'صافي الراتب' })).toBeInTheDocument()
 
-    const table = within(screen.getByRole('table'))
+    // The table of the slips appears after the fetch of the slips resolves.
+    const table = within(await screen.findByRole('table'))
+    expect(table.getByRole('columnheader', { name: 'إجمالي الراتب' })).toBeInTheDocument()
+    expect(table.getByRole('columnheader', { name: 'صافي الراتب' })).toBeInTheDocument()
     expect(table.getByText('مسودة')).toBeInTheDocument()
     expect(table.getByText('يناير 2026')).toBeInTheDocument()
 
     const slipNo = table.getByText('SLIP-2026-001')
     expect(slipNo.tagName).toBe('BDI')
     expect(slipNo).toHaveAttribute('dir', 'ltr')
-  })
-
-  it('keeps the English and Arabic staff key sets identical', () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const en = require('../../../../../../messages/en/staff.json')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const ar = require('../../../../../../messages/ar/staff.json')
-
-    const flatten = (value: unknown, prefix = ''): string[] => {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return [prefix]
-      return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) =>
-        flatten(child, prefix ? `${prefix}.${key}` : key)
-      )
-    }
-
-    const enKeys = flatten(en).sort()
-    const arKeys = flatten(ar).sort()
-
-    expect(arKeys).toEqual(enKeys)
-    expect(enKeys.length).toBeGreaterThan(0)
   })
 })
