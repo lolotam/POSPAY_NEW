@@ -108,6 +108,14 @@ const WAREHOUSE_B_ID = '33333333-3333-4333-8333-333333333334'
 const PROFILE_B_ID = '44444444-4444-4444-8444-444444444445'
 const MODIFIER_GROUP_ID = '12121212-1212-4121-8121-121212121212'
 const MODIFIER_ID = '13131313-1313-4131-8131-131313131313'
+// Fix round 9: the refusals of the modifiers of a line are never lost.
+const ITEM_B_ID = '77777777-7777-4777-8777-777777777772'
+const MODIFIER_GROUP_LIMITED_ID = '12121212-1212-4121-8121-121212121213'
+const MODIFIER_GROUP_OTHER_ID = '12121212-1212-4121-8121-121212121214'
+const MODIFIER_A_ID = '13131313-1313-4131-8131-131313131314'
+const MODIFIER_B_ID = '13131313-1313-4131-8131-131313131315'
+const MODIFIER_INACTIVE_ID = '13131313-1313-4131-8131-131313131316'
+const MODIFIER_OTHER_ITEM_ID = '13131313-1313-4131-8131-131313131317'
 
 const ACCOUNTS = {
   receivable: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
@@ -251,6 +259,15 @@ function saleBody(options: {
   }
 }
 
+/** The number of sales the tenant has. */
+async function countSales() {
+  const rows = await db
+    .select({ id: schema.sales.id })
+    .from(schema.sales)
+    .where(eq(schema.sales.tenantId, TENANT_ID))
+  return rows.length
+}
+
 describe('The guards of the register and the money of a legacy sale (PGlite)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
@@ -332,6 +349,80 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
       trackStock: false,
       trackSerialNumbers: false,
     })
+    await db.insert(schema.items).values({
+      id: ITEM_B_ID,
+      tenantId: TENANT_ID,
+      name: 'Other Item',
+      sku: 'GRD-2',
+      sellingPrice: '5.000',
+      costPrice: '1.000',
+      trackStock: false,
+      trackSerialNumbers: false,
+    })
+    // Fix round 9: a group that allows one modifier, a modifier that is not
+    // active, and a modifier of another item.
+    await db.insert(schema.modifierGroups).values([
+      {
+        id: MODIFIER_GROUP_LIMITED_ID,
+        tenantId: TENANT_ID,
+        name: 'One extra',
+        maxSelections: 1,
+        isActive: true,
+      },
+      {
+        id: MODIFIER_GROUP_OTHER_ID,
+        tenantId: TENANT_ID,
+        name: 'Extras of the other item',
+        maxSelections: null,
+        isActive: true,
+      },
+    ])
+    await db.insert(schema.modifiers).values([
+      {
+        id: MODIFIER_A_ID,
+        tenantId: TENANT_ID,
+        groupId: MODIFIER_GROUP_LIMITED_ID,
+        name: 'Extra Cheese',
+        price: '0.500',
+        isActive: true,
+      },
+      {
+        id: MODIFIER_B_ID,
+        tenantId: TENANT_ID,
+        groupId: MODIFIER_GROUP_LIMITED_ID,
+        name: 'Extra Bacon',
+        price: '0.500',
+        isActive: true,
+      },
+      {
+        id: MODIFIER_INACTIVE_ID,
+        tenantId: TENANT_ID,
+        groupId: MODIFIER_GROUP_LIMITED_ID,
+        name: 'Extra Sauce',
+        price: '0.500',
+        isActive: false,
+      },
+      {
+        id: MODIFIER_OTHER_ITEM_ID,
+        tenantId: TENANT_ID,
+        groupId: MODIFIER_GROUP_OTHER_ID,
+        name: 'Extra of the other item',
+        price: '0.500',
+        isActive: true,
+      },
+    ])
+    await db.insert(schema.modifierGroupItems).values([
+      {
+        tenantId: TENANT_ID,
+        modifierGroupId: MODIFIER_GROUP_LIMITED_ID,
+        itemId: ITEM_ID,
+      },
+      {
+        tenantId: TENANT_ID,
+        modifierGroupId: MODIFIER_GROUP_OTHER_ID,
+        itemId: ITEM_B_ID,
+      },
+    ])
     await db.insert(schema.warehouseStock).values({
       tenantId: TENANT_ID,
       warehouseId: WAREHOUSE_ID,
@@ -551,8 +642,9 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
     )
     expect(first.status).toBe(200)
 
-    // The header of the sale carries the 4.000 the customer paid before, and
-    // the payment row carries the 6.000 of this collection.
+    // The 4.000 the customer paid before were only known from the header of
+    // the sale. The first collection materialises them as a payment row, so
+    // the 10.000 are read from the payment rows and never from the header.
     const allocations = await readSalePaymentAllocations(
       COMPANY_SCOPE,
       db,
@@ -560,8 +652,8 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
       LEGACY_SALE_ID,
       'KWD',
     )
-    expect(allocations.directPaid).toBe('6.000')
-    expect(allocations.legacyHeaderPaid).toBe('4.000')
+    expect(allocations.directPaid).toBe('10.000')
+    expect(allocations.legacyHeaderPaid).toBe('0.000')
 
     const [sale] = await db
       .select()
@@ -1050,5 +1142,110 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
     expect(other.status).toBe(403)
     const otherBody = await other.json()
     expect(otherBody.code).toBe('RATE_CHANGE_NOT_ALLOWED')
+  })
+
+  // Fix round 9: the refusal of a line that carries modifiers is never
+  // lost, and it writes no sale.
+
+  it('refuses a cart line with too many modifiers of the same group (fix round 9)', async () => {
+    // The group allows one modifier, and the line sends two of them: the
+    // refusal of the line is kept, and the line is not sold.
+    const salesBefore = await countSales()
+
+    const res = await createSale(
+      salesRequest({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        cartItems: [
+          {
+            itemId: ITEM_ID,
+            name: 'Guarded Item',
+            quantity: 1,
+            unitPrice: 11,
+            discount: 0,
+            modifiers: [{ id: MODIFIER_A_ID }, { id: MODIFIER_B_ID }],
+          },
+        ],
+        subtotal: 11,
+        discount: 0,
+        tax: 0,
+        total: 11,
+        payments: [{ method: 'cash', amount: 11 }],
+      }),
+    )
+
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('MODIFIER_SELECTION_INVALID')
+    // The refusal writes no sale.
+    expect(await countSales()).toBe(salesBefore)
+  })
+
+  it('refuses a cart line with a modifier that does not belong to the item of the line (fix round 9)', async () => {
+    // The modifier belongs to the group of another item: the line may not
+    // carry it, and it is refused instead of being dropped silently.
+    const salesBefore = await countSales()
+
+    const res = await createSale(
+      salesRequest({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        cartItems: [
+          {
+            itemId: ITEM_ID,
+            name: 'Guarded Item',
+            quantity: 1,
+            unitPrice: 10,
+            discount: 0,
+            modifiers: [{ id: MODIFIER_OTHER_ITEM_ID }],
+          },
+        ],
+        subtotal: 10,
+        discount: 0,
+        tax: 0,
+        total: 10,
+        payments: [{ method: 'cash', amount: 10 }],
+      }),
+    )
+
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('MODIFIER_SELECTION_INVALID')
+    // The refusal writes no sale.
+    expect(await countSales()).toBe(salesBefore)
+  })
+
+  it('refuses a cart line with a modifier that is not active (fix round 9)', async () => {
+    // The modifier is not active: the cashier may not choose it, and the
+    // line that carries it is refused.
+    const salesBefore = await countSales()
+
+    const res = await createSale(
+      salesRequest({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        cartItems: [
+          {
+            itemId: ITEM_ID,
+            name: 'Guarded Item',
+            quantity: 1,
+            unitPrice: 10,
+            discount: 0,
+            modifiers: [{ id: MODIFIER_INACTIVE_ID }],
+          },
+        ],
+        subtotal: 10,
+        discount: 0,
+        tax: 0,
+        total: 10,
+        payments: [{ method: 'cash', amount: 10 }],
+      }),
+    )
+
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('MODIFIER_SELECTION_INVALID')
+    // The refusal writes no sale.
+    expect(await countSales()).toBe(salesBefore)
   })
 })

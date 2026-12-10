@@ -540,10 +540,29 @@ export async function POST(request: NextRequest) {
           // location BEFORE this route prices the cart or looks at the
           // stock. A request that names another stock location than the one of
           // the shift is refused, even inside the same branch.
+          // The shift the sale happens in (station 1.8, K2).
+          //
+          // A request that names no shift while the cashier has one open is
+          // taken in that shift (fix round 2, R2-02): the sale carries the id
+          // of the shift, so the cash of the sale lands in the drawer of
+          // that shift and the reconciliation of that shift sees it. The
+          // rule of the shift used to accept the write after it found an
+          // open shift, and the sale was then recorded outside the drawer of
+          // every shift.
+          let effectiveShiftId: string | null = posOpeningEntryId ?? null
+          if (!effectiveShiftId) {
+            const openShift = await findOpenShiftOfCashier(
+              db,
+              session.user.tenantId,
+              userId
+            )
+            effectiveShiftId = openShift?.id ?? null
+          }
+
           let shiftBranchId: string | null = null
           let shiftWarehouseId: string | null = null
 
-          if (posOpeningEntryId) {
+          if (effectiveShiftId) {
             // Station 3.4 (decision D3): the cash of a return has to fit the
             // cash that is in the drawer of the shift, so the shift row is
             // locked FOR UPDATE before anything else is locked. The lock is
@@ -558,7 +577,7 @@ export async function POST(request: NextRequest) {
                 .select({ id: posOpeningEntries.id })
                 .from(posOpeningEntries)
                 .where(and(
-                  eq(posOpeningEntries.id, posOpeningEntryId),
+                  eq(posOpeningEntries.id, effectiveShiftId),
                   eq(posOpeningEntries.tenantId, session.user.tenantId),
                 ))
                 .for('update')
@@ -569,7 +588,7 @@ export async function POST(request: NextRequest) {
               session.user.tenantId,
               {
                 kind: 'shift',
-                openingEntryId: posOpeningEntryId,
+                openingEntryId: effectiveShiftId,
                 actorUserId: userId,
                 requestedWarehouseId: providedWarehouseId ?? null,
               }
@@ -581,28 +600,6 @@ export async function POST(request: NextRequest) {
 
             shiftBranchId = shift.branchId
             shiftWarehouseId = shift.warehouseId
-          } else {
-            // The POS path needs the explicit id of the shift it works in: a
-            // request that names no shift while the cashier has one open is
-            // refused, instead of the branch being taken from a shift that
-            // was found by a search (K2).
-            const openShift = await findOpenShiftOfCashier(
-              db,
-              session.user.tenantId,
-              userId
-            )
-
-            if (openShift) {
-              return NextResponse.json(
-                {
-                  error:
-                    'This request names no shift while a shift of yours is open. Send the id of that shift.',
-                  reason: 'SHIFT_NOT_OPEN',
-                },
-                { status: 409 }
-              )
-            }
-
           }
 
           // The hold of this checkout carries its own branch, its own shift and
@@ -998,7 +995,7 @@ export async function POST(request: NextRequest) {
             // A hold that is bound to a shift is paid in that exact shift
             // (K7). A request without a shift never consumes a hold of a
             // shift: the two ids have to be the same one.
-            if (holdOpeningEntryId && holdOpeningEntryId !== (posOpeningEntryId ?? null)) {
+            if (holdOpeningEntryId && holdOpeningEntryId !== effectiveShiftId) {
               return NextResponse.json(
                 {
                   error: 'The held cart belongs to another shift.',
@@ -1025,11 +1022,11 @@ export async function POST(request: NextRequest) {
             const shiftCheck = await checkOpenShiftForCash({
               db,
               tenantId: session.user.tenantId,
-              posOpeningEntryId,
+              posOpeningEntryId: effectiveShiftId,
               // The resolver of the shift already refused a shift that
               // is closed, a shift of another cashier and a shift of
               // another branch (station 1.10, K2).
-              validatedOpenShiftId: posOpeningEntryId ?? null,
+              validatedOpenShiftId: effectiveShiftId,
               // The rule of the shift is the rule of the branch of the
               // operation, not the rule of the company.
               branchId: resolvedBranchId,
@@ -1283,7 +1280,7 @@ export async function POST(request: NextRequest) {
           const profileRules = await resolveSalePosProfileRules(db, {
             tenantId: session.user.tenantId,
             userId,
-            posOpeningEntryId: posOpeningEntryId ?? null,
+            posOpeningEntryId: effectiveShiftId,
             // QA-014, station 1.9b (B2): the register of the sale is the
             // register of the branch of the operation, and only a register
             // inside the scope of the person may rule the sale.
@@ -1567,9 +1564,9 @@ export async function POST(request: NextRequest) {
 
           // Resolve cost center from POS profile (GL account now resolved from Modes of Payment in auto-post)
           let costCenterId = providedCostCenterId || null
-          if (posOpeningEntryId) {
+          if (effectiveShiftId) {
             const openingEntry = await db.query.posOpeningEntries.findFirst({
-              where: eq(posOpeningEntries.id, posOpeningEntryId),
+              where: eq(posOpeningEntries.id, effectiveShiftId),
             })
             if (openingEntry) {
               const posProfile = await db.query.posProfiles.findFirst({
@@ -2448,7 +2445,7 @@ export async function POST(request: NextRequest) {
               customerId: customerId || null,
               vehicleId: vehicleId || null,
               warehouseId: warehouseId,
-              posOpeningEntryId: posOpeningEntryId || null,
+              posOpeningEntryId: effectiveShiftId || null,
               // Station 1.8: the branch of the operation, and the branch of
               // the invoice a return answers to.
               branchId: operationBranchId,
@@ -3121,7 +3118,7 @@ export async function POST(request: NextRequest) {
               // UPDATE before this point (the shift is the first lock of this
               // write), so no sale of the shift can slip in between the
               // reading of the drawer and the writing of the refund.
-              if (posOpeningEntryId) {
+              if (effectiveShiftId) {
                 const cashShare = sumMoney(
                   shares
                     .filter((share) => share.method === 'cash')
@@ -3133,7 +3130,7 @@ export async function POST(request: NextRequest) {
                   const shiftEntry = await loadShiftDrawerEntry(
                     tx,
                     session.user.tenantId,
-                    posOpeningEntryId,
+                    effectiveShiftId,
                   )
 
                   if (shiftEntry) {

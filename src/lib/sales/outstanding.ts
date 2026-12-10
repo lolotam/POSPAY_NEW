@@ -1,4 +1,4 @@
-import { and, eq, gt, isNotNull, lte, ne, or, type SQL } from 'drizzle-orm'
+import { and, eq, isNotNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import {
   journalEntries,
   journalEntryItems,
@@ -49,6 +49,14 @@ export interface SalePaymentAllocations {
    */
   legacyHeaderPaid: string
   /**
+   * The number of payment rows the sale carries (the voided ones included).
+   *
+   * A sale with no payment row at all is a sale that was paid before the
+   * tenders existed: its money lives on its header only, and the share of
+   * the header that no row carries is the legacy money of the sale.
+   */
+  paymentRowCount: number
+  /**
    * The receivable that the returns already posted against the sale have
    * taken down (station 3.4, decision D4).
    *
@@ -84,10 +92,48 @@ export interface SalePaymentReadOptions {
 }
 
 /**
- * The end of the day of the report: the money of that day itself still counts.
+ * The wall clock of a moment, in the way the database holds it.
+ *
+ * The columns of the database hold the wall clock of the moment: the driver
+ * writes the local time of the server and reads it back the same way. A day
+ * of the report is therefore a range of wall clocks and not a range of
+ * instants, and the border of a day is a wall clock too.
  */
-function endOfDay(asOfDate: string): Date {
-  return new Date(`${asOfDate}T23:59:59`)
+export function wallClock(value: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return (
+    `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ` +
+    `${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`
+  )
+}
+
+/**
+ * The end of the reading of a day: the start of the next day, exclusive.
+ *
+ * The end of a day is a border and not a moment: everything that happened
+ * before the start of the next day happened on that day. A payment that was
+ * taken at 23:59:59.500 belongs to the day, and one that was taken at
+ * 00:00:00.000 of the next day does not (fix round 2, R2-05).
+ *
+ * The border is a wall clock, so the filters of the database and the
+ * comparisons of the code read the same day in the same way.
+ */
+export function startOfNextDay(asOfDate: string): string {
+  const start = new Date(`${asOfDate}T00:00:00`)
+  start.setDate(start.getDate() + 1)
+  return wallClock(start)
+}
+
+/**
+ * Whether a moment of the database is before the border of the day.
+ *
+ * A moment that is not known counts as before the border: a row without a
+ * date belongs to no day of its own, and the reading of the day keeps it.
+ */
+function beforeBorder(value: Date | null | undefined, border: string | null): boolean {
+  if (!value) return true
+  if (!border) return true
+  return wallClock(value) < border
 }
 
 /**
@@ -96,10 +142,10 @@ function endOfDay(asOfDate: string): Date {
  * A row that was voided after the day of the reading was still a payment of
  * the sale on that day.
  */
-function voidedOn(voidedAt: Date | null | undefined, asOfEnd: Date | null): boolean {
+function voidedOn(voidedAt: Date | null | undefined, asOfEnd: string | null): boolean {
   if (!voidedAt) return false
   if (!asOfEnd) return true
-  return voidedAt.getTime() <= asOfEnd.getTime()
+  return wallClock(voidedAt) < asOfEnd
 }
 
 /**
@@ -113,16 +159,42 @@ function submittedOn(
   cancelledAt: Date | null | undefined,
   postingDate: string | null | undefined,
   asOfDate: string | null,
-  asOfEnd: Date | null,
+  asOfEnd: string | null,
 ): boolean {
   // An entry that was posted after the day of the reading was not
   // posted on it.
   if (asOfDate && postingDate && postingDate > asOfDate) return false
   if (status === 'submitted') return true
   if (status === 'cancelled' && asOfEnd && cancelledAt) {
-    return cancelledAt.getTime() > asOfEnd.getTime()
+    return wallClock(cancelledAt) >= asOfEnd
   }
   return false
+}
+
+/**
+ * Whether an allocation of an entry was a payment of the sale on the day of
+ * the reading.
+ *
+ * Two moments decide it: the moment the allocation was made (the row of the
+ * reference) and the state of the entry on that day.
+ *
+ * - An allocation that was made after the day of the reading did not settle
+ *   the invoice on that day, even when the entry itself was posted before
+ *   it: the money of an entry of day 1 that is reconciled with an invoice on
+ *   day 5 reached that invoice on day 5 (fix round 2, P1-4).
+ * - An entry that was submitted is a payment of the invoice, and an entry
+ *   that was cancelled after the day of the reading was still one on that
+ *   day.
+ */
+function allocatedOn(
+  ref: SaleAllocationRef,
+  asOfDate: string | null,
+  asOfEnd: string | null,
+): boolean {
+  if (asOfEnd && ref.createdAt !== null && wallClock(ref.createdAt) >= asOfEnd) {
+    return false
+  }
+  return submittedOn(ref.status, ref.cancelledAt, ref.postingDate, asOfDate, asOfEnd)
 }
 
 /** One payment row of a sale, as the money of the sale reads it. */
@@ -143,6 +215,14 @@ interface SaleAllocationRef {
   cancelledAt: Date | null
   /** The day the entry was posted. */
   postingDate: string | null
+  /**
+   * When the allocation was made: the moment the reference row was written.
+   *
+   * It is the moment the money of the entry reached the invoice, and not the
+   * day the entry was posted: an entry of day 1 that is reconciled with an
+   * invoice on day 5 settled that invoice on day 5 (fix round 2, P1-4).
+   */
+  createdAt: Date | null
   /** Whether the reference points at a journal entry item. */
   fromJournalEntry: boolean
 }
@@ -187,7 +267,7 @@ export async function readSalePaymentAllocations(
   options?: SalePaymentReadOptions,
 ): Promise<SalePaymentAllocations> {
   const asOfDate = options?.asOfDate ?? null
-  const asOfEnd = asOfDate ? endOfDay(asOfDate) : null
+  const asOfEnd = asOfDate ? startOfNextDay(asOfDate) : null
 
   const paymentConditions: SQL[] = [
     eq(payments.saleId, saleId),
@@ -210,6 +290,7 @@ export async function readSalePaymentAllocations(
       status: paymentEntries.status,
       cancelledAt: paymentEntries.cancelledAt,
       postingDate: paymentEntries.postingDate,
+      createdAt: paymentEntryReferences.createdAt,
     })
     .from(paymentEntryReferences)
     .innerJoin(paymentEntries, eq(paymentEntryReferences.paymentEntryId, paymentEntries.id))
@@ -227,6 +308,7 @@ export async function readSalePaymentAllocations(
       status: journalEntries.status,
       cancelledAt: journalEntries.cancelledAt,
       postingDate: journalEntries.postingDate,
+      createdAt: paymentEntryReferences.createdAt,
     })
     .from(paymentEntryReferences)
     .innerJoin(journalEntryItems, eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id))
@@ -263,8 +345,11 @@ export async function readSalePaymentAllocations(
       eq(sales.isReturn, true),
       ...(asOfEnd
         ? [
-            or(ne(sales.status, 'void'), gt(sales.voidedAt, asOfEnd)),
-            lte(sales.createdAt, asOfEnd),
+            // The border of the day goes into the query as a wall clock: the
+            // columns hold the wall clock of the moment, and an instant
+            // would be sent as the UTC time of the server.
+            or(ne(sales.status, 'void'), sql`${sales.voidedAt} >= ${asOfEnd}`),
+            sql`${sales.createdAt} < ${asOfEnd}`,
           ]
         : [ne(sales.status, 'void')]),
     ))
@@ -293,18 +378,20 @@ export async function readSalePaymentAllocations(
         voidedAt: payment.voidedAt ?? null,
         createdAt: payment.createdAt ?? null,
       })),
-      peRefs: peRows.map((row: { allocatedAmount: string; sourceJeItemId: string | null; status: string; cancelledAt: Date | null; postingDate: string | null }) => ({
+      peRefs: peRows.map((row: { allocatedAmount: string; sourceJeItemId: string | null; status: string; cancelledAt: Date | null; postingDate: string | null; createdAt: Date | null }) => ({
         allocatedAmount: String(row.allocatedAmount),
         status: row.status,
         cancelledAt: row.cancelledAt ?? null,
         postingDate: row.postingDate ?? null,
+        createdAt: row.createdAt ?? null,
         fromJournalEntry: row.sourceJeItemId !== null,
       })),
-      jeRefs: jeRows.map((row: { allocatedAmount: string; status: string; cancelledAt: Date | null; postingDate: string | null }) => ({
+      jeRefs: jeRows.map((row: { allocatedAmount: string; status: string; cancelledAt: Date | null; postingDate: string | null; createdAt: Date | null }) => ({
         allocatedAmount: String(row.allocatedAmount),
         status: row.status,
         cancelledAt: row.cancelledAt ?? null,
         postingDate: row.postingDate ?? null,
+        createdAt: row.createdAt ?? null,
         fromJournalEntry: true,
       })),
       returns: returnRows.map((row: SaleReturnRow) => ({
@@ -345,7 +432,7 @@ export async function readSalePaymentAllocationsBatch(
   if (saleRows.length === 0) return result
 
   const asOfDate = options?.asOfDate ?? null
-  const asOfEnd = asOfDate ? endOfDay(asOfDate) : null
+  const asOfEnd = asOfDate ? startOfNextDay(asOfDate) : null
 
   const paymentConditions: SQL[] = [eq(payments.tenantId, tenantId)]
   const scopedPayments = branchFilter(scope, payments.branchId)
@@ -370,6 +457,9 @@ export async function readSalePaymentAllocationsBatch(
         status: paymentEntries.status,
         cancelledAt: paymentEntries.cancelledAt,
         postingDate: paymentEntries.postingDate,
+        // When the allocation was made: the moment the money of the entry
+        // reached the invoice (fix round 2, P1-4).
+        createdAt: paymentEntryReferences.createdAt,
       })
       .from(paymentEntryReferences)
       .innerJoin(paymentEntries, eq(paymentEntryReferences.paymentEntryId, paymentEntries.id))
@@ -386,6 +476,9 @@ export async function readSalePaymentAllocationsBatch(
         status: journalEntries.status,
         cancelledAt: journalEntries.cancelledAt,
         postingDate: journalEntries.postingDate,
+        // When the allocation was made: the moment the money of the entry
+        // reached the invoice (fix round 2, P1-4).
+        createdAt: paymentEntryReferences.createdAt,
       })
       .from(paymentEntryReferences)
       .innerJoin(journalEntryItems, eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id))
@@ -415,8 +508,11 @@ export async function readSalePaymentAllocationsBatch(
         eq(sales.isReturn, true),
         ...(asOfEnd
           ? [
-              or(ne(sales.status, 'void'), gt(sales.voidedAt, asOfEnd)),
-              lte(sales.createdAt, asOfEnd),
+              // The border of the day goes into the query as a wall clock:
+              // the columns hold the wall clock of the moment, and an
+              // instant would be sent as the UTC time of the server.
+              or(ne(sales.status, 'void'), sql`${sales.voidedAt} >= ${asOfEnd}`),
+              sql`${sales.createdAt} < ${asOfEnd}`,
             ]
           : [ne(sales.status, 'void')]),
       )),
@@ -458,6 +554,7 @@ export async function readSalePaymentAllocationsBatch(
       status: row.status,
       cancelledAt: row.cancelledAt ?? null,
       postingDate: row.postingDate ?? null,
+      createdAt: row.createdAt ?? null,
       fromJournalEntry: row.sourceJeItemId !== null,
     })
   }
@@ -469,6 +566,7 @@ export async function readSalePaymentAllocationsBatch(
       status: row.status,
       cancelledAt: row.cancelledAt ?? null,
       postingDate: row.postingDate ?? null,
+      createdAt: row.createdAt ?? null,
       fromJournalEntry: true,
     })
   }
@@ -501,7 +599,7 @@ function computeSalePaymentAllocations(
   source: SalePaymentSource,
   currency: string,
   asOfDate: string | null,
-  asOfEnd: Date | null,
+  asOfEnd: string | null,
 ): SalePaymentAllocations {
   const zero = roundMoney('0', currency)
   const absMoney = (value: string) =>
@@ -550,10 +648,7 @@ function computeSalePaymentAllocations(
 
   // The receipts that were taken on the day of the reading.
   const rowsAtDate = asOfEnd
-    ? source.payments.filter(
-        (payment) =>
-          payment.createdAt === null || payment.createdAt.getTime() <= asOfEnd.getTime(),
-      )
+    ? source.payments.filter((payment) => beforeBorder(payment.createdAt, asOfEnd))
     : source.payments
 
   const directPaid = sumMoney(
@@ -571,17 +666,13 @@ function computeSalePaymentAllocations(
   )
   const peAllocated = sumMoney(
     source.peRefs
-      .filter((ref) =>
-        submittedOn(ref.status, ref.cancelledAt, ref.postingDate, asOfDate, asOfEnd),
-      )
+      .filter((ref) => allocatedOn(ref, asOfDate, asOfEnd))
       .map((ref) => ref.allocatedAmount),
     currency,
   )
   const jeAllocated = sumMoney(
     source.jeRefs
-      .filter((ref) =>
-        submittedOn(ref.status, ref.cancelledAt, ref.postingDate, asOfDate, asOfEnd),
-      )
+      .filter((ref) => allocatedOn(ref, asOfDate, asOfEnd))
       .map((ref) => ref.allocatedAmount),
     currency,
   )
@@ -605,9 +696,8 @@ function computeSalePaymentAllocations(
     (header.status !== 'void' ||
       (asOfEnd !== null &&
         header.voidedAt !== null &&
-        header.voidedAt.getTime() > asOfEnd.getTime())) &&
-    (!asOfEnd ||
-      (header.createdAt === null || header.createdAt.getTime() <= asOfEnd.getTime()))
+        wallClock(header.voidedAt) >= asOfEnd)) &&
+    (!asOfEnd || beforeBorder(header.createdAt, asOfEnd))
   if (headerExists && header?.paidAmount) {
     const headerPaid = roundMoney(String(header.paidAmount), currency)
     // Only money that is there can carry the header: the rows of a return
@@ -628,11 +718,16 @@ function computeSalePaymentAllocations(
       currency,
     )
     // A reference that points at a journal entry is counted once, with the
-    // journal entries, and not twice. A payment entry that was cancelled
-    // took its money off the header of the sale, so it is not carried.
+    // journal entries, and not twice.
+    //
+    // Only a payment entry that was SUBMITTED is carried by the header: a
+    // draft entry never touched the header of the sale, and a cancelled one
+    // took its money off it. A draft entry that allocates 3.000 to a sale
+    // whose header carries 4.000 therefore does not shrink the money of the
+    // header: the sale still owes what it owes (fix round 2, R2-01).
     const peCarried = sumMoney(
       source.peRefs
-        .filter((ref) => !ref.fromJournalEntry && ref.status !== 'cancelled')
+        .filter((ref) => !ref.fromJournalEntry && ref.status === 'submitted')
         .map((ref) => ref.allocatedAmount),
       currency,
     )
@@ -650,6 +745,7 @@ function computeSalePaymentAllocations(
     peAllocated,
     jeAllocated,
     legacyHeaderPaid,
+    paymentRowCount: source.payments.length,
   }
 }
 

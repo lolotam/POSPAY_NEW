@@ -214,6 +214,41 @@ describe('The invoice of a sale (RTL)', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('opens the reason of the blocked void when it is pressed (fix round 2, P2-3)', async () => {
+    mockFetch({
+      sale: { ...SALE, returns: [{ id: 'return-1', total: '-12.000' }] },
+    })
+    renderWithIntl(<SalesInvoiceDetailPage />)
+
+    const voidButton = await screen.findByRole('button', { name: 'Void' })
+
+    // A screen of touch has no hover, and the finger does not move the focus
+    // the way the mouse does: the tap of the finger is the only way to reach
+    // the reason of the blocked void.
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.pointerDown(voidButton, {
+      pointerType: 'touch',
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+    })
+    fireEvent.pointerUp(voidButton, {
+      pointerType: 'touch',
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+    })
+    fireEvent.click(voidButton)
+
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'This invoice has an active return and cannot be voided',
+    )
+
+    // The tap shows the reason, it does not void the invoice.
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('tells the reason of the blocked void in Arabic', async () => {
     mockFetch({
       sale: { ...SALE, returns: [{ id: 'return-1', total: '-12.000' }] },

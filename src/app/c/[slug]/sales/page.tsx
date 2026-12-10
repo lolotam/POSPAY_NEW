@@ -484,19 +484,27 @@ export default function SalesPage() {
                           </button>
                         )}
                         {!sale.isReturn && sale.status !== 'void' && hasActiveReturn(sale) && (
-                          <Tooltip>
+                          <Tooltip toggleable>
                             {/* The void is blocked, but the reason has to reach
                                 the user: a natively disabled button takes no
                                 focus, so its tooltip never opens for the
                                 keyboard. The button stays in the tab order
                                 with aria-disabled and ignores its own presses,
-                                so the row of the sale does not open either. */}
+                                so the row of the sale does not open either.
+                                The tooltip is toggleable: a screen of touch
+                                has no hover, so the tap of the finger opens
+                                the reason and the second tap closes it
+                                (fix round 2, P2-3). */}
                             <TooltipTrigger
                               aria-disabled="true"
                               aria-label={t('salesList.voidSale', { invoiceNo: sale.invoiceNo })}
                               onClick={(e) => {
+                                // The press stops here, so the row of the sale
+                                // does not open. The default is left alone:
+                                // the ui-sdk tooltip reads the press of the
+                                // finger, and a prevented press would never
+                                // open the reason (fix round 2, P2-3).
                                 e.stopPropagation()
-                                e.preventDefault()
                               }}
                               className="min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded opacity-60 cursor-not-allowed flex items-center gap-1 border border-pp-danger"
                             >

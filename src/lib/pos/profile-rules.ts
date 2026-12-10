@@ -32,6 +32,7 @@ import {
   mulMoney,
   percentOf,
   roundMoney,
+  subMoney,
   sumMoney,
 } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
@@ -254,7 +255,25 @@ export function checkPosProfileRules(input: {
   // 0.158 is what the cashier may give. Comparing the reverse percentage
   // (0.158 of 1.050 is 15.048%) refused a discount that was inside the
   // limit, and it rounded a percentage at the decimals of the money.
+  //
+  // The cap of the cart is rounded ONCE and shared by the parts of the
+  // cart: every line that carries a discount is measured against its own
+  // share of the cap (rounded at the line), and the discount of the sale
+  // has only the room that the lines left in the cap. Two lines that are
+  // each at their own limit are inside the cap: the thousandth that the
+  // rounding of the cap adds is the rounding of the cap, not a discount
+  // over the limit, and it refuses nothing. A discount of the sale stacked
+  // on top of the discounts of the lines is over the cap, and it is
+  // refused.
   const maxPercent = rules.maxDiscountPercent
+  const cartBase = sumMoney(
+    input.lines.map((line) =>
+      mulMoney(line.unitPrice, String(Math.abs(line.quantity)), currency),
+    ),
+    currency,
+  )
+  const cartCap = percentOf(cartBase, maxPercent, currency)
+
   let totalLineDiscount = zero
   for (const line of discountedLines) {
     const lineBase = mulMoney(line.unitPrice, String(Math.abs(line.quantity)), currency)
@@ -269,8 +288,16 @@ export function checkPosProfileRules(input: {
     }
     totalLineDiscount = addMoney(totalLineDiscount, line.discount, currency)
   }
+
   if (hasHeaderDiscount) {
-    const allowed = percentOf(input.subtotal, maxPercent, currency)
+    // The room the discount of the sale has: the share of the cap that the
+    // subtotal gives, and the room the lines left in the cap. The smaller
+    // of the two is the room.
+    const saleShare = percentOf(input.subtotal, maxPercent, currency)
+    const roomLeft = subMoney(cartCap, totalLineDiscount, currency)
+    const room = compareMoney(roomLeft, zero, currency) > 0 ? roomLeft : zero
+    const allowed =
+      compareMoney(room, saleShare, currency) <= 0 ? room : saleShare
     if (compareMoney(headerDiscount, allowed, currency) > 0) {
       return {
         ok: false,
@@ -278,26 +305,6 @@ export function checkPosProfileRules(input: {
         code: 'DISCOUNT_OVER_LIMIT',
         error: `The discount of the sale is over the maximum of ${maxPercent}%`,
       }
-    }
-  }
-
-  // The cart as a whole: the discounts of the lines and the discount of the
-  // sale together may not go over the maximum either. A line of 10% and a
-  // sale of 10% are 19% of the cart, and the register allows 10%.
-  const cartBase = sumMoney(
-    input.lines.map((line) =>
-      mulMoney(line.unitPrice, String(Math.abs(line.quantity)), currency),
-    ),
-    currency,
-  )
-  const totalDiscount = addMoney(totalLineDiscount, headerDiscount, currency)
-  const cartAllowed = percentOf(cartBase, maxPercent, currency)
-  if (compareMoney(totalDiscount, cartAllowed, currency) > 0) {
-    return {
-      ok: false,
-      status: 400,
-      code: 'DISCOUNT_OVER_LIMIT',
-      error: `The discounts of the sale are over the maximum of ${maxPercent}%`,
     }
   }
 
@@ -352,11 +359,17 @@ export async function resolveCartLinePrices(input: {
   // The price of every modifier of the company, with the items its group
   // applies to. The price and the groups are read from the database: the
   // client sends the id of the modifier and nothing else.
+  //
+  // The modifiers that are not active are read as well: a modifier that is
+  // not active is not a modifier the cashier may choose, and the line that
+  // chooses it has to be refused.
   const rows = await input.db
     .select({
       id: modifiers.id,
       price: modifiers.price,
       groupId: modifiers.groupId,
+      isActive: modifiers.isActive,
+      groupIsActive: modifierGroups.isActive,
       maxSelections: modifierGroups.maxSelections,
       itemId: modifierGroupItems.itemId,
     })
@@ -370,8 +383,6 @@ export async function resolveCartLinePrices(input: {
       and(
         eq(modifiers.tenantId, input.tenantId),
         inArray(modifiers.id, modifierIds),
-        eq(modifiers.isActive, true),
-        eq(modifierGroups.isActive, true),
       ),
     )
 
@@ -380,16 +391,28 @@ export async function resolveCartLinePrices(input: {
     if (selected.length === 0) continue
     const base = line.itemId ? input.cataloguePrices.get(line.itemId) : undefined
     if (base === undefined) continue
+    const lineName = line.name ?? ''
 
-    // A modifier counts only when its group applies to the item of the
-    // line, and a modifier that was sent twice counts once.
+    // A modifier counts only when it belongs to the line: it has to exist,
+    // it has to be active, and its group has to apply to the item of the
+    // line. A modifier that does not belong to the line refuses the line:
+    // it is dropped silently otherwise, and the line is sold without it.
+    // A modifier that was sent twice counts once.
     const chosen = new Map<string, { price: string; groupId: string; maxSelections: number | null }>()
+    let invalid: string | null = null
     for (const modifier of selected) {
-      const row = rows.find(
+      const candidates = rows.filter(
         (candidate: { id: string; itemId: string | null }) =>
-          candidate.id === modifier.id && candidate.itemId === line.itemId,
+          candidate.id === modifier.id,
       )
-      if (!row) continue
+      const row = candidates.find(
+        (candidate: { id: string; itemId: string | null }) =>
+          candidate.itemId === line.itemId,
+      )
+      if (!row || !row.isActive || !row.groupIsActive) {
+        invalid = `The modifier "${modifier.id}" is not available for "${lineName}"`
+        break
+      }
       if (chosen.has(modifier.id)) continue
       chosen.set(modifier.id, {
         price: moneyText(row.price, currency),
@@ -397,23 +420,33 @@ export async function resolveCartLinePrices(input: {
         maxSelections: row.maxSelections ?? null,
       })
     }
+    if (invalid) {
+      result.set(line.cartIndex, { price: base, error: invalid })
+      continue
+    }
 
-    // The group of a modifier may allow only a few of them.
+    // The group of a modifier may allow only a few of them. The refusal
+    // keeps the line: it is never replaced by the price of the line.
     const perGroup = new Map<string, number>()
     for (const entry of chosen.values()) {
       perGroup.set(entry.groupId, (perGroup.get(entry.groupId) ?? 0) + 1)
     }
-    for (const [groupId, count] of perGroup) {
+    const tooMany = [...perGroup.entries()].some(([groupId, count]) => {
       const maxSelections = [...chosen.values()].find(
         (entry) => entry.groupId === groupId,
       )?.maxSelections
-      if (maxSelections !== null && maxSelections !== undefined && count > maxSelections) {
-        result.set(line.cartIndex, {
-          price: base,
-          error: `Too many modifiers of the same group on "${line.name ?? ''}"`,
-        })
-        continue
-      }
+      return (
+        maxSelections !== null &&
+        maxSelections !== undefined &&
+        count > maxSelections
+      )
+    })
+    if (tooMany) {
+      result.set(line.cartIndex, {
+        price: base,
+        error: `Too many modifiers of the same group on "${lineName}"`,
+      })
+      continue
     }
 
     const total = sumMoney(

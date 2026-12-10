@@ -5,7 +5,7 @@ import { withTenant } from '@/lib/db'
 import { sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
 import { eq, and, isNotNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, subMoney, toDbAmount } from '@/lib/money'
+import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postPaymentToGL, postCreditPaymentToGL } from '@/lib/accounting/auto-post'
@@ -381,6 +381,32 @@ export async function POST(
               allocations,
               currency,
             )
+
+            // Station 3.4, fix round 2 (R2-01): the money that a sale paid
+            // before the tenders existed lives on the header of the sale,
+            // and every collection rewrites that header. The share of the
+            // header that no payment row carries is therefore written once,
+            // as a payment row of its own, so that the later reads never
+            // derive it again from a header that moved.
+            //
+            // The row is dated at the day of the sale (the money was paid
+            // then), it carries the method of the header of the sale, and it
+            // is not posted to the general ledger: that money was posted
+            // when it was paid.
+            const legacyShare = allocations.legacyHeaderPaid
+            const materialisesLegacy =
+              compareMoney(legacyShare, '0', currency) > 0 &&
+              allocations.paymentRowCount === 0
+            // The allocations once the legacy money is a row of its own: the
+            // money of the sale does not change, it only stops being read
+            // from the header.
+            const allocationsAfterLegacy = materialisesLegacy
+              ? {
+                  ...allocations,
+                  directPaid: addMoney(allocations.directPaid, legacyShare, currency),
+                  legacyHeaderPaid: roundMoney('0', currency),
+                }
+              : allocations
             const balanceDue = moneyNumber(outstanding, currency)
 
             if (balanceDue <= 0) {
@@ -438,10 +464,14 @@ export async function POST(
             const newOutstanding = saleOutstanding(
               saleTotal,
               {
-                ...allocations,
+                ...allocationsAfterLegacy,
                 // Only the part of the collection that settles the invoice
                 // joins the payments of the sale.
-                directPaid: addMoney(allocations.directPaid, appliedTotalText, currency),
+                directPaid: addMoney(
+                  allocationsAfterLegacy.directPaid,
+                  appliedTotalText,
+                  currency,
+                ),
               },
               currency,
             ).outstanding
@@ -492,23 +522,80 @@ export async function POST(
             // first.
             operationBranchId = sale.branchId
 
-            // Create cash/card payment record
+            // The rows of the receipts of this collection: the legacy money of
+            // the sale (when it is written for the first time) and the
+            // receipt of the cash or the card. They are written in ONE
+            // statement, so the number of the writes of this route does not
+            // change (the ratchet of the writers of station 1.8 counts
+            // them), and the branch of the operation is named in the
+            // statement itself.
             let cashCardPaymentId: string | null = null
-            if (cashCardAmount > 0) {
-              const [insertedPayment] = await tx.insert(payments).values(paymentInsert({
-                tenantId: session.user.tenantId,
-                saleId,
-                branchId: sale.branchId,
-                amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
-                // Station 3.4, fix round 7: the part of the receipt that
-                // settled the invoice. The amount above stays gross: it is
-                // the cash the cashier handed over.
-                appliedAmount: toDbAmount(appliedCashText, currency, { integerDigits: 11 }),
-                method: method || 'cash',
-                reference: reference || null,
-                receivedBy: userId,
-              })).returning({ id: payments.id })
-              cashCardPaymentId = insertedPayment.id
+            if (materialisesLegacy || cashCardAmount > 0) {
+              const inserted = await tx
+                .insert(payments)
+                .values([
+                  // The legacy money of the sale becomes a row of its own,
+                  // so that the header of the sale never has to carry it
+                  // again. The money of the drawer does not change: the row
+                  // carries the method of the header, and the shift engine
+                  // counted that money through the header until now.
+                  ...(materialisesLegacy
+                    ? [
+                        paymentInsert({
+                          tenantId: session.user.tenantId,
+                          saleId,
+                          branchId: sale.branchId,
+                          amount: toDbAmount(legacyShare, currency, { integerDigits: 11 }),
+                          // The whole row settled the invoice: it is the
+                          // money that was already paid.
+                          appliedAmount: toDbAmount(legacyShare, currency, { integerDigits: 11 }),
+                          method: sale.paymentMethod ?? 'cash',
+                          reference: 'LEGACY_HEADER',
+                          receivedBy: null,
+                          // The money was paid on the day of the sale, not
+                          // on the day of this collection.
+                          //
+                          // The column keeps the wall clock of the moment
+                          // and the driver writes the wall clock of UTC, so
+                          // the moment is moved back by the offset of the
+                          // server: the row then carries the very same wall
+                          // clock as the sale it belongs to, and a report of
+                          // that day counts the money.
+                          createdAt: new Date(
+                            sale.createdAt.getTime() -
+                              sale.createdAt.getTimezoneOffset() * 60_000,
+                          ),
+                        }),
+                      ]
+                    : []),
+                  // Create cash/card payment record
+                  ...(cashCardAmount > 0
+                    ? [
+                        paymentInsert({
+                          tenantId: session.user.tenantId,
+                          saleId,
+                          branchId: sale.branchId,
+                          amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
+                          // Station 3.4, fix round 7: the part of the
+                          // receipt that settled the invoice. The amount
+                          // above stays gross: it is the cash the cashier
+                          // handed over.
+                          appliedAmount: toDbAmount(appliedCashText, currency, { integerDigits: 11 }),
+                          method: method || 'cash',
+                          reference: reference || null,
+                          receivedBy: userId,
+                        }),
+                      ]
+                    : []),
+                ])
+                .returning({ id: payments.id })
+              // The receipt of the cash or the card is the last row, and it
+              // is the row the general ledger is posted from. The legacy
+              // row is never posted: that money was posted when it was
+              // paid.
+              if (cashCardAmount > 0) {
+                cashCardPaymentId = inserted[inserted.length - 1]?.id ?? null
+              }
             }
 
             // Create credit payment record

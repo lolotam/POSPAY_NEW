@@ -152,6 +152,41 @@ describe('The list of the sales (RTL)', () => {
     expect(screen.queryByText('Items in sale INV-000017')).not.toBeInTheDocument()
   })
 
+  it('opens the reason of the blocked void when it is pressed (fix round 2, P2-3)', async () => {
+    renderWithIntl(<SalesPage />)
+
+    await waitFor(() => expect(voidButtonOf('INV-000017')).toBeInTheDocument())
+    const blockedVoid = voidButtonOf('INV-000017')
+
+    // A screen of touch has no hover, and the finger does not move the focus
+    // the way the mouse does: the tap of the finger is the only way to reach
+    // the reason of the blocked void.
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.pointerDown(blockedVoid, {
+      pointerType: 'touch',
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+    })
+    fireEvent.pointerUp(blockedVoid, {
+      pointerType: 'touch',
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+    })
+    fireEvent.click(blockedVoid)
+
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'This sale has an active return and cannot be voided',
+    )
+
+    // The tap shows the reason, it does not void the sale and it does not
+    // open the row of the sale.
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText('Items in sale INV-000017')).not.toBeInTheDocument()
+  })
+
   it('tells the reason of the blocked void in Arabic', async () => {
     const user = userEvent.setup()
     renderWithIntl(<SalesPage />, { locale: 'ar' })

@@ -6,11 +6,11 @@ import { eq, and, inArray, sql, ne } from 'drizzle-orm'
 import { absMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
-import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import { readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { outstandingInvoicesQuerySchema } from '@/lib/validation/schemas/accounting'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -40,21 +40,52 @@ export async function GET(request: NextRequest) {
       }> = []
 
       if (partyType === 'customer') {
-        // Outstanding sales invoices
+        // Outstanding sales invoices.
+        //
+        // The header of the sale is NOT the filter (fix round 2, the item 2
+        // of the review of the section 6): it carries the money of today, and
+        // it may be stale. A sale whose money was voided, or whose payment
+        // entry was cancelled, still carries the old figure on its header,
+        // and the list of the outstanding invoices must not drop it: the
+        // customer still owes it. The money of the sale decides, and it is
+        // read below with the one definition of the money of a sale.
         const outstandingSales = await db.select({
           id: sales.id,
           invoiceNo: sales.invoiceNo,
           createdAt: sales.createdAt,
           total: sales.total,
           paidAmount: sales.paidAmount,
+          status: sales.status,
+          voidedAt: sales.voidedAt,
         })
           .from(sales)
           .where(and(
             eq(sales.customerId, partyId),
             ne(sales.status, 'void'),
-            sql`CAST(${sales.total} AS numeric) > CAST(${sales.paidAmount} AS numeric)`,
+            // A sale that costs nothing is never outstanding.
+            sql`CAST(${sales.total} AS numeric) > 0`,
             eq(sales.isReturn, false),
           ))
+
+        // The money of every sale of the customer is read in one reading and
+        // not in five readings per sale: the list of the outstanding
+        // invoices of a customer with a long history does not run thousands
+        // of queries.
+        const allocationsBySale = await readSalePaymentAllocationsBatch(
+          // The scope comes first (station 1.9b): this screen has no branch
+          // dimension, so the scope is the company scope.
+          COMPANY_SCOPE,
+          db,
+          session.user.tenantId,
+          outstandingSales.map((sale) => ({
+            id: sale.id,
+            paidAmount: sale.paidAmount,
+            status: sale.status,
+            voidedAt: sale.voidedAt,
+            createdAt: sale.createdAt,
+          })),
+          currency,
+        )
 
         for (const sale of outstandingSales) {
           // Station 3.4 (decision D4): one definition decides what is still
@@ -62,15 +93,8 @@ export async function GET(request: NextRequest) {
           // allocated to it, the journal entries that were reconciled with it
           // and the receivable that the returns already took down. A sale
           // whose returns already settled it is not outstanding any more.
-          // The scope of the person comes first (station 1.9b): this screen
-          // has no branch dimension, so the scope is the company scope.
-          const allocations = await readSalePaymentAllocations(
-            scopeOf(session),
-            db,
-            session.user.tenantId,
-            sale.id,
-            currency,
-          )
+          const allocations = allocationsBySale.get(sale.id)
+          if (!allocations) continue
           const { totalPaid, outstanding } = saleOutstanding(
             moneyText(sale.total, currency),
             allocations,

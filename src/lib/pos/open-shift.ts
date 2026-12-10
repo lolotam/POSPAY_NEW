@@ -22,9 +22,21 @@ import { moneyText } from '@/lib/utils/money-values'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ShiftDbLike = any
 
-/** The answer of the shift rule: the write is allowed, or it is refused. */
+/**
+ * The answer of the shift rule: the write is allowed, or it is refused.
+ *
+ * When the write is allowed, the answer carries the shift the write belongs
+ * to. A cash write that names no shift is taken in the open shift of the
+ * cashier, so the caller can bind the write to that shift: the money of the
+ * write lands in the drawer of that shift, and the reconciliation of that
+ * shift sees it (fix round 2, R2-02).
+ */
 export type OpenShiftCheck =
-  | { ok: true }
+  | {
+      ok: true
+      /** The shift the write belongs to, when the write has one. */
+      shiftId: string | null
+    }
   | { ok: false; status: number; code: string; error: string }
 
 /** The refusal of a cash write that has no open shift. */
@@ -118,10 +130,15 @@ export async function checkOpenShiftForCash(input: {
   /** Whether the write takes cash. */
   hasCashTender: boolean
 }): Promise<OpenShiftCheck> {
-  if (!input.hasCashTender) return { ok: true }
+  if (!input.hasCashTender) {
+    return {
+      ok: true,
+      shiftId: input.validatedOpenShiftId ?? input.posOpeningEntryId ?? null,
+    }
+  }
   // The shift was validated by the caller: it is open, it belongs to the
   // cashier and it is the shift of the branch of the operation.
-  if (input.validatedOpenShiftId) return { ok: true }
+  if (input.validatedOpenShiftId) return { ok: true, shiftId: input.validatedOpenShiftId }
 
   if (input.posOpeningEntryId) {
     const rows = await input.db
@@ -144,7 +161,7 @@ export async function checkOpenShiftForCash(input: {
     if (shift.status !== 'open') return openShiftRequired()
     if (input.userId && shift.userId !== input.userId) return openShiftRequired()
     if (input.branchId && shift.branchId !== input.branchId) return openShiftRequired()
-    return { ok: true }
+    return { ok: true, shiftId: shift.id }
   }
 
   if (
@@ -153,16 +170,20 @@ export async function checkOpenShiftForCash(input: {
       userId: input.userId,
     }))
   ) {
-    return { ok: true }
+    // The branch does not count its cash in a drawer: the write has no
+    // shift.
+    return { ok: true, shiftId: null }
   }
 
   // The branch works with shifts: the cashier needs an open shift of that
-  // branch.
+  // branch. The answer carries the id of that shift, so the caller can bind
+  // the write to it: the money of the write belongs to the drawer of that
+  // shift (fix round 2, R2-02).
   const open = await findOpenShiftOfBranch(input.db, input.tenantId, {
     branchId: input.branchId,
     userId: input.userId,
   })
-  if (open) return { ok: true }
+  if (open) return { ok: true, shiftId: open.id }
   return openShiftRequired()
 }
 

@@ -958,18 +958,25 @@ export default function SalesInvoiceDetailPage() {
             </button>
           )}
           {!isVoid && !sale.isReturn && hasActiveReturn && (
-            <Tooltip>
+            <Tooltip toggleable>
               {/* The void is blocked, but the reason has to reach the user: a
                   natively disabled button takes no focus, so its tooltip never
                   opens for the keyboard. The button stays in the tab order
                   with aria-disabled and ignores its own presses, the way the
-                  ui-sdk tooltip asks for a disabled button. */}
+                  ui-sdk tooltip asks for a disabled button.
+                  The tooltip is toggleable: a screen of touch has no hover,
+                  so the tap of the finger opens the reason and the second
+                  tap closes it (fix round 2, P2-3). */}
               <TooltipTrigger
                 aria-disabled="true"
                 aria-label={t('salesInvoice.void')}
                 onClick={(e) => {
+                  // The press stops here, so the page does not treat it as a
+                  // click on the invoice. The default is left alone: the
+                  // ui-sdk tooltip reads the press of the finger, and a
+                  // prevented press would never open the reason (fix round 2,
+                  // P2-3).
                   e.stopPropagation()
-                  e.preventDefault()
                 }}
                 className="min-h-[44px] xl:min-h-0 px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded opacity-60 cursor-not-allowed flex items-center gap-1.5"
               >

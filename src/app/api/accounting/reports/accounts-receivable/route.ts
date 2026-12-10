@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { sales, customers, journalEntryItems, journalEntries, paymentEntryReferences, paymentEntries } from '@/lib/db/schema'
-import { and, sql, ne, eq, gt, lte, or } from 'drizzle-orm'
+import { and, sql, ne, eq, lte, or, inArray } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { agingReportQuerySchema } from '@/lib/validation/schemas/accounting'
@@ -12,7 +12,7 @@ import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
-import { readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
+import { readSalePaymentAllocationsBatch, saleOutstanding, startOfNextDay } from '@/lib/sales/outstanding'
 
 export async function GET(request: NextRequest) {
   try {
@@ -35,8 +35,10 @@ export async function GET(request: NextRequest) {
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // The end of the day of the report: the money of that day itself counts.
-      const asOfEnd = new Date(asOfDate + 'T23:59:59')
+      // The end of the reading of the report: the start of the next day,
+      // exclusive. The money of that day itself still counts, and the money
+      // of the next day does not (fix round 2, R2-05).
+      const asOfEnd = startOfNextDay(asOfDate)
 
       // The sales of the company that can still owe something on the day of
       // the report.
@@ -63,9 +65,12 @@ export async function GET(request: NextRequest) {
           eq(sales.tenantId, session.user.tenantId),
           // A sale that was voided after the day of the report was still a
           // sale on that day.
-          or(ne(sales.status, 'void'), gt(sales.voidedAt, asOfEnd)),
+          // The border of the day goes into the query as a wall clock:
+          // the columns hold the wall clock of the moment, and an instant
+          // would be sent as the UTC time of the server.
+          or(ne(sales.status, 'void'), sql`${sales.voidedAt} >= ${asOfEnd}`),
           eq(sales.isReturn, false),
-          lte(sales.createdAt, asOfEnd),
+          sql`${sales.createdAt} < ${asOfEnd}`,
         ))
 
       // The names of the customers of the company, read once: the list of
@@ -222,7 +227,10 @@ export async function GET(request: NextRequest) {
           // report was still submitted on that day.
           or(
             eq(journalEntries.status, 'submitted'),
-            and(eq(journalEntries.status, 'cancelled'), gt(journalEntries.cancelledAt, asOfEnd)),
+            and(
+              eq(journalEntries.status, 'cancelled'),
+              sql`${journalEntries.cancelledAt} >= ${asOfEnd}`,
+            ),
           ),
           sql`CAST(${journalEntryItems.debit} AS numeric) > 0`,
           lte(journalEntries.postingDate, asOfDate),
@@ -241,7 +249,7 @@ export async function GET(request: NextRequest) {
             eq(paymentEntryReferences.referenceType, 'journal_entry'),
             eq(paymentEntryReferences.referenceId, je.jeItemId),
             // Only the allocations that were made on the day of the report.
-            lte(paymentEntryReferences.createdAt, asOfEnd),
+            sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
           ))
 
         const allocatedAmount = moneyText(allocated?.total ?? 0, currency)
@@ -314,7 +322,7 @@ export async function GET(request: NextRequest) {
         partyId: paymentEntries.partyId,
         partyName: paymentEntries.partyName,
         receivedAmount: paymentEntries.receivedAmount,
-        unallocatedAmount: paymentEntries.unallocatedAmount,
+        writeOffAmount: paymentEntries.writeOffAmount,
       })
         .from(paymentEntries)
         .where(and(
@@ -324,14 +332,67 @@ export async function GET(request: NextRequest) {
           // report was still submitted on that day.
           or(
             eq(paymentEntries.status, 'submitted'),
-            and(eq(paymentEntries.status, 'cancelled'), gt(paymentEntries.cancelledAt, asOfEnd)),
+            and(
+              eq(paymentEntries.status, 'cancelled'),
+              sql`${paymentEntries.cancelledAt} >= ${asOfEnd}`,
+            ),
           ),
-          sql`CAST(${paymentEntries.unallocatedAmount} AS numeric) > 0`,
           sql`${paymentEntries.postingDate} <= ${asOfDate}`,
         ))
 
+      // The allocations of the payment entries that were made on the day of
+      // the report (fix round 2, P1-4).
+      //
+      // The unallocated amount of the column is the amount of TODAY: the
+      // report of an older day has to know what was still unallocated on
+      // that day, and the allocations that were made after it do not count.
+      //
+      // The limit of this reading: the reversal of a reconciliation DELETES
+      // the reference of the allocation, so the moment of the reversal is
+      // lost. A report of a day that is older than the reversal therefore
+      // shows the money of the entry as unallocated, even when it was
+      // allocated on that day.
+      const allocatedByPe = new Map<string, string>()
+      if (unallocatedPEs.length > 0) {
+        const referenceRows = await db
+          .select({
+            paymentEntryId: paymentEntryReferences.paymentEntryId,
+            allocatedAmount: paymentEntryReferences.allocatedAmount,
+          })
+          .from(paymentEntryReferences)
+          .where(and(
+            eq(paymentEntryReferences.tenantId, session.user.tenantId),
+            inArray(
+              paymentEntryReferences.paymentEntryId,
+              unallocatedPEs.map((pe) => pe.id),
+            ),
+            // Only the allocations that were made on the day of the report.
+            sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
+          ))
+        for (const row of referenceRows) {
+          if (!row.paymentEntryId) continue
+          const previous = allocatedByPe.get(row.paymentEntryId)
+          allocatedByPe.set(
+            row.paymentEntryId,
+            previous
+              ? addMoney(previous, moneyText(row.allocatedAmount, currency), currency)
+              : moneyText(row.allocatedAmount, currency),
+          )
+        }
+      }
+
       for (const pe of unallocatedPEs) {
-        const unallocated = moneyText(pe.unallocatedAmount ?? 0, currency)
+        const receivedAmount = moneyText(pe.receivedAmount ?? 0, currency)
+        // The money of the entry that was allocated on the day of the
+        // report, and the money that was still free on that day.
+        const allocatedAmount = allocatedByPe.get(pe.id) ?? '0'
+        const writeOff = moneyText(pe.writeOffAmount ?? 0, currency)
+        const unallocatedRaw = subMoney(
+          subMoney(receivedAmount, allocatedAmount, currency),
+          writeOff,
+          currency,
+        )
+        const unallocated = compareMoney(unallocatedRaw, 0, currency) > 0 ? unallocatedRaw : '0'
         if (compareMoney(unallocated, 0, currency) <= 0) continue
         const peDate = new Date(pe.postingDate)
         const daysDiff = Math.floor((today.getTime() - peDate.getTime()) / (1000 * 60 * 60 * 24))
@@ -361,14 +422,13 @@ export async function GET(request: NextRequest) {
         else { customerAging[key].over90 = subMoney(customerAging[key].over90, unallocated, currency); agingBucket = 'over90' }
         customerAging[key].total = subMoney(customerAging[key].total, unallocated, currency)
 
-        const receivedAmount = moneyText(pe.receivedAmount ?? 0, currency)
         customerAging[key].payments.push({
           id: pe.id,
           entryNumber: pe.entryNumber,
           sourceType: 'payment_entry',
           date: pe.postingDate,
           totalAmount: receivedAmount,
-          allocatedAmount: subMoney(receivedAmount, unallocated, currency),
+          allocatedAmount,
           unallocated,
           agingBucket,
         })
@@ -391,7 +451,10 @@ export async function GET(request: NextRequest) {
           // report was still submitted on that day.
           or(
             eq(journalEntries.status, 'submitted'),
-            and(eq(journalEntries.status, 'cancelled'), gt(journalEntries.cancelledAt, asOfEnd)),
+            and(
+              eq(journalEntries.status, 'cancelled'),
+              sql`${journalEntries.cancelledAt} >= ${asOfEnd}`,
+            ),
           ),
           sql`CAST(${journalEntryItems.credit} AS numeric) > 0`,
           lte(journalEntries.postingDate, asOfDate),
@@ -408,7 +471,7 @@ export async function GET(request: NextRequest) {
           .where(and(
             eq(paymentEntryReferences.sourceJeItemId, je.jeItemId),
             // Only the allocations that were made on the day of the report.
-            lte(paymentEntryReferences.createdAt, asOfEnd),
+            sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
           ))
 
         const allocatedAmount = moneyText(allocated?.total ?? 0, currency)

@@ -45,6 +45,18 @@ if (typeof window !== 'undefined' && !window.matchMedia) {
   });
 }
 
+// jsdom knows no animation of the web, and the ui-sdk popup waits for the
+// animations of an element to end before it closes it.
+if (typeof Element !== 'undefined' && !Element.prototype.getAnimations) {
+  Element.prototype.getAnimations = () => []
+}
+
+// jsdom knows no entries of the performance timeline, and the ui-sdk popup
+// reads them to know how long the popup was open.
+if (typeof performance !== 'undefined' && !performance.getEntriesByType) {
+  performance.getEntriesByType = () => []
+}
+
 // Suppress console errors during tests
 const originalError = console.error;
 beforeAll(() => {
