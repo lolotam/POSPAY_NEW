@@ -9,6 +9,7 @@ import {
   Play,
   Banknote,
 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 
 interface HRCard {
@@ -20,47 +21,48 @@ interface HRCard {
 }
 
 export default function HRPage() {
+  const t = useTranslations('staff')
   const { tenantSlug } = useCompany()
 
   const cards: HRCard[] = [
     {
-      title: 'Employees',
-      description: 'Manage employee profiles, employment details, and bank information',
+      title: t('hr.cards.employees.title'),
+      description: t('hr.cards.employees.description'),
       href: `/c/${tenantSlug}/hr/employees`,
       icon: <Users size={24} />,
       color: 'bg-pp-info-soft text-pp-info',
     },
     {
-      title: 'Salary Components',
-      description: 'Configure earnings, deductions, and statutory components with formulas',
+      title: t('hr.cards.salaryComponents.title'),
+      description: t('hr.cards.salaryComponents.description'),
       href: `/c/${tenantSlug}/hr/salary-components`,
       icon: <Calculator size={24} />,
       color: 'bg-pp-accent-soft text-pp-accent-soft-fg',
     },
     {
-      title: 'Salary Structures',
-      description: 'Create salary templates by grouping components together',
+      title: t('hr.cards.salaryStructures.title'),
+      description: t('hr.cards.salaryStructures.description'),
       href: `/c/${tenantSlug}/hr/salary-structures`,
       icon: <Layers size={24} />,
       color: 'bg-pp-success-soft text-pp-success',
     },
     {
-      title: 'Salary Slips',
-      description: 'View and manage monthly salary slips for employees',
+      title: t('hr.cards.salarySlips.title'),
+      description: t('hr.cards.salarySlips.description'),
       href: `/c/${tenantSlug}/hr/salary-slips`,
       icon: <FileText size={24} />,
       color: 'bg-pp-warning-soft text-pp-warning',
     },
     {
-      title: 'Payroll Runs',
-      description: 'Process bulk payroll for all eligible employees',
+      title: t('hr.cards.payrollRuns.title'),
+      description: t('hr.cards.payrollRuns.description'),
       href: `/c/${tenantSlug}/hr/payroll-runs`,
       icon: <Play size={24} />,
       color: 'bg-pp-info-soft text-pp-info',
     },
     {
-      title: 'Employee Advances',
-      description: 'Manage advance requests, approvals, and salary deductions',
+      title: t('hr.cards.employeeAdvances.title'),
+      description: t('hr.cards.employeeAdvances.description'),
       href: `/c/${tenantSlug}/hr/employee-advances`,
       icon: <Banknote size={24} />,
       color: 'bg-pp-warning-soft text-pp-warning',
@@ -70,16 +72,16 @@ export default function HRPage() {
   return (
     <div className="p-6 max-w-6xl mx-auto">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-pp-fg">Human Resources</h1>
+        <h1 className="text-2xl font-bold text-pp-fg">{t('hr.title')}</h1>
         <p className="text-sm text-pp-fg-muted mt-1">
-          Manage employees, payroll, salary structures, and advances
+          {t('hr.subtitle')}
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {cards.map((card) => (
           <Link
-            key={card.title}
+            key={card.href}
             href={card.href}
             className="min-h-[44px] xl:min-h-0 block bg-pp-surface rounded border border-pp-border p-5 hover:shadow-md hover:border-pp-border-strong transition-all group"
           >

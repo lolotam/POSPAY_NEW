@@ -1,12 +1,15 @@
 'use client'
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { displayMoney } from '@/lib/utils/money-values'
+import { Input } from '@/components/ui/input'
+import { useStaffMonths, useStaffStatusLabel } from '@/app/c/[slug]/hr/_shared/staff-i18n'
 import { FileText, Loader2, Search, Eye } from 'lucide-react'
 import Link from 'next/link'
 
@@ -24,8 +27,6 @@ interface SalarySlip {
   createdAt: string
 }
 
-const MONTHS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
 const statusColors: Record<string, string> = {
   draft: 'bg-pp-warning-soft text-pp-warning',
   submitted: 'bg-pp-success-soft text-pp-success',
@@ -37,6 +38,9 @@ function formatAmount(val: string | number, currency: string) {
 }
 
 export default function SalarySlipsPage() {
+  const t = useTranslations('staff')
+  const { short: months } = useStaffMonths()
+  const statusLabel = useStaffStatusLabel()
   const { tenantSlug: slug, currency } = useCompany()
   const currentYear = new Date().getFullYear()
   const [yearFilter, setYearFilter] = useState(String(currentYear))
@@ -66,23 +70,30 @@ export default function SalarySlipsPage() {
   return (
     <PermissionGuard permission="viewPayroll">
       <div className="p-6 space-y-6">
-        <Breadcrumb items={[{ label: 'HR' }, { label: 'Salary Slips' }]} />
+        <Breadcrumb
+          items={[
+            { label: t('common.breadcrumb.hr') },
+            { label: t('salarySlips.title') },
+          ]}
+        />
 
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted" />
-            <input
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted pointer-events-none" />
+            <Input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by employee name..."
-              className="w-full ps-10 pe-4 py-2 border border-pp-border-strong rounded text-sm"
+              placeholder={t('salarySlips.searchPlaceholder')}
+              aria-label={t('salarySlips.searchPlaceholder')}
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-full ps-10 pe-4 py-2 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted"
             />
           </div>
           <select
             value={yearFilter}
+            aria-label={t('payrollRuns.fields.year')}
             onChange={(e) => setYearFilter(e.target.value)}
-            className="px-3 py-2 border border-pp-border-strong rounded text-sm"
+            className="min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg"
           >
             {[currentYear, currentYear - 1, currentYear - 2].map((y) => (
               <option key={y} value={y}>{y}</option>
@@ -90,23 +101,25 @@ export default function SalarySlipsPage() {
           </select>
           <select
             value={monthFilter}
+            aria-label={t('payrollRuns.fields.month')}
             onChange={(e) => setMonthFilter(e.target.value)}
-            className="px-3 py-2 border border-pp-border-strong rounded text-sm"
+            className="min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg"
           >
-            <option value="">All Months</option>
-            {MONTHS.slice(1).map((m, i) => (
+            <option value="">{t('salarySlips.allMonths')}</option>
+            {months.map((m, i) => (
               <option key={i + 1} value={i + 1}>{m}</option>
             ))}
           </select>
           <select
             value={statusFilter}
+            aria-label={t('salarySlips.columns.status')}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 border border-pp-border-strong rounded text-sm"
+            className="min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg"
           >
-            <option value="">All Status</option>
-            <option value="draft">Draft</option>
-            <option value="submitted">Submitted</option>
-            <option value="cancelled">Cancelled</option>
+            <option value="">{t('salarySlips.allStatus')}</option>
+            <option value="draft">{t('common.status.draft')}</option>
+            <option value="submitted">{t('common.status.submitted')}</option>
+            <option value="cancelled">{t('common.status.cancelled')}</option>
           </select>
         </div>
 
@@ -118,51 +131,59 @@ export default function SalarySlipsPage() {
           ) : slips.length === 0 ? (
             <div className="text-center py-12 text-pp-fg-muted">
               <FileText className="w-12 h-12 mx-auto mb-3 text-pp-fg-muted" />
-              <p>No salary slips found</p>
+              <p>{t('salarySlips.empty')}</p>
             </div>
           ) : (
             <>
-              <table className="w-full">
-                <thead className="table-sticky-header">
-                  <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                    <th className="px-4 py-3">Slip No</th>
-                    <th className="px-4 py-3">Employee</th>
-                    <th className="px-4 py-3">Period</th>
-                    <th className="px-4 py-3 text-end">Gross Pay</th>
-                    <th className="px-4 py-3 text-end">Deductions</th>
-                    <th className="px-4 py-3 text-end">Net Pay</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 w-16"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-pp-border">
-                  {slips.map((slip) => (
-                    <tr key={slip.id} className="hover:bg-pp-surface-2">
-                      <td className="px-4 py-3 text-sm font-mono">{slip.slipNo}</td>
-                      <td className="px-4 py-3 text-sm font-medium">{slip.employeeName}</td>
-                      <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                        {MONTHS[slip.payrollMonth]} {slip.payrollYear}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-end">{formatAmount(slip.grossPay, currency)}</td>
-                      <td className="px-4 py-3 text-sm text-end text-pp-danger">{formatAmount(slip.totalDeductions, currency)}</td>
-                      <td className="px-4 py-3 text-sm text-end font-medium">{formatAmount(slip.netPay, currency)}</td>
-                      <td className="px-4 py-3">
-                        <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[slip.status] || ''}`}>
-                          {slip.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Link
-                          href={`/c/${slug}/hr/salary-slips/${slip.id}`}
-                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </Link>
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead className="table-sticky-header">
+                    <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
+                      <th className="px-4 py-3">{t('salarySlips.columns.slipNo')}</th>
+                      <th className="px-4 py-3">{t('salarySlips.columns.employee')}</th>
+                      <th className="px-4 py-3">{t('salarySlips.columns.period')}</th>
+                      <th className="px-4 py-3 text-end">{t('salarySlips.columns.grossPay')}</th>
+                      <th className="px-4 py-3 text-end">{t('salarySlips.columns.deductions')}</th>
+                      <th className="px-4 py-3 text-end">{t('salarySlips.columns.netPay')}</th>
+                      <th className="px-4 py-3">{t('salarySlips.columns.status')}</th>
+                      <th className="px-4 py-3 w-16"></th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-pp-border">
+                    {slips.map((slip) => (
+                      <tr key={slip.id} className="hover:bg-pp-surface-2">
+                        <td className="px-4 py-3 text-sm font-mono">
+                          <bdi dir="ltr">{slip.slipNo}</bdi>
+                        </td>
+                        <td className="px-4 py-3 text-sm font-medium">{slip.employeeName}</td>
+                        <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                          <bdi dir="ltr">
+                            {months[slip.payrollMonth - 1]} {slip.payrollYear}
+                          </bdi>
+                        </td>
+                        <td className="px-4 py-3 text-sm text-end">{formatAmount(slip.grossPay, currency)}</td>
+                        <td className="px-4 py-3 text-sm text-end text-pp-danger">{formatAmount(slip.totalDeductions, currency)}</td>
+                        <td className="px-4 py-3 text-sm text-end font-medium">{formatAmount(slip.netPay, currency)}</td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[slip.status] || ''}`}>
+                            {statusLabel(slip.status)}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <Link
+                            href={`/c/${slug}/hr/salary-slips/${slip.id}`}
+                            aria-label={t('salarySlips.viewSlip')}
+                            title={t('salarySlips.viewSlip')}
+                            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <Pagination
                 page={pagination.page}
                 pageSize={pagination.pageSize}

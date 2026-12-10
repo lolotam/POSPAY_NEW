@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { usePaginatedData } from '@/hooks'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -12,6 +13,8 @@ import { Modal, ModalFooter } from '@/components/ui/modal'
 import { FormField, FormInput, FormSelect, FormTextarea, FormSection } from '@/components/ui/form-elements'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Users, Plus, Edit2, Loader2, Search, Filter } from 'lucide-react'
 
 // ============================================
@@ -82,14 +85,6 @@ const statusColors: Record<string, string> = {
   resigned: 'border border-pp-border-strong text-pp-fg-soft',
 }
 
-const statusLabels: Record<string, string> = {
-  active: 'Active',
-  on_leave: 'On Leave',
-  suspended: 'Suspended',
-  terminated: 'Terminated',
-  resigned: 'Resigned',
-}
-
 const emptyFormData: EmployeeFormData = {
   userId: '',
   employeeCode: '',
@@ -127,6 +122,7 @@ function formatAmount(value: string | number, currency: string): string {
 // ============================================
 
 export default function EmployeesPage() {
+  const t = useTranslations('staff')
   const { currency } = useCurrency()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [showModal, setShowModal] = useState(false)
@@ -135,6 +131,15 @@ export default function EmployeesPage() {
   const [submitting, setSubmitting] = useState(false)
   const [userOptions, setUserOptions] = useState<UserOption[]>([])
   const [loadingUsers, setLoadingUsers] = useState(false)
+
+  // The stored status codes stay the payload; only the caption is translated.
+  const statusLabels: Record<string, string> = {
+    active: t('common.status.active'),
+    on_leave: t('common.status.onLeave'),
+    suspended: t('common.status.suspended'),
+    terminated: t('common.status.terminated'),
+    resigned: t('common.status.resigned'),
+  }
 
   // ============================================
   // DATA FETCHING
@@ -262,7 +267,7 @@ export default function EmployeesPage() {
     e.preventDefault()
 
     if (!editingEmployee && !formData.userId) {
-      toast.error('Please select a user')
+      toast.error(t('employees.messages.selectUserRequired'))
       return
     }
 
@@ -306,17 +311,17 @@ export default function EmployeesPage() {
         })
 
         if (res.status === 409) {
-          toast.error('This record was modified by another user. Please refresh and try again.')
+          toast.error(t('employees.messages.conflict'))
           return
         }
 
         if (res.ok) {
-          toast.success('Employee updated successfully')
+          toast.success(t('employees.messages.updated'))
           closeModal()
           refresh()
         } else {
           const data = await res.json()
-          toast.error(data.error || 'Failed to update employee')
+          toast.error(data.error || t('employees.messages.updateFailed'))
         }
       } else {
         const res = await fetch('/api/employee-profiles', {
@@ -326,16 +331,16 @@ export default function EmployeesPage() {
         })
 
         if (res.ok) {
-          toast.success('Employee created successfully')
+          toast.success(t('employees.messages.created'))
           closeModal()
           refresh()
         } else {
           const data = await res.json()
-          toast.error(data.error || 'Failed to create employee')
+          toast.error(data.error || t('employees.messages.createFailed'))
         }
       }
     } catch {
-      toast.error('Error saving employee')
+      toast.error(t('employees.messages.saveFailed'))
     } finally {
       setSubmitting(false)
     }
@@ -359,44 +364,46 @@ export default function EmployeesPage() {
         {/* Breadcrumb */}
         <Breadcrumb
           items={[
-            { label: 'HR', href: '/hr' },
-            { label: 'Employees' },
+            { label: t('common.breadcrumb.hr'), href: '/hr' },
+            { label: t('employees.title') },
           ]}
         />
 
         {/* Page header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-pp-info-soft rounded flex items-center justify-center">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 bg-pp-info-soft rounded flex items-center justify-center flex-shrink-0">
               <Users size={20} className="text-pp-primary" />
             </div>
-            <div>
-              <h1 className="text-xl font-semibold text-pp-fg">Employees</h1>
+            <div className="min-w-0">
+              <h1 className="text-xl font-semibold text-pp-fg">{t('employees.title')}</h1>
               <p className="text-sm text-pp-fg-muted">
-                Manage employee profiles and HR records
+                {t('employees.subtitle')}
               </p>
             </div>
           </div>
-          <button
+          <Button
+            type="button"
             onClick={openCreateModal}
-            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium hover:bg-pp-primary-hover"
           >
             <Plus size={16} />
-            Add Employee
-          </button>
+            {t('employees.addEmployee')}
+          </Button>
         </div>
 
         {/* Toolbar: Search + Filter */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
           {/* Search */}
           <div className="relative flex-1 w-full sm:max-w-sm">
-            <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted" />
-            <input
+            <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" />
+            <Input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name or employee code..."
-              className="w-full ps-9 pe-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+              placeholder={t('employees.searchPlaceholder')}
+              aria-label={t('employees.searchPlaceholder')}
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-full ps-9 pe-3 py-2 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
             />
           </div>
 
@@ -405,18 +412,19 @@ export default function EmployeesPage() {
             <Filter size={16} className="text-pp-fg-muted" />
             <select
               value={statusFilter}
+              aria-label={t('employees.columns.status')}
               onChange={(e) => {
                 setStatusFilter(e.target.value)
                 setPage(1)
               }}
-              className="px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+              className="min-h-[44px] xl:min-h-0 px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
             >
-              <option value="all">All Statuses</option>
-              <option value="active">Active</option>
-              <option value="on_leave">On Leave</option>
-              <option value="suspended">Suspended</option>
-              <option value="terminated">Terminated</option>
-              <option value="resigned">Resigned</option>
+              <option value="all">{t('employees.allStatuses')}</option>
+              <option value="active">{t('common.status.active')}</option>
+              <option value="on_leave">{t('common.status.onLeave')}</option>
+              <option value="suspended">{t('common.status.suspended')}</option>
+              <option value="terminated">{t('common.status.terminated')}</option>
+              <option value="resigned">{t('common.status.resigned')}</option>
             </select>
           </div>
         </div>
@@ -426,13 +434,13 @@ export default function EmployeesPage() {
           {loading && employees.length === 0 ? (
             <div className="p-8 text-center text-pp-fg-muted">
               <Loader2 size={24} className="animate-spin mx-auto mb-2" />
-              Loading employees...
+              {t('employees.loading')}
             </div>
           ) : employees.length === 0 ? (
             <div className="p-8 text-center text-pp-fg-muted">
               {search || statusFilter !== 'all'
-                ? 'No employees match the current filters.'
-                : 'No employees yet. Click "Add Employee" to get started.'}
+                ? t('employees.emptyFiltered')
+                : t('employees.emptyNone', { action: t('employees.addEmployee') })}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -440,28 +448,28 @@ export default function EmployeesPage() {
                 <thead className="table-sticky-header bg-pp-surface-2 border-b border-pp-border">
                   <tr>
                     <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                      Employee Code
+                      {t('employees.columns.employeeCode')}
                     </th>
                     <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                      Name
+                      {t('employees.columns.name')}
                     </th>
                     <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                      Email
+                      {t('employees.columns.email')}
                     </th>
                     <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                      Department
+                      {t('employees.columns.department')}
                     </th>
                     <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                      Designation
+                      {t('employees.columns.designation')}
                     </th>
                     <th className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                      Status
+                      {t('employees.columns.status')}
                     </th>
                     <th className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                      Base Salary
+                      {t('employees.columns.baseSalary')}
                     </th>
                     <th className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                      Actions
+                      {t('employees.columns.actions')}
                     </th>
                   </tr>
                 </thead>
@@ -472,7 +480,7 @@ export default function EmployeesPage() {
                       className="hover:bg-pp-surface-2 transition-colors"
                     >
                       <td className="px-4 py-3 text-sm text-pp-fg font-mono">
-                        {emp.employeeCode || '-'}
+                        <bdi dir="ltr">{emp.employeeCode || '-'}</bdi>
                       </td>
                       <td className="px-4 py-3">
                         <div className="text-sm font-medium text-pp-fg">
@@ -480,7 +488,7 @@ export default function EmployeesPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                        {emp.email || '-'}
+                        <bdi dir="ltr">{emp.email || '-'}</bdi>
                       </td>
                       <td className="px-4 py-3 text-sm text-pp-fg-soft">
                         {emp.department || '-'}
@@ -501,13 +509,17 @@ export default function EmployeesPage() {
                         {formatAmount(emp.baseSalary || '0', currency)}
                       </td>
                       <td className="px-4 py-3 text-end">
-                        <button
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
                           onClick={() => openEditModal(emp)}
-                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1.5 text-pp-fg-muted hover:text-pp-info hover:bg-pp-info-soft rounded transition-colors"
-                          title="Edit employee"
+                          className="h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-info hover:bg-pp-info-soft"
+                          title={t('employees.editAction')}
+                          aria-label={t('employees.editAction')}
                         >
                           <Edit2 size={16} />
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                   ))}
@@ -531,40 +543,41 @@ export default function EmployeesPage() {
       <Modal
         isOpen={showModal}
         onClose={closeModal}
-        title={editingEmployee ? 'Edit Employee' : 'Add Employee'}
+        title={editingEmployee ? t('employees.editEmployee') : t('employees.addEmployee')}
         size="xl"
         footer={
           <ModalFooter>
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={closeModal}
-              className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2 text-pp-fg-soft"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2 text-pp-fg-soft"
             >
-              Cancel
-            </button>
-            <button
+              {t('common.actions.cancel')}
+            </Button>
+            <Button
               type="button"
               onClick={handleSubmit as unknown as () => void}
               disabled={submitting}
-              className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {submitting && <Loader2 size={16} className="animate-spin" />}
-              {editingEmployee ? 'Update Employee' : 'Create Employee'}
-            </button>
+              {editingEmployee ? t('employees.updateEmployee') : t('employees.createEmployee')}
+            </Button>
           </ModalFooter>
         }
       >
         <form onSubmit={handleSubmit} id="employee-form" className="space-y-6">
           {/* Basic Information */}
-          <FormSection title="Basic Information" columns={2}>
-            <FormField label="User" required>
+          <FormSection title={t('employees.sections.basic')} columns={2}>
+            <FormField label={t('employees.fields.user')} required>
               <FormSelect
                 value={formData.userId}
                 onChange={(e) => updateForm('userId', e.target.value)}
                 disabled={!!editingEmployee || loadingUsers}
               >
                 <option value="">
-                  {loadingUsers ? 'Loading users...' : 'Select a user'}
+                  {loadingUsers ? t('employees.loadingUsers') : t('employees.selectUser')}
                 </option>
                 {userOptions.map((user) => (
                   <option key={user.id} value={user.id}>
@@ -574,60 +587,60 @@ export default function EmployeesPage() {
               </FormSelect>
             </FormField>
 
-            <FormField label="Employee Code">
+            <FormField label={t('employees.fields.employeeCode')}>
               <FormInput
                 value={formData.employeeCode}
                 onChange={(e) => updateForm('employeeCode', e.target.value)}
-                placeholder="e.g. EMP-001"
+                placeholder={t('employees.placeholders.employeeCode')}
               />
             </FormField>
 
-            <FormField label="Employment Type">
+            <FormField label={t('employees.fields.employmentType')}>
               <FormSelect
                 value={formData.employmentType}
                 onChange={(e) => updateForm('employmentType', e.target.value)}
               >
-                <option value="full_time">Full Time</option>
-                <option value="part_time">Part Time</option>
-                <option value="contract">Contract</option>
-                <option value="intern">Intern</option>
-                <option value="probation">Probation</option>
+                <option value="full_time">{t('employees.employmentTypes.fullTime')}</option>
+                <option value="part_time">{t('employees.employmentTypes.partTime')}</option>
+                <option value="contract">{t('employees.employmentTypes.contract')}</option>
+                <option value="intern">{t('employees.employmentTypes.intern')}</option>
+                <option value="probation">{t('employees.employmentTypes.probation')}</option>
               </FormSelect>
             </FormField>
 
-            <FormField label="Employment Status">
+            <FormField label={t('employees.fields.employmentStatus')}>
               <FormSelect
                 value={formData.employmentStatus}
                 onChange={(e) => updateForm('employmentStatus', e.target.value)}
               >
-                <option value="active">Active</option>
-                <option value="on_leave">On Leave</option>
-                <option value="suspended">Suspended</option>
-                <option value="terminated">Terminated</option>
-                <option value="resigned">Resigned</option>
+                <option value="active">{t('common.status.active')}</option>
+                <option value="on_leave">{t('common.status.onLeave')}</option>
+                <option value="suspended">{t('common.status.suspended')}</option>
+                <option value="terminated">{t('common.status.terminated')}</option>
+                <option value="resigned">{t('common.status.resigned')}</option>
               </FormSelect>
             </FormField>
 
-            <FormField label="Department">
+            <FormField label={t('employees.fields.department')}>
               <FormInput
                 value={formData.department}
                 onChange={(e) => updateForm('department', e.target.value)}
-                placeholder="e.g. Sales, Engineering"
+                placeholder={t('employees.placeholders.department')}
               />
             </FormField>
 
-            <FormField label="Designation">
+            <FormField label={t('employees.fields.designation')}>
               <FormInput
                 value={formData.designation}
                 onChange={(e) => updateForm('designation', e.target.value)}
-                placeholder="e.g. Senior Developer"
+                placeholder={t('employees.placeholders.designation')}
               />
             </FormField>
           </FormSection>
 
           {/* Compensation */}
-          <FormSection title="Compensation" columns={3}>
-            <FormField label="Hire Date">
+          <FormSection title={t('employees.sections.compensation')} columns={3}>
+            <FormField label={t('employees.fields.hireDate')}>
               <FormInput
                 type="date"
                 value={formData.hireDate}
@@ -635,7 +648,7 @@ export default function EmployeesPage() {
               />
             </FormField>
 
-            <FormField label="Base Salary">
+            <FormField label={t('employees.fields.baseSalary')}>
               <FormInput
                 type="number"
                 step={moneyInputStep(currency)}
@@ -646,108 +659,108 @@ export default function EmployeesPage() {
               />
             </FormField>
 
-            <FormField label="Salary Frequency">
+            <FormField label={t('employees.fields.salaryFrequency')}>
               <FormSelect
                 value={formData.salaryFrequency}
                 onChange={(e) => updateForm('salaryFrequency', e.target.value)}
               >
-                <option value="monthly">Monthly</option>
-                <option value="bi_weekly">Bi-Weekly</option>
-                <option value="weekly">Weekly</option>
-                <option value="daily">Daily</option>
+                <option value="monthly">{t('employees.salaryFrequencies.monthly')}</option>
+                <option value="bi_weekly">{t('employees.salaryFrequencies.biWeekly')}</option>
+                <option value="weekly">{t('employees.salaryFrequencies.weekly')}</option>
+                <option value="daily">{t('employees.salaryFrequencies.daily')}</option>
               </FormSelect>
             </FormField>
           </FormSection>
 
           {/* Bank Details */}
-          <FormSection title="Bank Details" columns={2}>
-            <FormField label="Bank Name">
+          <FormSection title={t('employees.sections.bank')} columns={2}>
+            <FormField label={t('employees.fields.bankName')}>
               <FormInput
                 value={formData.bankName}
                 onChange={(e) => updateForm('bankName', e.target.value)}
-                placeholder="e.g. Commercial Bank"
+                placeholder={t('employees.placeholders.bankName')}
               />
             </FormField>
 
-            <FormField label="Branch">
+            <FormField label={t('employees.fields.branch')}>
               <FormInput
                 value={formData.bankBranch}
                 onChange={(e) => updateForm('bankBranch', e.target.value)}
-                placeholder="e.g. Main Branch"
+                placeholder={t('employees.placeholders.branch')}
               />
             </FormField>
 
-            <FormField label="Account Number">
+            <FormField label={t('employees.fields.accountNumber')}>
               <FormInput
                 value={formData.bankAccountNumber}
                 onChange={(e) => updateForm('bankAccountNumber', e.target.value)}
-                placeholder="Account number"
+                placeholder={t('employees.placeholders.accountNumber')}
               />
             </FormField>
 
-            <FormField label="Account Name">
+            <FormField label={t('employees.fields.accountName')}>
               <FormInput
                 value={formData.bankAccountName}
                 onChange={(e) => updateForm('bankAccountName', e.target.value)}
-                placeholder="Name on account"
+                placeholder={t('employees.placeholders.accountName')}
               />
             </FormField>
           </FormSection>
 
           {/* Statutory IDs */}
-          <FormSection title="Statutory IDs" columns={2}>
-            <FormField label="Tax ID">
+          <FormSection title={t('employees.sections.statutory')} columns={2}>
+            <FormField label={t('employees.fields.taxId')}>
               <FormInput
                 value={formData.taxId}
                 onChange={(e) => updateForm('taxId', e.target.value)}
-                placeholder="Tax identification number"
+                placeholder={t('employees.placeholders.taxId')}
               />
             </FormField>
 
-            <FormField label="Tax ID Type">
+            <FormField label={t('employees.fields.taxIdType')}>
               <FormInput
                 value={formData.taxIdType}
                 onChange={(e) => updateForm('taxIdType', e.target.value)}
-                placeholder="e.g. TIN, PAN"
+                placeholder={t('employees.placeholders.taxIdType')}
               />
             </FormField>
 
-            <FormField label="Social Security ID">
+            <FormField label={t('employees.fields.socialSecurityId')}>
               <FormInput
                 value={formData.socialSecurityId}
                 onChange={(e) => updateForm('socialSecurityId', e.target.value)}
-                placeholder="Social security number"
+                placeholder={t('employees.placeholders.socialSecurityId')}
               />
             </FormField>
 
-            <FormField label="Social Security ID Type">
+            <FormField label={t('employees.fields.socialSecurityIdType')}>
               <FormInput
                 value={formData.socialSecurityIdType}
                 onChange={(e) => updateForm('socialSecurityIdType', e.target.value)}
-                placeholder="e.g. SSN, EPF"
+                placeholder={t('employees.placeholders.socialSecurityIdType')}
               />
             </FormField>
 
-            <FormField label="Employer Contribution ID">
+            <FormField label={t('employees.fields.employerContributionId')}>
               <FormInput
                 value={formData.employerContributionId}
                 onChange={(e) => updateForm('employerContributionId', e.target.value)}
-                placeholder="Employer contribution number"
+                placeholder={t('employees.placeholders.employerContributionId')}
               />
             </FormField>
 
-            <FormField label="Contribution ID Type">
+            <FormField label={t('employees.fields.contributionIdType')}>
               <FormInput
                 value={formData.employerContributionIdType}
                 onChange={(e) => updateForm('employerContributionIdType', e.target.value)}
-                placeholder="e.g. ETF, NIC"
+                placeholder={t('employees.placeholders.contributionIdType')}
               />
             </FormField>
           </FormSection>
 
           {/* Personal Information */}
-          <FormSection title="Personal Information" columns={2}>
-            <FormField label="Date of Birth">
+          <FormSection title={t('employees.sections.personal')} columns={2}>
+            <FormField label={t('employees.fields.dateOfBirth')}>
               <FormInput
                 type="date"
                 value={formData.dateOfBirth}
@@ -755,48 +768,48 @@ export default function EmployeesPage() {
               />
             </FormField>
 
-            <FormField label="Gender">
+            <FormField label={t('employees.fields.gender')}>
               <FormSelect
                 value={formData.gender}
                 onChange={(e) => updateForm('gender', e.target.value)}
               >
-                <option value="">Select gender</option>
-                <option value="male">Male</option>
-                <option value="female">Female</option>
-                <option value="other">Other</option>
+                <option value="">{t('employees.genders.select')}</option>
+                <option value="male">{t('employees.genders.male')}</option>
+                <option value="female">{t('employees.genders.female')}</option>
+                <option value="other">{t('employees.genders.other')}</option>
               </FormSelect>
             </FormField>
 
-            <FormField label="Emergency Contact Name">
+            <FormField label={t('employees.fields.emergencyContactName')}>
               <FormInput
                 value={formData.emergencyContactName}
                 onChange={(e) => updateForm('emergencyContactName', e.target.value)}
-                placeholder="Emergency contact full name"
+                placeholder={t('employees.placeholders.emergencyContactName')}
               />
             </FormField>
 
-            <FormField label="Emergency Contact Phone">
+            <FormField label={t('employees.fields.emergencyContactPhone')}>
               <FormInput
                 value={formData.emergencyContactPhone}
                 onChange={(e) => updateForm('emergencyContactPhone', e.target.value)}
-                placeholder="Emergency contact phone number"
+                placeholder={t('employees.placeholders.emergencyContactPhone')}
               />
             </FormField>
 
-            <FormField label="Address" className="md:col-span-2">
+            <FormField label={t('employees.fields.address')} className="md:col-span-2">
               <FormTextarea
                 value={formData.address}
                 onChange={(e) => updateForm('address', e.target.value)}
-                placeholder="Full address"
+                placeholder={t('employees.placeholders.address')}
                 rows={2}
               />
             </FormField>
 
-            <FormField label="Notes" className="md:col-span-2">
+            <FormField label={t('employees.fields.notes')} className="md:col-span-2">
               <FormTextarea
                 value={formData.notes}
                 onChange={(e) => updateForm('notes', e.target.value)}
-                placeholder="Any additional notes about this employee"
+                placeholder={t('employees.placeholders.notes')}
                 rows={2}
               />
             </FormField>

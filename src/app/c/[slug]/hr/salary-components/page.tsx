@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { useCurrency } from '@/hooks/useCurrency'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
@@ -11,6 +12,8 @@ import { Modal, ModalFooter } from '@/components/ui/modal'
 import { FormField, FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Calculator, Plus, Edit2, Loader2, Search, Eye, AlertCircle, Check } from 'lucide-react'
 
 interface SalaryComponent {
@@ -47,6 +50,7 @@ const emptyForm = {
 }
 
 export default function SalaryComponentsPage() {
+  const t = useTranslations('staff')
   const { currency } = useCurrency()
   const [typeFilter, setTypeFilter] = useState('')
   const additionalParams: Record<string, string> = {}
@@ -74,6 +78,10 @@ export default function SalaryComponentsPage() {
   const [form, setForm] = useState(emptyForm)
   const [previewResult, setPreviewResult] = useState<string | null>(null)
   const [viewComponent, setViewComponent] = useState<SalaryComponent | null>(null)
+
+  // The stored component type stays the payload; only the caption is translated.
+  const componentTypeLabel = (type: string) =>
+    type === 'earning' ? t('common.componentType.earning') : t('common.componentType.deduction')
 
   function openCreate() {
     setEditing(null)
@@ -137,19 +145,19 @@ export default function SalaryComponentsPage() {
         .replace(/\bgross\b/g, '65,000')
         .replace(/\bnet\b/g, '55,000')
         .replace(/\bamount\b/g, '10,000')
-      setPreviewResult(`With base=50,000, gross=65,000, net=55,000: ${preview}`)
+      setPreviewResult(t('salaryComponents.previewWith', { preview }))
     } catch {
-      setPreviewResult('Could not preview formula')
+      setPreviewResult(t('salaryComponents.previewFailed'))
     }
   }
 
   async function handleSave() {
     if (!form.name.trim()) {
-      toast.error('Name is required')
+      toast.error(t('salaryComponents.messages.nameRequired'))
       return
     }
     if (!form.abbreviation.trim()) {
-      toast.error('Abbreviation is required')
+      toast.error(t('salaryComponents.messages.abbreviationRequired'))
       return
     }
 
@@ -179,15 +187,15 @@ export default function SalaryComponentsPage() {
 
       if (!res.ok) {
         const err = await res.json()
-        toast.error(err.error || 'Failed to save component')
+        toast.error(err.error || t('salaryComponents.messages.saveFailed'))
         return
       }
 
-      toast.success(editing ? 'Component updated' : 'Component created')
+      toast.success(editing ? t('salaryComponents.messages.updated') : t('salaryComponents.messages.created'))
       handleCloseModal()
       refresh()
     } catch {
-      toast.error('Failed to save component')
+      toast.error(t('salaryComponents.messages.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -202,50 +210,62 @@ export default function SalaryComponentsPage() {
       })
       if (!res.ok) {
         const err = await res.json()
-        toast.error(err.error || 'Failed to update status')
+        toast.error(err.error || t('salaryComponents.messages.statusFailed'))
         return
       }
-      toast.success(component.isActive ? 'Component deactivated' : 'Component activated')
+      toast.success(
+        component.isActive
+          ? t('salaryComponents.messages.deactivated')
+          : t('salaryComponents.messages.activated')
+      )
       refresh()
     } catch {
-      toast.error('Failed to update status')
+      toast.error(t('salaryComponents.messages.statusFailed'))
     }
   }
 
   return (
     <PermissionGuard permission="manageSalaryComponents">
       <div className="p-6 space-y-6">
-        <Breadcrumb items={[{ label: 'HR' }, { label: 'Salary Components' }]} />
+        <Breadcrumb
+          items={[
+            { label: t('common.breadcrumb.hr') },
+            { label: t('salaryComponents.title') },
+          ]}
+        />
 
         {/* Toolbar */}
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted" />
-            <input
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted pointer-events-none" />
+            <Input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search components..."
-              className="w-full ps-10 pe-4 py-2 border border-pp-border-strong rounded text-sm"
+              placeholder={t('salaryComponents.searchPlaceholder')}
+              aria-label={t('salaryComponents.searchPlaceholder')}
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-full ps-10 pe-4 py-2 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted"
             />
           </div>
           <select
             value={typeFilter}
+            aria-label={t('salaryComponents.columns.type')}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="px-3 py-2 border border-pp-border-strong rounded text-sm"
+            className="min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg"
           >
-            <option value="">All Types</option>
-            <option value="earning">Earning</option>
-            <option value="deduction">Deduction</option>
+            <option value="">{t('salaryComponents.allTypes')}</option>
+            <option value="earning">{t('common.componentType.earning')}</option>
+            <option value="deduction">{t('common.componentType.deduction')}</option>
           </select>
           <div className="flex-1" />
-          <button
+          <Button
+            type="button"
             onClick={openCreate}
-            className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover"
           >
             <Plus className="w-4 h-4" />
-            Add Component
-          </button>
+            {t('salaryComponents.addComponent')}
+          </Button>
         </div>
 
         {/* Table */}
@@ -257,8 +277,8 @@ export default function SalaryComponentsPage() {
           ) : components.length === 0 ? (
             <div className="text-center py-12 text-pp-fg-muted">
               <Calculator className="w-12 h-12 mx-auto mb-3 text-pp-fg-muted" />
-              <p>No salary components found</p>
-              <p className="text-xs mt-1">Create your first salary component to get started.</p>
+              <p>{t('salaryComponents.empty')}</p>
+              <p className="text-xs mt-1">{t('salaryComponents.emptyHint')}</p>
             </div>
           ) : (
             <>
@@ -266,14 +286,14 @@ export default function SalaryComponentsPage() {
                 <table className="w-full">
                   <thead className="table-sticky-header">
                     <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                      <th className="px-4 py-3">Name</th>
-                      <th className="px-4 py-3">Abbr</th>
-                      <th className="px-4 py-3">Type</th>
-                      <th className="px-4 py-3">Formula / Amount</th>
-                      <th className="px-4 py-3">Flags</th>
-                      <th className="px-4 py-3 text-center">Sort</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 w-24">Actions</th>
+                      <th className="px-4 py-3">{t('salaryComponents.columns.name')}</th>
+                      <th className="px-4 py-3">{t('salaryComponents.columns.abbr')}</th>
+                      <th className="px-4 py-3">{t('salaryComponents.columns.type')}</th>
+                      <th className="px-4 py-3">{t('salaryComponents.columns.formulaAmount')}</th>
+                      <th className="px-4 py-3">{t('salaryComponents.columns.flags')}</th>
+                      <th className="px-4 py-3 text-center">{t('salaryComponents.columns.sort')}</th>
+                      <th className="px-4 py-3">{t('salaryComponents.columns.status')}</th>
+                      <th className="px-4 py-3 w-24">{t('salaryComponents.columns.actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-pp-border">
@@ -283,7 +303,7 @@ export default function SalaryComponentsPage() {
                           {comp.name}
                         </td>
                         <td className="px-4 py-3 text-sm text-pp-fg-soft font-mono">
-                          {comp.abbreviation}
+                          <bdi dir="ltr">{comp.abbreviation}</bdi>
                         </td>
                         <td className="px-4 py-3">
                           <span
@@ -293,13 +313,13 @@ export default function SalaryComponentsPage() {
                                 : 'bg-pp-danger-soft text-pp-danger'
                             }`}
                           >
-                            {comp.componentType}
+                            {componentTypeLabel(comp.componentType)}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-sm text-pp-fg-soft">
                           {comp.formulaExpression ? (
                             <span className="font-mono text-xs bg-pp-surface-2 px-1.5 py-0.5 rounded">
-                              {comp.formulaExpression}
+                              <bdi dir="ltr">{comp.formulaExpression}</bdi>
                             </span>
                           ) : comp.defaultAmount ? (
                             <span>
@@ -313,7 +333,8 @@ export default function SalaryComponentsPage() {
                           <div className="flex items-center gap-1.5">
                             {comp.isStatutory && (
                               <span
-                                title="Statutory"
+                                title={t('salaryComponents.flagStatutory')}
+                                aria-label={t('salaryComponents.flagStatutory')}
                                 className="inline-flex items-center justify-center w-5 h-5 rounded bg-pp-accent-soft text-pp-accent-soft-fg text-[10px] font-bold"
                               >
                                 S
@@ -321,7 +342,8 @@ export default function SalaryComponentsPage() {
                             )}
                             {comp.isPayableByEmployer && (
                               <span
-                                title="Payable by Employer"
+                                title={t('salaryComponents.flagEmployer')}
+                                aria-label={t('salaryComponents.flagEmployer')}
                                 className="inline-flex items-center justify-center w-5 h-5 rounded bg-pp-warning-soft text-pp-warning text-[10px] font-bold"
                               >
                                 E
@@ -343,40 +365,52 @@ export default function SalaryComponentsPage() {
                                 : 'bg-pp-surface-2 text-pp-fg-soft'
                             }`}
                           >
-                            {comp.isActive ? 'Active' : 'Inactive'}
+                            {comp.isActive ? t('common.status.active') : t('common.status.inactive')}
                           </span>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1">
-                            <button
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
                               onClick={() => setViewComponent(comp)}
-                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-primary"
-                              title="View details"
+                              className="h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-primary"
+                              title={t('salaryComponents.viewDetails')}
+                              aria-label={t('salaryComponents.viewDetails')}
                             >
                               <Eye className="w-4 h-4" />
-                            </button>
-                            <button
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
                               onClick={() => openEdit(comp)}
-                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-primary"
-                              title="Edit"
+                              className="h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-primary"
+                              title={t('salaryComponents.editAction')}
+                              aria-label={t('salaryComponents.editAction')}
                             >
                               <Edit2 className="w-4 h-4" />
-                            </button>
-                            <button
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
                               onClick={() => handleToggleActive(comp)}
-                              className={`min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 ${
+                              className={`h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 ${
                                 comp.isActive
                                   ? 'text-pp-fg-muted hover:text-pp-danger'
                                   : 'text-pp-fg-muted hover:text-pp-success'
                               }`}
-                              title={comp.isActive ? 'Deactivate' : 'Activate'}
+                              title={comp.isActive ? t('salaryComponents.deactivate') : t('salaryComponents.activate')}
+                              aria-label={comp.isActive ? t('salaryComponents.deactivate') : t('salaryComponents.activate')}
                             >
                               {comp.isActive ? (
                                 <AlertCircle className="w-4 h-4" />
                               ) : (
                                 <Check className="w-4 h-4" />
                               )}
-                            </button>
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -401,20 +435,24 @@ export default function SalaryComponentsPage() {
         <Modal
           isOpen={showModal}
           onClose={handleCloseModal}
-          title={editing ? 'Edit Salary Component' : 'Create Salary Component'}
+          title={editing ? t('salaryComponents.editTitle') : t('salaryComponents.createTitle')}
           size="lg"
         >
           <div className="space-y-4">
             {/* Name and Abbreviation */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <FormField label="Name" required>
+              <FormField label={t('salaryComponents.fields.name')} required>
                 <FormInput
                   value={form.name}
                   onChange={handleNameChange}
-                  placeholder="e.g. Basic Salary"
+                  placeholder={t('salaryComponents.placeholders.name')}
                 />
               </FormField>
-              <FormField label="Abbreviation" required hint="Auto-generated, editable">
+              <FormField
+                label={t('salaryComponents.fields.abbreviation')}
+                required
+                hint={t('salaryComponents.hints.abbreviation')}
+              >
                 <FormInput
                   value={form.abbreviation}
                   onChange={(e) =>
@@ -423,7 +461,7 @@ export default function SalaryComponentsPage() {
                       abbreviation: e.target.value.toUpperCase(),
                     }))
                   }
-                  placeholder="e.g. BS"
+                  placeholder={t('salaryComponents.placeholders.abbreviation')}
                   maxLength={10}
                   className="font-mono uppercase"
                 />
@@ -431,7 +469,7 @@ export default function SalaryComponentsPage() {
             </div>
 
             {/* Component Type */}
-            <FormField label="Component Type" required>
+            <FormField label={t('salaryComponents.fields.componentType')} required>
               <FormSelect
                 value={form.componentType}
                 onChange={(e) =>
@@ -441,15 +479,15 @@ export default function SalaryComponentsPage() {
                   }))
                 }
               >
-                <option value="earning">Earning</option>
-                <option value="deduction">Deduction</option>
+                <option value="earning">{t('common.componentType.earning')}</option>
+                <option value="deduction">{t('common.componentType.deduction')}</option>
               </FormSelect>
             </FormField>
 
             {/* Formula Expression */}
             <FormField
-              label="Formula Expression"
-              hint="Variables: base, gross, net, amount, {ABBREVIATION}. E.g.: base * 0.08"
+              label={t('salaryComponents.fields.formulaExpression')}
+              hint={t('salaryComponents.hints.formula', { abbr: 'ABBREVIATION' })}
             >
               <div className="flex gap-2">
                 <FormInput
@@ -460,29 +498,30 @@ export default function SalaryComponentsPage() {
                       formulaExpression: e.target.value,
                     }))
                   }
-                  placeholder="e.g. base * 0.08"
+                  placeholder={t('salaryComponents.placeholders.formula')}
                   className="flex-1 font-mono text-xs"
                 />
-                <button
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={previewFormula}
                   disabled={!form.formulaExpression.trim()}
-                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-3 py-1.5 text-xs border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                  className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-xs border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
                 >
-                  Preview
-                </button>
+                  {t('salaryComponents.preview')}
+                </Button>
               </div>
               {previewResult && (
                 <div className="mt-2 p-2 bg-pp-info-soft border border-pp-info rounded text-xs text-pp-info font-mono">
-                  {previewResult}
+                  <bdi dir="ltr">{previewResult}</bdi>
                 </div>
               )}
             </FormField>
 
             {/* Default Amount */}
             <FormField
-              label="Default Amount"
-              hint="Used when no formula is defined"
+              label={t('salaryComponents.fields.defaultAmount')}
+              hint={t('salaryComponents.hints.defaultAmount')}
             >
               <FormInput
                 type="number"
@@ -498,7 +537,7 @@ export default function SalaryComponentsPage() {
 
             {/* Checkboxes */}
             <div className="border-t border-pp-border pt-4 mt-4">
-              <FormLabel className="mb-3">Options</FormLabel>
+              <FormLabel className="mb-3">{t('salaryComponents.fields.options')}</FormLabel>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
                   <input
@@ -509,7 +548,7 @@ export default function SalaryComponentsPage() {
                     }
                     className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                   />
-                  <span>Is Statutory</span>
+                  <span>{t('salaryComponents.options.isStatutory')}</span>
                 </label>
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
                   <input
@@ -523,7 +562,7 @@ export default function SalaryComponentsPage() {
                     }
                     className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                   />
-                  <span>Is Flexible Benefit</span>
+                  <span>{t('salaryComponents.options.isFlexibleBenefit')}</span>
                 </label>
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
                   <input
@@ -537,7 +576,7 @@ export default function SalaryComponentsPage() {
                     }
                     className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                   />
-                  <span>Depends on Payment Days</span>
+                  <span>{t('salaryComponents.options.dependsOnPaymentDays')}</span>
                 </label>
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
                   <input
@@ -551,7 +590,7 @@ export default function SalaryComponentsPage() {
                     }
                     className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                   />
-                  <span>Do Not Include in Total</span>
+                  <span>{t('salaryComponents.options.doNotIncludeInTotal')}</span>
                 </label>
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
                   <input
@@ -565,13 +604,13 @@ export default function SalaryComponentsPage() {
                     }
                     className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                   />
-                  <span>Is Payable by Employer</span>
+                  <span>{t('salaryComponents.options.isPayableByEmployer')}</span>
                 </label>
               </div>
             </div>
 
             {/* Description */}
-            <FormField label="Description">
+            <FormField label={t('salaryComponents.fields.description')}>
               <textarea
                 value={form.description}
                 onChange={(e) =>
@@ -579,12 +618,15 @@ export default function SalaryComponentsPage() {
                 }
                 className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm resize-y min-h-[60px]"
                 rows={2}
-                placeholder="Optional description"
+                placeholder={t('salaryComponents.placeholders.description')}
               />
             </FormField>
 
             {/* Sort Order */}
-            <FormField label="Sort Order" hint="Controls display order in salary slips">
+            <FormField
+              label={t('salaryComponents.fields.sortOrder')}
+              hint={t('salaryComponents.hints.sortOrder')}
+            >
               <FormInput
                 type="number"
                 min="0"
@@ -602,20 +644,23 @@ export default function SalaryComponentsPage() {
           </div>
 
           <ModalFooter>
-            <button
+            <Button
+              type="button"
+              variant="outline"
               onClick={handleCloseModal}
-              className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
             >
-              Cancel
-            </button>
-            <button
+              {t('common.actions.cancel')}
+            </Button>
+            <Button
+              type="button"
               onClick={handleSave}
               disabled={saving}
-              className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {editing ? 'Update' : 'Create'}
-            </button>
+              {editing ? t('common.actions.update') : t('common.actions.create')}
+            </Button>
           </ModalFooter>
         </Modal>
 
@@ -630,7 +675,9 @@ export default function SalaryComponentsPage() {
             <div className="space-y-3 text-sm">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <span className="text-pp-fg-muted block text-xs mb-0.5">Component Type</span>
+                  <span className="text-pp-fg-muted block text-xs mb-0.5">
+                    {t('salaryComponents.detailLabels.componentType')}
+                  </span>
                   <span
                     className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${
                       viewComponent.componentType === 'earning'
@@ -638,11 +685,13 @@ export default function SalaryComponentsPage() {
                         : 'bg-pp-danger-soft text-pp-danger'
                     }`}
                   >
-                    {viewComponent.componentType}
+                    {componentTypeLabel(viewComponent.componentType)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-pp-fg-muted block text-xs mb-0.5">Status</span>
+                  <span className="text-pp-fg-muted block text-xs mb-0.5">
+                    {t('salaryComponents.detailLabels.status')}
+                  </span>
                   <span
                     className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${
                       viewComponent.isActive
@@ -650,23 +699,27 @@ export default function SalaryComponentsPage() {
                         : 'bg-pp-surface-2 text-pp-fg-soft'
                     }`}
                   >
-                    {viewComponent.isActive ? 'Active' : 'Inactive'}
+                    {viewComponent.isActive ? t('common.status.active') : t('common.status.inactive')}
                   </span>
                 </div>
               </div>
 
               {viewComponent.formulaExpression && (
                 <div>
-                  <span className="text-pp-fg-muted block text-xs mb-0.5">Formula</span>
+                  <span className="text-pp-fg-muted block text-xs mb-0.5">
+                    {t('salaryComponents.detailLabels.formula')}
+                  </span>
                   <code className="block bg-pp-surface-2 px-2 py-1.5 rounded text-xs font-mono">
-                    {viewComponent.formulaExpression}
+                    <bdi dir="ltr">{viewComponent.formulaExpression}</bdi>
                   </code>
                 </div>
               )}
 
               {viewComponent.defaultAmount && (
                 <div>
-                  <span className="text-pp-fg-muted block text-xs mb-0.5">Default Amount</span>
+                  <span className="text-pp-fg-muted block text-xs mb-0.5">
+                    {t('salaryComponents.detailLabels.defaultAmount')}
+                  </span>
                   <span>
                     {displayMoney(viewComponent.defaultAmount, currency)}
                   </span>
@@ -674,31 +727,33 @@ export default function SalaryComponentsPage() {
               )}
 
               <div>
-                <span className="text-pp-fg-muted block text-xs mb-1">Properties</span>
+                <span className="text-pp-fg-muted block text-xs mb-1">
+                  {t('salaryComponents.properties.title')}
+                </span>
                 <div className="flex flex-wrap gap-2">
                   {viewComponent.isStatutory && (
                     <span className="px-2 py-0.5 text-xs rounded-full bg-pp-accent-soft text-pp-accent-soft-fg">
-                      Statutory
+                      {t('salaryComponents.properties.statutory')}
                     </span>
                   )}
                   {viewComponent.isFlexibleBenefit && (
                     <span className="px-2 py-0.5 text-xs rounded-full bg-pp-info-soft text-pp-info">
-                      Flexible Benefit
+                      {t('salaryComponents.properties.flexibleBenefit')}
                     </span>
                   )}
                   {viewComponent.dependsOnPaymentDays && (
                     <span className="px-2 py-0.5 text-xs rounded-full bg-pp-warning-soft text-pp-warning">
-                      Depends on Payment Days
+                      {t('salaryComponents.properties.dependsOnPaymentDays')}
                     </span>
                   )}
                   {viewComponent.doNotIncludeInTotal && (
                     <span className="px-2 py-0.5 text-xs rounded-full bg-pp-surface-3 text-pp-fg-soft">
-                      Not Included in Total
+                      {t('salaryComponents.properties.notInTotal')}
                     </span>
                   )}
                   {viewComponent.isPayableByEmployer && (
                     <span className="px-2 py-0.5 text-xs rounded-full bg-pp-warning-soft text-pp-warning">
-                      Payable by Employer
+                      {t('salaryComponents.properties.employer')}
                     </span>
                   )}
                   {!viewComponent.isStatutory &&
@@ -706,25 +761,33 @@ export default function SalaryComponentsPage() {
                     !viewComponent.dependsOnPaymentDays &&
                     !viewComponent.doNotIncludeInTotal &&
                     !viewComponent.isPayableByEmployer && (
-                      <span className="text-xs text-pp-fg-muted">No special properties</span>
+                      <span className="text-xs text-pp-fg-muted">
+                        {t('salaryComponents.properties.none')}
+                      </span>
                     )}
                 </div>
               </div>
 
               {viewComponent.description && (
                 <div>
-                  <span className="text-pp-fg-muted block text-xs mb-0.5">Description</span>
+                  <span className="text-pp-fg-muted block text-xs mb-0.5">
+                    {t('salaryComponents.detailLabels.description')}
+                  </span>
                   <p className="text-pp-fg-soft">{viewComponent.description}</p>
                 </div>
               )}
 
               <div className="grid grid-cols-2 gap-3 pt-2 border-t border-pp-border">
                 <div>
-                  <span className="text-pp-fg-muted block text-xs mb-0.5">Sort Order</span>
+                  <span className="text-pp-fg-muted block text-xs mb-0.5">
+                    {t('salaryComponents.detailLabels.sortOrder')}
+                  </span>
                   <span>{viewComponent.sortOrder}</span>
                 </div>
                 <div>
-                  <span className="text-pp-fg-muted block text-xs mb-0.5">Created</span>
+                  <span className="text-pp-fg-muted block text-xs mb-0.5">
+                    {t('salaryComponents.detailLabels.created')}
+                  </span>
                   <span>{new Date(viewComponent.createdAt).toLocaleDateString()}</span>
                 </div>
               </div>
@@ -732,24 +795,27 @@ export default function SalaryComponentsPage() {
           )}
 
           <ModalFooter>
-            <button
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => setViewComponent(null)}
-              className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
             >
-              Close
-            </button>
-            <button
+              {t('common.actions.close')}
+            </Button>
+            <Button
+              type="button"
               onClick={() => {
                 if (viewComponent) {
                   setViewComponent(null)
                   openEdit(viewComponent)
                 }
               }}
-              className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover flex items-center gap-2"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover flex items-center gap-2"
             >
               <Edit2 className="w-4 h-4" />
-              Edit
-            </button>
+              {t('common.actions.edit')}
+            </Button>
           </ModalFooter>
         </Modal>
       </div>

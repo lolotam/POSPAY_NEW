@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
@@ -14,6 +15,7 @@ interface PortalSummary {
 }
 
 export default function MyPortalPage() {
+  const t = useTranslations('staff')
   const { tenantSlug: slug } = useCompany()
   const [summary, setSummary] = useState<PortalSummary | null>(null)
   const [loading, setLoading] = useState(true)
@@ -56,27 +58,36 @@ export default function MyPortalPage() {
 
   const cards = [
     {
-      title: 'My Salary Slips',
-      description: 'View your monthly salary slips and payment history',
+      title: t('myPortal.cards.salarySlips.title'),
+      description: t('myPortal.cards.salarySlips.description'),
       icon: FileText,
       href: `/c/${slug}/my/salary-slips`,
-      stat: `${summary?.recentSlips || 0} total slips`,
+      stat: t('myPortal.cards.salarySlips.stat', {
+        count: summary?.recentSlips || 0,
+        countText: String(summary?.recentSlips || 0),
+      }),
       color: 'bg-pp-info-soft text-pp-info',
     },
     {
-      title: 'My Commissions',
-      description: 'Track your commission earnings and payouts',
+      title: t('myPortal.cards.commissions.title'),
+      description: t('myPortal.cards.commissions.description'),
       icon: DollarSign,
       href: `/c/${slug}/my/commissions`,
-      stat: `${summary?.totalCommissions || 0} records`,
+      stat: t('myPortal.cards.commissions.stat', {
+        count: Number(summary?.totalCommissions || 0),
+        countText: String(summary?.totalCommissions || 0),
+      }),
       color: 'bg-pp-success-soft text-pp-success',
     },
     {
-      title: 'My Advances',
-      description: 'View advance requests and recovery status',
+      title: t('myPortal.cards.advances.title'),
+      description: t('myPortal.cards.advances.description'),
       icon: Banknote,
       href: `/c/${slug}/my/advances`,
-      stat: `${summary?.pendingAdvances || 0} pending`,
+      stat: t('myPortal.cards.advances.stat', {
+        count: summary?.pendingAdvances || 0,
+        countText: String(summary?.pendingAdvances || 0),
+      }),
       color: 'bg-pp-warning-soft text-pp-warning',
     },
   ]
@@ -84,14 +95,14 @@ export default function MyPortalPage() {
   return (
     <PermissionGuard permission="viewOwnPaySlips">
       <div className="p-6 space-y-6">
-        <Breadcrumb items={[{ label: 'My Portal' }]} />
-        <h2 className="text-lg font-semibold">My Portal</h2>
-        <p className="text-sm text-pp-fg-muted">Access your personal salary, commission, and advance information.</p>
+        <Breadcrumb items={[{ label: t('myPortal.title') }]} />
+        <h2 className="text-lg font-semibold">{t('myPortal.title')}</h2>
+        <p className="text-sm text-pp-fg-muted">{t('myPortal.subtitle')}</p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {cards.map((card) => (
             <Link
-              key={card.title}
+              key={card.href}
               href={card.href}
               className="min-h-[44px] xl:min-h-0 bg-pp-surface rounded border border-pp-border p-6 hover:shadow-md transition-shadow group"
             >

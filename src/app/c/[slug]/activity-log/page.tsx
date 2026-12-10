@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useTranslations } from 'next-intl'
 import { Activity, ChevronLeft, ChevronRight, User, FileText, Wrench, Car, Package, Calendar, ShoppingCart, Download, X, Settings, CreditCard, Truck, Warehouse, ClipboardList, Users, Tag, Gift, BarChart3 } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
@@ -92,6 +93,7 @@ const entityIcons: Record<string, React.ReactNode> = {
 }
 
 export default function ActivityLogPage() {
+  const t = useTranslations('staff')
   const { showExportDialog, openExport, closeExport } = useExport()
   const [logs, setLogs] = useState<ActivityLog[]>([])
   const [page, setPage] = useState(1)
@@ -110,6 +112,58 @@ export default function ActivityLogPage() {
     endDate: '',
   })
   const [users, setUsers] = useState<UserOption[]>([])
+
+  // The stored action and entity codes stay the payload; only the caption is
+  // translated, and an unknown code keeps its raw text.
+  const actionLabels: Record<string, string> = {
+    create: t('activityLog.actions.create'),
+    update: t('activityLog.actions.update'),
+    delete: t('activityLog.actions.delete'),
+    status_change: t('activityLog.actions.statusChange'),
+    submit: t('activityLog.actions.submit'),
+    approve: t('activityLog.actions.approve'),
+    reject: t('activityLog.actions.reject'),
+    cancel: t('activityLog.actions.cancel'),
+    convert: t('activityLog.actions.convert'),
+    login: t('activityLog.actions.login'),
+    logout: t('activityLog.actions.logout'),
+    print: t('activityLog.actions.print'),
+    export: t('activityLog.actions.export'),
+  }
+
+  const entityTypeLabels: Record<string, string> = {
+    work_order: t('activityLog.entityTypes.work_order'),
+    estimate: t('activityLog.entityTypes.estimate'),
+    customer: t('activityLog.entityTypes.customer'),
+    vehicle: t('activityLog.entityTypes.vehicle'),
+    item: t('activityLog.entityTypes.item'),
+    appointment: t('activityLog.entityTypes.appointment'),
+    sale: t('activityLog.entityTypes.sale'),
+    supplier: t('activityLog.entityTypes.supplier'),
+    purchase: t('activityLog.entityTypes.purchase'),
+    purchase_order: t('activityLog.entityTypes.purchase_order'),
+    category: t('activityLog.entityTypes.category'),
+    gift_card: t('activityLog.entityTypes.gift_card'),
+    employee: t('activityLog.entityTypes.employee'),
+    warehouse: t('activityLog.entityTypes.warehouse'),
+    stock_transfer: t('activityLog.entityTypes.stock_transfer'),
+    stock_take: t('activityLog.entityTypes.stock_take'),
+    held_sale: t('activityLog.entityTypes.held_sale'),
+    settings: t('activityLog.entityTypes.settings'),
+    user: t('activityLog.entityTypes.user'),
+    saved_report: t('activityLog.entityTypes.saved_report'),
+    print_template: t('activityLog.entityTypes.print_template'),
+    letter_head: t('activityLog.entityTypes.letter_head'),
+    notification_template: t('activityLog.entityTypes.notification_template'),
+    vehicle_make: t('activityLog.entityTypes.vehicle_make'),
+    vehicle_model: t('activityLog.entityTypes.vehicle_model'),
+    staff_invite: t('activityLog.entityTypes.staff_invite'),
+    custom_role: t('activityLog.entityTypes.custom_role'),
+    role_permissions: t('activityLog.entityTypes.role_permissions'),
+    sms_settings: t('activityLog.entityTypes.sms_settings'),
+    email_settings: t('activityLog.entityTypes.email_settings'),
+    warehouse_stock: t('activityLog.entityTypes.warehouse_stock'),
+  }
 
   // Fetch users for filter dropdown
   useEffect(() => {
@@ -156,21 +210,21 @@ export default function ActivityLogPage() {
         setLogs(data.logs)
         setServerPagination(data.pagination)
       } else if (res.status === 403) {
-        toast.error('Access denied. Only managers and owners can view activity logs.')
+        toast.error(t('activityLog.messages.accessDenied'))
       } else {
-        toast.error('Failed to load activity logs')
+        toast.error(t('activityLog.messages.loadFailed'))
       }
     } catch (error) {
       if (currentRequestRef.current === thisRequest) {
         console.error('Error fetching activity logs:', error)
-        toast.error('Failed to load activity logs')
+        toast.error(t('activityLog.messages.loadFailed'))
       }
     } finally {
       if (currentRequestRef.current === thisRequest) {
         setLoading(false)
       }
     }
-  }, [page, filters])
+  }, [page, filters, t])
 
   useEffect(() => {
     setLoading(true)
@@ -202,17 +256,19 @@ export default function ActivityLogPage() {
   }
 
   if (loading && logs.length === 0) {
-    return <PageLoading text="Loading activity logs..." />
+    return <PageLoading text={t('activityLog.loading')} />
   }
 
   const hasFilters = !!(filters.entityType || filters.action || filters.userId || filters.startDate || filters.endDate)
+  const firstEntry = ((serverPagination.page - 1) * serverPagination.limit) + 1
+  const lastEntry = Math.min(serverPagination.page * serverPagination.limit, serverPagination.total)
 
   return (
     <PermissionGuard permission="viewReports">
     <ListPageLayout
-      module="Reports"
+      module={t('activityLog.module')}
       moduleHref="/reports"
-      title="Activity Log"
+      title={t('activityLog.title')}
       actionContent={
         <Button
           type="button"
@@ -221,95 +277,95 @@ export default function ActivityLogPage() {
           className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
         >
           <Download size={14} />
-          Export
+          {t('activityLog.export')}
         </Button>
       }
       onRefresh={fetchLogs}
       filterContent={
         <div className="flex flex-col md:flex-row md:flex-wrap gap-3 md:items-center w-full">
           <select
-            aria-label="Filter by entity type"
+            aria-label={t('activityLog.filters.entityType')}
             value={filters.entityType}
             onChange={(e) => handleFilterChange('entityType', e.target.value)}
             className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Types</option>
-            <option value="work_order">Work Orders</option>
-            <option value="estimate">Estimates</option>
-            <option value="customer">Customers</option>
-            <option value="vehicle">Vehicles</option>
-            <option value="item">Items</option>
-            <option value="appointment">Appointments</option>
-            <option value="sale">Sales</option>
-            <option value="supplier">Suppliers</option>
-            <option value="purchase">Purchases</option>
-            <option value="purchase_order">Purchase Orders</option>
-            <option value="category">Categories</option>
-            <option value="gift_card">Gift Cards</option>
-            <option value="employee">Employees</option>
-            <option value="warehouse">Warehouses</option>
-            <option value="stock_transfer">Stock Transfers</option>
-            <option value="stock_take">Stock Takes</option>
-            <option value="held_sale">Held Sales</option>
-            <option value="settings">Settings</option>
-            <option value="user">Users</option>
-            <option value="saved_report">Saved Reports</option>
-            <option value="print_template">Print Templates</option>
-            <option value="letter_head">Letter Heads</option>
-            <option value="notification_template">Notification Templates</option>
-            <option value="vehicle_make">Vehicle Makes</option>
-            <option value="vehicle_model">Vehicle Models</option>
-            <option value="sms_settings">SMS Settings</option>
-            <option value="email_settings">Email Settings</option>
+            <option value="">{t('activityLog.filters.allTypes')}</option>
+            <option value="work_order">{t('activityLog.entityTypeOptions.work_order')}</option>
+            <option value="estimate">{t('activityLog.entityTypeOptions.estimate')}</option>
+            <option value="customer">{t('activityLog.entityTypeOptions.customer')}</option>
+            <option value="vehicle">{t('activityLog.entityTypeOptions.vehicle')}</option>
+            <option value="item">{t('activityLog.entityTypeOptions.item')}</option>
+            <option value="appointment">{t('activityLog.entityTypeOptions.appointment')}</option>
+            <option value="sale">{t('activityLog.entityTypeOptions.sale')}</option>
+            <option value="supplier">{t('activityLog.entityTypeOptions.supplier')}</option>
+            <option value="purchase">{t('activityLog.entityTypeOptions.purchase')}</option>
+            <option value="purchase_order">{t('activityLog.entityTypeOptions.purchase_order')}</option>
+            <option value="category">{t('activityLog.entityTypeOptions.category')}</option>
+            <option value="gift_card">{t('activityLog.entityTypeOptions.gift_card')}</option>
+            <option value="employee">{t('activityLog.entityTypeOptions.employee')}</option>
+            <option value="warehouse">{t('activityLog.entityTypeOptions.warehouse')}</option>
+            <option value="stock_transfer">{t('activityLog.entityTypeOptions.stock_transfer')}</option>
+            <option value="stock_take">{t('activityLog.entityTypeOptions.stock_take')}</option>
+            <option value="held_sale">{t('activityLog.entityTypeOptions.held_sale')}</option>
+            <option value="settings">{t('activityLog.entityTypeOptions.settings')}</option>
+            <option value="user">{t('activityLog.entityTypeOptions.user')}</option>
+            <option value="saved_report">{t('activityLog.entityTypeOptions.saved_report')}</option>
+            <option value="print_template">{t('activityLog.entityTypeOptions.print_template')}</option>
+            <option value="letter_head">{t('activityLog.entityTypeOptions.letter_head')}</option>
+            <option value="notification_template">{t('activityLog.entityTypeOptions.notification_template')}</option>
+            <option value="vehicle_make">{t('activityLog.entityTypeOptions.vehicle_make')}</option>
+            <option value="vehicle_model">{t('activityLog.entityTypeOptions.vehicle_model')}</option>
+            <option value="sms_settings">{t('activityLog.entityTypeOptions.sms_settings')}</option>
+            <option value="email_settings">{t('activityLog.entityTypeOptions.email_settings')}</option>
           </select>
           <select
-            aria-label="Filter by action"
+            aria-label={t('activityLog.filters.action')}
             value={filters.action}
             onChange={(e) => handleFilterChange('action', e.target.value)}
             className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Actions</option>
-            <option value="create">Create</option>
-            <option value="update">Update</option>
-            <option value="delete">Delete</option>
-            <option value="status_change">Status Change</option>
-            <option value="submit">Submit</option>
-            <option value="approve">Approve</option>
-            <option value="reject">Reject</option>
-            <option value="cancel">Cancel</option>
-            <option value="convert">Convert</option>
+            <option value="">{t('activityLog.filters.allActions')}</option>
+            <option value="create">{t('activityLog.actionOptions.create')}</option>
+            <option value="update">{t('activityLog.actionOptions.update')}</option>
+            <option value="delete">{t('activityLog.actionOptions.delete')}</option>
+            <option value="status_change">{t('activityLog.actionOptions.statusChange')}</option>
+            <option value="submit">{t('activityLog.actionOptions.submit')}</option>
+            <option value="approve">{t('activityLog.actionOptions.approve')}</option>
+            <option value="reject">{t('activityLog.actionOptions.reject')}</option>
+            <option value="cancel">{t('activityLog.actionOptions.cancel')}</option>
+            <option value="convert">{t('activityLog.actionOptions.convert')}</option>
           </select>
           <select
-            aria-label="Filter by user"
+            aria-label={t('activityLog.filters.user')}
             value={filters.userId}
             onChange={(e) => handleFilterChange('userId', e.target.value)}
             className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Users</option>
+            <option value="">{t('activityLog.filters.allUsers')}</option>
             {users.map(u => (
               <option key={u.id} value={u.id}>{u.fullName}</option>
             ))}
           </select>
           <Input
             type="date"
-            aria-label="Start date"
+            aria-label={t('activityLog.filters.startDate')}
             value={filters.startDate}
             onChange={(e) => handleFilterChange('startDate', e.target.value)}
-            className="w-full md:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border-strong dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="w-full md:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border-strong dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
           <Input
             type="date"
-            aria-label="End date"
+            aria-label={t('activityLog.filters.endDate')}
             value={filters.endDate}
             onChange={(e) => handleFilterChange('endDate', e.target.value)}
-            className="w-full md:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border-strong dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="w-full md:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border-strong dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
           {hasFilters && (
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              aria-label="Clear filters"
+              aria-label={t('activityLog.filters.clear')}
               onClick={clearFilters}
               className="h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger"
             >
@@ -323,7 +379,7 @@ export default function ActivityLogPage() {
       <div className="bg-pp-surface rounded border border-pp-border flex-1 overflow-auto">
         {logs.length === 0 ? (
           <div className="p-8 text-center text-pp-fg-muted">
-            No activity logs found
+            {t('activityLog.empty')}
           </div>
         ) : (
           <div className="divide-y divide-pp-border">
@@ -336,14 +392,14 @@ export default function ActivityLogPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${actionColors[log.action] || 'bg-pp-surface-3 text-pp-fg-soft'}`}>
-                        {log.action.replace(/_/g, ' ')}
+                        {actionLabels[log.action] ?? log.action.replace(/_/g, ' ')}
                       </span>
                       <span className="text-sm font-medium text-pp-fg">
-                        {log.entityType.replace(/_/g, ' ')}
+                        {entityTypeLabels[log.entityType] ?? log.entityType.replace(/_/g, ' ')}
                       </span>
                       {log.entityName && (
                         <span className="text-sm text-pp-fg-soft">
-                          - <bdi>{log.entityName}</bdi>
+                          - <bdi dir="ltr">{log.entityName}</bdi>
                         </span>
                       )}
                     </div>
@@ -372,9 +428,12 @@ export default function ActivityLogPage() {
         {serverPagination.totalPages > 1 && (
           <div className="p-4 border-t border-pp-border flex flex-col sm:flex-row items-center justify-between gap-3">
             <p className="text-sm text-pp-fg-soft">
-              Showing {((serverPagination.page - 1) * serverPagination.limit) + 1} to{' '}
-              {Math.min(serverPagination.page * serverPagination.limit, serverPagination.total)} of{' '}
-              {serverPagination.total} entries
+              {t('activityLog.showing', {
+                from: String(firstEntry),
+                to: String(lastEntry),
+                total: String(serverPagination.total),
+                count: serverPagination.total,
+              })}
             </p>
             <div className="flex items-center gap-2">
               <Button
@@ -383,13 +442,16 @@ export default function ActivityLogPage() {
                 size="icon"
                 onClick={() => handlePageChange(serverPagination.page - 1)}
                 disabled={serverPagination.page <= 1}
-                aria-label="Previous page"
+                aria-label={t('activityLog.previousPage')}
                 className="h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
               >
                 <ChevronLeft size={18} className="rtl:-scale-x-100" />
               </Button>
               <span className="text-sm text-pp-fg-soft">
-                Page {serverPagination.page} of {serverPagination.totalPages}
+                {t('activityLog.pageOf', {
+                  page: String(serverPagination.page),
+                  total: String(serverPagination.totalPages),
+                })}
               </span>
               <Button
                 type="button"
@@ -397,7 +459,7 @@ export default function ActivityLogPage() {
                 size="icon"
                 onClick={() => handlePageChange(serverPagination.page + 1)}
                 disabled={serverPagination.page >= serverPagination.totalPages}
-                aria-label="Next page"
+                aria-label={t('activityLog.nextPage')}
                 className="h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
               >
                 <ChevronRight size={18} className="rtl:-scale-x-100" />

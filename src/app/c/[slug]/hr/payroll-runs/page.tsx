@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { usePaginatedData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
@@ -10,6 +11,8 @@ import { FormField, FormInput, FormLabel, FormSelect } from '@/components/ui/for
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { Button } from '@/components/ui/button'
+import { useStaffMonths, useStaffStatusLabel } from '@/app/c/[slug]/hr/_shared/staff-i18n'
 import { Play, Loader2, Eye, Plus } from 'lucide-react'
 import Link from 'next/link'
 
@@ -25,8 +28,6 @@ interface PayrollRun {
   createdAt: string
 }
 
-const MONTHS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
 const statusColors: Record<string, string> = {
   draft: 'bg-pp-warning-soft text-pp-warning',
   processing: 'bg-pp-info-soft text-pp-info',
@@ -40,6 +41,9 @@ function fmt(val: string | number, currency: string) {
 }
 
 export default function PayrollRunsPage() {
+  const t = useTranslations('staff')
+  const { short: months } = useStaffMonths()
+  const statusLabel = useStaffStatusLabel()
   const { tenantSlug: slug, currency } = useCompany()
   const currentYear = new Date().getFullYear()
   const currentMonth = new Date().getMonth() + 1
@@ -74,17 +78,17 @@ export default function PayrollRunsPage() {
         body: JSON.stringify(createForm),
       })
       if (res.ok) {
-        toast.success('Payroll run created with salary slips')
+        toast.success(t('payrollRuns.messages.created'))
         const created: { warnings?: string[] } = await res.json()
         for (const warning of created.warnings ?? []) toast.warning(warning)
         setShowCreateModal(false)
         refresh()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to create')
+        toast.error(err.error || t('payrollRuns.messages.createFailed'))
       }
     } catch {
-      toast.error('Failed to create payroll run')
+      toast.error(t('payrollRuns.messages.createRunFailed'))
     } finally {
       setCreating(false)
     }
@@ -93,17 +97,23 @@ export default function PayrollRunsPage() {
   return (
     <PermissionGuard permission="processPayroll">
       <div className="p-6 space-y-6">
-        <Breadcrumb items={[{ label: 'HR' }, { label: 'Payroll Runs' }]} />
+        <Breadcrumb
+          items={[
+            { label: t('common.breadcrumb.hr') },
+            { label: t('payrollRuns.title') },
+          ]}
+        />
 
         <div className="flex items-center justify-between gap-4">
-          <h2 className="text-lg font-semibold">Payroll Runs</h2>
-          <button
+          <h2 className="text-lg font-semibold">{t('payrollRuns.title')}</h2>
+          <Button
+            type="button"
             onClick={() => setShowCreateModal(true)}
-            className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover"
           >
             <Plus className="w-4 h-4" />
-            New Payroll Run
-          </button>
+            {t('payrollRuns.newRun')}
+          </Button>
         </div>
 
         <div className="bg-pp-surface rounded border border-pp-border">
@@ -114,48 +124,58 @@ export default function PayrollRunsPage() {
           ) : runs.length === 0 ? (
             <div className="text-center py-12 text-pp-fg-muted">
               <Play className="w-12 h-12 mx-auto mb-3 text-pp-fg-muted" />
-              <p>No payroll runs yet</p>
-              <p className="text-sm mt-1">Create your first payroll run to generate salary slips</p>
+              <p>{t('payrollRuns.empty')}</p>
+              <p className="text-sm mt-1">{t('payrollRuns.emptyHint')}</p>
             </div>
           ) : (
             <>
-              <table className="w-full">
-                <thead className="table-sticky-header">
-                  <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                    <th className="px-4 py-3">Run No</th>
-                    <th className="px-4 py-3">Period</th>
-                    <th className="px-4 py-3 text-end">Employees</th>
-                    <th className="px-4 py-3 text-end">Total Gross</th>
-                    <th className="px-4 py-3 text-end">Total Net</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 w-16"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-pp-border">
-                  {runs.map((run) => (
-                    <tr key={run.id} className="hover:bg-pp-surface-2">
-                      <td className="px-4 py-3 text-sm font-mono">{run.runNo}</td>
-                      <td className="px-4 py-3 text-sm">{MONTHS[run.payrollMonth]} {run.payrollYear}</td>
-                      <td className="px-4 py-3 text-sm text-end">{run.totalEmployees}</td>
-                      <td className="px-4 py-3 text-sm text-end">{fmt(run.totalGrossPay, currency)}</td>
-                      <td className="px-4 py-3 text-sm text-end font-medium">{fmt(run.totalNetPay, currency)}</td>
-                      <td className="px-4 py-3">
-                        <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[run.status] || ''}`}>
-                          {run.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Link
-                          href={`/c/${slug}/hr/payroll-runs/${run.id}`}
-                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </Link>
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead className="table-sticky-header">
+                    <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
+                      <th className="px-4 py-3">{t('payrollRuns.columns.runNo')}</th>
+                      <th className="px-4 py-3">{t('payrollRuns.columns.period')}</th>
+                      <th className="px-4 py-3 text-end">{t('payrollRuns.columns.employees')}</th>
+                      <th className="px-4 py-3 text-end">{t('payrollRuns.columns.totalGross')}</th>
+                      <th className="px-4 py-3 text-end">{t('payrollRuns.columns.totalNet')}</th>
+                      <th className="px-4 py-3">{t('payrollRuns.columns.status')}</th>
+                      <th className="px-4 py-3 w-16"></th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-pp-border">
+                    {runs.map((run) => (
+                      <tr key={run.id} className="hover:bg-pp-surface-2">
+                        <td className="px-4 py-3 text-sm font-mono">
+                          <bdi dir="ltr">{run.runNo}</bdi>
+                        </td>
+                        <td className="px-4 py-3 text-sm">
+                          <bdi dir="ltr">
+                            {months[run.payrollMonth - 1]} {run.payrollYear}
+                          </bdi>
+                        </td>
+                        <td className="px-4 py-3 text-sm text-end">{run.totalEmployees}</td>
+                        <td className="px-4 py-3 text-sm text-end">{fmt(run.totalGrossPay, currency)}</td>
+                        <td className="px-4 py-3 text-sm text-end font-medium">{fmt(run.totalNetPay, currency)}</td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[run.status] || ''}`}>
+                            {statusLabel(run.status)}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <Link
+                            href={`/c/${slug}/hr/payroll-runs/${run.id}`}
+                            aria-label={t('payrollRuns.viewRun')}
+                            title={t('payrollRuns.viewRun')}
+                            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <Pagination
                 page={pagination.page}
                 pageSize={pagination.pageSize}
@@ -172,23 +192,23 @@ export default function PayrollRunsPage() {
         <Modal
           isOpen={showCreateModal}
           onClose={() => setShowCreateModal(false)}
-          title="Create Payroll Run"
+          title={t('payrollRuns.createTitle')}
         >
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <FormField>
-                <FormLabel required>Month</FormLabel>
+                <FormLabel required>{t('payrollRuns.fields.month')}</FormLabel>
                 <FormSelect
                   value={createForm.payrollMonth}
                   onChange={(e) => setCreateForm((p) => ({ ...p, payrollMonth: parseInt(e.target.value) }))}
                 >
-                  {MONTHS.slice(1).map((m, i) => (
+                  {months.map((m, i) => (
                     <option key={i + 1} value={i + 1}>{m}</option>
                   ))}
                 </FormSelect>
               </FormField>
               <FormField>
-                <FormLabel required>Year</FormLabel>
+                <FormLabel required>{t('payrollRuns.fields.year')}</FormLabel>
                 <FormInput
                   type="number"
                   value={createForm.payrollYear}
@@ -197,7 +217,7 @@ export default function PayrollRunsPage() {
               </FormField>
             </div>
             <FormField>
-              <FormLabel>Total Working Days</FormLabel>
+              <FormLabel>{t('payrollRuns.fields.totalWorkingDays')}</FormLabel>
               <FormInput
                 type="number"
                 value={createForm.totalWorkingDays}
@@ -205,24 +225,27 @@ export default function PayrollRunsPage() {
               />
             </FormField>
             <p className="text-sm text-pp-fg-muted">
-              This will generate salary slips for all active employees with salary structures assigned.
+              {t('payrollRuns.generateHint')}
             </p>
           </div>
           <ModalFooter>
-            <button
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => setShowCreateModal(false)}
-              className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
             >
-              Cancel
-            </button>
-            <button
+              {t('common.actions.cancel')}
+            </Button>
+            <Button
+              type="button"
               onClick={handleCreate}
               disabled={creating}
-              className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {creating && <Loader2 className="w-4 h-4 animate-spin" />}
-              Create & Generate Slips
-            </button>
+              {t('payrollRuns.createAndGenerate')}
+            </Button>
           </ModalFooter>
         </Modal>
       </div>

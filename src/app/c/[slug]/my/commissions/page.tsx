@@ -1,11 +1,13 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { usePaginatedData } from '@/hooks'
 import { displayMoney } from '@/lib/utils/money-values'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Pagination } from '@/components/ui/pagination'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { useStaffStatusLabel } from '@/app/c/[slug]/hr/_shared/staff-i18n'
 import { Loader2, DollarSign } from 'lucide-react'
 
 interface MyCommission {
@@ -31,6 +33,8 @@ const statusColors: Record<string, string> = {
 }
 
 export default function MyCommissionsPage() {
+  const t = useTranslations('staff')
+  const statusLabel = useStaffStatusLabel()
   const { tenantSlug: slug, currency } = useCompany()
 
   const {
@@ -48,12 +52,14 @@ export default function MyCommissionsPage() {
   return (
     <PermissionGuard permission="viewOwnCommissions">
       <div className="p-6 space-y-6">
-        <Breadcrumb items={[
-          { label: 'My Portal', href: `/c/${slug}/my` },
-          { label: 'Commissions' },
-        ]} />
+        <Breadcrumb
+          items={[
+            { label: t('myPortal.title'), href: `/c/${slug}/my` },
+            { label: t('myCommissions.title') },
+          ]}
+        />
 
-        <h2 className="text-lg font-semibold">My Commissions</h2>
+        <h2 className="text-lg font-semibold">{t('myCommissions.title')}</h2>
 
         <div className="bg-pp-surface rounded border border-pp-border">
           {loading ? (
@@ -63,35 +69,46 @@ export default function MyCommissionsPage() {
           ) : commissions.length === 0 ? (
             <div className="text-center py-12 text-pp-fg-muted">
               <DollarSign className="w-12 h-12 mx-auto mb-3 text-pp-fg-muted" />
-              <p>No commissions found</p>
-              <p className="text-sm mt-1">Your commission earnings will appear here</p>
+              <p>{t('myCommissions.empty')}</p>
+              <p className="text-sm mt-1">{t('myCommissions.emptyHint')}</p>
             </div>
           ) : (
             <>
-              <table className="w-full">
-                <thead className="table-sticky-header">
-                  <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                    <th className="px-4 py-3">Date</th>
-                    <th className="px-4 py-3">Description</th>
-                    <th className="px-4 py-3 text-end">Amount</th>
-                    <th className="px-4 py-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-pp-border">
-                  {commissions.map((c) => (
-                    <tr key={c.id} className="hover:bg-pp-surface-2">
-                      <td className="px-4 py-3 text-sm">{new Date(c.createdAt).toLocaleDateString()}</td>
-                      <td className="px-4 py-3 text-sm">{c.description || (c.saleId ? 'Sale Commission' : c.workOrderId ? 'Service Commission' : 'Commission')}</td>
-                      <td className="px-4 py-3 text-sm text-end font-medium">{fmt(c.amount, currency)}</td>
-                      <td className="px-4 py-3">
-                        <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[c.status] || 'bg-pp-surface-2 text-pp-fg'}`}>
-                          {c.status}
-                        </span>
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead className="table-sticky-header">
+                    <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
+                      <th className="px-4 py-3">{t('myCommissions.columns.date')}</th>
+                      <th className="px-4 py-3">{t('myCommissions.columns.description')}</th>
+                      <th className="px-4 py-3 text-end">{t('myCommissions.columns.amount')}</th>
+                      <th className="px-4 py-3">{t('myCommissions.columns.status')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-pp-border">
+                    {commissions.map((c) => (
+                      <tr key={c.id} className="hover:bg-pp-surface-2">
+                        <td className="px-4 py-3 text-sm">
+                          <bdi dir="ltr">{new Date(c.createdAt).toLocaleDateString()}</bdi>
+                        </td>
+                        <td className="px-4 py-3 text-sm">
+                          {c.description ||
+                            (c.saleId
+                              ? t('myCommissions.saleCommission')
+                              : c.workOrderId
+                                ? t('myCommissions.serviceCommission')
+                                : t('myCommissions.commission'))}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-end font-medium">{fmt(c.amount, currency)}</td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[c.status] || 'bg-pp-surface-2 text-pp-fg'}`}>
+                            {statusLabel(c.status)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <Pagination
                 page={pagination.page}
                 pageSize={pagination.pageSize}
