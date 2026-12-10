@@ -87,6 +87,19 @@ interface UserOption {
   fullName: string
 }
 
+/**
+ * The staff directory answers `{ id, name, role }`: the pickers of this screen
+ * need the name, and they ask no Manage Users of the person who sets a
+ * commission.
+ */
+function toUserOptions(data: unknown): UserOption[] {
+  const list = Array.isArray(data) ? data : (data as { data?: unknown[] } | null)?.data || []
+  return (list as Array<{ id: string; name?: string; fullName?: string }>).map((u) => ({
+    id: u.id,
+    fullName: u.name || u.fullName || '',
+  }))
+}
+
 interface ServiceTypeOption {
   id: string
   name: string
@@ -229,14 +242,14 @@ function CommissionRatesTab() {
   const fetchOptions = useCallback(async () => {
     try {
       const [usersRes, serviceTypesRes, categoriesRes] = await Promise.all([
-        fetch('/api/users?all=true'),
+        fetch('/api/users/directory'),
         fetch('/api/service-types?all=true'),
         fetch('/api/categories?all=true'),
       ])
 
       if (usersRes.ok) {
         const data = await usersRes.json()
-        setUsers(Array.isArray(data) ? data : data.data || [])
+        setUsers(toUserOptions(data))
       }
       if (serviceTypesRes.ok) {
         const data = await serviceTypesRes.json()
@@ -649,10 +662,10 @@ function CommissionsTab() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      const res = await fetch('/api/users?all=true')
+      const res = await fetch('/api/users/directory')
       if (res.ok) {
         const data = await res.json()
-        setUsers(Array.isArray(data) ? data : data.data || [])
+        setUsers(toUserOptions(data))
       }
     } catch (err) {
       console.error('Error fetching users:', err)
@@ -970,10 +983,10 @@ function PayoutsTab() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      const res = await fetch('/api/users?all=true')
+      const res = await fetch('/api/users/directory')
       if (res.ok) {
         const data = await res.json()
-        setUsers(Array.isArray(data) ? data : data.data || [])
+        setUsers(toUserOptions(data))
       }
     } catch (err) {
       console.error('Error fetching users:', err)
@@ -1673,13 +1686,13 @@ function RateMatrixTab() {
     async function loadOptions() {
       try {
         const [usersRes, catsRes, svcsRes] = await Promise.all([
-          fetch('/api/users?all=true'),
+          fetch('/api/users/directory'),
           fetch('/api/categories?all=true'),
           fetch('/api/service-types?all=true'),
         ])
         if (usersRes.ok) {
           const data = await usersRes.json()
-          setUsers(Array.isArray(data) ? data : data.data || [])
+          setUsers(toUserOptions(data))
         }
         if (catsRes.ok) {
           const data = await catsRes.json()

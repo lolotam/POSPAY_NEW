@@ -16,6 +16,11 @@ export async function GET(
 ) {
   try {
     const result = await withAuthTenant(async (session, db) => {
+      // QA-022/035: the quotation carries the prices of the supplier, so it is
+      // a purchasing read like the list and the comparison.
+      const permError = requirePermission(session, 'managePurchases')
+      if (permError) return { error: permError }
+
       // Station 1.9b, disposition C: this screen has no branch dimension, so it
       // is reserved for company-wide users (OD-3). The check runs before any
       // read and before any cache lookup (B7).

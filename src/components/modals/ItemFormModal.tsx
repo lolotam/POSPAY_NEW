@@ -241,7 +241,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
 
   const fetchSuppliers = useCallback(async () => {
     try {
-      const res = await fetch('/api/suppliers?all=true')
+      const res = await fetch('/api/suppliers/options')
       if (res.ok) {
         const data = await res.json()
         setSuppliers(data)

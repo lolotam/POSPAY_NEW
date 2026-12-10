@@ -23,6 +23,12 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    // QA-008: the assignments of a person are a staff read, exactly like the
+    // write below: the stock locations and the registers of a colleague are
+    // not for every signed-in user of the company.
+    const permError = requirePermission(session, 'manageUsers')
+    if (permError) return permError
+
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: userId } = paramsParsed.data

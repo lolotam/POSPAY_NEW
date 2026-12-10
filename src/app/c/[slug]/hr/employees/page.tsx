@@ -40,8 +40,6 @@ interface EmployeeProfile {
 interface UserOption {
   id: string
   fullName: string
-  email: string
-  role: string
 }
 
 interface EmployeeFormData {
@@ -162,10 +160,17 @@ export default function EmployeesPage() {
   const fetchUsers = useCallback(async () => {
     setLoadingUsers(true)
     try {
-      const res = await fetch('/api/users?all=true')
+      // The staff directory answers the id, the name and the role of every
+      // active colleague: it is enough to pick the user of an employee file,
+      // and it asks no Manage Users of the person who creates it.
+      const res = await fetch('/api/users/directory')
       if (res.ok) {
         const data = await res.json()
-        setUserOptions(Array.isArray(data) ? data : data.data || [])
+        const list = Array.isArray(data) ? data : data.data || []
+        setUserOptions(list.map((u: { id: string; name?: string; fullName?: string }) => ({
+          id: u.id,
+          fullName: u.name || u.fullName || '',
+        })))
       }
     } catch (error) {
       console.error('Error fetching users:', error)
@@ -563,7 +568,7 @@ export default function EmployeesPage() {
                 </option>
                 {userOptions.map((user) => (
                   <option key={user.id} value={user.id}>
-                    {user.fullName} ({user.email})
+                    {user.fullName}
                   </option>
                 ))}
               </FormSelect>

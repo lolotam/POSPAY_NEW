@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
     return await withTenant(session, async (db) => {
       // The caller has to be a staff user of the company it asks for: a
       // session that carries no active user row of this tenant reads nothing.
-      const [caller] = await db
+      const [byId] = await db
         .select({ id: users.id })
         .from(users)
         .where(
@@ -57,6 +57,25 @@ export async function GET(request: NextRequest) {
           )
         )
         .limit(1)
+
+      // The session may carry the id of the account instead of the id of the
+      // person of the company (src/lib/auth/resolve-user.ts), so the row is
+      // looked up by the account when the id names no row of this company.
+      let caller = byId
+      if (!caller && session.user.accountId) {
+        const [byAccount] = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(
+            and(
+              eq(users.tenantId, tenantId),
+              eq(users.accountId, session.user.accountId),
+              eq(users.isActive, true)
+            )
+          )
+          .limit(1)
+        caller = byAccount
+      }
 
       if (!caller) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

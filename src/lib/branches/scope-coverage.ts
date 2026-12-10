@@ -631,6 +631,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/supplier-quotations/route.ts#POST': { d: 'C' },
   'src/app/api/suppliers/[id]/balance-history/route.ts#GET': { d: 'C', reason: 'Codex final review P0 #5: the snapshots of the balance of a supplier are the balance of the company, and the difference of two visible snapshots tells the net of the hidden movements.' },
   'src/app/api/suppliers/[id]/item-costs/route.ts#GET': { d: 'C', reason: 'Codex final review P0 #4: the purchased quantity and the last cost of a row are the purchases of every branch, so the summary is company-only.' },
+  'src/app/api/suppliers/options/route.ts#GET': { d: 'T', reason: 'The supplier picker answers the id and the name of the active suppliers of the company: the suppliers are master data every branch shares and the answer carries no branch data, so the branch scope of the person does not apply to it.' },
   'src/app/api/suppliers/[id]/performance/route.ts#GET': { d: 'F' },
   'src/app/api/suppliers/[id]/route.ts#DELETE': { d: 'C' },
   'src/app/api/test-drives/[id]/route.ts#DELETE': { d: 'W' },

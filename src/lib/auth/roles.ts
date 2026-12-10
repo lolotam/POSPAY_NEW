@@ -403,14 +403,15 @@ export function sessionRoleActor(session: Session | CompanySession | null): Role
  * The rules, in order:
  * - the owner role is never handed out from the company;
  * - the owner may hand out anything;
- * - `system_manager` carries the settings of the company, so only the owner
- *   or a person who already holds that role may hand it out. A holder of
- *   Manage Users and Manage Settings alone may not: the subset check has to
- *   prove that they hold EVERY permission the role carries. The defaults of
- *   that base role are covered by this gate; every permission added on top of
- *   it (a custom role) is still checked against the actor;
- * - any other role must be a subset of the permissions of the actor: a
- *   permission the target holds and the actor does not hold is refused.
+ * - `system_manager` carries the settings of the company, so only the owner or
+ *   a person who ALREADY HOLDS that role may hand it out. This is a gate on the
+ *   identity of the actor, not on their permission set: a manager who was given
+ *   every permission of the system manager one by one still may not assign it;
+ * - any role, the system manager included, must be a subset of the permissions
+ *   of the actor: a permission the target would end up with and the actor does
+ *   not hold is refused. The permissions of the target are the ones of the role
+ *   it would end up with, so the custom role it keeps and the overrides it
+ *   carries are read with the effective permissions of the company.
  *
  * Both sides are read with the effective permissions of the company (tenant
  * overrides and custom roles included), never with the bare role name.
@@ -424,26 +425,21 @@ export function checkRoleGrant(actor: RoleGrantActor, target: RoleGrantTarget): 
   // The owner holds every permission: nothing is above it.
   if (actor.role === 'owner' && !actor.customRoleId) return { allowed: true }
 
+  // The identity gate of the system manager (PM rule): only the owner or a
+  // person who already holds the role may hand it out. Holding every
+  // permission the role carries is not enough.
+  if (target.role === 'system_manager' && actor.role !== 'owner' && actor.role !== 'system_manager') {
+    return escalationDenied(
+      'Only the owner or an existing system manager may assign the system manager role.'
+    )
+  }
+
   const tenantId = actor.tenantId
   const actorHolds = (permission: Permission) =>
     hasPermission(actor.role, permission, tenantId, actor.customRoleId ?? null)
 
-  // An existing system manager hands out its own role; everybody else has to
-  // hold every permission the role carries. Holding Manage Users and Manage
-  // Settings is not enough on its own.
-  const actorIsSystemManager = actor.role === 'system_manager' && !actor.customRoleId
-
-  if (target.role === 'system_manager' && !actorIsSystemManager) {
-    for (const permission of ALL_PERMISSIONS) {
-      if (!hasPermission(target.role, permission, tenantId, target.customRoleId ?? null)) continue
-      if (actorHolds(permission)) continue
-
-      return escalationDenied(
-        `Only the owner or an existing system manager may assign the system manager role: you do not hold "${PERMISSION_LABELS[permission]}".`
-      )
-    }
-  }
-
+  // Every non-owner, an existing system manager included, passes the whole
+  // subset check on the role the target would end up with.
   for (const permission of ALL_PERMISSIONS) {
     const explicit =
       !!target.permissions && Object.prototype.hasOwnProperty.call(target.permissions, permission)
@@ -451,9 +447,6 @@ export function checkRoleGrant(actor: RoleGrantActor, target: RoleGrantTarget): 
       ? target.permissions![permission] === true
       : hasPermission(target.role, permission, tenantId, target.customRoleId ?? null)
     if (!targetHolds) continue
-
-    // The defaults of the system manager base role are covered by the gate above.
-    if (!explicit && target.role === 'system_manager') continue
 
     if (!actorHolds(permission)) {
       return escalationDenied(

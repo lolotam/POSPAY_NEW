@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { purchaseReceipts, purchaseReceiptItems, purchaseOrderItems, purchaseOrders, warehouseStock, stockMovements, warehouses, users } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { deletePurchaseReceiptSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -23,6 +24,11 @@ export async function GET(
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
+    // QA-022/035: the receipt of a purchase is a purchasing read, like the
+    // list of receipts and the receipts of an order.
+    const permError = requirePermission(session, 'managePurchases')
+    if (permError) return { error: permError }
+
     const conditions = [eq(purchaseReceipts.id, id)]
 
     // Station 1.9b, disposition W: a receipt carries a stock location and no
@@ -78,6 +84,7 @@ export async function GET(
   })
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if ('error' in result) return result.error
   if ('notFound' in result) return NextResponse.json({ error: 'Receipt not found' }, { status: 404 })
 
   return NextResponse.json(result.data)
@@ -85,7 +92,9 @@ export async function GET(
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
-    throw error
+
+    logError('api/purchase-receipts/[id]', error)
+    return NextResponse.json({ error: 'Failed to fetch purchase receipt' }, { status: 500 })
   }
 }
 

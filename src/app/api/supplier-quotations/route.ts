@@ -30,6 +30,13 @@ function moneyError(name: string, value: number | string, currency: string): str
 export async function GET(request: NextRequest) {
   try {
     const result = await withAuthTenant(async (session, db) => {
+      // QA-022/035: the quotations carry the prices of the suppliers, so they
+      // are a purchasing read like the comparison and the writes of the family.
+      // This handler answers a refusal of its own with a NextResponse, so the
+      // permission refusal is returned as one.
+      const permError = requirePermission(session, 'managePurchases')
+      if (permError) return permError
+
       // Station 1.9b, disposition C: this screen has no branch dimension, so it
       // is reserved for company-wide users (OD-3). The check runs before any
       // read and before any cache lookup (B7).

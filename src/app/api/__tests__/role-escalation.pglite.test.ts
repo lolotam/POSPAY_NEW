@@ -66,7 +66,8 @@ import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { registerPermissionOverrides, resetPermissionOverrides } from '@/lib/auth/roles'
 import { POST as createUser } from '@/app/api/users/route'
-import { PUT as updateUser } from '@/app/api/users/[id]/route'
+import { PUT as updateUser, DELETE as deactivateUser } from '@/app/api/users/[id]/route'
+import { POST as resendInvite } from '@/app/api/users/invites/[id]/resend/route'
 import { POST as createCustomRole } from '@/app/api/custom-roles/route'
 import { PUT as updateCustomRole } from '@/app/api/custom-roles/[id]/route'
 
@@ -392,42 +393,24 @@ describe('QA-021: a role may not hand out more than the actor holds (PGlite)', (
 
     describe('the system_manager rule', () => {
       /**
-       * A manager who holds Manage Users and Manage Settings, and nothing more
-       * of the system manager: Manage Files is taken away from them, so the
-       * subset check cannot prove they hold every permission of the role.
+       * A manager who holds EVERY permission of the system manager: Manage
+       * Settings on top of the defaults of the manager. The subset check alone
+       * would let them hand the role out, so the refusal proves the gate on the
+       * identity of the actor and not on their permission set.
        */
-      function actAsManagerWithSettings() {
+      function actAsManagerWithEverySystemManagerPermission() {
         actAs(f, f.managerId, 'manager')
         registerPermissionOverrides({
-          getPermissionOverride: (_tenantId, role, permission) => {
-            if (role !== 'manager') return undefined
-            if (permission === 'manageSettings') return true
-            if (permission === 'manageFiles') return false
-            return undefined
-          },
+          getPermissionOverride: (_tenantId, role, permission) =>
+            role === 'manager' && permission === 'manageSettings' ? true : undefined,
           getCustomRolePermission: () => undefined,
           getCustomRoleBaseRole: () => undefined,
         })
       }
 
-      it('a manager with Manage Users and Manage Settings may not create a system_manager', async () => {
-        actAsManagerWithSettings()
-
-        const res = await createUser(
-          jsonRequest('http://localhost/api/users', 'POST', {
-            email: uniqueEmail('sm-create'),
-            role: 'system_manager',
-          })
-        )
-
-        expect(res.status).toBe(403)
-        const body = (await res.json()) as { code?: string }
-        expect(body.code).toBe('ROLE_ESCALATION_DENIED')
-      })
-
-      it('a manager with Manage Users and Manage Settings may not invite a system_manager: no staff invite is written', async () => {
-        actAsManagerWithSettings()
-        const email = uniqueEmail('sm-invite')
+      it('a manager who holds every permission of the system manager may not create one: no staff invite is written', async () => {
+        actAsManagerWithEverySystemManagerPermission()
+        const email = uniqueEmail('sm-create')
 
         const res = await createUser(
           jsonRequest('http://localhost/api/users', 'POST', { email, role: 'system_manager' })
@@ -443,8 +426,8 @@ describe('QA-021: a role may not hand out more than the actor holds (PGlite)', (
         expect(invites).toHaveLength(0)
       })
 
-      it('a manager with Manage Users and Manage Settings may not promote a cashier to system_manager', async () => {
-        actAsManagerWithSettings()
+      it('a manager who holds every permission of the system manager may not promote a cashier to one', async () => {
+        actAsManagerWithEverySystemManagerPermission()
 
         const res = await updateUser(
           jsonRequest(`http://localhost/api/users/${f.cashierId}`, 'PUT', { role: 'system_manager' }),
@@ -494,6 +477,154 @@ describe('QA-021: a role may not hand out more than the actor holds (PGlite)', (
         await withoutTenant((tx) =>
           tx.update(schema.users).set({ role: 'cashier' }).where(eq(schema.users.id, f.cashierId))
         )
+      })
+
+      it('an existing system_manager may not promote a user whose custom role adds a permission', async () => {
+        // The custom role of the target stays with the target, so the role the
+        // person would end up with carries a permission the actor lacks.
+        const customRoleId = crypto.randomUUID()
+        const targetId = crypto.randomUUID()
+        await withoutTenant(async (tx) => {
+          await tx.insert(schema.customRoles).values({
+            id: customRoleId,
+            tenantId: f.tenantId,
+            name: `Extra ${f.businessType}`,
+            slug: `extra-${f.businessType}`,
+            baseRole: 'cashier',
+            isActive: true,
+          })
+          await tx.insert(schema.users).values({
+            id: targetId,
+            tenantId: f.tenantId,
+            email: uniqueEmail('custom-role-target'),
+            passwordHash: 'hash',
+            fullName: 'Custom Role Target',
+            role: 'cashier',
+            customRoleId,
+            accessMode: 'company',
+            isActive: true,
+          })
+        })
+
+        actAs(f, f.systemManagerId, 'system_manager')
+        registerPermissionOverrides({
+          getPermissionOverride: () => undefined,
+          getCustomRolePermission: (_tenantId, roleId, permission) =>
+            roleId === customRoleId && permission === 'manageAccounting' ? true : undefined,
+          getCustomRoleBaseRole: (_tenantId, roleId) =>
+            roleId === customRoleId ? 'cashier' : undefined,
+        })
+
+        const res = await updateUser(
+          jsonRequest(`http://localhost/api/users/${targetId}`, 'PUT', { role: 'system_manager' }),
+          { params: Promise.resolve({ id: targetId }) }
+        )
+
+        expect(res.status).toBe(403)
+        const body = (await res.json()) as { code?: string }
+        expect(body.code).toBe('ROLE_ESCALATION_DENIED')
+
+        const [row] = await withoutTenant((tx) =>
+          tx.select().from(schema.users).where(eq(schema.users.id, targetId))
+        )
+        expect(row.role).toBe('cashier')
+      })
+
+      it('a manager may not change the password, the email or the status of a system_manager', async () => {
+        // The rank of the manager is above the rank of the system manager, so
+        // nothing but the grant check stands between them and the account of
+        // that person.
+        actAs(f, f.managerId, 'manager')
+
+        const bodies = [
+          { password: 'Str0ngPass!23' },
+          { email: uniqueEmail('takeover') },
+          { isActive: false },
+        ]
+
+        for (const body of bodies) {
+          const res = await updateUser(
+            jsonRequest(`http://localhost/api/users/${f.systemManagerId}`, 'PUT', body),
+            { params: Promise.resolve({ id: f.systemManagerId }) }
+          )
+
+          expect(res.status).toBe(403)
+          const payload = (await res.json()) as { code?: string }
+          expect(payload.code).toBe('ROLE_ESCALATION_DENIED')
+        }
+
+        const [row] = await withoutTenant((tx) =>
+          tx.select().from(schema.users).where(eq(schema.users.id, f.systemManagerId))
+        )
+        expect(row.role).toBe('system_manager')
+        expect(row.isActive).toBe(true)
+        expect(row.passwordHash).toBe('hash')
+      })
+
+      it('a manager may not deactivate a system_manager', async () => {
+        actAs(f, f.managerId, 'manager')
+
+        const res = await deactivateUser(
+          jsonRequest(`http://localhost/api/users/${f.systemManagerId}`, 'DELETE', {}),
+          { params: Promise.resolve({ id: f.systemManagerId }) }
+        )
+
+        expect(res.status).toBe(403)
+
+        const [row] = await withoutTenant((tx) =>
+          tx.select().from(schema.users).where(eq(schema.users.id, f.systemManagerId))
+        )
+        expect(row.isActive).toBe(true)
+      })
+
+      it('a password a manager sets on a cashier stamps passwordChangedAt', async () => {
+        // The sessions of the person are invalidated by this column
+        // (src/lib/auth/index.ts), so a new password without it would leave
+        // the old sessions alive.
+        actAs(f, f.managerId, 'manager')
+
+        const res = await updateUser(
+          jsonRequest(`http://localhost/api/users/${f.cashierId}`, 'PUT', { password: 'Str0ngPass!23' }),
+          { params: Promise.resolve({ id: f.cashierId }) }
+        )
+
+        expect(res.status).toBe(200)
+
+        const [row] = await withoutTenant((tx) =>
+          tx.select().from(schema.users).where(eq(schema.users.id, f.cashierId))
+        )
+        expect(row.passwordChangedAt).not.toBeNull()
+      })
+
+      it('a manager may not resend an invitation for the system_manager role', async () => {
+        const inviteId = crypto.randomUUID()
+        const expired = new Date(Date.now() - 24 * 60 * 60 * 1000)
+        await withoutTenant((tx) =>
+          tx.insert(schema.staffInvites).values({
+            id: inviteId,
+            email: uniqueEmail('resend'),
+            token: `token-${inviteId}`,
+            tenantAssignments: [{ tenantId: f.tenantId, role: 'system_manager' }],
+            expiresAt: expired,
+          })
+        )
+
+        actAs(f, f.managerId, 'manager')
+
+        const res = await resendInvite(
+          jsonRequest(`http://localhost/api/users/invites/${inviteId}/resend`, 'POST', {}),
+          { params: Promise.resolve({ id: inviteId }) }
+        )
+
+        expect(res.status).toBe(403)
+        const body = (await res.json()) as { code?: string }
+        expect(body.code).toBe('ROLE_ESCALATION_DENIED')
+
+        // The expiry of the invitation is untouched: it is still in the past.
+        const [row] = await withoutTenant((tx) =>
+          tx.select().from(schema.staffInvites).where(eq(schema.staffInvites.id, inviteId))
+        )
+        expect(new Date(row.expiresAt).getTime()).toBeLessThan(Date.now())
       })
     })
   })
