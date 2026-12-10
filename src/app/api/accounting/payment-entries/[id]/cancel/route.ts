@@ -11,7 +11,7 @@ import { validateBody } from '@/lib/validation'
 import { cancelPaymentEntrySchema } from '@/lib/validation/schemas/accounting'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -35,6 +35,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   result = await withAuthTenantTransaction(async (session, tx) => {
     const denied = requirePermission(session, 'manageAccounting')
     if (denied) return denied
+
+    // Station 1.9b, review round 2 (finding 1 and section 3b): an accounting
+    // screen has no branch dimension, so a scoped person is refused before any
+    // read (B7, OD-3). Without this guard a scoped accountant could cancel a
+    // company-wide payment entry: an unallocated advance or an entry linked to
+    // a journal entry runs no scope check at all in the loop below.
+    requireCompanyScreen(scopeOf(session))
 
     const tenantId = session.user.tenantId
 
@@ -145,13 +152,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }).where(eq(paymentEntries.id, id)).returning()
 
     logAndBroadcast(tenantId, 'payment-entry', 'updated', id)
+    // Station 1.9b, review round 2: the invoice event is published only when
+    // the branch of the invoice is known. An event without branch ids is
+    // dropped for every scoped listener (B17), and the branch of a sale or of
+    // a purchase is NOT NULL, so the guard never skips a real event.
     for (const ref of references) {
+      const branchId = branchByReference.get(ref.referenceId)
+      if (!branchId) continue
       if (ref.referenceType === 'sale') {
-        const branchId = branchByReference.get(ref.referenceId)
-        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, { branchIds: branchId ? [branchId] : [] })
+        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, { branchIds: [branchId] })
       } else if (ref.referenceType === 'purchase') {
-        const branchId = branchByReference.get(ref.referenceId)
-        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, { branchIds: branchId ? [branchId] : [] })
+        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, { branchIds: [branchId] })
       }
     }
 

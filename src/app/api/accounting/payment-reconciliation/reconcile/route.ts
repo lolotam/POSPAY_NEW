@@ -11,7 +11,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationReconcileSchema } from '@/lib/validation/schemas/accounting'
-import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST: Execute reconciliation - allocate payments to invoices
@@ -39,6 +39,13 @@ export async function POST(request: NextRequest) {
     result = await withAuthTenantTransaction(async (session, tx) => {
       const tenantId = session.user.tenantId
       const { allocations } = parsed.data
+
+      // Station 1.9b, review round 2 (finding 1): the reconciliation screen has
+      // no branch dimension, so a scoped person is refused before any read (B7,
+      // OD-3). An allocation against a journal entry runs no scope check at all
+      // below, so the guard is the only thing that keeps a scoped accountant
+      // from reallocating company-wide payments.
+      requireCompanyScreen(scopeOf(session))
 
       // The scope of the person, loaded with the transaction.
       const branchScope = scopeOf(session)
@@ -281,8 +288,13 @@ export async function POST(request: NextRequest) {
               ELSE ${sales.status}
             END`,
           }).where(eq(sales.id, referenceId))
+          // Station 1.9b, review round 2: the invoice event is published only
+          // when the branch of the invoice is known, so no event of a
+          // branch-bound type is ever sent with an empty branch list (B17).
           const saleBranchId = targetSale?.branchId ?? null
-          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'sale', 'updated', referenceId, { branchIds: saleBranchId ? [saleBranchId] : [] }))
+          if (saleBranchId) {
+            pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'sale', 'updated', referenceId, { branchIds: [saleBranchId] }))
+          }
         } else if (referenceType === 'purchase') {
           await tx.update(purchases).set({
             paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
@@ -293,7 +305,9 @@ export async function POST(request: NextRequest) {
             END`,
           }).where(eq(purchases.id, referenceId))
           const purchaseBranchId = targetPurchase?.branchId ?? null
-          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'purchase', 'updated', referenceId, { branchIds: purchaseBranchId ? [purchaseBranchId] : [] }))
+          if (purchaseBranchId) {
+            pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'purchase', 'updated', referenceId, { branchIds: [purchaseBranchId] }))
+          }
         } else if (referenceType === 'journal_entry') {
           pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'journal-entry', 'updated', referenceId))
         }

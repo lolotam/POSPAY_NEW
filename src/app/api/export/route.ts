@@ -648,6 +648,10 @@ export async function GET(request: NextRequest) {
     logAndBroadcast(session.user.tenantId, broadcastEntityType as any, 'updated', '', {
       userId: session.user.id,
       activityAction: 'export',
+      // Station 1.9b, review round 2: a bulk export spans every branch of the
+      // company, so the event carries no branch and the scoped listeners do
+      // not get it (B17, B18); their lists refetch on navigation.
+      branchIds: [],
       description: `Exported ${result.data.length} ${entityConfig.label.toLowerCase()} records as ${format.toUpperCase()}`,
       metadata: { format, rowCount: result.data.length, filters: { search, status, startDate, endDate } },
     })

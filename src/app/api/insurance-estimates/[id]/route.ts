@@ -609,8 +609,11 @@ export async function PUT(
         activityAction: status === 'cancelled' ? 'cancel' : 'update',
         description,
       })
-      if (holdStock !== undefined) {
-        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: result.branchId ? [result.branchId] : undefined })
+      // Station 1.9b, review round 2: the stock event is published only when
+      // the branch of the estimate is known, so no event of a branch-bound type
+      // is ever sent with an empty branch list (B17).
+      if (holdStock !== undefined && result.branchId) {
+        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: [result.branchId] })
       }
 
       // Fire-and-forget notification triggers for status changes

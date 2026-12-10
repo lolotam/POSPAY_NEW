@@ -460,7 +460,12 @@ export async function PUT(
         },
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-shift', 'updated', id, { branchIds: updated?.branchId ? [updated.branchId] : [] })
+      // Station 1.9b, review round 2: the shift event is published only when
+      // the branch of the shift is known, so no event of a branch-bound type
+      // is ever sent with an empty branch list (B17).
+      if (updated?.branchId) {
+        logAndBroadcast(session.user.tenantId, 'pos-shift', 'updated', id, { branchIds: [updated.branchId] })
+      }
 
       return NextResponse.json(updated)
     })

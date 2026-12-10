@@ -331,7 +331,10 @@ export async function PUT(
           }
         }
 
-        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: orderWarehouse?.branchId ? [orderWarehouse.branchId] : [] })
+        // An order without a warehouse branch has no branch-bound stock to announce.
+        if (orderWarehouse?.branchId) {
+          logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [orderWarehouse.branchId] })
+        }
       }
 
       if (status === 'cancelled') {
@@ -369,7 +372,10 @@ export async function PUT(
               ))
           }
 
-          logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: orderWarehouse?.branchId ? [orderWarehouse.branchId] : [] })
+          // An order without a warehouse branch has no branch-bound stock to announce.
+          if (orderWarehouse?.branchId) {
+            logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [orderWarehouse.branchId] })
+          }
         }
       }
     }

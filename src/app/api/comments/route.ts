@@ -8,7 +8,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { z } from 'zod'
 import { scopeOf } from '@/lib/branches/scope'
-import { documentBranches, documentInScope, assertDocumentInScope } from '@/lib/branches/document-scope'
+import { documentBranches, documentInScope, assertDocumentInScope, documentEntityType } from '@/lib/branches/document-scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const getCommentsSchema = z.object({
@@ -88,7 +88,8 @@ export async function POST(request: NextRequest) {
     const result = await withAuthTenant(async (session, db) => {
       // Station 1.9b, disposition P: the write is refused before anything is
       // written when the document is not inside the scope of the person.
-      assertDocumentInScope(scopeOf(session), await documentBranches(db, documentType, documentId))
+      const document = await documentBranches(db, documentType, documentId)
+      assertDocumentInScope(scopeOf(session), document)
 
       const quotaError = await requireQuota(session.user.tenantId, 'standard')
       if (quotaError) return { error: quotaError }
@@ -104,12 +105,17 @@ export async function POST(request: NextRequest) {
         })
         .returning()
 
-      // Broadcast so other users see the comment in real-time
-      const entityType = documentType.replace(/_/g, '-') as Parameters<typeof logAndBroadcast>[1]
-      logAndBroadcast(session.user.tenantId, entityType, 'updated', documentId, {
+      // Broadcast so other users see the comment in real-time.
+      //
+      // Station 1.9b, review round 2 (finding 5): the event carries the
+      // branches of the document and publishes under the entity type of that
+      // document. Without `branchIds` the server drops the event for every
+      // scoped listener (B17), so a scoped person never saw a comment appear.
+      logAndBroadcast(session.user.tenantId, documentEntityType(documentType), 'updated', documentId, {
         userId: session.user.id,
         description: `Added comment on ${documentType} ${documentId}`,
         activityAction: 'update',
+        branchIds: document?.branchIds ?? [],
       })
 
       return { data: comment }

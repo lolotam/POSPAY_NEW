@@ -12,6 +12,7 @@ import { linkAttachmentsSchema } from '@/lib/validation/schemas/insurance'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { documentBranches, documentInScope } from '@/lib/branches/document-scope'
 
 // POST link existing attachments to this estimate
 export async function POST(
@@ -64,7 +65,27 @@ export async function POST(
         where: inArray(files.id, attachmentIds),
       })
 
-      if (sourceFiles.length === 0) {
+      // Station 1.9b, review round 2 (finding 2): a source file may be linked
+      // only when it is not private and when the document it is attached to is
+      // inside the scope of the person. The `files` table is isolated by tenant
+      // only, so without this check a scoped person copies the attachments of
+      // the documents of another branch (and their download URLs) onto an
+      // estimate of their own branch.
+      //
+      // An identifier that is missing, private or outside the scope is
+      // refused like an identifier that does not exist, so the answer never
+      // says which one it was.
+      const scope = scopeOf(session)
+      const linkableFiles: typeof sourceFiles = []
+      for (const source of sourceFiles) {
+        if (source.isPrivate || !source.attachedToId) continue
+        const document = await documentBranches(db, source.attachedToType ?? '', source.attachedToId)
+        if (!documentInScope(scope, document)) continue
+        linkableFiles.push(source)
+      }
+
+      const requestedIds = new Set(attachmentIds)
+      if (linkableFiles.length !== requestedIds.size) {
         return NextResponse.json({ error: 'No valid attachments found' }, { status: 404 })
       }
 
@@ -81,7 +102,7 @@ export async function POST(
       const newFiles = []
       let skipped = 0
 
-      for (const source of sourceFiles) {
+      for (const source of linkableFiles) {
         if (source.contentHash && existingHashes.has(source.contentHash)) {
           skipped++
           continue

@@ -549,7 +549,12 @@ export async function POST(
           if (result instanceof NextResponse) return result
 
           // Broadcast the change
-          logAndBroadcast(session.user.tenantId, 'sale', 'updated', saleId, { branchIds: operationBranchId ? [operationBranchId] : [] })
+          // Station 1.9b, review round 2: the invoice event is published only
+          // when the branch of the operation is known, so no event of a
+          // branch-bound type is ever sent with an empty branch list (B17).
+          if (operationBranchId) {
+            logAndBroadcast(session.user.tenantId, 'sale', 'updated', saleId, { branchIds: [operationBranchId] })
+          }
           if (result.customerId) {
             logAndBroadcast(session.user.tenantId, 'customer', 'updated', result.customerId)
           }

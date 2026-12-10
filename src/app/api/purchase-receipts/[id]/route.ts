@@ -273,13 +273,18 @@ export async function DELETE(
         .set({ status: newStatus, updatedAt: new Date() })
         .where(eq(purchaseOrders.id, receipt.purchaseOrderId))
 
-      logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', receipt.purchaseOrderId, { branchIds: orderBranchId ? [orderBranchId] : undefined })
+      // Station 1.9b, review round 2: the order event is published only when
+      // the branch of the order is known, so no event of a branch-bound type
+      // is ever sent with an empty branch list (B17).
+      if (orderBranchId) {
+        logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', receipt.purchaseOrderId, { branchIds: [orderBranchId] })
+      }
     }
 
     // Broadcast changes
     logAndBroadcast(session.user.tenantId, 'purchase-receipt', 'updated', id)
-    if (receipt.warehouseId) {
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', receipt.warehouseId, { branchIds: reversalBranchId ? [reversalBranchId] : undefined })
+    if (receipt.warehouseId && reversalBranchId) {
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', receipt.warehouseId, { branchIds: [reversalBranchId] })
     }
 
     return {

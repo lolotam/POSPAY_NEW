@@ -292,7 +292,12 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'created', profile.id, { branchIds: branchId ? [branchId] : [] })
+      // Station 1.9b, review round 2: the register event is published only
+      // when the branch of the register is known, so no event of a
+      // branch-bound type is ever sent with an empty branch list (B17).
+      if (branchId) {
+        logAndBroadcast(session.user.tenantId, 'pos-profile', 'created', profile.id, { branchIds: [branchId] })
+      }
 
       return NextResponse.json(completeProfile)
     })

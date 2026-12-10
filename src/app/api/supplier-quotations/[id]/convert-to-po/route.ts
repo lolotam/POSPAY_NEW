@@ -17,7 +17,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { purchaseOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { requireBranchAccess, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // POST - Convert awarded quotation to PO
 export async function POST(
@@ -36,6 +36,12 @@ export async function POST(
   const result = await withAuthTenantTransaction(async (session, tx) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
+
+    // Station 1.9b, review round 2 (finding 1): a supplier quotation carries no
+    // branch, so the conversion is a company-wide screen (OD-3). A scoped person
+    // is refused before any read (B7): otherwise they could convert a quotation
+    // of another branch by sending a warehouse of their own branch.
+    requireCompanyScreen(scopeOf(session))
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
@@ -99,11 +105,12 @@ export async function POST(
       throw error
     }
 
-    const orderNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PO', new Date())
-
     // Station 1.9, K6: the order lands in the branch of the receiving stock
-    // location, so that branch has to be inside the scope of the person.
+    // location, so that branch has to be inside the scope of the person. The
+    // check runs before the counter, so a refused request burns no order number.
     requireBranchAccess(scopeOf(session), orderBranchId)
+
+    const orderNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PO', new Date())
 
     const [newOrder] = await tx.insert(purchaseOrders).values(purchaseOrderInsert({
       tenantId: session.user.tenantId,

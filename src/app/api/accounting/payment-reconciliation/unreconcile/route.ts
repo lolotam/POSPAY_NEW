@@ -8,7 +8,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationUnreconcileSchema } from '@/lib/validation/schemas/accounting'
-import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST: Reverse a reconciliation (unallocate a payment entry reference)
@@ -21,6 +21,12 @@ export async function POST(request: NextRequest) {
   result = await withAuthTenantTransaction(async (session, tx) => {
     const denied = requirePermission(session, 'manageAccounting')
     if (denied) return denied
+
+    // Station 1.9b, review round 2 (finding 1): the reconciliation screen has no
+    // branch dimension, so a scoped person is refused before any read (B7, OD-3).
+    // A reference of type journal_entry runs no scope check below, so without
+    // this guard a scoped accountant reverses a company-wide allocation.
+    requireCompanyScreen(scopeOf(session))
 
     const tenantId = session.user.tenantId
     const { paymentEntryReferenceIds } = parsed.data
@@ -136,10 +142,13 @@ export async function POST(request: NextRequest) {
       if (ref.sourceJeItemId) {
         logAndBroadcast(tenantId, 'journal-entry', 'updated', ref.sourceJeItemId)
       }
-      if (ref.referenceType === 'sale') {
-        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, { branchIds: referenceBranchId ? [referenceBranchId] : [] })
-      } else if (ref.referenceType === 'purchase') {
-        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, { branchIds: referenceBranchId ? [referenceBranchId] : [] })
+      // Station 1.9b, review round 2: the invoice event is published only when
+      // the branch of the invoice is known, so no event of a branch-bound type
+      // is ever sent with an empty branch list (B17).
+      if (ref.referenceType === 'sale' && referenceBranchId) {
+        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, { branchIds: [referenceBranchId] })
+      } else if (ref.referenceType === 'purchase' && referenceBranchId) {
+        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, { branchIds: [referenceBranchId] })
       } else if (ref.referenceType === 'journal_entry') {
         logAndBroadcast(tenantId, 'journal-entry', 'updated', ref.referenceId)
       }

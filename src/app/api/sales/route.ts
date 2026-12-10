@@ -2053,7 +2053,12 @@ export async function POST(request: NextRequest) {
 
               // The broadcast waits for the commit: a client must never see a hold that
               // was rolled back.
-              broadcastChange(session.user.tenantId, 'held-sale', 'deleted', heldSaleId, undefined, { branchIds: holdBranchId ? [holdBranchId] : [] })
+              // Station 1.9b, review round 2: the hold event is published only when
+              // the branch of the hold is known, so no event of a branch-bound
+              // type is ever sent with an empty branch list (B17).
+              if (holdBranchId) {
+                broadcastChange(session.user.tenantId, 'held-sale', 'deleted', heldSaleId, undefined, { branchIds: [holdBranchId] })
+              }
             }
 
             // The activity row of the sale belongs to the write: it is written through the
@@ -2747,8 +2752,8 @@ export async function POST(request: NextRequest) {
           }
 
           // The work order was invoiced inside the transaction; only its broadcast is left.
-          if (workOrderId) {
-            logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId, branchIds: workOrderBranchId ? [workOrderBranchId] : [] })
+          if (workOrderId && workOrderBranchId) {
+            logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId, branchIds: [workOrderBranchId] })
           }
 
           // The anomaly and the audit checks run after the commit: they read a sale that

@@ -131,7 +131,12 @@ export async function POST(request: NextRequest) {
         }
 
         adjusted++
-        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', existingStock.id, { branchIds: adjustmentBranchId ? [adjustmentBranchId] : [] })
+        // Station 1.9b, review round 2: the stock event is published only when
+        // the branch of the adjustment is known, so no event of a branch-bound
+        // type is ever sent with an empty branch list (B17).
+        if (adjustmentBranchId) {
+          logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', existingStock.id, { branchIds: [adjustmentBranchId] })
+        }
       } catch (error) {
         // Station 1.9: a refusal of the branch scope is never swallowed. It
         // would commit the change of the stock without the movement that
@@ -141,7 +146,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    logAndBroadcast(session.user.tenantId, 'stock-movement', 'created', 'bulk', { branchIds: adjustmentBranchId ? [adjustmentBranchId] : [] })
+    if (adjustmentBranchId) {
+      logAndBroadcast(session.user.tenantId, 'stock-movement', 'created', 'bulk', { branchIds: [adjustmentBranchId] })
+    }
 
     return { data: { adjusted, total: body.adjustments.length, errors } }
   })

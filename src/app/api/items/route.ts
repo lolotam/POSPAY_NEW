@@ -88,34 +88,36 @@ export async function GET(request: NextRequest) {
         )
       }
       if (inStockOnly) {
-        if (warehouseId) {
-          // Only show items that have stock in the selected warehouse, OR items that don't track stock
-          // Note: Use raw SQL column names inside EXISTS because Drizzle's relational query builder
-          // (db.query.*.findMany with `with`) misaliases column references from other tables.
-          conditions.push(
-            or(
-              eq(items.trackStock, false),
-              sql`EXISTS (
-                SELECT 1 FROM warehouse_stock ws
-                WHERE ws.item_id = ${items.id}
-                  AND ws.warehouse_id = ${warehouseId}
-                  AND CAST(ws.current_stock AS DECIMAL) > 0
-              )`
-            )
+        // Only show items that have stock in the selected warehouse (or in any
+        // warehouse when none is selected), OR items that don't track stock.
+        //
+        // Station 1.9b, review round 2 (finding 3): the subquery read
+        // `warehouse_stock` across the whole company, so `?inStockOnly=true`
+        // was a stock oracle: with the ids of the warehouses of the other
+        // branches (OD-7 hands them out for the transfer destination picker) a
+        // scoped person inventoried the stock of another branch. The subquery
+        // now joins the warehouse and applies the scope filter, whether a
+        // warehouse was selected or not.
+        //
+        // Note: Use raw SQL column names inside EXISTS because Drizzle's
+        // relational query builder (db.query.*.findMany with `with`)
+        // misaliases column references from other tables.
+        const inScopeBranch = warehouseBranchFilter(scopeOf(session), sql`w.branch_id`)
+        conditions.push(
+          or(
+            eq(items.trackStock, false),
+            sql`EXISTS (
+              SELECT 1 FROM warehouse_stock ws
+              JOIN warehouses w
+                ON w.id = ws.warehouse_id
+               AND w.tenant_id = ${session.user.tenantId}
+              WHERE ws.item_id = ${items.id}
+                AND CAST(ws.current_stock AS DECIMAL) > 0
+                AND ${warehouseId ? sql`ws.warehouse_id = ${warehouseId}` : sql`TRUE`}
+                AND ${inScopeBranch ?? sql`TRUE`}
+            )`
           )
-        } else {
-          // No warehouse filter: show items with stock in ANY warehouse, or non-tracked items
-          conditions.push(
-            or(
-              eq(items.trackStock, false),
-              sql`EXISTS (
-                SELECT 1 FROM warehouse_stock ws
-                WHERE ws.item_id = ${items.id}
-                  AND CAST(ws.current_stock AS DECIMAL) > 0
-              )`
-            )
-          )
-        }
+        )
       }
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined
 

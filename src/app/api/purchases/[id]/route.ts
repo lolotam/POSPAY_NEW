@@ -497,8 +497,11 @@ export async function PUT(
     if (result.supplierId) {
       logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId, { userId: result.userId })
     }
-    if (result.purchaseOrderId) {
-      logAndBroadcast(result.tenantId, 'purchase-order', 'updated', result.purchaseOrderId, { userId: result.userId, branchIds: result.purchaseOrderBranchId ? [result.purchaseOrderBranchId] : undefined })
+    // Station 1.9b, review round 2: the order event is published only when
+    // the branch of the order is known, so no event of a branch-bound type is
+    // ever sent with an empty branch list (B17).
+    if (result.purchaseOrderId && result.purchaseOrderBranchId) {
+      logAndBroadcast(result.tenantId, 'purchase-order', 'updated', result.purchaseOrderId, { userId: result.userId, branchIds: [result.purchaseOrderBranchId] })
     }
     logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { userId: result.userId, branchIds: [result.data.branchId] })
 

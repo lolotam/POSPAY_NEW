@@ -410,11 +410,12 @@ export async function POST(
           .where(eq(warehouses.id, workOrder.warehouseId))
           .limit(1)
       : []
-    const stockBranchIds = stockWarehouse?.branchId ? [stockWarehouse.branchId] : []
-
     // Broadcast work order update + stock change
     logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: stockBranchIds })
+    // A work order without a warehouse has no branch-bound stock to announce.
+    if (stockWarehouse?.branchId) {
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: [stockWarehouse.branchId] })
+    }
 
     return { data: { ...resultPart, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
@@ -560,11 +561,12 @@ export async function PUT(
           .where(eq(warehouses.id, workOrder.warehouseId))
           .limit(1)
       : []
-    const stockBranchIds = stockWarehouse?.branchId ? [stockWarehouse.branchId] : []
-
     // Broadcast work order update + stock change
     logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: stockBranchIds })
+    // A work order without a warehouse has no branch-bound stock to announce.
+    if (stockWarehouse?.branchId) {
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: [stockWarehouse.branchId] })
+    }
 
     return { data: { ...updated, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
@@ -653,11 +655,12 @@ export async function DELETE(
           .where(eq(warehouses.id, workOrder.warehouseId))
           .limit(1)
       : []
-    const stockBranchIds = stockWarehouse?.branchId ? [stockWarehouse.branchId] : []
-
     // Broadcast work order update + stock change
     logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: stockBranchIds })
+    // A work order without a warehouse has no branch-bound stock to announce.
+    if (stockWarehouse?.branchId) {
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: [stockWarehouse.branchId] })
+    }
 
     return { data: { success: true, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {

@@ -7,6 +7,7 @@ import { validateSearchParams } from '@/lib/validation/helpers'
 import { z } from 'zod'
 import { scopeOf } from '@/lib/branches/scope'
 import { documentBranches, documentInScope } from '@/lib/branches/document-scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const getActivitySchema = z.object({
   entityType: z.string().min(1).max(50), // e.g., 'purchase_order', 'work_order'
@@ -62,6 +63,11 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(result.data)
   } catch (error) {
+    // Station 1.9b, B14: the refusal of the branch scope and the missing
+    // document are mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/document-activity/GET', error)
     return NextResponse.json({ error: 'Failed to fetch activity' }, { status: 500 })
   }

@@ -22,7 +22,7 @@ import { stripNullValues, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { requireBranchAccess, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
@@ -68,6 +68,12 @@ export async function POST(
   if (acctError) return acctError
 
   result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b, review round 2 (finding 1): a layaway carries no branch, so
+    // the completion is a company-wide screen (OD-3). A scoped person is refused
+    // before any read (B7): otherwise they could convert a layaway of another
+    // branch by sending a warehouse of their own branch in the body.
+    requireCompanyScreen(scopeOf(session))
+
     // Get layaway with lock (RLS filters by tenant)
     const [layaway] = await tx
       .select()
@@ -321,14 +327,15 @@ export async function POST(
         .for('key share')
     }
 
-    // The invoice number comes from the per-tenant counter, taken right before the insert.
-    const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
-
     // Create sale from layaway
     // Station 1.9, K6: the sale lands in the branch of its own stock
     // location, so that branch has to be inside the scope of the person. The
-    // movements and the payments of the sale carry the same branch.
+    // movements and the payments of the sale carry the same branch. The check
+    // runs before the counter, so a refused request burns no invoice number.
     requireBranchAccess(scopeOf(session), saleBranchId)
+
+    // The invoice number comes from the per-tenant counter, taken right before the insert.
+    const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
     const saleResult = await tx.insert(sales).values(salesInsert({
       tenantId: session.user.tenantId,

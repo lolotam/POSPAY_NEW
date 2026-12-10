@@ -206,9 +206,20 @@ export async function PUT(
         })
       }
 
-      // Get updated assignments
+      // Get updated assignments.
+      //
+      // Station 1.9b, review round 2 (finding 4): the answer carries the whole
+      // warehouse record of every assignment, so it is read with the same
+      // filter as the GET and as the writes above. Without it the response of
+      // a scoped manager named the warehouses of the branches outside their
+      // scope.
       const updatedAssignments = await db.query.userWarehouses.findMany({
-        where: eq(userWarehouses.userId, userId),
+        where: inScopeWarehouseIds
+          ? and(
+              eq(userWarehouses.userId, userId),
+              inArray(userWarehouses.warehouseId, inScopeWarehouseIds)
+            )
+          : eq(userWarehouses.userId, userId),
         with: {
           warehouse: true,
         },

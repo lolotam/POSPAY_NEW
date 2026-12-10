@@ -299,9 +299,16 @@ export async function PUT(
       return { ...entry, reconciliation }
     })
 
-    logAndBroadcast(result.tenantId, 'pos-closing', 'updated', id, { branchIds: updated?.branchId ? [updated.branchId] : [] })
+    // Station 1.9b, review round 2: the shift events are published only when
+    // the branch of the entry is known, so no event of a branch-bound type is
+    // ever sent with an empty branch list (B17).
+    if (updated?.branchId) {
+      logAndBroadcast(result.tenantId, 'pos-closing', 'updated', id, { branchIds: [updated.branchId] })
+    }
     if (result.wasCancelled) {
-      logAndBroadcast(result.tenantId, 'pos-shift', 'updated', result.data.openingEntryId, { branchIds: updated?.openingEntry?.branchId ? [updated.openingEntry.branchId] : [] })
+      if (updated?.openingEntry?.branchId) {
+        logAndBroadcast(result.tenantId, 'pos-shift', 'updated', result.data.openingEntryId, { branchIds: [updated.openingEntry.branchId] })
+      }
       logAndBroadcast(result.tenantId, 'gl-entry', 'updated', id)
     }
 

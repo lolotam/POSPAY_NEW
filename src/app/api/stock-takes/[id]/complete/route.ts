@@ -173,10 +173,14 @@ export async function POST(
       })
       .where(eq(stockTakes.id, id))
 
-    // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'stock-take', 'updated', id, { branchIds: stockTakeBranchId ? [stockTakeBranchId] : [] })
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', stockTake.warehouseId, { branchIds: stockTakeBranchId ? [stockTakeBranchId] : [] })
-    logAndBroadcast(session.user.tenantId, 'stock-movement', 'created', 'bulk', { branchIds: stockTakeBranchId ? [stockTakeBranchId] : [] })
+    // Broadcast changes. Station 1.9b, review round 2: the events are published
+    // only when the branch of the count is known, so no event of a
+    // branch-bound type is ever sent with an empty branch list (B17).
+    if (stockTakeBranchId) {
+      logAndBroadcast(session.user.tenantId, 'stock-take', 'updated', id, { branchIds: [stockTakeBranchId] })
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', stockTake.warehouseId, { branchIds: [stockTakeBranchId] })
+      logAndBroadcast(session.user.tenantId, 'stock-movement', 'created', 'bulk', { branchIds: [stockTakeBranchId] })
+    }
 
     return {
       data: {

@@ -13,6 +13,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { documentBranches, documentInScope } from '@/lib/branches/document-scope'
 
 // E23: Photo attachments API for estimates (backed by unified files table)
 
@@ -195,8 +196,17 @@ export async function POST(
 
       if (existingFile) {
         fileUrl = existingFile.fileUrl
-        // Try to find what estimate it belongs to for the message
-        if (existingFile.attachedToType === 'estimate' && existingFile.attachedToId) {
+        // Try to find what estimate it belongs to for the message.
+        //
+        // Station 1.9b, review round 2 (finding 2): the number of the source
+        // estimate is revealed only when that estimate is inside the scope of
+        // the person; otherwise the answer would name a document of another
+        // branch to a person who may not see it.
+        if (
+          existingFile.attachedToType === 'estimate' &&
+          existingFile.attachedToId &&
+          documentInScope(scopeOf(session), await documentBranches(db, 'estimate', existingFile.attachedToId))
+        ) {
           const sourceEstimate = await db.query.insuranceEstimates.findFirst({
             where: eq(insuranceEstimates.id, existingFile.attachedToId),
             columns: { estimateNo: true },

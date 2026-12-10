@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { workOrders, workOrderParts, sales, saleItems, stockMovements, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, payments, customers, customerCreditTransactions, appointments, itemSerialNumbers } from '@/lib/db/schema'
+import { workOrders, workOrderParts, sales, saleItems, stockMovements, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, warehouses, payments, customers, customerCreditTransactions, appointments, itemSerialNumbers } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
@@ -24,7 +24,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
-import { assertRowFoundInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // POST convert work order to invoice
 export async function POST(
@@ -188,7 +188,11 @@ export async function POST(
             eq(insuranceEstimates.tenantId, session.user.tenantId),
             eq(insuranceEstimateItems.tenantId, session.user.tenantId),
             sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-            sql`${insuranceEstimateItems.itemId} IS NOT NULL`
+            sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
+            // Station 1.9b, review round 2 (finding 3): the reservations of the
+            // estimates of the stock locations of the other branches are not
+            // part of the available stock of a scoped person.
+            warehouseBranchFilter(scopeOf(session), warehouses.branchId)
           )
 
       const reservedFromEstimates = await db
@@ -198,6 +202,7 @@ export async function POST(
         })
         .from(insuranceEstimateItems)
         .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
+        .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
         .where(estimatesReservedWhere)
         .groupBy(insuranceEstimateItems.itemId)
 
@@ -246,16 +251,22 @@ export async function POST(
             stockMap.set(s.itemId, parseFloat(s.totalStock))
           }
         } else {
-          // No warehouse assigned - aggregate stock across all warehouses (fallback)
+          // No warehouse assigned - aggregate stock across all warehouses (fallback).
+          //
+          // Station 1.9b, review round 2 (finding 3): a scoped person reads the
+          // warehouses of their own branches only, so the stock of the other
+          // branches neither allows the invoice nor reaches the answer.
           const stockData = await db
             .select({
               itemId: warehouseStock.itemId,
               totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
             })
             .from(warehouseStock)
+            .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
             .where(and(
               eq(warehouseStock.tenantId, session.user.tenantId),
-              sql`${warehouseStock.itemId} IN (${sql.join(partItemIds.map(id => sql`${id}`), sql`, `)})`
+              sql`${warehouseStock.itemId} IN (${sql.join(partItemIds.map(id => sql`${id}`), sql`, `)})`,
+              warehouseBranchFilter(scopeOf(session), warehouses.branchId)
             ))
             .groupBy(warehouseStock.itemId)
 

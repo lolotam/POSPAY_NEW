@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { customers, customerCreditTransactions, sales, workOrders } from '@/lib/db/schema'
-import { and, eq, desc, inArray } from 'drizzle-orm'
+import { and, eq, desc, inArray, or } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -43,9 +43,39 @@ export async function GET(
         return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
       }
 
-      // Get credit transactions (RLS scopes to tenant)
+      // Station 1.9b, disposition P (Carbon finding 1): a credit transaction
+      // carries no branch, it reaches one through the invoice or the work order
+      // it settles. A scoped person reads only the transactions of a document
+      // inside their scope; a transaction with no document behind it (a manual
+      // adjustment) belongs to no branch and is not shown (fail closed).
+      //
+      // Review round 2 (finding 6): the scope filter runs inside the query,
+      // before `ORDER BY ... LIMIT 50`. Filtering the page in memory truncated
+      // the history first: a customer with 50 recent movements in another
+      // branch answered an empty list to the staff of this branch.
+      const scope = scopeOf(session)
       const transactions = await db.query.customerCreditTransactions.findMany({
-        where: eq(customerCreditTransactions.customerId, customerId),
+        where: scope.mode === 'company'
+          ? eq(customerCreditTransactions.customerId, customerId)
+          : and(
+              eq(customerCreditTransactions.customerId, customerId),
+              or(
+                and(
+                  eq(customerCreditTransactions.referenceType, 'sale'),
+                  inArray(
+                    customerCreditTransactions.referenceId,
+                    db.select({ id: sales.id }).from(sales).where(branchFilter(scope, sales.branchId))
+                  )
+                ),
+                and(
+                  eq(customerCreditTransactions.referenceType, 'work_order'),
+                  inArray(
+                    customerCreditTransactions.referenceId,
+                    db.select({ id: workOrders.id }).from(workOrders).where(branchFilter(scope, workOrders.branchId))
+                  )
+                )
+              )
+            ),
         with: {
           createdByUser: { columns: { id: true, fullName: true, email: true, role: true } },
         },
@@ -53,39 +83,7 @@ export async function GET(
         limit: 50,
       })
 
-      // Station 1.9b, disposition P (Carbon finding 1): a credit transaction
-      // carries no branch, it reaches one through the invoice or the work order
-      // it settles. A scoped person reads only the transactions of a document
-      // inside their scope; a transaction with no document behind it (a manual
-      // adjustment) belongs to no branch and is not shown (fail closed).
-      const scope = scopeOf(session)
-      let visibleTransactions = transactions
-      if (scope.mode !== 'company') {
-        const saleIds = transactions
-          .filter((t) => t.referenceType === 'sale' && t.referenceId)
-          .map((t) => t.referenceId as string)
-        const workOrderIds = transactions
-          .filter((t) => t.referenceType === 'work_order' && t.referenceId)
-          .map((t) => t.referenceId as string)
-        const inScope = new Set<string>()
-        if (saleIds.length > 0) {
-          const rows = await db
-            .select({ id: sales.id })
-            .from(sales)
-            .where(and(inArray(sales.id, saleIds), branchFilter(scope, sales.branchId)))
-          for (const row of rows) inScope.add(`sale:${row.id}`)
-        }
-        if (workOrderIds.length > 0) {
-          const rows = await db
-            .select({ id: workOrders.id })
-            .from(workOrders)
-            .where(and(inArray(workOrders.id, workOrderIds), branchFilter(scope, workOrders.branchId)))
-          for (const row of rows) inScope.add(`work_order:${row.id}`)
-        }
-        visibleTransactions = transactions.filter(
-          (t) => t.referenceId !== null && inScope.has(`${t.referenceType}:${t.referenceId}`)
-        )
-      }
+      const visibleTransactions = transactions
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
       return NextResponse.json({

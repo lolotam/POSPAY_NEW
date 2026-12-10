@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems } from '@/lib/db/schema'
+import { workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteWorkOrderInspectionFiles, deleteFilesByDocument } from '@/lib/utils/file-cleanup'
@@ -20,7 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -113,13 +113,21 @@ export async function GET(
           currentStockMap.set(s.itemId, parseFloat(s.currentStock))
         }
       } else {
+        // Station 1.9b, review round 2 (finding 3): without a stock location the
+        // stock was summed across every warehouse of the company, so the answer
+        // of a scoped person carried the stock of the branches outside their
+        // scope. A scoped person reads the warehouses of their own branches only.
         const stockData = await tenantDb
           .select({
             itemId: warehouseStock.itemId,
             totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
           })
           .from(warehouseStock)
-          .where(inArray(warehouseStock.itemId, stockItemIds))
+          .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+          .where(and(
+            inArray(warehouseStock.itemId, stockItemIds),
+            warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+          ))
           .groupBy(warehouseStock.itemId)
         for (const s of stockData) {
           currentStockMap.set(s.itemId, parseFloat(s.totalStock))
@@ -182,7 +190,11 @@ export async function GET(
             inArray(insuranceEstimateItems.itemId, stockItemIds),
             eq(insuranceEstimates.holdStock, true),
             sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-            sql`${insuranceEstimateItems.itemId} IS NOT NULL`
+            sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
+            // Station 1.9b, review round 2 (finding 3): the reservations of the
+            // estimates of the stock locations of the other branches are not
+            // part of the available stock of a scoped person.
+            warehouseBranchFilter(scopeOf(session), warehouses.branchId)
           )
       const estReserved = await tenantDb
         .select({
@@ -191,6 +203,7 @@ export async function GET(
         })
         .from(insuranceEstimateItems)
         .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
+        .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
         .where(estReservedWhere)
         .groupBy(insuranceEstimateItems.itemId)
       for (const r of estReserved) {
@@ -788,9 +801,14 @@ export async function PUT(
       if (result.modifiedAppointmentIds.length > 0) {
         for (const appointmentId of result.modifiedAppointmentIds) {
           const linkedAppointment = result.linkedAppointments?.find((a: { id: string }) => a.id === appointmentId)
-          logAndBroadcast(session.user.tenantId, 'appointment', 'updated', appointmentId, {
-            branchIds: linkedAppointment?.branchId ? [linkedAppointment.branchId] : [],
-          })
+          // Station 1.9b, review round 2: the appointment event is published
+          // only when the branch of the appointment is known, so no event of a
+          // branch-bound type is ever sent with an empty branch list (B17).
+          if (linkedAppointment?.branchId) {
+            logAndBroadcast(session.user.tenantId, 'appointment', 'updated', appointmentId, {
+              branchIds: [linkedAppointment.branchId],
+            })
+          }
         }
       }
       if (result.modifiedEstimateId) {

@@ -5,8 +5,8 @@
  * of accounting writes referencing a sale hidden by RLS (PGlite).
  *
  * Covers:
- * - payment-entries/[id]/cancel -> 403 BRANCH_OUT_OF_SCOPE (not 500)
- * - payment-reconciliation/reconcile -> 403 BRANCH_OUT_OF_SCOPE (not 500)
+ * - payment-entries/[id]/cancel -> 403 COMPANY_SCOPE_REQUIRED (company-only screen, not 500)
+ * - payment-reconciliation/reconcile -> 403 COMPANY_SCOPE_REQUIRED (company-only screen, not 500)
  * - stock-transfers/[id] PUT (update) -> 403 BRANCH_OUT_OF_SCOPE (not 500)
  * - pos-profiles/[id]/users POST -> 403 BRANCH_OUT_OF_SCOPE (not 500)
  * - gift-cards/[id]/redeem -> 403 BRANCH_OUT_OF_SCOPE (not 500)
@@ -310,7 +310,7 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
   // ==================== 5. 403 BRANCH_OUT_OF_SCOPE ====================
 
   describe('5. 403 BRANCH_OUT_OF_SCOPE across routes (not 500)', () => {
-    it('POST /api/accounting/payment-entries/[id]/cancel returns 404 ROW_NOT_FOUND for an RLS-hidden out-of-scope purchase and rolls back GL reversal', async () => {
+    it('POST /api/accounting/payment-entries/[id]/cancel refuses a scoped person with 403 COMPANY_SCOPE_REQUIRED and reverses no GL entry', async () => {
       const purchaseId = crypto.randomUUID()
       const peId = crypto.randomUUID()
 
@@ -390,8 +390,11 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
         idParams(peId)
       )
 
-      expect(res.status).toBe(404)
-      expect(await res.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
+      // Station 1.9b, review round 2 (finding 1 and section 3b): the route is a
+      // company-only screen, so a scoped person is refused before any read or
+      // write and nothing changes.
+      expect(res.status).toBe(403)
+      expect(await res.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
 
       const [peRows, glRows] = await withoutTenant((tx) =>
         Promise.all([
@@ -403,7 +406,7 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
       expect(glRows).toHaveLength(2)
     })
 
-    it('POST /api/accounting/payment-reconciliation/reconcile returns 404 ROW_NOT_FOUND for an RLS-hidden out-of-scope purchase and rolls back allocation', async () => {
+    it('POST /api/accounting/payment-reconciliation/reconcile refuses a scoped person with 403 COMPANY_SCOPE_REQUIRED and allocates nothing', async () => {
       const purchaseId = crypto.randomUUID()
       const peId = crypto.randomUUID()
 
@@ -454,8 +457,11 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
         })
       )
 
-      expect(res.status).toBe(404)
-      expect(await res.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
+      // Station 1.9b, review round 2 (finding 1 and section 3b): the route is a
+      // company-only screen, so a scoped person is refused before any read or
+      // write and nothing changes.
+      expect(res.status).toBe(403)
+      expect(await res.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
 
       const [refs, peRows, purchaseRows] = await withoutTenant((tx) =>
         Promise.all([
@@ -668,7 +674,7 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
       expect(parseFloat(saleRows[0].paidAmount)).toBe(0)
     })
 
-    it('POST /api/accounting/payment-entries/[id]/cancel rolls back GL reversal when referenced sale is hidden by RLS', async () => {
+    it('POST /api/accounting/payment-entries/[id]/cancel refuses a scoped person with 403 COMPANY_SCOPE_REQUIRED and reverses no GL entry of a sale hidden by RLS', async () => {
       const saleBId = crypto.randomUUID()
       const peId = crypto.randomUUID()
 
@@ -761,8 +767,11 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
         idParams(peId)
       )
 
-      expect(res.status).toBe(404)
-      expect(await res.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
+      // Station 1.9b, review round 2 (finding 1 and section 3b): the route is a
+      // company-only screen, so a scoped person is refused before any read or
+      // write and nothing changes.
+      expect(res.status).toBe(403)
+      expect(await res.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
 
       const [peRows, glRows, ledgerRows, saleRows] = await withoutTenant((tx) =>
         Promise.all([
@@ -779,7 +788,7 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
       expect(parseFloat(saleRows[0].paidAmount)).toBe(10)
     })
 
-    it('POST /api/accounting/payment-reconciliation/unreconcile rolls back PE unallocatedAmount update when referenced sale is hidden by RLS', async () => {
+    it('POST /api/accounting/payment-reconciliation/unreconcile refuses a scoped person with 403 COMPANY_SCOPE_REQUIRED and updates no PE of a sale hidden by RLS', async () => {
       const saleBId = crypto.randomUUID()
       const peId = crypto.randomUUID()
       const refId = crypto.randomUUID()
@@ -848,8 +857,11 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
         })
       )
 
-      expect(res.status).toBe(404)
-      expect(await res.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
+      // Station 1.9b, review round 2 (finding 1 and section 3b): the route is a
+      // company-only screen, so a scoped person is refused before any read or
+      // write and nothing changes.
+      expect(res.status).toBe(403)
+      expect(await res.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
 
       const [peRows, refRows, ledgerRows, saleRows] = await withoutTenant((tx) =>
         Promise.all([
