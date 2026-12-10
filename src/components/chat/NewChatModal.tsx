@@ -7,10 +7,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { GROUP_COLORS } from './ConversationList'
 
+// The staff directory answers the id, the name and the role only.
 interface StaffUser {
   id: string
-  fullName: string | null
-  email: string
+  name: string
   role: string
 }
 
@@ -46,10 +46,10 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
   const fetchStaff = async () => {
     setLoadingUsers(true)
     try {
-      const res = await fetch('/api/users?all=true')
+      const res = await fetch('/api/users/directory')
       if (res.ok) {
         const data = await res.json()
-        const list = (Array.isArray(data) ? data : data.data || []) as StaffUser[]
+        const list = (Array.isArray(data) ? data : []) as StaffUser[]
         setStaffUsers(list.filter((u: StaffUser) => u.id !== currentUserId))
       }
     } catch {
@@ -62,7 +62,7 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
   const filteredUsers = staffUsers.filter(u => {
     if (!search.trim()) return true
     const q = search.toLowerCase()
-    return (u.fullName?.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+    return u.name.toLowerCase().includes(q)
   })
 
   const toggleUser = (user: StaffUser) => {
@@ -195,11 +195,11 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
           <div className="flex flex-wrap gap-1">
             {selectedUsers.map(u => (
               <span key={u.id} className="inline-flex items-center gap-1 ps-2 pe-1 py-0.5 bg-pp-info-soft text-pp-primary text-xs rounded-full">
-                {u.fullName || u.email}
+                {u.name}
                 <button
                   type="button"
                   onClick={() => toggleUser(u)}
-                  aria-label={`Remove ${u.fullName || u.email}`}
+                  aria-label={`Remove ${u.name}`}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-info"
                 >
                   <X className="w-3 h-3" />
@@ -242,11 +242,11 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
                   }`}
                 >
                   <div className="w-8 h-8 rounded-full bg-pp-surface-3 flex items-center justify-center text-xs font-medium text-pp-fg-soft shrink-0">
-                    {(user.fullName || user.email)[0].toUpperCase()}
+                    {(user.name || '?')[0].toUpperCase()}
                   </div>
                   <div className="flex-1 text-start min-w-0">
                     <p className="text-sm font-medium text-pp-fg truncate">
-                      {user.fullName || user.email}
+                      {user.name}
                     </p>
                     <p className="text-xs text-pp-fg-muted capitalize">{user.role}</p>
                   </div>

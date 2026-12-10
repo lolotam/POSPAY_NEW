@@ -168,13 +168,13 @@ function createFetchMock() {
       createdConversation = NEW_CONVERSATION
       return { ok: true, status: 200, json: async () => ({ conversationId: 'conv-new' }) } as Response
     }
-    if (url === '/api/users?all=true') {
+    if (url === '/api/users/directory') {
       return {
         ok: true,
         status: 200,
         json: async () => [
-          { id: 'user-1', fullName: 'Amina Saleh', email: 'amina@acme.test', role: 'owner' },
-          { id: 'user-2', fullName: 'Omar Hassan', email: 'omar@acme.test', role: 'manager' },
+          { id: 'user-1', name: 'Amina Saleh', role: 'owner' },
+          { id: 'user-2', name: 'Omar Hassan', role: 'manager' },
         ],
       } as Response
     }
@@ -281,7 +281,7 @@ describe('ChatPage and ChatHub', () => {
     expect(screen.getByRole('button', { name: 'Group Chat' })).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith('/api/users?all=true')
+      expect(global.fetch).toHaveBeenCalledWith('/api/users/directory')
     })
   })
 

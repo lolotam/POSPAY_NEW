@@ -1133,6 +1133,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   "src/app/api/users/[id]/route.ts#PUT": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
   "src/app/api/users/[id]/scope/route.ts#GET": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
   "src/app/api/users/[id]/scope/route.ts#PUT": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
+  "src/app/api/users/directory/route.ts#GET": { d: 'T', reason: "The staff directory is a tenant-wide list of names and roles: it reads no branch data, so the branch scope of the person does not apply to it." },
   "src/app/api/users/invites/[id]/resend/route.ts#POST": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
   "src/app/api/users/invites/route.ts#DELETE": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
   "src/app/api/users/invites/route.ts#GET": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },

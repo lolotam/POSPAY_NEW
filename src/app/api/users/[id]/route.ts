@@ -4,7 +4,7 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { users, accountTenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-import { requirePermission, canModifyUser } from '@/lib/auth/roles'
+import { requirePermission, canModifyUser, checkRoleGrant, sessionRoleActor, ROLE_ESCALATION_DENIED } from '@/lib/auth/roles'
 import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validatePasswordStrength } from '@/lib/utils/validation'
@@ -131,6 +131,17 @@ export async function PUT(
           throw new Error('INSUFFICIENT_RANK')
         }
 
+        // QA-021: a role change may not hand out a permission the actor does
+        // not hold. The custom role of the target stays with the target, so the
+        // check reads the role the person would end up with.
+        if (role !== undefined && role !== current.role) {
+          const grant = checkRoleGrant(sessionRoleActor(session), {
+            role,
+            customRoleId: current.customRoleId,
+          })
+          if (!grant.allowed) throw new Error(ROLE_ESCALATION_DENIED)
+        }
+
         // A linked user's password belongs to the account; writing it here would drift from the account
         if (password && current.accountId) {
           throw new Error('LINKED_ACCOUNT_PASSWORD')
@@ -231,6 +242,12 @@ export async function PUT(
     }
     if (message === 'INSUFFICIENT_RANK') {
       return NextResponse.json({ error: 'You do not have permission to modify this user' }, { status: 403 })
+    }
+    if (message === ROLE_ESCALATION_DENIED) {
+      return NextResponse.json(
+        { error: 'You cannot assign a role with permissions you do not hold', code: ROLE_ESCALATION_DENIED },
+        { status: 403 }
+      )
     }
     if (message === 'EMAIL_EXISTS') {
       return NextResponse.json({ error: 'A user with this email already exists' }, { status: 400 })

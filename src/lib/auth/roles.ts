@@ -353,6 +353,119 @@ export function canModifyUser(
 }
 
 /**
+ * The stable code of a refusal to hand out more than the actor holds (QA-021).
+ *
+ * Every route that creates, invites, promotes or defines a role answers 403
+ * with this code, so a client can tell a privilege refusal from a rank refusal.
+ */
+export const ROLE_ESCALATION_DENIED = 'ROLE_ESCALATION_DENIED'
+
+/** The person who hands out a role. */
+export interface RoleGrantActor {
+  role: string
+  tenantId?: string
+  customRoleId?: string | null
+}
+
+/**
+ * The role that is handed out: a built-in role, or a custom role with the
+ * permission overrides it carries (`permissions`) on top of its base role.
+ */
+export interface RoleGrantTarget {
+  role: string
+  customRoleId?: string | null
+  permissions?: Record<string, boolean> | null
+}
+
+export type RoleGrantCheck =
+  | { allowed: true }
+  | { allowed: false; code: typeof ROLE_ESCALATION_DENIED; message: string }
+
+const ALL_PERMISSIONS = Object.keys(ROLE_PERMISSIONS) as Permission[]
+
+function escalationDenied(message: string): RoleGrantCheck {
+  return { allowed: false, code: ROLE_ESCALATION_DENIED, message }
+}
+
+/** The actor of a session, as the grant check reads it. */
+export function sessionRoleActor(session: Session | CompanySession | null): RoleGrantActor {
+  const user = (session?.user ?? {}) as Record<string, unknown>
+  return {
+    role: (user.role as string) || '',
+    tenantId: user.tenantId as string | undefined,
+    customRoleId: (user.customRoleId as string | null | undefined) ?? null,
+  }
+}
+
+/**
+ * Check that a person may hand out a role (QA-021).
+ *
+ * The rules, in order:
+ * - the owner role is never handed out from the company;
+ * - the owner may hand out anything;
+ * - `system_manager` carries the settings of the company, so only the owner
+ *   or a person who already holds that role may hand it out. A holder of
+ *   Manage Users and Manage Settings alone may not: the subset check has to
+ *   prove that they hold EVERY permission the role carries. The defaults of
+ *   that base role are covered by this gate; every permission added on top of
+ *   it (a custom role) is still checked against the actor;
+ * - any other role must be a subset of the permissions of the actor: a
+ *   permission the target holds and the actor does not hold is refused.
+ *
+ * Both sides are read with the effective permissions of the company (tenant
+ * overrides and custom roles included), never with the bare role name.
+ */
+export function checkRoleGrant(actor: RoleGrantActor, target: RoleGrantTarget): RoleGrantCheck {
+  if (!target.role) return escalationDenied('A role is required.')
+  if (target.role === 'owner') {
+    return escalationDenied('The owner role cannot be assigned from the company.')
+  }
+
+  // The owner holds every permission: nothing is above it.
+  if (actor.role === 'owner' && !actor.customRoleId) return { allowed: true }
+
+  const tenantId = actor.tenantId
+  const actorHolds = (permission: Permission) =>
+    hasPermission(actor.role, permission, tenantId, actor.customRoleId ?? null)
+
+  // An existing system manager hands out its own role; everybody else has to
+  // hold every permission the role carries. Holding Manage Users and Manage
+  // Settings is not enough on its own.
+  const actorIsSystemManager = actor.role === 'system_manager' && !actor.customRoleId
+
+  if (target.role === 'system_manager' && !actorIsSystemManager) {
+    for (const permission of ALL_PERMISSIONS) {
+      if (!hasPermission(target.role, permission, tenantId, target.customRoleId ?? null)) continue
+      if (actorHolds(permission)) continue
+
+      return escalationDenied(
+        `Only the owner or an existing system manager may assign the system manager role: you do not hold "${PERMISSION_LABELS[permission]}".`
+      )
+    }
+  }
+
+  for (const permission of ALL_PERMISSIONS) {
+    const explicit =
+      !!target.permissions && Object.prototype.hasOwnProperty.call(target.permissions, permission)
+    const targetHolds = explicit
+      ? target.permissions![permission] === true
+      : hasPermission(target.role, permission, tenantId, target.customRoleId ?? null)
+    if (!targetHolds) continue
+
+    // The defaults of the system manager base role are covered by the gate above.
+    if (!explicit && target.role === 'system_manager') continue
+
+    if (!actorHolds(permission)) {
+      return escalationDenied(
+        `You cannot grant "${PERMISSION_LABELS[permission]}" because you do not hold it yourself.`
+      )
+    }
+  }
+
+  return { allowed: true }
+}
+
+/**
  * Check if a user role has a specific permission.
  * When tenantId is provided, checks tenant-specific overrides first.
  * When customRoleId is provided, checks custom role permissions.

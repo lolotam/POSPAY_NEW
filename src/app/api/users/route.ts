@@ -5,7 +5,7 @@ import { withTenant } from '@/lib/db'
 import { db } from '@/lib/db'
 import { users, userWarehouses, warehouses, staffInvites, tenants } from '@/lib/db/schema'
 import { eq, and, inArray, isNull, gt, sql } from 'drizzle-orm'
-import { requirePermission, canModifyUser } from '@/lib/auth/roles'
+import { requirePermission, canModifyUser, checkRoleGrant, sessionRoleActor } from '@/lib/auth/roles'
 import { sendStaffInviteEmail } from '@/lib/email/system-email'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -25,6 +25,11 @@ export async function GET(request: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    // QA-008: the staff list is a staff read. A person who may not manage the
+    // users of the company gets no list of them, whatever the query is.
+    const permError = requirePermission(session, 'manageUsers')
+    if (permError) return permError
 
     const { searchParams } = new URL(request.url)
     const roleFilter = searchParams.get('role')
@@ -175,6 +180,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // Role hierarchy: cannot create users at or above your own level
       if (!canModifyUser(session.user.role, role, role)) {
         return { error: NextResponse.json({ error: 'You cannot create users with this role' }, { status: 403 }) }
+      }
+
+      // QA-021: a person may only hand out a role whose permissions they hold
+      // themselves. The refusal carries a stable code.
+      const grant = checkRoleGrant(sessionRoleActor(session), { role })
+      if (!grant.allowed) {
+        return { error: NextResponse.json({ error: grant.message, code: grant.code }, { status: 403 }) }
       }
 
       const existingUser = await tenantDb.query.users.findFirst({

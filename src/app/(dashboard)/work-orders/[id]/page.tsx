@@ -736,10 +736,19 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
 
   const fetchTechnicians = useCallback(async () => {
     try {
-      const res = await fetch('/api/users?role=technician&activeOnly=true')
+      // The staff directory answers the name and the role only: the picker
+      // needs no email and no last login.
+      const res = await fetch('/api/users/directory?role=technician')
       if (res.ok) {
         const data = await res.json()
-        setTechnicians(Array.isArray(data) ? data : [])
+        const list = Array.isArray(data) ? data : []
+        setTechnicians(
+          list.map((u: { id: string; name: string; role: string }) => ({
+            id: u.id,
+            fullName: u.name,
+            role: u.role,
+          }))
+        )
       }
     } catch (error) {
       console.error('Error fetching technicians:', error)

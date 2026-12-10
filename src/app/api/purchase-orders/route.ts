@@ -39,6 +39,10 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, search, all, status, supplierId: filterSupplierId, warehouseId: filterWarehouseId, sortBy, sortOrder: sortOrderParam } = parsed.data
 
     const result = await withAuthTenant(async (session, db) => {
+      // QA-022/035: the purchase orders are a purchasing read.
+      const permError = requirePermission(session, 'managePurchases')
+      if (permError) return { error: permError }
+
       // Build where conditions - RLS handles tenant filtering
       const conditions: ReturnType<typeof eq>[] = []
 
@@ -171,6 +175,9 @@ export async function GET(request: NextRequest) {
 
     if (!result) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+    if ('error' in result) {
+      return result.error
     }
 
     if ('isAll' in result && result.isAll) {

@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { customRoles, rolePermissionOverrides, users } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-import { requirePermission, ROLE_PERMISSIONS, OWNER_ONLY_PERMISSIONS, type Permission } from '@/lib/auth/roles'
+import { requirePermission, ROLE_PERMISSIONS, OWNER_ONLY_PERMISSIONS, checkRoleGrant, sessionRoleActor, type Permission } from '@/lib/auth/roles'
 import { invalidatePermissionCache } from '@/lib/auth/permission-cache'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -46,6 +46,27 @@ export async function PUT(
         where: eq(customRoles.id, id),
       })
       if (!existing) return { error: 'Custom role not found', status: 404 }
+
+      // QA-021: the role the update would leave behind is checked as a whole
+      // (base role + the overrides it would carry), before anything is written.
+      const resultingBaseRole = baseRole ?? existing.baseRole
+      let resultingPermissions: Record<string, boolean> = permissions ?? {}
+      if (permissions === undefined) {
+        const currentOverrides = await db
+          .select()
+          .from(rolePermissionOverrides)
+          .where(eq(rolePermissionOverrides.customRoleId, id))
+        resultingPermissions = Object.fromEntries(
+          currentOverrides.map((o) => [o.permissionKey, o.isGranted])
+        )
+      }
+      const grant = checkRoleGrant(sessionRoleActor(session), {
+        role: resultingBaseRole,
+        permissions: resultingPermissions,
+      })
+      if (!grant.allowed) {
+        return NextResponse.json({ error: grant.message, code: grant.code }, { status: 403 })
+      }
 
       // Build update data
       const updateData: Record<string, unknown> = { updatedAt: new Date() }

@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { customRoles, rolePermissionOverrides } from '@/lib/db/schema'
 import { eq, isNotNull } from 'drizzle-orm'
-import { requirePermission, ROLE_PERMISSIONS, OWNER_ONLY_PERMISSIONS, type Permission } from '@/lib/auth/roles'
+import { requirePermission, ROLE_PERMISSIONS, OWNER_ONLY_PERMISSIONS, checkRoleGrant, sessionRoleActor, type Permission } from '@/lib/auth/roles'
 import { invalidatePermissionCache } from '@/lib/auth/permission-cache'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -84,6 +84,16 @@ export async function POST(request: Request) {
       // Cannot base on owner
       if (baseRole === 'owner') {
         return NextResponse.json({ error: 'Cannot create custom roles based on owner' }, { status: 400 })
+      }
+
+      // QA-021: a custom role may not carry a permission its author does not
+      // hold, and its base role follows the same rule as a role assignment.
+      const grant = checkRoleGrant(sessionRoleActor(session), {
+        role: baseRole,
+        permissions: permissions ?? null,
+      })
+      if (!grant.allowed) {
+        return NextResponse.json({ error: grant.message, code: grant.code }, { status: 403 })
       }
 
       // Generate slug from name
