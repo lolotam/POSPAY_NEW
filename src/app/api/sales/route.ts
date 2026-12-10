@@ -3448,7 +3448,7 @@ export async function POST(request: NextRequest) {
           broadcastChange(session.user.tenantId, 'sale', 'created', result.id, undefined, { branchIds: [result.branchId] })
           // WS-3: Broadcast specific item stock updates (not 'all')
           for (const itemId of txResult.affectedItemIds) {
-            logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId)
+            logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId, { branchIds: [result.branchId] })
           }
           // WS-2: Broadcast warehouse-stock updates
           if (warehouseId) {

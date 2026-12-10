@@ -1,9 +1,14 @@
 /** @jest-environment node */
 
 /**
- * Station 1.9b.ii (B18): static check of every publish call site of the 15
+ * Station 1.9b.ii (B18): static check of every publish call site of the
  * mandatory branch-bound entity types (13 branch-stamped types + kitchen-order
  * and warehouse-stock). Every call site must pass `branchIds`.
+ *
+ * Station 1.9c.i (QA-041, R-D2): `item` joins that list. Its operational
+ * publish sites must pass `branchIds`; the company-only handlers that edit the
+ * catalogue publish without one, and the exemption list below names exactly
+ * them.
  *
  * Review round 2 (M4 finding 6, Carbon finding 5): two gaps were closed.
  *
@@ -22,6 +27,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+
+import { HANDLER_DISPOSITIONS } from '@/lib/branches/scope-coverage'
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..')
 const SRC_ROOT = path.join(REPO_ROOT, 'src')
@@ -44,7 +51,56 @@ const MANDATORY_BRANCH_ENTITY_TYPES = new Set([
   // 2 mandatory child types
   'kitchen-order',
   'warehouse-stock',
+  // Station 1.9c.i (QA-041, OD-D2 option 1): `item` is master data every branch
+  // shares, but its events are published by operations that know their branch.
+  'item',
 ])
+
+/**
+ * The company-only handlers that publish an `item` event without `branchIds`
+ * (station 1.9c.i, R-D2).
+ *
+ * An `item` event without `branchIds` is dropped for every scoped connection
+ * (B17, fail closed). That is the wanted answer for the master-data edits of
+ * the company-only handlers: a branch-limited person may not change the
+ * catalogue, so no screen they use stops updating. The audit runner publishes
+ * no `item` event at all (its `entityType: 'item'` fields are audit findings,
+ * not publishes), so it needs no entry here.
+ *
+ * Every key is `<file>#<METHOD>`, the key of `HANDLER_DISPOSITIONS`; the test
+ * below proves that each of them is disposition C.
+ */
+const ITEM_EXEMPT_HANDLERS: ReadonlySet<string> = new Set([
+  'src/app/api/items/route.ts#POST',
+  'src/app/api/items/[id]/route.ts#PUT',
+  'src/app/api/items/[id]/route.ts#DELETE',
+  'src/app/api/items/[id]/image/route.ts#POST',
+  'src/app/api/items/[id]/image/route.ts#DELETE',
+  'src/app/api/items/[id]/compatibility/route.ts#POST',
+  'src/app/api/items/[id]/compatibility/route.ts#DELETE',
+  'src/app/api/items/bulk-price-update/route.ts#POST',
+])
+
+/**
+ * The publishes of a computed entity type that are company-wide on purpose
+ * (Codex review P2 of station 1.9c.i).
+ *
+ * A computed entity type may name any type, `item` included, so the check of
+ * an empty `branchIds` has to reach it as well: an operational publisher that
+ * passes `item` through a variable would otherwise slip past the ratchet while
+ * its event is dropped for every scoped listener (B17). The two sites below
+ * publish a bulk job that spans every branch of the company, and their empty
+ * `branchIds` is the wanted answer.
+ *
+ * Every key is `<file>#<fn>`; the test below proves that each of them is a
+ * computed publish site the scanner refused, so the list cannot rot.
+ */
+const COMPANY_WIDE_COMPUTED_PUBLISHES: ReadonlySet<string> = new Set([
+  'src/lib/import-export/run-import-job.ts#logAndBroadcast',
+  'src/app/api/export/route.ts#logAndBroadcast',
+])
+
+const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
 
 interface MissingBranchIdsSite {
   file: string
@@ -55,10 +111,63 @@ interface MissingBranchIdsSite {
   problem: 'missing' | 'possibly-empty'
 }
 
+/** A publish site of `item` that carries no `branchIds` (station 1.9c.i, R-D2). */
+interface ItemSiteWithoutBranchIds {
+  file: string
+  line: number
+  /** `<file>#<METHOD>` of the exported handler the site sits in, or null. */
+  handlerKey: string | null
+}
+
 interface ScanResult {
   totalMandatory: number
   totalVariable: number
   missing: MissingBranchIdsSite[]
+  /** Every `item` site without `branchIds`, exempt or not. */
+  itemSitesWithoutBranchIds: ItemSiteWithoutBranchIds[]
+  /** The computed publish sites refused for an empty `branchIds` and allowed by name. */
+  companyWideComputed: MissingBranchIdsSite[]
+}
+
+/** The exported handlers of a file, with the range of their declaration. */
+interface HandlerRange {
+  method: string
+  start: number
+  end: number
+}
+
+function exportedHandlerRanges(sf: ts.SourceFile): HandlerRange[] {
+  const ranges: HandlerRange[] = []
+
+  const visit = (node: ts.Node) => {
+    const exported =
+      ts.canHaveModifiers(node) &&
+      (ts.getModifiers(node) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+
+    if (exported && ts.isFunctionDeclaration(node) && node.name && HTTP_METHODS.has(node.name.text)) {
+      ranges.push({ method: node.name.text, start: node.getStart(sf), end: node.getEnd() })
+    } else if (exported && ts.isVariableStatement(node)) {
+      for (const declaration of node.declarationList.declarations) {
+        if (ts.isIdentifier(declaration.name) && HTTP_METHODS.has(declaration.name.text)) {
+          ranges.push({ method: declaration.name.text, start: node.getStart(sf), end: node.getEnd() })
+        }
+      }
+    }
+
+    ts.forEachChild(node, visit)
+  }
+
+  visit(sf)
+  return ranges
+}
+
+/** The manifest key of the innermost exported handler around a position. */
+function handlerKeyAt(rel: string, ranges: HandlerRange[], position: number): string | null {
+  const enclosing = ranges
+    .filter((range) => range.start <= position && position <= range.end)
+    .sort((a, b) => a.end - a.start - (b.end - b.start))[0]
+
+  return enclosing ? `${rel}#${enclosing.method}` : null
 }
 
 function collectSourceFiles(dir: string): string[] {
@@ -162,7 +271,13 @@ function canBeEmpty(expr: ts.Expression | undefined, sf: ts.SourceFile, depth = 
  * @param content - The source of the file
  */
 function scanSource(rel: string, content: string): ScanResult {
-  const result: ScanResult = { totalMandatory: 0, totalVariable: 0, missing: [] }
+  const result: ScanResult = {
+    totalMandatory: 0,
+    totalVariable: 0,
+    missing: [],
+    itemSitesWithoutBranchIds: [],
+    companyWideComputed: [],
+  }
 
   if (
     !content.includes('logAndBroadcast') &&
@@ -173,6 +288,7 @@ function scanSource(rel: string, content: string): ScanResult {
   }
 
   const sf = ts.createSourceFile(rel, content, ts.ScriptTarget.Latest, true)
+  const handlerRanges = exportedHandlerRanges(sf)
 
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
@@ -196,18 +312,46 @@ function scanSource(rel: string, content: string): ScanResult {
             ? node.arguments[5]
             : branchIdsOf(optionsArg, sf)
 
+          // Codex review P2: a computed entity type may name a branch-bound
+          // type (`item` included), so the empty-branchIds check applies to it
+          // exactly as it does to a literal one.
+          const mayBeBranchBound = !isLiteral || mandatory.length > 0
+
           let problem: MissingBranchIdsSite['problem'] | null = null
           if (!branchIdsExpr) problem = 'missing'
-          else if (mandatory.length > 0 && canBeEmpty(branchIdsExpr, sf)) problem = 'possibly-empty'
+          else if (mayBeBranchBound && canBeEmpty(branchIdsExpr, sf)) problem = 'possibly-empty'
 
           if (problem) {
-            result.missing.push({
+            const handlerKey = handlerKeyAt(rel, handlerRanges, node.getStart(sf))
+            const isItem = isLiteral && (entityArg as ts.StringLiteralLike).text === 'item'
+
+            if (isItem && problem === 'missing') {
+              result.itemSitesWithoutBranchIds.push({ file: rel, line, handlerKey })
+            }
+
+            // Station 1.9c.i (R-D2): a company-only handler may publish an
+            // `item` event without `branchIds`; every other site is an offender.
+            const exempt =
+              isItem && problem === 'missing' && handlerKey !== null && ITEM_EXEMPT_HANDLERS.has(handlerKey)
+
+            // Codex review P2: an intended company-wide publish of a computed
+            // entity type is allowed by name only; nothing else escapes.
+            const companyWide =
+              !isLiteral && problem === 'possibly-empty' && COMPANY_WIDE_COMPUTED_PUBLISHES.has(`${rel}#${fn}`)
+
+            const site: MissingBranchIdsSite = {
               file: rel,
               fn,
               entityType: isLiteral ? mandatory.join(',') : '<computed>',
               line,
               problem,
-            })
+            }
+
+            if (companyWide) {
+              result.companyWideComputed.push(site)
+            } else if (!exempt) {
+              result.missing.push(site)
+            }
           }
         }
       }
@@ -220,7 +364,13 @@ function scanSource(rel: string, content: string): ScanResult {
 }
 
 function findCallSites(): ScanResult {
-  const total: ScanResult = { totalMandatory: 0, totalVariable: 0, missing: [] }
+  const total: ScanResult = {
+    totalMandatory: 0,
+    totalVariable: 0,
+    missing: [],
+    itemSitesWithoutBranchIds: [],
+    companyWideComputed: [],
+  }
 
   for (const filePath of collectSourceFiles(SRC_ROOT)) {
     const rel = path.relative(REPO_ROOT, filePath).replace(/\\/g, '/')
@@ -230,6 +380,8 @@ function findCallSites(): ScanResult {
     total.totalMandatory += scan.totalMandatory
     total.totalVariable += scan.totalVariable
     total.missing.push(...scan.missing)
+    total.itemSitesWithoutBranchIds.push(...scan.itemSitesWithoutBranchIds)
+    total.companyWideComputed.push(...scan.companyWideComputed)
   }
 
   return total
@@ -238,11 +390,11 @@ function findCallSites(): ScanResult {
 describe('Station 1.9b.ii (B18): mandatory branch-bound broadcast call sites', () => {
   const scan = findCallSites()
 
-  it('finds every static publish site of the 15 mandatory entity types', () => {
+  it('finds every static publish site of the 16 mandatory entity types', () => {
     expect(scan.totalMandatory).toBeGreaterThanOrEqual(157)
   })
 
-  it('every publish site of the 15 mandatory entity types passes branchIds (B18)', () => {
+  it('every publish site of the mandatory entity types passes branchIds (B18)', () => {
     expect(scan.missing.filter((site) => site.problem === 'missing' && site.entityType !== '<computed>')).toEqual([])
   })
 
@@ -316,6 +468,42 @@ describe('Station 1.9b.ii (B18): the scanner refuses the call sites that drop th
     expect(conditional.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
     expect(noValue.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
     expect(identifier.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
+  })
+
+  it('refuses an empty branchIds of a computed entity type that may be item (Codex review P2)', () => {
+    const literal = scanSource(
+      'synthetic.ts',
+      source("logAndBroadcast(tenantId, entityType, 'updated', 'id', { branchIds: [] })"),
+    )
+    const identifier = scanSource(
+      'synthetic.ts',
+      source('const ids: string[] = []\nlogAndBroadcast(tenantId, entityType, \'updated\', \'id\', { branchIds: ids })'),
+    )
+    const conditional = scanSource(
+      'synthetic.ts',
+      source("logAndBroadcast(tenantId, entityType, 'updated', 'id', { branchIds: branchId ? [branchId] : [] })"),
+    )
+
+    // A computed entity type may be `item`, so the empty branchIds is refused
+    // exactly as it is for the literal `item`.
+    expect(literal.totalVariable).toBe(1)
+    expect(literal.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
+    expect(literal.missing[0].entityType).toBe('<computed>')
+    expect(identifier.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
+    expect(conditional.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
+  })
+
+  it('allows an intended company-wide publish of a computed entity type by name only (Codex review P2)', () => {
+    const body = source("logAndBroadcast(tenantId, entityType, 'updated', 'id', { branchIds: [] })")
+    const allowed = scanSource('src/app/api/export/route.ts', body)
+    const other = scanSource('src/app/api/some-other-route/route.ts', body)
+
+    expect(allowed.missing).toEqual([])
+    expect(allowed.companyWideComputed.map((site) => site.problem)).toEqual(['possibly-empty'])
+
+    // The same call in a file the allowlist does not name stays an offender.
+    expect(other.companyWideComputed).toEqual([])
+    expect(other.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
   })
 
   it('accepts a branchIds of a branch-bound type that cannot be empty', () => {
@@ -410,5 +598,48 @@ function attachmentValidatorsWithoutBranch(): string[] {
 describe('Station 1.9b.ii (B16): attachment validators answer the branch of the parent', () => {
   it('every attachment route a scoped person may reach answers the branch of the parent', () => {
     expect(attachmentValidatorsWithoutBranch()).toEqual([])
+  })
+})
+
+describe('Codex review P2: the computed publish sites that may name item', () => {
+  const scan = findCallSites()
+
+  it('no computed publish site of the repository passes a branchIds that can be empty', () => {
+    expect(
+      scan.missing.filter((site) => site.entityType === '<computed>' && site.problem === 'possibly-empty'),
+    ).toEqual([])
+  })
+
+  it('the allowlist names exactly the computed publish sites that publish company-wide with an empty branchIds', () => {
+    const keys = [...new Set(scan.companyWideComputed.map((site) => `${site.file}#${site.fn}`))].sort()
+
+    // Every allowlisted key is a site the scanner really refused: a stale entry fails here.
+    expect(keys).toEqual([...COMPANY_WIDE_COMPUTED_PUBLISHES].sort())
+    expect(scan.companyWideComputed.filter((site) => site.problem !== 'possibly-empty')).toEqual([])
+  })
+})
+
+describe('Station 1.9c.i (R-D2): the publish sites of item', () => {
+  const scan = findCallSites()
+
+  it('every operational item publish site passes branchIds (R-D2)', () => {
+    expect(scan.missing.filter((site) => site.entityType === 'item')).toEqual([])
+  })
+
+  it('the exemption list is exactly the company-only handlers that publish an item event without branchIds (R-D2)', () => {
+    const sites = scan.itemSitesWithoutBranchIds
+
+    // No `item` event without `branchIds` may sit outside an exported handler
+    // of a route: the audit runner publishes none, and a site in a helper of a
+    // route would have to name its handler to be exempt.
+    expect(sites.filter((site) => site.handlerKey === null)).toEqual([])
+    expect(sites.filter((site) => !site.file.startsWith('src/app/api/'))).toEqual([])
+
+    const handlers = [...new Set(sites.map((site) => site.handlerKey as string))].sort()
+    expect(handlers).toEqual([...ITEM_EXEMPT_HANDLERS].sort())
+
+    // Every exempted handler is company-only in the manifest: a scoped person
+    // never reaches it, so the event it publishes can never reach one.
+    expect(handlers.filter((key) => HANDLER_DISPOSITIONS[key]?.d !== 'C')).toEqual([])
   })
 })

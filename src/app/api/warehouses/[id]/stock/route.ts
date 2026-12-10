@@ -355,7 +355,7 @@ export async function POST(
 
       // Broadcast changes
       logAndBroadcast(session!.user.tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds: [warehouse.branchId] })
-      logAndBroadcast(session!.user.tenantId, 'item', 'updated', itemId)
+      logAndBroadcast(session!.user.tenantId, 'item', 'updated', itemId, { branchIds: [warehouse.branchId] })
 
       // AI: Stock anomaly detection (fire-and-forget)
       checkStockAnomalies(COMPANY_SCOPE, session!.user.tenantId, {

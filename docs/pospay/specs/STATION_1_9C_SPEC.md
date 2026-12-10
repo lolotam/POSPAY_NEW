@@ -317,6 +317,8 @@ Notes that bind the implementation:
 
 ### 2.8 OWNER DECISIONS NEEDED — Part A
 
+**Decided (owner, 2026-12-10): option 1 for OD-A1…OD-A5. Under A2, first verify the public CDN does not serve `private/`. Under A4, the real purge on production needs the owner's explicit yes at that time.**
+
 **OD-A1. How the branch of an attachment is known.**
 1. (Recommended) `files.branch_id` stamped on upload and backfilled by 0153; the resolver is the fallback for old
    rows. One indexed read on the hot path, no polymorphic lookups, and a future branch RLS policy becomes possible.
@@ -432,6 +434,8 @@ No database change, no migration. Changed files: `src/lib/sales/outstanding.ts` 
 | `paidInScope` is mistaken for the real total in an export or a report | Only these two routes change; reports keep their own filtered queries (B10) |
 
 ### 3.6 OWNER DECISIONS NEEDED — Part B
+
+**Decided (owner, 2026-12-10): option 1 for OD-B1…OD-B3.**
 
 **OD-B1. What a scoped person sees as "paid".**
 1. (Recommended) In-scope figure plus the real balance due (§3.2). The cashier can work, cannot double-collect, and
@@ -557,6 +561,8 @@ new hook `src/hooks/useMyScope.ts`; new components `src/components/pospay/Compan
 
 ### 4.7 OWNER DECISIONS NEEDED — Part C
 
+**Decided (owner, 2026-12-10): option 1 for OD-C1…OD-C4.**
+
 **OD-C1. How a scoped person learns the rule.**
 1. (Recommended) Nav entry hidden **and** `<CompanyOnlyScreen />` on direct access (R-C3, R-C4).
 2. Screen only, nav unchanged. Simpler, but the sidebar keeps offering screens that always refuse.
@@ -653,6 +659,8 @@ None. Changed files: `src/lib/websocket/events.ts`, the six publish sites, and
 | QA-041 meant the account channel, not `EntityType 'account'` | OD-D1 asks before implementation |
 
 ### 5.7 OWNER DECISIONS NEEDED — Part D
+
+**Decided (owner, 2026-12-10): option 1 for OD-D1…OD-D3.**
 
 **OD-D1. What "account events" means in QA-041.**
 1. (Recommended) `EntityType 'account'` (chart of accounts) → company connections only; the account channel

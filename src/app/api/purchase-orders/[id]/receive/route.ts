@@ -303,7 +303,7 @@ export async function POST(
         }
       }
       for (const itemId of affectedItemIds) {
-        logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId)
+        logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId, { branchIds: [order.branchId] })
       }
     }
 
