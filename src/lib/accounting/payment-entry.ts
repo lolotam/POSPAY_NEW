@@ -232,7 +232,8 @@ export async function updateInvoiceOutstanding(
   references: PaymentEntryData['references'],
   currency: string,
   options: { tenantId: string; scope: BranchScope }
-): Promise<void> {
+): Promise<Map<string, string>> {
+  const branchByReference = new Map<string, string>()
   for (const ref of references) {
     const allocated = toDbAmount(toAmountText(ref.allocatedAmount), currency, { integerDigits: 13 })
 
@@ -260,6 +261,7 @@ export async function updateInvoiceOutstanding(
           .limit(1)
 
         assertRowFoundInScope(options.scope, targetSale)
+        if (targetSale.branchId) branchByReference.set(ref.referenceId, targetSale.branchId)
       } else if (ref.referenceType === 'purchase') {
         const [targetPurchase] = await tx
           .select({ id: purchases.id, branchId: purchases.branchId })
@@ -271,6 +273,7 @@ export async function updateInvoiceOutstanding(
           .limit(1)
 
         assertRowFoundInScope(options.scope, targetPurchase)
+        if (targetPurchase.branchId) branchByReference.set(ref.referenceId, targetPurchase.branchId)
       }
     }
 
@@ -309,6 +312,7 @@ export async function updateInvoiceOutstanding(
       }).where(eq(paymentSchedules.id, ref.paymentScheduleId))
     }
   }
+  return branchByReference
 }
 
 /**

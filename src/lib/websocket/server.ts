@@ -652,7 +652,7 @@ class WebSocketManager {
             ? await this.resourceBranchLoader(client.tenantId, parsed.type, parsed.resourceId)
             : null
 
-          if (!isRowInScope(scope, branchId ? { branchId } : null)) {
+          if (!branchId || !isRowInScope(scope, { branchId })) {
             this.sendError(client.ws, `Cannot subscribe to channel: ${channel}`, 'FORBIDDEN')
             continue
           }

@@ -82,6 +82,7 @@ export const createStockTransferSchema = z.object({
 export const warehousesListSchema = paginatedSearchSchema.extend({
   userOnly: z.string().optional().transform(v => v === 'true'),
   activeOnly: z.string().optional().transform(v => v === 'true'),
+  purpose: z.enum(['transfer-destination']).optional(),
 })
 
 // POST /api/warehouses

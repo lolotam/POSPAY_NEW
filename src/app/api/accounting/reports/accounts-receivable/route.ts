@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { sales, customers, journalEntryItems, journalEntries, paymentEntryReferences, paymentEntries } from '@/lib/db/schema'
-import { and, sql, ne, eq } from 'drizzle-orm'
+import { and, sql, ne, eq, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { agingReportQuerySchema } from '@/lib/validation/schemas/accounting'
@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
           ne(sales.status, 'void'),
           eq(sales.isReturn, false),
           sql`CAST(${sales.total} AS numeric) > CAST(${sales.paidAmount} AS numeric)`,
-          sql`${sales.createdAt} <= ${new Date(asOfDate + 'T23:59:59')}`,
+          lte(sales.createdAt, new Date(asOfDate + 'T23:59:59')),
         ))
 
       // Look up customer names from the customers table
@@ -171,7 +171,7 @@ export async function GET(request: NextRequest) {
           eq(journalEntryItems.partyType, 'customer'),
           eq(journalEntries.status, 'submitted'),
           sql`CAST(${journalEntryItems.debit} AS numeric) > 0`,
-          sql`${journalEntries.postingDate} <= ${new Date(asOfDate + 'T23:59:59')}`,
+          lte(journalEntries.postingDate, asOfDate),
         ))
 
       for (const je of jeReceivables) {
@@ -328,7 +328,7 @@ export async function GET(request: NextRequest) {
           eq(journalEntryItems.partyType, 'customer'),
           eq(journalEntries.status, 'submitted'),
           sql`CAST(${journalEntryItems.credit} AS numeric) > 0`,
-          sql`${journalEntries.postingDate} <= ${new Date(asOfDate + 'T23:59:59')}`,
+          lte(journalEntries.postingDate, asOfDate),
         ))
 
       for (const je of jePayments) {

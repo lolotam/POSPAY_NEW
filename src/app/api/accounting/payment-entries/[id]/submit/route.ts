@@ -91,8 +91,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     await postPaymentEntryToGL(tx, data, currency)
 
     // 2. Update invoice outstanding amounts
+    let branchByReference = new Map<string, string>()
     if (references.length > 0) {
-      await updateInvoiceOutstanding(tx, data.references, currency, {
+      branchByReference = await updateInvoiceOutstanding(tx, data.references, currency, {
         tenantId: session.user.tenantId,
         scope: scopeOf(session),
       })
@@ -123,9 +124,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Also broadcast sale/purchase updates
     for (const ref of references) {
       if (ref.referenceType === 'sale') {
-        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId)
+        const branchId = branchByReference.get(ref.referenceId)
+        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, branchId ? { branchIds: [branchId] } : undefined)
       } else if (ref.referenceType === 'purchase') {
-        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId)
+        const branchId = branchByReference.get(ref.referenceId)
+        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, branchId ? { branchIds: [branchId] } : undefined)
       }
     }
 

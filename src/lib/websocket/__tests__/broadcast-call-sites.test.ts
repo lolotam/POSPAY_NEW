@@ -147,8 +147,7 @@ describe('Station 1.9b.ii (B18): mandatory branch-bound broadcast call sites', (
     expect(unexpected).toEqual([])
   })
 
-  // Bug: src/app/api/accounting/payment-entries/[id]/submit/route.ts omits branchIds on sale and purchase logAndBroadcast calls (lines 126, 128)
-  it.failing('every publish site of the 15 mandatory entity types passes branchIds (B18)', () => {
+  it('every publish site of the 15 mandatory entity types passes branchIds (B18)', () => {
     expect(scan.missing).toEqual([])
   })
 })

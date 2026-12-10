@@ -155,8 +155,7 @@ describe('Station 1.9b.ii (B24): resource channel branch scope enforcement', () 
     ws.close()
   })
 
-  // Bug: server.ts handleSubscribe passes null to isRowInScope when resourceBranchLoader returns null, which returns true instead of FORBIDDEN
-  it.failing('refuses unknown work-order and estimate channels identically to out-of-scope (B24)', async () => {
+  it('refuses unknown work-order and estimate channels identically to out-of-scope (B24)', async () => {
     const uid = 'scoped-a-missing'
     scopesByUser.set(uid, { mode: 'scoped', branchIds: [BRANCH_A] })
 

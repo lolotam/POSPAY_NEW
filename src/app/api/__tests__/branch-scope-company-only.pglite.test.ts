@@ -208,8 +208,7 @@ describe('Station 1.9b.i (B7, B11, OD-4): company-only screens and master-data d
     expect(mockGenerateJSON).not.toHaveBeenCalled()
   })
 
-  // Bug: ai/insights/route.ts:100 passes a raw Date inside sql`` instead of lte(), failing with "Invalid input for date type" in PGlite
-  it.failing('ai/insights succeeds for company twin when AI is enabled and populates cache', async () => {
+  it('ai/insights succeeds for company twin when AI is enabled and populates cache', async () => {
     actAs(OWNER_ID, 'owner')
     const allowed = await getAiInsights()
     expect(allowed.status).toBe(200)

@@ -333,12 +333,12 @@ describe('Station 1.9b.i (F, B4, B5, B7): scoped reports and workspace routes (P
 
   it('company-only reports and all three workspace routes return 403 COMPANY_SCOPE_REQUIRED for scoped users and 200 for company', async () => {
     const qs = `fromDate=${fromDate}&toDate=${toDate}`
-    const routes: Array<{ name: string; call: () => Promise<Response>; companyTwinBug?: boolean }> = [
+    const routes: Array<{ name: string; call: () => Promise<Response> }> = [
       { name: 'reports/day-book', call: () => getDayBook(getReq(`http://localhost/api/reports/day-book?${qs}`)) },
       { name: 'reports/expense-report', call: () => getExpenseReport(getReq(`http://localhost/api/reports/expense-report?${qs}`)) },
       { name: 'reports/general-ledger', call: () => getGeneralLedger(getReq(`http://localhost/api/reports/general-ledger?${qs}&accountId=${COA_ID}`)) },
-      { name: 'accounting/reports/accounts-payable', call: () => getAccountsPayable(getReq(`http://localhost/api/accounting/reports/accounts-payable`)), companyTwinBug: true },
-      { name: 'accounting/reports/accounts-receivable', call: () => getAccountsReceivable(getReq(`http://localhost/api/accounting/reports/accounts-receivable`)), companyTwinBug: true },
+      { name: 'accounting/reports/accounts-payable', call: () => getAccountsPayable(getReq(`http://localhost/api/accounting/reports/accounts-payable`)) },
+      { name: 'accounting/reports/accounts-receivable', call: () => getAccountsReceivable(getReq(`http://localhost/api/accounting/reports/accounts-receivable`)) },
       { name: 'workspace/chart-data', call: () => getWorkspaceChartData(getReq(`http://localhost/api/workspace/chart-data?key=sales_last_7_days`)) },
       { name: 'workspace/number-card', call: () => getWorkspaceNumberCard(getReq(`http://localhost/api/workspace/number-card?keys=today_appointments`)) },
       { name: 'workspace/quick-list', call: () => getWorkspaceQuickList(getReq(`http://localhost/api/workspace/quick-list?key=recent_sales`)) },
@@ -350,16 +350,13 @@ describe('Station 1.9b.i (F, B4, B5, B7): scoped reports and workspace routes (P
       expect({ name: r.name, status: denied.status }).toEqual({ name: r.name, status: 403 })
       expect(await denied.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
 
-      if (!r.companyTwinBug) {
-        actAs(OWNER_ID, 'owner')
-        const allowed = await r.call()
-        expect({ name: r.name, status: allowed.status }).toEqual({ name: r.name, status: 200 })
-      }
+      actAs(OWNER_ID, 'owner')
+      const allowed = await r.call()
+      expect({ name: r.name, status: allowed.status }).toEqual({ name: r.name, status: 200 })
     }
   })
 
-  // Bug: accounting/reports/accounts-payable and accounts-receivable pass raw Date objects inside sql`` instead of lte(), returning 500 in PGlite
-  it.failing('accounts-payable and accounts-receivable return 200 for company-wide user', async () => {
+  it('accounts-payable and accounts-receivable return 200 for company-wide user', async () => {
     actAs(OWNER_ID, 'owner')
     const ap = await getAccountsPayable(getReq('http://localhost/api/accounting/reports/accounts-payable'))
     expect(ap.status).toBe(200)

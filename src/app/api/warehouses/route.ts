@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { warehouses, userWarehouses } from '@/lib/db/schema'
-import { eq, and, ilike, sql, or } from 'drizzle-orm'
+import { eq, and, ilike, sql, or, asc, desc } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -25,10 +25,40 @@ export async function GET(request: NextRequest) {
 
     const parsed = validateSearchParams(request, warehousesListSchema)
     if (!parsed.success) return parsed.response
-    const { page, pageSize, search, all, userOnly, activeOnly } = parsed.data
+    const { page, pageSize, search, all, userOnly, activeOnly, purpose } = parsed.data
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, OD-7 (option 1): transfer destination pickers need the
+      // names and branch ids of active warehouses across every branch, exposing
+      // only `{ id, name, branchId }`.
+      if (purpose === 'transfer-destination') {
+        const destConditions = [
+          eq(warehouses.tenantId, session.user.tenantId),
+          eq(warehouses.isActive, true),
+        ]
+        if (search) {
+          const escaped = escapeLikePattern(search)
+          destConditions.push(
+            or(
+              ilike(warehouses.name, `%${escaped}%`),
+              ilike(warehouses.code, `%${escaped}%`)
+            )!
+          )
+        }
+        const rows = await db
+          .select({
+            id: warehouses.id,
+            name: warehouses.name,
+            branchId: warehouses.branchId,
+          })
+          .from(warehouses)
+          .where(and(...destConditions))
+          .orderBy(desc(warehouses.isDefault), asc(warehouses.name))
+          .limit(1000)
+
+        return NextResponse.json(rows)
+      }
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
 

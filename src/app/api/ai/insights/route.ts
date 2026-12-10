@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { sales, saleItems, items, workOrders, warehouseStock, tenants } from '@/lib/db/schema'
-import { sql, eq, gte, and, desc } from 'drizzle-orm'
+import { sql, eq, gte, lte, and, desc } from 'drizzle-orm'
 import { generateJSON, isAIEnabledForTenant } from '@/lib/ai/gemini'
 import { SYSTEM_PROMPTS, formatMetricsForPrompt } from '@/lib/ai/prompts'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
@@ -97,7 +97,7 @@ export async function GET() {
         }).from(sales).where(
           and(
             gte(sales.createdAt, lastMonthStart),
-            sql`${sales.createdAt} <= ${lastMonthEnd}`,
+            lte(sales.createdAt, lastMonthEnd),
             eq(sales.status, 'completed')
           )
         ),

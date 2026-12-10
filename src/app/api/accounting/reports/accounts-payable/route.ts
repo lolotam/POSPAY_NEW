@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { purchases, suppliers, journalEntryItems, journalEntries, paymentEntryReferences, paymentEntries } from '@/lib/db/schema'
-import { and, sql, ne, eq } from 'drizzle-orm'
+import { and, sql, ne, eq, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { agingReportQuerySchema } from '@/lib/validation/schemas/accounting'
@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
           ne(purchases.status, 'draft'),
           eq(purchases.isReturn, false),
           sql`CAST(${purchases.total} AS numeric) > CAST(${purchases.paidAmount} AS numeric)`,
-          sql`${purchases.createdAt} <= ${new Date(asOfDate + 'T23:59:59')}`,
+          lte(purchases.createdAt, new Date(asOfDate + 'T23:59:59')),
         ))
 
       // Get supplier names
@@ -174,7 +174,7 @@ export async function GET(request: NextRequest) {
           eq(journalEntryItems.partyType, 'supplier'),
           eq(journalEntries.status, 'submitted'),
           sql`CAST(${journalEntryItems.credit} AS numeric) > 0`,
-          sql`${journalEntries.postingDate} <= ${new Date(asOfDate + 'T23:59:59')}`,
+          lte(journalEntries.postingDate, asOfDate),
         ))
 
       for (const je of jePayables) {
@@ -330,7 +330,7 @@ export async function GET(request: NextRequest) {
           eq(journalEntryItems.partyType, 'supplier'),
           eq(journalEntries.status, 'submitted'),
           sql`CAST(${journalEntryItems.debit} AS numeric) > 0`,
-          sql`${journalEntries.postingDate} <= ${new Date(asOfDate + 'T23:59:59')}`,
+          lte(journalEntries.postingDate, asOfDate),
         ))
 
       for (const je of jePayments) {

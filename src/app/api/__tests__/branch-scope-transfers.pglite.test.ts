@@ -202,8 +202,7 @@ describe('Station 1.9b.i (B3, OD-7): two-ended stock transfers and transfer dest
     expect(bodyAll.data.map((r) => r.id).sort()).toEqual([ST_AB, ST_BC].sort())
   })
 
-  // Bug: GET /api/warehouses does not implement ?purpose=transfer-destination (OD-7), so scoped users cannot see destination warehouses in other branches
-  it.failing('GET /api/warehouses?purpose=transfer-destination returns active destination names across branches for scoped user (OD-7)', async () => {
+  it('GET /api/warehouses?purpose=transfer-destination returns active destination names across branches for scoped user (OD-7)', async () => {
     actAs(USER_A, 'manager')
     const plainRes = await listWarehouses(new NextRequest('http://localhost/api/warehouses'))
     expect(plainRes.status).toBe(200)
