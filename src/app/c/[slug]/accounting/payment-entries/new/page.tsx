@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -76,6 +77,7 @@ const disabledSelectClass =
   'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface-2 text-pp-fg-soft cursor-not-allowed'
 
 export default function NewPaymentEntryPage() {
+  const t = useTranslations('accountingDocs')
   const router = useRouter()
   const searchParams = useSearchParams()
   const { tenantSlug } = useCompany()
@@ -106,6 +108,23 @@ export default function NewPaymentEntryPage() {
 
   const [references, setReferences] = useState<ReferenceRow[]>([])
   const [deductions, _setDeductions] = useState<DeductionRow[]>([])
+
+  // The stored enum code stays untouched; only its display label is translated.
+  const paymentTypeLabels: Record<string, string> = {
+    receive: t('paymentTypes.receive'),
+    pay: t('paymentTypes.pay'),
+    internal_transfer: t('paymentTypes.internal_transfer'),
+  }
+  const partyTypeLabels: Record<string, string> = {
+    customer: t('partyTypes.customer'),
+    supplier: t('partyTypes.supplier'),
+  }
+  const referenceTypeLabels: Record<string, string> = {
+    sale: t('referenceTypes.sale'),
+    purchase: t('referenceTypes.purchase'),
+    journal_entry: t('referenceTypes.journal_entry'),
+    payment_entry: t('referenceTypes.payment_entry'),
+  }
 
   // Read URL query params for pre-population
   const qPaymentType = searchParams.get('paymentType') as 'receive' | 'pay' | null
@@ -246,11 +265,11 @@ export default function NewPaymentEntryPage() {
   // Get labels based on payment type
   function getAccountLabels(): { from: string; to: string } {
     if (form.paymentType === 'receive') {
-      return { from: 'Receivable Account', to: 'Bank/Cash Account' }
+      return { from: t('newPaymentEntry.receivableAccount'), to: t('newPaymentEntry.bankCashAccount') }
     } else if (form.paymentType === 'pay') {
-      return { from: 'Bank/Cash Account', to: 'Payable Account' }
+      return { from: t('newPaymentEntry.bankCashAccount'), to: t('newPaymentEntry.payableAccount') }
     }
-    return { from: 'From Account', to: 'To Account' }
+    return { from: t('newPaymentEntry.fromAccount'), to: t('newPaymentEntry.toAccount') }
   }
 
   // Auto-set accounts when mode of payment changes
@@ -306,7 +325,7 @@ export default function NewPaymentEntryPage() {
   // Fetch outstanding invoices
   async function fetchOutstandingInvoices() {
     if (!form.partyType || !form.partyId) {
-      toast.error('Select a party first')
+      toast.error(t('newPaymentEntry.selectPartyFirst'))
       return
     }
     setLoadingInvoices(true)
@@ -331,7 +350,7 @@ export default function NewPaymentEntryPage() {
         setReferences([...references, ...newRefs])
       }
     } catch {
-      toast.error('Failed to fetch invoices')
+      toast.error(t('newPaymentEntry.fetchInvoicesFailed'))
     } finally {
       setLoadingInvoices(false)
     }
@@ -340,7 +359,7 @@ export default function NewPaymentEntryPage() {
   // Auto-allocate FIFO
   function autoAllocate() {
     const amount = parseFloat(form.paidAmount) || 0
-    if (amount <= 0) { toast.error('Enter paid amount first'); return }
+    if (amount <= 0) { toast.error(t('newPaymentEntry.enterAmountFirst')); return }
 
     let remaining = amount
     const updated = references.map((ref) => {
@@ -358,15 +377,15 @@ export default function NewPaymentEntryPage() {
 
   async function handleSave(andSubmit = false) {
     if (!form.paymentType || !form.postingDate || !form.paidAmount) {
-      toast.error('Payment type, posting date, and amount are required')
+      toast.error(t('newPaymentEntry.requiredFields'))
       return
     }
     if (form.paymentType !== 'internal_transfer' && !form.partyId) {
-      toast.error('Select a party')
+      toast.error(t('newPaymentEntry.partyRequired'))
       return
     }
     if (!form.modeOfPaymentId) {
-      toast.error('Please select a mode of payment')
+      toast.error(t('newPaymentEntry.modeRequired'))
       return
     }
 
@@ -392,13 +411,13 @@ export default function NewPaymentEntryPage() {
         if (andSubmit) {
           const submitRes = await fetch(`/api/accounting/payment-entries/${entry.id}/submit`, { method: 'POST' })
           if (submitRes.ok) {
-            toast.success('Payment entry created and submitted')
+            toast.success(t('newPaymentEntry.createdAndSubmitted'))
           } else {
             const err = await submitRes.json()
-            toast.error(err.error || 'Created but failed to submit')
+            toast.error(err.error || t('newPaymentEntry.createdButSubmitFailed'))
           }
         } else {
-          toast.success('Payment entry created as draft')
+          toast.success(t('newPaymentEntry.createdAsDraft'))
         }
 
         // Redirect to returnUrl if provided (from sale/purchase/work order), otherwise to payment entry detail
@@ -409,10 +428,10 @@ export default function NewPaymentEntryPage() {
         }
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to create payment entry')
+        toast.error(err.error || t('newPaymentEntry.createFailed'))
       }
     } catch {
-      toast.error('Error creating payment entry')
+      toast.error(t('newPaymentEntry.createError'))
     } finally {
       setSaving(false)
     }
@@ -422,6 +441,7 @@ export default function NewPaymentEntryPage() {
   const accountLabels = getAccountLabels()
   const fromAccounts = getFilteredAccounts('from')
   const toAccounts = getFilteredAccounts('to')
+  const partyTypeLabel = partyTypeLabels[form.partyType] ?? form.partyType
 
   return (
     <div className="h-full flex flex-col -m-5">
@@ -430,29 +450,29 @@ export default function NewPaymentEntryPage() {
         <div className="flex items-center gap-2 text-pp-fg-muted">
           <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary"><Home size={14} /></Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
-          <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">Accounting</Link>
+          <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">{t('common.module')}</Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
-          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">Payment Entries</Link>
+          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">{t('paymentEntries.title')}</Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
-          <span className="text-pp-fg font-medium">New</span>
+          <span className="text-pp-fg font-medium">{t('common.new')}</span>
         </div>
       </div>
 
       {/* Title */}
       <div className="px-4 py-3 bg-pp-surface border-b border-pp-border">
-        <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-pp-fg">New Payment Entry</h1>
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h1 className="text-xl font-semibold text-pp-fg">{t('newPaymentEntry.title')}</h1>
+          <div className="flex items-center gap-2 flex-wrap">
             <button onClick={() => router.back()} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-3 py-1.5 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">
-              Cancel
+              {t('common.cancel')}
             </button>
             <button onClick={() => handleSave(false)} disabled={saving} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm border border-pp-info text-pp-info rounded hover:bg-pp-info-soft transition-colors disabled:opacity-50">
               {saving && <Loader2 size={14} className="animate-spin" />}
-              Save as Draft
+              {t('newPaymentEntry.saveAsDraft')}
             </button>
             <button onClick={() => handleSave(true)} disabled={saving} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors disabled:opacity-50">
               {saving && <Loader2 size={14} className="animate-spin" />}
-              Save & Submit
+              {t('newPaymentEntry.saveAndSubmit')}
             </button>
           </div>
         </div>
@@ -463,12 +483,12 @@ export default function NewPaymentEntryPage() {
         <div className="max-w-4xl mx-auto space-y-6">
           {/* Payment Type Selection */}
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-3">Payment Type *</label>
-            <div className="grid grid-cols-3 gap-3">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-3">{t('newPaymentEntry.paymentTypeLabel')}</label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {([
-                { value: 'receive', label: 'Receive', icon: ArrowDownRight, selected: 'border-pp-success bg-pp-success-soft text-pp-success' },
-                { value: 'pay', label: 'Pay', icon: ArrowUpRight, selected: 'border-pp-danger bg-pp-danger-soft text-pp-danger' },
-                { value: 'internal_transfer', label: 'Internal Transfer', icon: ArrowRightLeft, selected: 'border-pp-info bg-pp-info-soft text-pp-info' },
+                { value: 'receive', label: paymentTypeLabels.receive, icon: ArrowDownRight, selected: 'border-pp-success bg-pp-success-soft text-pp-success' },
+                { value: 'pay', label: paymentTypeLabels.pay, icon: ArrowUpRight, selected: 'border-pp-danger bg-pp-danger-soft text-pp-danger' },
+                { value: 'internal_transfer', label: paymentTypeLabels.internal_transfer, icon: ArrowRightLeft, selected: 'border-pp-info bg-pp-info-soft text-pp-info' },
               ] as const).map((opt) => (
                 <button
                   key={opt.value}
@@ -489,15 +509,15 @@ export default function NewPaymentEntryPage() {
 
           {/* Party & Account Details */}
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Posting Date *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('newPaymentEntry.postingDateLabel')}</label>
                 <input type="date" value={form.postingDate} onChange={(e) => setForm({ ...form, postingDate: e.target.value })} className={inputClass} />
               </div>
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Mode of Payment *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('newPaymentEntry.modeOfPaymentLabel')}</label>
                 <select value={form.modeOfPaymentId} onChange={(e) => handleModeChange(e.target.value)} className={selectClass}>
-                  <option value="">Select mode</option>
+                  <option value="">{t('newPaymentEntry.selectMode')}</option>
                   {modes.map((m) => (<option key={m.id} value={m.id}>{m.name}</option>))}
                 </select>
               </div>
@@ -505,22 +525,22 @@ export default function NewPaymentEntryPage() {
               {form.paymentType !== 'internal_transfer' && (
                 <>
                   <div>
-                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">Party Type *</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('newPaymentEntry.partyTypeLabel')}</label>
                     <select
                       value={form.partyType}
                       disabled
                       className={disabledSelectClass}
                     >
-                      <option value="customer">Customer</option>
-                      <option value="supplier">Supplier</option>
+                      <option value="customer">{t('partyTypes.customer')}</option>
+                      <option value="supplier">{t('partyTypes.supplier')}</option>
                     </select>
                     <p className="text-xs text-pp-fg-muted mt-1">
-                      Auto-set based on payment type
+                      {t('newPaymentEntry.autoSetHint')}
                     </p>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                      {form.partyType === 'customer' ? 'Customer' : 'Supplier'} *
+                      {partyTypeLabel} *
                     </label>
                     <AsyncCreatableSelect
                       key={form.partyType}
@@ -528,7 +548,7 @@ export default function NewPaymentEntryPage() {
                       cacheKey={`payment-entry-party-${form.partyType}`}
                       value={form.partyId}
                       onChange={handlePartyChange}
-                      placeholder={`Search ${form.partyType}...`}
+                      placeholder={t('paymentReconciliation.searchParty', { partyType: partyTypeLabel })}
                       selectedOption={selectedPartyOption}
                     />
                   </div>
@@ -540,7 +560,7 @@ export default function NewPaymentEntryPage() {
                   {accountLabels.from} *
                 </label>
                 <select value={form.paidFromAccountId} onChange={(e) => setForm({ ...form, paidFromAccountId: e.target.value })} className={selectClass}>
-                  <option value="">Select account</option>
+                  <option value="">{t('newPaymentEntry.selectAccount')}</option>
                   {fromAccounts.map((a) => (
                     <option key={a.id} value={a.id}>{a.accountNumber} - {a.name}</option>
                   ))}
@@ -551,7 +571,7 @@ export default function NewPaymentEntryPage() {
                   {accountLabels.to} *
                 </label>
                 <select value={form.paidToAccountId} onChange={(e) => setForm({ ...form, paidToAccountId: e.target.value })} className={selectClass}>
-                  <option value="">Select account</option>
+                  <option value="">{t('newPaymentEntry.selectAccount')}</option>
                   {toAccounts.map((a) => (
                     <option key={a.id} value={a.id}>{a.accountNumber} - {a.name}</option>
                   ))}
@@ -559,12 +579,12 @@ export default function NewPaymentEntryPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Paid Amount *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('newPaymentEntry.paidAmountLabel')}</label>
                 <input type="number" step={moneyInputStep(currency)} min="0" value={form.paidAmount} onChange={(e) => setForm({ ...form, paidAmount: e.target.value })} className={inputClass} placeholder={moneyText(0, currency)} />
               </div>
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Reference No</label>
-                <input type="text" value={form.referenceNo} onChange={(e) => setForm({ ...form, referenceNo: e.target.value })} className={inputClass} placeholder="Cheque/Transaction ref" />
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('newPaymentEntry.referenceNoLabel')}</label>
+                <input type="text" value={form.referenceNo} onChange={(e) => setForm({ ...form, referenceNo: e.target.value })} className={inputClass} placeholder={t('newPaymentEntry.referencePlaceholder')} />
               </div>
             </div>
           </div>
@@ -572,16 +592,16 @@ export default function NewPaymentEntryPage() {
           {/* Invoice References */}
           {form.paymentType !== 'internal_transfer' && (
             <div className="bg-pp-surface rounded border border-pp-border p-4">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-medium text-pp-fg-soft">Invoice References</h3>
-                <div className="flex items-center gap-2">
+              <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+                <h3 className="text-sm font-medium text-pp-fg-soft">{t('newPaymentEntry.invoiceReferences')}</h3>
+                <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
                     onClick={autoAllocate}
                     disabled={references.length === 0}
                     className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors disabled:opacity-50"
                   >
-                    Auto Allocate (FIFO)
+                    {t('newPaymentEntry.autoAllocate')}
                   </button>
                   <button
                     type="button"
@@ -590,32 +610,36 @@ export default function NewPaymentEntryPage() {
                     className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
                   >
                     {loadingInvoices ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
-                    Get Outstanding Invoices
+                    {t('newPaymentEntry.getOutstanding')}
                   </button>
                 </div>
               </div>
 
               {references.length > 0 ? (
-                <div className="border border-pp-border rounded overflow-x-auto">
+                <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
                   <table className="w-full">
-                    <thead className="bg-pp-surface-2">
+                    <thead className="bg-pp-surface-2 table-sticky-header">
                       <tr>
-                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">Type</th>
-                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">Invoice #</th>
-                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted">Total</th>
-                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted">Outstanding</th>
-                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted w-32">Allocated</th>
-                        <th className="px-3 py-2 w-8" />
+                        <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('newPaymentEntry.typeColumn')}</th>
+                        <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('newPaymentEntry.invoiceNoColumn')}</th>
+                        <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('newPaymentEntry.totalColumn')}</th>
+                        <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('newPaymentEntry.outstandingColumn')}</th>
+                        <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm w-32">{t('newPaymentEntry.allocatedColumn')}</th>
+                        <th scope="col" className="px-3 py-2.5 w-8" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-pp-border">
                       {references.map((ref, index) => (
                         <tr key={ref.referenceId} className="bg-pp-surface">
-                          <td className="px-3 py-2 text-sm text-pp-fg-soft capitalize">{ref.referenceType === 'journal_entry' ? 'Journal Entry' : ref.referenceType}</td>
-                          <td className="px-3 py-2 text-sm font-medium text-pp-fg">{ref.referenceNumber}</td>
-                          <td className="px-3 py-2 text-sm text-end text-pp-fg-soft">{displayMoney(ref.totalAmount, currency, { symbol: true })}</td>
-                          <td className="px-3 py-2 text-sm text-end text-pp-fg-soft">{displayMoney(ref.outstandingAmount, currency, { symbol: true })}</td>
-                          <td className="px-3 py-2">
+                          <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
+                            {referenceTypeLabels[ref.referenceType] ?? ref.referenceType}
+                          </td>
+                          <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-medium text-pp-fg whitespace-nowrap">
+                            <bdi dir="ltr">{ref.referenceNumber}</bdi>
+                          </td>
+                          <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(ref.totalAmount, currency, { symbol: true })}</td>
+                          <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(ref.outstandingAmount, currency, { symbol: true })}</td>
+                          <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                             <input
                               type="number"
                               step={moneyInputStep(currency)}
@@ -630,10 +654,11 @@ export default function NewPaymentEntryPage() {
                               className="w-full border border-pp-border-strong rounded px-2 py-1 text-sm text-end bg-pp-surface text-pp-fg"
                             />
                           </td>
-                          <td className="px-3 py-2">
+                          <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                             <button
                               type="button"
                               onClick={() => setReferences(references.filter((_, i) => i !== index))}
+                              aria-label={t('common.delete')}
                               className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                             >
                               <X size={14} />
@@ -646,17 +671,17 @@ export default function NewPaymentEntryPage() {
                 </div>
               ) : (
                 <div className="text-center py-6 text-sm text-pp-fg-muted">
-                  Click &quot;Get Outstanding Invoices&quot; to load invoices for allocation
+                  {t('newPaymentEntry.emptyHint')}
                 </div>
               )}
 
               {/* Summary */}
-              <div className="mt-3 flex items-center justify-end gap-6 text-sm">
+              <div className="mt-3 flex items-center justify-end gap-6 flex-wrap text-sm">
                 <div className="text-pp-fg-muted">
-                  Allocated: <span className="font-medium text-pp-fg">{displayMoney(totalAllocated, currency, { symbol: true })}</span>
+                  {t('newPaymentEntry.allocatedLabel')} <span className="font-medium text-pp-fg">{displayMoney(totalAllocated, currency, { symbol: true })}</span>
                 </div>
                 <div className="text-pp-fg-muted">
-                  Unallocated: <span className={`font-medium ${unallocated > 0 ? 'text-pp-warning' : 'text-pp-fg'}`}>{displayMoney(Math.max(0, unallocated), currency, { symbol: true })}</span>
+                  {t('newPaymentEntry.unallocatedLabel')} <span className={`font-medium ${unallocated > 0 ? 'text-pp-warning' : 'text-pp-fg'}`}>{displayMoney(Math.max(0, unallocated), currency, { symbol: true })}</span>
                 </div>
               </div>
             </div>
@@ -664,8 +689,8 @@ export default function NewPaymentEntryPage() {
 
           {/* Remarks */}
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Remarks</label>
-            <textarea value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} className={inputClass} rows={2} placeholder="Optional notes..." />
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('common.remarks')}</label>
+            <textarea value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} className={inputClass} rows={2} placeholder={t('newPaymentEntry.optionalNotes')} />
           </div>
         </div>
       </div>

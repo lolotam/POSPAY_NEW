@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, use } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -17,7 +18,6 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeDocument, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { StatusBadge } from '@/components/ui'
 import { format } from 'date-fns'
 import { CancellationReasonModal } from '@/components/modals'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
@@ -72,13 +72,20 @@ interface PaymentEntryDetail {
   modeOfPayment?: { name: string } | null
 }
 
-const typeConfig = {
-  receive: { icon: ArrowDownRight, label: 'Receive', color: 'text-pp-success bg-pp-success-soft' },
-  pay: { icon: ArrowUpRight, label: 'Pay', color: 'text-pp-danger bg-pp-danger-soft' },
-  internal_transfer: { icon: ArrowRightLeft, label: 'Internal Transfer', color: 'text-pp-info bg-pp-info-soft' },
+const typeIcons = {
+  receive: ArrowDownRight,
+  pay: ArrowUpRight,
+  internal_transfer: ArrowRightLeft,
+}
+
+const typeColors = {
+  receive: 'text-pp-success bg-pp-success-soft',
+  pay: 'text-pp-danger bg-pp-danger-soft',
+  internal_transfer: 'text-pp-info bg-pp-info-soft',
 }
 
 export default function PaymentEntryDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const t = useTranslations('accountingDocs')
   const { id } = use(params)
   const router = useRouter()
   const { tenantSlug } = useCompany()
@@ -88,6 +95,49 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [cancelling, setCancelling] = useState(false)
 
+  // The stored enum code stays untouched; only its display label is translated.
+  const typeLabels: Record<string, string> = {
+    receive: t('paymentTypes.receive'),
+    pay: t('paymentTypes.pay'),
+    internal_transfer: t('paymentTypes.internal_transfer'),
+  }
+  const statusColors: Record<string, string> = {
+    draft: 'bg-pp-warning-soft text-pp-warning',
+    submitted: 'bg-pp-info-soft text-pp-info',
+    cancelled: 'bg-pp-surface-2 text-pp-fg-soft',
+    requested: 'bg-pp-warning-soft text-pp-warning',
+    paid: 'bg-pp-success-soft text-pp-success',
+    active: 'bg-pp-success-soft text-pp-success',
+    inactive: 'bg-pp-surface-2 text-pp-fg-soft',
+    unmatched: 'bg-pp-warning-soft text-pp-warning',
+    matched: 'bg-pp-info-soft text-pp-info',
+    reconciled: 'bg-pp-success-soft text-pp-success',
+  }
+  const statusLabels: Record<string, string> = {
+    draft: t('statuses.draft'),
+    submitted: t('statuses.submitted'),
+    cancelled: t('statuses.cancelled'),
+    requested: t('statuses.requested'),
+    paid: t('statuses.paid'),
+    active: t('statuses.active'),
+    inactive: t('statuses.inactive'),
+    unmatched: t('statuses.unmatched'),
+    matched: t('statuses.matched'),
+    reconciled: t('statuses.reconciled'),
+  }
+  const partyTypeLabels: Record<string, string> = {
+    none: t('partyTypes.none'),
+    customer: t('partyTypes.customer'),
+    supplier: t('partyTypes.supplier'),
+    employee: t('partyTypes.employee'),
+  }
+  const referenceTypeLabels: Record<string, string> = {
+    sale: t('referenceTypes.sale'),
+    purchase: t('referenceTypes.purchase'),
+    journal_entry: t('referenceTypes.journal_entry'),
+    payment_entry: t('referenceTypes.payment_entry'),
+  }
+
   const fetchEntry = useCallback(async () => {
     try {
       const res = await fetch(`/api/accounting/payment-entries/${id}`)
@@ -95,26 +145,26 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
         const data = await res.json()
         setEntry(data)
       } else {
-        toast.error('Payment entry not found')
+        toast.error(t('paymentEntryDetail.notFound'))
         router.push(`/c/${tenantSlug}/accounting/payment-entries`)
       }
     } catch {
-      toast.error('Failed to load payment entry')
+      toast.error(t('paymentEntryDetail.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [id, router, tenantSlug])
+  }, [id, router, tenantSlug, t])
 
   useRealtimeDocument('payment-entry', id, fetchEntry)
 
   async function handleSubmit() {
     const res = await fetch(`/api/accounting/payment-entries/${id}/submit`, { method: 'POST' })
     if (res.ok) {
-      toast.success('Payment entry submitted')
+      toast.success(t('paymentEntryDetail.submitted'))
       fetchEntry()
     } else {
       const err = await res.json()
-      toast.error(err.error || 'Failed to submit')
+      toast.error(err.error || t('paymentEntryDetail.submitFailed'))
     }
   }
 
@@ -127,25 +177,24 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
         body: JSON.stringify({ cancellationReason: reason }),
       })
       if (res.ok) {
-        toast.success('Payment entry cancelled')
+        toast.success(t('paymentEntryDetail.cancelled'))
         setShowCancelModal(false)
         fetchEntry()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to cancel')
+        toast.error(err.error || t('paymentEntryDetail.cancelFailed'))
       }
     } catch {
-      toast.error('Error cancelling payment entry')
+      toast.error(t('paymentEntryDetail.cancelError'))
     } finally {
       setCancelling(false)
     }
   }
 
-  if (loading) return <PageLoading text="Loading payment entry..." />
+  if (loading) return <PageLoading text={t('paymentEntryDetail.loading')} />
   if (!entry) return null
 
-  const config = typeConfig[entry.paymentType]
-  const TypeIcon = config.icon
+  const TypeIcon = typeIcons[entry.paymentType]
 
   return (
     <div className="h-full flex flex-col -m-5">
@@ -154,11 +203,13 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
         <div className="flex items-center gap-2 text-pp-fg-muted">
           <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary"><Home size={14} /></Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
-          <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">Accounting</Link>
+          <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">{t('common.module')}</Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
-          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">Payment Entries</Link>
+          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">{t('paymentEntries.title')}</Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
-          <span className="text-pp-fg font-medium">{entry.entryNumber}</span>
+          <span className="text-pp-fg font-medium">
+            <bdi dir="ltr">{entry.entryNumber}</bdi>
+          </span>
         </div>
       </div>
 
@@ -166,12 +217,16 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
       <div className="px-4 py-3 bg-pp-surface border-b border-pp-border">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <h1 className="text-xl font-semibold text-pp-fg">{entry.entryNumber}</h1>
-            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${config.color}`}>
+            <h1 className="text-xl font-semibold text-pp-fg">
+              <bdi dir="ltr">{entry.entryNumber}</bdi>
+            </h1>
+            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${typeColors[entry.paymentType]}`}>
               <TypeIcon size={12} />
-              {config.label}
+              {typeLabels[entry.paymentType] ?? entry.paymentType}
             </span>
-            <StatusBadge status={entry.status} size="sm" />
+            <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusColors[entry.status] ?? 'bg-pp-surface-2 text-pp-fg-soft'}`}>
+              {statusLabels[entry.status] ?? entry.status}
+            </span>
           </div>
         </div>
       </div>
@@ -181,39 +236,51 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
         <div className="max-w-4xl mx-auto space-y-4">
           {/* Details Card */}
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-sm">
               <div>
-                <span className="text-pp-fg-muted block">Posting Date</span>
-                <span className="font-medium text-pp-fg">{format(new Date(entry.postingDate), 'MMM dd, yyyy')}</span>
+                <span className="text-pp-fg-muted block">{t('paymentEntryDetail.postingDate')}</span>
+                <span className="font-medium text-pp-fg">
+                  <bdi dir="ltr">{format(new Date(entry.postingDate), 'MMM dd, yyyy')}</bdi>
+                </span>
               </div>
               {entry.partyName && (
                 <div>
-                  <span className="text-pp-fg-muted block capitalize">{entry.partyType || 'Party'}</span>
-                  <span className="font-medium text-pp-fg">{entry.partyName}</span>
+                  <span className="text-pp-fg-muted block">{partyTypeLabels[entry.partyType ?? ''] ?? t('common.party')}</span>
+                  <span className="font-medium text-pp-fg">
+                    <bdi dir="ltr">{entry.partyName}</bdi>
+                  </span>
                 </div>
               )}
               {entry.modeOfPayment && (
                 <div>
-                  <span className="text-pp-fg-muted block">Mode of Payment</span>
-                  <span className="font-medium text-pp-fg">{entry.modeOfPayment.name}</span>
+                  <span className="text-pp-fg-muted block">{t('paymentEntryDetail.modeOfPayment')}</span>
+                  <span className="font-medium text-pp-fg">
+                    <bdi dir="ltr">{entry.modeOfPayment.name}</bdi>
+                  </span>
                 </div>
               )}
               {entry.paidFromAccount && (
                 <div>
-                  <span className="text-pp-fg-muted block">Paid From</span>
-                  <span className="font-medium text-pp-fg">{entry.paidFromAccount.accountNumber} - {entry.paidFromAccount.name}</span>
+                  <span className="text-pp-fg-muted block">{t('paymentEntryDetail.paidFrom')}</span>
+                  <span className="font-medium text-pp-fg">
+                    <bdi dir="ltr">{entry.paidFromAccount.accountNumber} - {entry.paidFromAccount.name}</bdi>
+                  </span>
                 </div>
               )}
               {entry.paidToAccount && (
                 <div>
-                  <span className="text-pp-fg-muted block">Paid To</span>
-                  <span className="font-medium text-pp-fg">{entry.paidToAccount.accountNumber} - {entry.paidToAccount.name}</span>
+                  <span className="text-pp-fg-muted block">{t('paymentEntryDetail.paidTo')}</span>
+                  <span className="font-medium text-pp-fg">
+                    <bdi dir="ltr">{entry.paidToAccount.accountNumber} - {entry.paidToAccount.name}</bdi>
+                  </span>
                 </div>
               )}
               {entry.referenceNo && (
                 <div>
-                  <span className="text-pp-fg-muted block">Reference No</span>
-                  <span className="font-medium text-pp-fg">{entry.referenceNo}</span>
+                  <span className="text-pp-fg-muted block">{t('paymentEntryDetail.referenceNo')}</span>
+                  <span className="font-medium text-pp-fg">
+                    <bdi dir="ltr">{entry.referenceNo}</bdi>
+                  </span>
                 </div>
               )}
             </div>
@@ -223,20 +290,20 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="text-center p-3 bg-pp-surface-2 rounded">
-                <div className="text-xs text-pp-fg-muted mb-1">Paid Amount</div>
+                <div className="text-xs text-pp-fg-muted mb-1">{t('paymentEntryDetail.paidAmount')}</div>
                 <div className="text-lg font-semibold text-pp-fg">{displayMoney(Number(entry.paidAmount), currency, { symbol: true })}</div>
               </div>
               <div className="text-center p-3 bg-pp-success-soft rounded">
-                <div className="text-xs text-pp-success mb-1">Allocated</div>
+                <div className="text-xs text-pp-success mb-1">{t('paymentEntryDetail.allocated')}</div>
                 <div className="text-lg font-semibold text-pp-success">{displayMoney(Number(entry.totalAllocatedAmount), currency, { symbol: true })}</div>
               </div>
               <div className="text-center p-3 bg-pp-warning-soft rounded">
-                <div className="text-xs text-pp-warning mb-1">Unallocated</div>
+                <div className="text-xs text-pp-warning mb-1">{t('paymentEntryDetail.unallocated')}</div>
                 <div className="text-lg font-semibold text-pp-warning">{displayMoney(Number(entry.unallocatedAmount), currency, { symbol: true })}</div>
               </div>
               {Number(entry.writeOffAmount) > 0 && (
                 <div className="text-center p-3 bg-pp-danger-soft rounded">
-                  <div className="text-xs text-pp-danger mb-1">Write-off</div>
+                  <div className="text-xs text-pp-danger mb-1">{t('paymentEntryDetail.writeOff')}</div>
                   <div className="text-lg font-semibold text-pp-danger">{displayMoney(Number(entry.writeOffAmount), currency, { symbol: true })}</div>
                 </div>
               )}
@@ -245,28 +312,32 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
 
           {/* References */}
           {entry.references && entry.references.length > 0 && (
-            <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
+            <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
               <div className="px-4 py-3 border-b border-pp-border">
-                <h3 className="text-sm font-medium text-pp-fg-soft">Invoice References</h3>
+                <h3 className="text-sm font-medium text-pp-fg-soft">{t('paymentEntryDetail.invoiceReferences')}</h3>
               </div>
               <table className="w-full">
-                <thead className="bg-pp-surface-2">
+                <thead className="bg-pp-surface-2 table-sticky-header">
                   <tr>
-                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-muted">Type</th>
-                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-muted">Invoice #</th>
-                    <th className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">Total</th>
-                    <th className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">Outstanding</th>
-                    <th className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">Allocated</th>
+                    <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('paymentEntryDetail.typeColumn')}</th>
+                    <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('paymentEntryDetail.invoiceNoColumn')}</th>
+                    <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('paymentEntryDetail.totalColumn')}</th>
+                    <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('paymentEntryDetail.outstandingColumn')}</th>
+                    <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('paymentEntryDetail.allocatedColumn')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-pp-border">
                   {entry.references.map((ref) => (
                     <tr key={ref.id}>
-                      <td className="px-4 py-2 text-sm capitalize text-pp-fg-soft">{ref.referenceType}</td>
-                      <td className="px-4 py-2 text-sm font-medium text-pp-fg">{ref.referenceNumber}</td>
-                      <td className="px-4 py-2 text-sm text-end text-pp-fg-soft">{displayMoney(Number(ref.totalAmount), currency, { symbol: true })}</td>
-                      <td className="px-4 py-2 text-sm text-end text-pp-fg-soft">{displayMoney(Number(ref.outstandingAmount), currency, { symbol: true })}</td>
-                      <td className="px-4 py-2 text-sm text-end font-medium text-pp-fg">{displayMoney(Number(ref.allocatedAmount), currency, { symbol: true })}</td>
+                      <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
+                        {referenceTypeLabels[ref.referenceType] ?? ref.referenceType}
+                      </td>
+                      <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-medium text-pp-fg whitespace-nowrap">
+                        <bdi dir="ltr">{ref.referenceNumber}</bdi>
+                      </td>
+                      <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(Number(ref.totalAmount), currency, { symbol: true })}</td>
+                      <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(Number(ref.outstandingAmount), currency, { symbol: true })}</td>
+                      <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg whitespace-nowrap">{displayMoney(Number(ref.allocatedAmount), currency, { symbol: true })}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -277,7 +348,7 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
           {/* Remarks */}
           {entry.remarks && (
             <div className="bg-pp-surface rounded border border-pp-border p-4">
-              <h3 className="text-sm font-medium text-pp-fg-soft mb-1">Remarks</h3>
+              <h3 className="text-sm font-medium text-pp-fg-soft mb-1">{t('paymentEntryDetail.remarks')}</h3>
               <p className="text-sm text-pp-fg-soft">{entry.remarks}</p>
             </div>
           )}
@@ -285,10 +356,13 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
           {/* Cancellation Info */}
           {entry.status === 'cancelled' && entry.cancellationReason && (
             <div className="bg-pp-danger-soft rounded border border-pp-danger p-4">
-              <h3 className="text-sm font-medium text-pp-danger mb-1">Cancellation Reason</h3>
+              <h3 className="text-sm font-medium text-pp-danger mb-1">{t('paymentEntryDetail.cancellationReason')}</h3>
               <p className="text-sm text-pp-danger">{entry.cancellationReason}</p>
               {entry.cancelledAt && (
-                <p className="text-xs text-pp-danger mt-1">Cancelled on {format(new Date(entry.cancelledAt), 'MMM dd, yyyy HH:mm')}</p>
+                <p className="text-xs text-pp-danger mt-1">
+                  {t('paymentEntryDetail.cancelledOn', { date: '' })}
+                  <bdi dir="ltr">{format(new Date(entry.cancelledAt), 'MMM dd, yyyy HH:mm')}</bdi>
+                </p>
               )}
             </div>
           )}
@@ -307,22 +381,22 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
         if (entry.status === 'draft') {
           a.push({
             key: 'submit',
-            label: 'Submit',
+            label: t('paymentEntryDetail.submitTitle'),
             icon: <CheckCircle size={14} />,
             variant: 'success',
             onClick: handleSubmit,
             confirmation: {
-              title: 'Submit Payment Entry',
-              message: `Submit ${entry.entryNumber}? This will post the entry to the ledger.`,
+              title: t('paymentEntryDetail.submitTitle'),
+              message: t('paymentEntryDetail.submitMessage', { entryNumber: entry.entryNumber }),
               variant: 'success',
-              confirmText: 'Submit',
+              confirmText: t('paymentEntryDetail.submitTitle'),
             },
           })
         }
         if (entry.status === 'submitted') {
           a.push({
             key: 'cancel',
-            label: 'Cancel',
+            label: t('common.cancel'),
             icon: <XCircle size={14} />,
             variant: 'danger',
             position: 'left',
@@ -336,8 +410,8 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
         isOpen={showCancelModal}
         onClose={() => setShowCancelModal(false)}
         onConfirm={handleCancel}
-        title="Cancel Payment Entry"
-        itemName={`Payment Entry ${entry.entryNumber}`}
+        title={t('paymentEntryDetail.cancelTitle')}
+        itemName={t('paymentEntryDetail.cancelItem', { entryNumber: entry.entryNumber })}
         processing={cancelling}
       />
     </div>

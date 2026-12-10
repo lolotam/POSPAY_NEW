@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
@@ -26,7 +27,6 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { StatusBadge } from '@/components/ui'
 import { MatchBankTransactionModal } from '@/components/modals'
 
 interface CoAAccount {
@@ -76,13 +76,34 @@ interface ReconciliationSummary {
   unmatchedCreditTotal: string
 }
 
-const transactionStatusColors: Record<string, string> = {
-  unmatched: 'bg-pp-warning-soft text-pp-warning',
-  matched: 'bg-pp-info-soft text-pp-info',
-  reconciled: 'bg-pp-success-soft text-pp-success',
-}
-
 export default function BankAccountDetailPage() {
+  const t = useTranslations('accountingDocs')
+
+  // The stored status code stays untouched; only its display label is translated.
+  const statusColors: Record<string, string> = {
+    draft: 'bg-pp-warning-soft text-pp-warning',
+    submitted: 'bg-pp-info-soft text-pp-info',
+    cancelled: 'bg-pp-surface-2 text-pp-fg-soft',
+    requested: 'bg-pp-warning-soft text-pp-warning',
+    paid: 'bg-pp-success-soft text-pp-success',
+    active: 'bg-pp-success-soft text-pp-success',
+    inactive: 'bg-pp-surface-2 text-pp-fg-soft',
+    unmatched: 'bg-pp-warning-soft text-pp-warning',
+    matched: 'bg-pp-info-soft text-pp-info',
+    reconciled: 'bg-pp-success-soft text-pp-success',
+  }
+
+  const statusLabels: Record<string, string> = {
+    draft: t('statuses.draft'),
+    submitted: t('statuses.submitted'),
+    cancelled: t('statuses.cancelled'),
+    active: t('statuses.active'),
+    inactive: t('statuses.inactive'),
+    unmatched: t('statuses.unmatched'),
+    matched: t('statuses.matched'),
+    reconciled: t('statuses.reconciled'),
+  }
+
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
   const params = useParams()
@@ -134,7 +155,7 @@ export default function BankAccountDetailPage() {
   const [unmatchingId, setUnmatchingId] = useState<string | null>(null)
 
   const inputClass =
-    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
+    'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 
   // Fetch bank account
   const fetchAccount = useCallback(async () => {
@@ -144,14 +165,14 @@ export default function BankAccountDetailPage() {
         const data = await res.json()
         setAccount(data)
       } else {
-        toast.error('Failed to load bank account')
+        toast.error(t('bankAccountDetail.loadFailed'))
       }
     } catch {
-      toast.error('Error loading bank account')
+      toast.error(t('bankAccountDetail.loadError'))
     } finally {
       setLoading(false)
     }
-  }, [id])
+  }, [id, t])
 
   useRealtimeData(fetchAccount, { entityType: 'bank-account' })
 
@@ -170,11 +191,11 @@ export default function BankAccountDetailPage() {
         setTransactions(Array.isArray(data) ? data : data.data || [])
       }
     } catch {
-      toast.error('Error loading transactions')
+      toast.error(t('bankAccountDetail.transactionsLoadError'))
     } finally {
       setLoadingTransactions(false)
     }
-  }, [id, statusFilter, dateFrom, dateTo])
+  }, [id, statusFilter, dateFrom, dateTo, t])
 
   useRealtimeData(fetchTransactions, {
     entityType: 'bank-account',
@@ -192,11 +213,11 @@ export default function BankAccountDetailPage() {
         setReconciliation(data)
       }
     } catch {
-      toast.error('Error loading reconciliation data')
+      toast.error(t('bankAccountDetail.reconciliationLoadError'))
     } finally {
       setLoadingReconciliation(false)
     }
-  }, [id])
+  }, [id, t])
 
   useRealtimeData(fetchReconciliation, {
     entityType: 'bank-account',
@@ -230,7 +251,7 @@ export default function BankAccountDetailPage() {
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault()
     if (!editForm.accountName.trim()) {
-      toast.error('Account name is required')
+      toast.error(t('bankAccountDetail.nameRequired'))
       return
     }
 
@@ -254,18 +275,18 @@ export default function BankAccountDetailPage() {
       })
 
       if (res.ok) {
-        toast.success('Bank account updated')
+        toast.success(t('bankAccountDetail.updated'))
         setShowEditModal(false)
         fetchAccount()
       } else if (res.status === 409) {
-        toast.error('This record was modified by another user. Please refresh and try again.')
+        toast.error(t('bankAccountDetail.conflict'))
         fetchAccount()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to update bank account')
+        toast.error(data.error || t('bankAccountDetail.updateFailed'))
       }
     } catch {
-      toast.error('Error updating bank account')
+      toast.error(t('bankAccountDetail.updateError'))
     } finally {
       setSavingEdit(false)
     }
@@ -333,14 +354,14 @@ export default function BankAccountDetailPage() {
       }
 
       if (rawRows.length === 0) {
-        toast.error('No data found in file')
+        toast.error(t('bankAccountDetail.noDataInFile'))
         setImportFile(null)
         return
       }
 
       const mapped = mapRows(rawRows)
       if (mapped.length === 0) {
-        toast.error('Could not map columns. Ensure the file has Transaction Date, Description, Debit, and Credit columns.')
+        toast.error(t('bankAccountDetail.columnMapFailed'))
         setImportFile(null)
         return
       }
@@ -350,14 +371,14 @@ export default function BankAccountDetailPage() {
       setImportPreview(rawRows.slice(0, 5))
     } catch (err) {
       const { ImportFileError } = await import('@/lib/import-export/import-utils')
-      toast.error(err instanceof ImportFileError ? err.message : 'Error parsing file')
+      toast.error(err instanceof ImportFileError ? err.message : t('bankAccountDetail.parseError'))
       setImportFile(null)
     }
   }
 
   async function handleImport() {
     if (parsedRows.length === 0) {
-      toast.error('No data to import')
+      toast.error(t('bankAccountDetail.noDataToImport'))
       return
     }
 
@@ -371,7 +392,7 @@ export default function BankAccountDetailPage() {
 
       if (res.ok) {
         const data = await res.json()
-        toast.success(`Imported ${data.importedCount || parsedRows.length} transactions`)
+        toast.success(t('bankAccountDetail.imported', { count: data.importedCount || parsedRows.length, countText: String(data.importedCount || parsedRows.length) }))
         setShowImportModal(false)
         setImportFile(null)
         setImportPreview([])
@@ -380,10 +401,10 @@ export default function BankAccountDetailPage() {
         fetchTransactions()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to import transactions')
+        toast.error(data.error || t('bankAccountDetail.importFailed'))
       }
     } catch {
-      toast.error('Error importing transactions')
+      toast.error(t('bankAccountDetail.importError'))
     } finally {
       setImporting(false)
     }
@@ -399,15 +420,15 @@ export default function BankAccountDetailPage() {
 
       if (res.ok) {
         const data = await res.json()
-        toast.success(`Reconciled ${data.reconciledCount || 0} transactions`)
+        toast.success(t('bankAccountDetail.reconciledTransactions', { count: data.reconciledCount || 0, countText: String(data.reconciledCount || 0) }))
         fetchReconciliation()
         fetchTransactions()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to reconcile transactions')
+        toast.error(data.error || t('bankAccountDetail.reconcileFailed'))
       }
     } catch {
-      toast.error('Error reconciling transactions')
+      toast.error(t('bankAccountDetail.reconcileError'))
     } finally {
       setReconciling(false)
     }
@@ -428,55 +449,56 @@ export default function BankAccountDetailPage() {
       )
 
       if (res.ok) {
-        toast.success('Transaction unmatched')
+        toast.success(t('bankAccountDetail.unmatched'))
         fetchTransactions()
         if (activeTab === 'reconciliation') fetchReconciliation()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to unmatch transaction')
+        toast.error(data.error || t('bankAccountDetail.unmatchFailed'))
       }
     } catch {
-      toast.error('Error unmatching transaction')
+      toast.error(t('bankAccountDetail.unmatchError'))
     } finally {
       setUnmatchingId(null)
     }
   }
 
   if (loading) {
-    return <PageLoading text="Loading bank account..." />
+    return <PageLoading text={t('bankAccountDetail.loading')} />
   }
 
   if (!account) {
     return (
       <div className="p-6 text-center">
-        <p className="text-pp-fg-muted">Bank account not found.</p>
+        <p className="text-pp-fg-muted">{t('bankAccountDetail.notFound')}</p>
         <Link
           href={`/c/${tenantSlug}/accounting/bank-accounts`}
           className="min-h-[44px] xl:min-h-0 mt-4 inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
         >
           <ArrowLeft className="rtl:-scale-x-100" size={14} />
-          Back to Bank Accounts
+          {t('bankAccountDetail.backToList')}
         </Link>
       </div>
     )
   }
 
   const balance = parseFloat(account.balance || '0')
+  const accountStatus = account.isActive ? 'active' : 'inactive'
 
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
+      <div className="text-sm text-pp-fg-muted flex flex-wrap items-center gap-2">
         <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Accounting
+          {t('common.module')}
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <Link href={`/c/${tenantSlug}/accounting/bank-accounts`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Bank Accounts
+          {t('bankAccounts.title')}
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <span className="text-pp-fg font-medium">{account.accountName}</span>
@@ -484,47 +506,53 @@ export default function BankAccountDetailPage() {
 
       {/* Header */}
       <div className="bg-pp-surface rounded border border-pp-border p-4">
-        <div className="flex items-start justify-between">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-3 mb-3">
               <Landmark size={24} className="text-pp-primary" />
               <h1 className="text-xl font-semibold text-pp-fg">
                 {account.accountName}
               </h1>
-              <StatusBadge status={account.isActive ? 'active' : 'inactive'} />
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${
+                  statusColors[accountStatus] ?? 'bg-pp-surface-2 text-pp-fg-soft'
+                }`}
+              >
+                {statusLabels[accountStatus] ?? accountStatus}
+              </span>
               {account.isDefault && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-pp-success-soft text-pp-success rounded-full">
                   <CheckCircle2 size={12} />
-                  Default
+                  {t('bankAccountDetail.defaultBadge')}
                 </span>
               )}
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div>
-                <span className="text-pp-fg-muted">Bank Name</span>
+                <span className="text-pp-fg-muted">{t('bankAccountDetail.bankNameLabel')}</span>
                 <p className="font-medium text-pp-fg">
                   {account.bankName || '-'}
                 </p>
               </div>
               <div>
-                <span className="text-pp-fg-muted">Account Number</span>
+                <span className="text-pp-fg-muted">{t('bankAccountDetail.accountNumberLabel')}</span>
                 <p className="font-medium text-pp-fg font-mono">
-                  {account.accountNumber || '-'}
+                  <bdi dir="ltr">{account.accountNumber || '-'}</bdi>
                 </p>
               </div>
               <div>
-                <span className="text-pp-fg-muted">Balance</span>
+                <span className="text-pp-fg-muted">{t('bankAccountDetail.balanceLabel')}</span>
                 <p className={`font-semibold font-mono text-lg ${balance < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
                   {displayMoney(balance, currency, { symbol: true })}
                 </p>
               </div>
               <div>
-                <span className="text-pp-fg-muted">Linked CoA Account</span>
+                <span className="text-pp-fg-muted">{t('bankAccountDetail.linkedCoaLabel')}</span>
                 <p className="font-medium text-pp-fg">
                   {account.coaAccount ? (
                     <>
                       <span className="font-mono text-xs text-pp-fg-muted me-1">
-                        {account.coaAccount.accountNumber}
+                        <bdi dir="ltr">{account.coaAccount.accountNumber}</bdi>
                       </span>
                       {account.coaAccount.name}
                     </>
@@ -538,20 +566,20 @@ export default function BankAccountDetailPage() {
               <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm mt-3 pt-3 border-t border-pp-border">
                 {account.branchCode && (
                   <div>
-                    <span className="text-pp-fg-muted">Branch Code</span>
-                    <p className="font-medium text-pp-fg font-mono">{account.branchCode}</p>
+                    <span className="text-pp-fg-muted">{t('bankAccountDetail.branchCodeLabel')}</span>
+                    <p className="font-medium text-pp-fg font-mono"><bdi dir="ltr">{account.branchCode}</bdi></p>
                   </div>
                 )}
                 {account.swiftCode && (
                   <div>
-                    <span className="text-pp-fg-muted">SWIFT Code</span>
-                    <p className="font-medium text-pp-fg font-mono">{account.swiftCode}</p>
+                    <span className="text-pp-fg-muted">{t('bankAccountDetail.swiftCodeLabel')}</span>
+                    <p className="font-medium text-pp-fg font-mono"><bdi dir="ltr">{account.swiftCode}</bdi></p>
                   </div>
                 )}
                 {account.iban && (
                   <div>
-                    <span className="text-pp-fg-muted">IBAN</span>
-                    <p className="font-medium text-pp-fg font-mono text-xs">{account.iban}</p>
+                    <span className="text-pp-fg-muted">{t('bankAccountDetail.ibanLabel')}</span>
+                    <p className="font-medium text-pp-fg font-mono text-xs"><bdi dir="ltr">{account.iban}</bdi></p>
                   </div>
                 )}
               </div>
@@ -563,14 +591,14 @@ export default function BankAccountDetailPage() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
           >
             <Pencil size={14} />
-            Edit
+            {t('bankAccountDetail.editAction')}
           </button>
         </div>
       </div>
 
       {/* Tabs */}
       <div className="border-b border-pp-border">
-        <nav className="flex gap-6" aria-label="Bank account sections">
+        <nav className="flex gap-6" aria-label={t('bankAccountDetail.sectionsAria')}>
           <button
             onClick={() => handleTabChange('transactions')}
             className={`min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center pb-3 text-sm font-medium border-b-2 transition-colors ${
@@ -581,7 +609,7 @@ export default function BankAccountDetailPage() {
           >
             <span className="flex items-center gap-1.5">
               <FileText size={16} />
-              Transactions
+              {t('bankAccountDetail.transactionsTab')}
             </span>
           </button>
           <button
@@ -594,7 +622,7 @@ export default function BankAccountDetailPage() {
           >
             <span className="flex items-center gap-1.5">
               <ListChecks size={16} />
-              Reconciliation
+              {t('bankAccountDetail.reconciliationTab')}
             </span>
           </button>
         </nav>
@@ -607,34 +635,34 @@ export default function BankAccountDetailPage() {
           <div className="bg-pp-surface rounded border border-pp-border p-3">
             <div className="flex flex-wrap items-center gap-3">
               <div>
-                <label className="block text-xs font-medium text-pp-fg-muted mb-1">Status</label>
+                <label className="block text-xs font-medium text-pp-fg-muted mb-1">{t('bankAccountDetail.statusFilterLabel')}</label>
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="border border-pp-border-strong rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
+                  className="min-h-[44px] xl:min-h-0 border border-pp-border-strong rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
                 >
-                  <option value="">All</option>
-                  <option value="unmatched">Unmatched</option>
-                  <option value="matched">Matched</option>
-                  <option value="reconciled">Reconciled</option>
+                  <option value="">{t('bankAccountDetail.allFilter')}</option>
+                  <option value="unmatched">{t('statuses.unmatched')}</option>
+                  <option value="matched">{t('statuses.matched')}</option>
+                  <option value="reconciled">{t('statuses.reconciled')}</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-pp-fg-muted mb-1">From</label>
+                <label className="block text-xs font-medium text-pp-fg-muted mb-1">{t('bankAccountDetail.fromLabel')}</label>
                 <input
                   type="date"
                   value={dateFrom}
                   onChange={(e) => setDateFrom(e.target.value)}
-                  className="border border-pp-border-strong rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
+                  className="min-h-[44px] xl:min-h-0 border border-pp-border-strong rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-pp-fg-muted mb-1">To</label>
+                <label className="block text-xs font-medium text-pp-fg-muted mb-1">{t('bankAccountDetail.toLabel')}</label>
                 <input
                   type="date"
                   value={dateTo}
                   onChange={(e) => setDateTo(e.target.value)}
-                  className="border border-pp-border-strong rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
+                  className="min-h-[44px] xl:min-h-0 border border-pp-border-strong rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
                 />
               </div>
               <div className="flex items-end gap-2 ms-auto">
@@ -643,14 +671,14 @@ export default function BankAccountDetailPage() {
                   className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
                 >
                   <RefreshCw size={14} />
-                  Refresh
+                  {t('bankAccountDetail.refreshAction')}
                 </button>
                 <button
                   onClick={() => setShowImportModal(true)}
                   className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
                 >
                   <Upload size={14} />
-                  Import Statement
+                  {t('bankAccountDetail.importStatement')}
                 </button>
               </div>
             </div>
@@ -659,29 +687,29 @@ export default function BankAccountDetailPage() {
           {/* Transactions table */}
           <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
             <table className="w-full">
-              <caption className="sr-only">Bank Transactions</caption>
+              <caption className="sr-only">{t('bankAccountDetail.caption')}</caption>
               <thead className="bg-pp-surface-2 table-sticky-header">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                    Date
+                  <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                    {t('bankAccountDetail.dateColumn')}
                   </th>
-                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                    Description
+                  <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                    {t('bankAccountDetail.descriptionColumn')}
                   </th>
-                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                    Reference
+                  <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                    {t('bankAccountDetail.referenceColumn')}
                   </th>
-                  <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                    Debit
+                  <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                    {t('bankAccountDetail.debitColumn')}
                   </th>
-                  <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                    Credit
+                  <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                    {t('bankAccountDetail.creditColumn')}
                   </th>
-                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
-                    Status
+                  <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                    {t('bankAccountDetail.statusColumn')}
                   </th>
-                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
-                    Actions
+                  <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                    {t('bankAccountDetail.actionsColumn')}
                   </th>
                 </tr>
               </thead>
@@ -690,15 +718,15 @@ export default function BankAccountDetailPage() {
                   <tr>
                     <td colSpan={7} className="px-4 py-12 text-center">
                       <Loader2 size={24} className="animate-spin text-pp-primary mx-auto mb-2" />
-                      <p className="text-sm text-pp-fg-muted">Loading transactions...</p>
+                      <p className="text-sm text-pp-fg-muted">{t('bankAccountDetail.loadingTransactions')}</p>
                     </td>
                   </tr>
                 ) : transactions.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
                       <FileText size={40} className="mx-auto mb-3 text-pp-fg-muted" />
-                      <p className="font-medium">No transactions found</p>
-                      <p className="text-sm mt-1">Import a bank statement to see transactions.</p>
+                      <p className="font-medium">{t('bankAccountDetail.noTransactions')}</p>
+                      <p className="text-sm mt-1">{t('bankAccountDetail.noTransactionsHint')}</p>
                     </td>
                   </tr>
                 ) : (
@@ -710,47 +738,47 @@ export default function BankAccountDetailPage() {
                         key={txn.id}
                         className="border-t border-pp-border hover:bg-pp-surface-2 transition-colors"
                       >
-                        <td className="px-4 py-2.5 text-sm text-pp-fg whitespace-nowrap">
-                          {new Date(txn.transactionDate).toLocaleDateString()}
+                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg whitespace-nowrap">
+                          <bdi dir="ltr">{new Date(txn.transactionDate).toLocaleDateString()}</bdi>
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-pp-fg max-w-xs truncate">
+                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg max-w-xs truncate">
                           {txn.description}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-pp-fg-soft font-mono">
-                          {txn.referenceNumber || '-'}
+                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft font-mono">
+                          <bdi dir="ltr">{txn.referenceNumber || '-'}</bdi>
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
+                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
                           {debit > 0 ? (
                             <span className="text-pp-danger">{displayMoney(debit, currency, { symbol: true })}</span>
                           ) : (
                             <span className="text-pp-fg-muted">-</span>
                           )}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
+                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
                           {credit > 0 ? (
                             <span className="text-pp-success">{displayMoney(credit, currency, { symbol: true })}</span>
                           ) : (
                             <span className="text-pp-fg-muted">-</span>
                           )}
                         </td>
-                        <td className="px-4 py-2.5 text-center">
+                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-start">
                           <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                              transactionStatusColors[txn.status] || 'bg-pp-surface-2 text-pp-fg-soft'
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${
+                              statusColors[txn.status] ?? 'bg-pp-surface-2 text-pp-fg-soft'
                             }`}
                           >
-                            {txn.status.charAt(0).toUpperCase() + txn.status.slice(1)}
+                            {statusLabels[txn.status] ?? txn.status}
                           </span>
                         </td>
-                        <td className="px-4 py-2.5 text-center">
+                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-start">
                           {txn.status === 'unmatched' && (
                             <button
                               onClick={() => handleMatchClick(txn)}
                               className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-pp-info hover:bg-pp-info-soft rounded transition-colors"
-                              title="Match to GL entry"
+                              title={t('bankAccountDetail.matchTitle')}
                             >
                               <Link2 size={12} />
-                              Match
+                              {t('bankAccountDetail.matchAction')}
                             </button>
                           )}
                           {txn.status === 'matched' && (
@@ -758,14 +786,14 @@ export default function BankAccountDetailPage() {
                               onClick={() => handleUnmatch(txn.id)}
                               disabled={unmatchingId === txn.id}
                               className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-pp-warning hover:bg-pp-warning-soft rounded transition-colors disabled:opacity-50"
-                              title="Remove match"
+                              title={t('bankAccountDetail.unmatchTitle')}
                             >
                               {unmatchingId === txn.id ? (
                                 <Loader2 size={12} className="animate-spin" />
                               ) : (
                                 <Unlink size={12} />
                               )}
-                              Unmatch
+                              {t('bankAccountDetail.unmatchAction')}
                             </button>
                           )}
                           {txn.status === 'reconciled' && (
@@ -788,38 +816,38 @@ export default function BankAccountDetailPage() {
           {loadingReconciliation ? (
             <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
               <Loader2 size={24} className="animate-spin text-pp-primary mx-auto mb-2" />
-              <p className="text-sm text-pp-fg-muted">Loading reconciliation data...</p>
+              <p className="text-sm text-pp-fg-muted">{t('bankAccountDetail.loadingReconciliation')}</p>
             </div>
           ) : reconciliation ? (
             <>
               {/* Summary stats */}
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
                 <div className="bg-pp-surface rounded border border-pp-border p-4">
-                  <div className="text-sm text-pp-fg-muted mb-1">Book Balance</div>
+                  <div className="text-sm text-pp-fg-muted mb-1">{t('bankAccountDetail.bookBalance')}</div>
                   <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.bookBalance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
                     {displayMoney(parseFloat(reconciliation.bookBalance), currency, { symbol: true })}
                   </div>
                 </div>
                 <div className="bg-pp-surface rounded border border-pp-border p-4">
-                  <div className="text-sm text-pp-fg-muted mb-1">Statement Balance</div>
+                  <div className="text-sm text-pp-fg-muted mb-1">{t('bankAccountDetail.statementBalance')}</div>
                   <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.statementBalance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
                     {displayMoney(parseFloat(reconciliation.statementBalance), currency, { symbol: true })}
                   </div>
                 </div>
                 <div className="bg-pp-warning-soft rounded border border-pp-warning p-4">
-                  <div className="text-sm text-pp-warning mb-1">Unmatched</div>
+                  <div className="text-sm text-pp-warning mb-1">{t('bankAccountDetail.unmatchedStat')}</div>
                   <div className="text-xl font-bold text-pp-warning">
                     {reconciliation.unmatchedCount}
                   </div>
                 </div>
                 <div className="bg-pp-info-soft rounded border border-pp-info p-4">
-                  <div className="text-sm text-pp-primary mb-1">Matched</div>
+                  <div className="text-sm text-pp-primary mb-1">{t('bankAccountDetail.matchedStat')}</div>
                   <div className="text-xl font-bold text-pp-primary">
                     {reconciliation.matchedCount}
                   </div>
                 </div>
                 <div className="bg-pp-success-soft rounded border border-pp-success p-4">
-                  <div className="text-sm text-pp-success mb-1">Reconciled</div>
+                  <div className="text-sm text-pp-success mb-1">{t('bankAccountDetail.reconciledStat')}</div>
                   <div className="text-xl font-bold text-pp-success">
                     {reconciliation.reconciledCount}
                   </div>
@@ -828,16 +856,16 @@ export default function BankAccountDetailPage() {
 
               {/* Unmatched totals */}
               <div className="bg-pp-surface rounded border border-pp-border p-4">
-                <h3 className="text-sm font-semibold text-pp-fg mb-3">Unmatched Totals</h3>
+                <h3 className="text-sm font-semibold text-pp-fg mb-3">{t('bankAccountDetail.unmatchedTotals')}</h3>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="bg-pp-danger-soft rounded p-3">
-                    <div className="text-xs text-pp-danger mb-1">Total Unmatched Debits</div>
+                    <div className="text-xs text-pp-danger mb-1">{t('bankAccountDetail.totalUnmatchedDebits')}</div>
                     <div className="text-lg font-bold font-mono text-pp-danger">
                       {displayMoney(parseFloat(reconciliation.unmatchedDebitTotal || '0'), currency, { symbol: true })}
                     </div>
                   </div>
                   <div className="bg-pp-success-soft rounded p-3">
-                    <div className="text-xs text-pp-success mb-1">Total Unmatched Credits</div>
+                    <div className="text-xs text-pp-success mb-1">{t('bankAccountDetail.totalUnmatchedCredits')}</div>
                     <div className="text-lg font-bold font-mono text-pp-success">
                       {displayMoney(parseFloat(reconciliation.unmatchedCreditTotal || '0'), currency, { symbol: true })}
                     </div>
@@ -848,13 +876,13 @@ export default function BankAccountDetailPage() {
               {/* Reconcile button */}
               {reconciliation.matchedCount > 0 && (
                 <div className="bg-pp-surface rounded border border-pp-border p-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h3 className="text-sm font-semibold text-pp-fg">
-                        Reconcile Matched Transactions
+                        {t('bankAccountDetail.reconcileMatchedTitle')}
                       </h3>
                       <p className="text-sm text-pp-fg-muted mt-1">
-                        {reconciliation.matchedCount} matched transaction{reconciliation.matchedCount !== 1 ? 's' : ''} ready to be reconciled.
+                        {t('bankAccountDetail.matchedReady', { count: reconciliation.matchedCount, countText: String(reconciliation.matchedCount) })}
                       </p>
                     </div>
                     <button
@@ -867,7 +895,7 @@ export default function BankAccountDetailPage() {
                       ) : (
                         <CheckCircle2 size={14} />
                       )}
-                      Reconcile Matched
+                      {t('bankAccountDetail.reconcileMatchedAction')}
                     </button>
                   </div>
                 </div>
@@ -876,16 +904,16 @@ export default function BankAccountDetailPage() {
           ) : (
             <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
               <ListChecks size={40} className="mx-auto mb-3 text-pp-fg-muted" />
-              <p className="text-pp-fg-muted font-medium">No reconciliation data available</p>
+              <p className="text-pp-fg-muted font-medium">{t('bankAccountDetail.noReconciliation')}</p>
               <p className="text-sm text-pp-fg-muted mt-1">
-                Import bank transactions to start reconciling.
+                {t('bankAccountDetail.importTransactionsHint')}
               </p>
               <button
                 onClick={fetchReconciliation}
                 className="min-h-[44px] xl:min-h-0 mt-4 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors mx-auto"
               >
                 <RefreshCw size={14} />
-                Refresh
+                {t('bankAccountDetail.refreshAction')}
               </button>
             </div>
           )}
@@ -898,7 +926,7 @@ export default function BankAccountDetailPage() {
           <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6 max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold text-pp-fg">
-                Edit Bank Account
+                {t('bankAccountDetail.editModalTitle')}
               </h2>
               <button
                 onClick={() => setShowEditModal(false)}
@@ -910,7 +938,7 @@ export default function BankAccountDetailPage() {
             <form onSubmit={handleSaveEdit} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Account Name *
+                  {t('bankAccountDetail.accountNameLabel')}
                 </label>
                 <input
                   type="text"
@@ -923,7 +951,7 @@ export default function BankAccountDetailPage() {
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Bank Name
+                  {t('bankAccountDetail.bankNameLabel')}
                 </label>
                 <input
                   type="text"
@@ -935,7 +963,7 @@ export default function BankAccountDetailPage() {
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Account Number
+                  {t('bankAccountDetail.accountNumberLabel')}
                 </label>
                 <input
                   type="text"
@@ -948,7 +976,7 @@ export default function BankAccountDetailPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                    Branch Code
+                    {t('bankAccountDetail.branchCodeLabel')}
                   </label>
                   <input
                     type="text"
@@ -959,7 +987,7 @@ export default function BankAccountDetailPage() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                    SWIFT Code
+                    {t('bankAccountDetail.swiftCodeLabel')}
                   </label>
                   <input
                     type="text"
@@ -972,7 +1000,7 @@ export default function BankAccountDetailPage() {
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  IBAN
+                  {t('bankAccountDetail.ibanLabel')}
                 </label>
                 <input
                   type="text"
@@ -991,7 +1019,7 @@ export default function BankAccountDetailPage() {
                   className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                 />
                 <label htmlFor="editIsDefault" className="text-sm text-pp-fg-soft">
-                  Set as default bank account
+                  {t('bankAccountDetail.setDefaultLabel')}
                 </label>
               </div>
 
@@ -1001,7 +1029,7 @@ export default function BankAccountDetailPage() {
                   onClick={() => setShowEditModal(false)}
                   className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -1009,7 +1037,7 @@ export default function BankAccountDetailPage() {
                   className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {savingEdit && <Loader2 size={14} className="animate-spin" />}
-                  Update
+                  {t('bankAccountDetail.updateAction')}
                 </button>
               </div>
             </form>
@@ -1023,7 +1051,7 @@ export default function BankAccountDetailPage() {
           <div className="bg-pp-surface rounded shadow-xl w-full max-w-2xl p-6 max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold text-pp-fg">
-                Import Bank Statement
+                {t('bankAccountDetail.importModalTitle')}
               </h2>
               <button
                 onClick={() => {
@@ -1047,7 +1075,7 @@ export default function BankAccountDetailPage() {
                 className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
               >
                 <Download size={14} />
-                Download Sample Template
+                {t('bankAccountDetail.downloadTemplate')}
               </a>
 
               {/* File drop zone */}
@@ -1093,10 +1121,10 @@ export default function BankAccountDetailPage() {
                   <>
                     <Upload size={32} className="mx-auto mb-2 text-pp-fg-muted" />
                     <p className="text-sm font-medium text-pp-fg-soft">
-                      Drop file here or click to browse
+                      {t('bankAccountDetail.dropHint')}
                     </p>
                     <p className="text-xs text-pp-fg-muted mt-1">
-                      Supports .xlsx, .csv
+                      {t('bankAccountDetail.supportsFormats')}
                     </p>
                   </>
                 )}
@@ -1107,18 +1135,18 @@ export default function BankAccountDetailPage() {
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <h3 className="text-sm font-medium text-pp-fg-soft">
-                      Preview (first 5 rows)
+                      {t('bankAccountDetail.previewTitle')}
                     </h3>
                     <span className="text-sm text-pp-fg-muted">
-                      {importTotalRows} row{importTotalRows !== 1 ? 's' : ''} found
+                      {t('bankAccountDetail.rowsFound', { count: importTotalRows, countText: String(importTotalRows) })}
                     </span>
                   </div>
-                  <div className="overflow-x-auto border border-pp-border rounded">
-                    <table className="w-full text-xs">
+                  <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
+                    <table className="w-full">
                       <thead className="bg-pp-surface-2">
                         <tr>
                           {Object.keys(importPreview[0]).map((col) => (
-                            <th key={col} className="px-3 py-2 text-start font-medium text-pp-fg-soft whitespace-nowrap">
+                            <th key={col} className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
                               {col}
                             </th>
                           ))}
@@ -1128,7 +1156,7 @@ export default function BankAccountDetailPage() {
                         {importPreview.map((row, i) => (
                           <tr key={i} className="border-t border-pp-border">
                             {Object.values(row).map((val, j) => (
-                              <td key={j} className="px-3 py-1.5 text-pp-fg whitespace-nowrap max-w-[200px] truncate">
+                              <td key={j} className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg whitespace-nowrap max-w-[200px] truncate">
                                 {val || '-'}
                               </td>
                             ))}
@@ -1153,7 +1181,7 @@ export default function BankAccountDetailPage() {
                   }}
                   className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button"
@@ -1166,7 +1194,7 @@ export default function BankAccountDetailPage() {
                   ) : (
                     <Upload size={14} />
                   )}
-                  Import {parsedRows.length > 0 ? parsedRows.length : ''}
+                  {t('bankAccountDetail.importAction', { countText: parsedRows.length > 0 ? String(parsedRows.length) : '' })}
                 </button>
               </div>
             </div>
