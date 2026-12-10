@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posProfileUsers, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders, type PaymentMethod } from '@/lib/db/schema'
+import { sales, saleItems, saleItemPerformers, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posProfileUsers, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -40,6 +40,8 @@ import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstan
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
 import { computeReturnAmount, type ExpandedCartItem } from '@/lib/sales/return-amount'
 import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
+import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
+import { normalizePerformers, publicPerformers, validatePerformerShares, type PerformerShare } from '@/lib/sales/performers'
 
 const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
 
@@ -156,6 +158,14 @@ export async function GET(request: NextRequest) {
           items: {
             with: {
               item: true,
+              // Station 4.3: the people who served the line. The lookup of a
+              // return reads them, so a return line knows the people of the
+              // line it comes from.
+              performers: {
+                with: {
+                  user: { columns: { id: true, fullName: true } },
+                },
+              },
             },
           },
         },
@@ -221,6 +231,13 @@ export async function GET(request: NextRequest) {
 
         return {
           ...sale,
+          // Station 4.3: the performers of a line are answered as the person
+          // and their share. The rows of the table (the tenant, the line and
+          // the moment) stay in the database.
+          items: (sale.items ?? []).map((item) => ({
+            ...item,
+            performers: publicPerformers(item.performers),
+          })),
           originalSale,
           returnStatus,
           linkedReturns,
@@ -389,6 +406,27 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Station 4.3: the performers of a line. The shares are checked before the
+    // transaction, so a line with a wrong sum never reaches the database. The
+    // rule of the branch (who may serve a line) is a separate check, inside the
+    // transaction of the sale, once the branch of the sale is known.
+    //
+    // The performers of a return line are not read from the request: they are
+    // copied from the original line of the sale the return answers.
+    if (!isReturn) {
+      for (const [index, cartItem] of (cartItems ?? []).entries()) {
+        const validation = validatePerformerShares(cartItem.performers)
+        if (!validation.ok) {
+          return NextResponse.json({
+            error: validation.message,
+            code: 'PERFORMERS_INVALID',
+            reason: validation.reason,
+            line: index + 1,
+          }, { status: 400 })
+        }
+      }
+    }
+
     if (!idempotencyKey) {
       console.warn('[idempotency] idempotency_key_missing', {
         operation: 'POST /api/sales',
@@ -404,7 +442,17 @@ export async function POST(request: NextRequest) {
     // The scope and the fingerprint of the request: a retry of the same key must carry
     // the same body, and a return is a different write than a sale.
     const scope = isReturn ? 'sale.return' : 'sale.create'
-    const requestHash = hashRequest('POST /api/sales', {}, parsed.data)
+    // Station 4.3: the fingerprint of the request ignores the order of the
+    // performers and an empty list of performers, so the same cart always has
+    // the same fingerprint and a retry is never a different write.
+    const requestHash = hashRequest('POST /api/sales', {}, {
+      ...parsed.data,
+      cartItems: (parsed.data.cartItems ?? []).map((cartItem) => {
+        const { performers, ...rest } = cartItem
+        const normalized = normalizePerformers(performers)
+        return normalized.length > 0 ? { ...rest, performers: normalized } : rest
+      }),
+    })
     const routeResources: Record<string, unknown> = isReturn ? { returnAgainst } : {}
 
     // The anomaly and the audit checks run after the commit, and never on a replay.
@@ -794,6 +842,47 @@ export async function POST(request: NextRequest) {
           // refuses with a WITH CHECK error.
           requireBranchAccess(scopeOf(session), resolvedBranchId)
 
+          // Station 4.3: the people who served the lines of this sale must be
+          // allowed in the branch of the sale. The rule is the rule of the
+          // branch scope of station 1.9 (the owner, a company user, or a
+          // scoped person with a grant for the branch or for its activity),
+          // and it is fail closed.
+          //
+          // The check runs one query for every line of the cart, inside the
+          // transaction of the sale and before any write, so a refused line
+          // never leaves a half-written sale behind. The performers of a
+          // return line are not checked here: they are copied from the
+          // original line and are not checked against the branch of the
+          // return.
+          if (!isReturn) {
+            const performerIds = Array.from(new Set(
+              (cartItems ?? []).flatMap((cartItem) =>
+                (cartItem.performers ?? []).map((performer) => performer.userId)),
+            ))
+
+            if (performerIds.length > 0) {
+              const staffCheck = await checkStaffAllowedInBranch(
+                db,
+                session.user.tenantId,
+                resolvedBranchId,
+                performerIds,
+              )
+
+              if (!staffCheck.ok) {
+                const refused = new Set(staffCheck.refused)
+                const refusedLine = (cartItems ?? []).findIndex((cartItem) =>
+                  (cartItem.performers ?? []).some((performer) => refused.has(performer.userId)),
+                )
+                return NextResponse.json({
+                  error: 'A performer of this sale may not work in the branch of the sale.',
+                  code: 'PERFORMERS_INVALID',
+                  reason: 'NOT_ALLOWED',
+                  line: refusedLine + 1,
+                }, { status: 400 })
+              }
+            }
+          }
+
           // The stock location of the sale: the one of the shift, else the one
           // of the hold, else the one of the work order, else the requested
           // one, else an active stock location of the branch of this sale.
@@ -1023,6 +1112,10 @@ export async function POST(request: NextRequest) {
             total: itemTotal,
             costPrice: item ? moneyNumber(item.costPrice, currency) : 0,
             serialNumberIds: cartItem.serialNumberIds || undefined,
+            // Station 4.3: the people who served this line, in their canonical
+            // order, and the line of the original sale a return line comes from.
+            performers: normalizePerformers(cartItem.performers),
+            originalSaleItemId: cartItem.originalSaleItemId ?? undefined,
           })
         }
 
@@ -1601,6 +1694,11 @@ export async function POST(request: NextRequest) {
             let txOriginalSaleTotal = finalTotal
 
             let originalSaleBranchId: string | null = null
+
+            // Station 4.3: the performers of the original lines, by line. A
+            // return line copies them, so the report of the staff sales
+            // counts the return against the people who served the line.
+            const performersByOriginalLine = new Map<string, PerformerShare[]>()
             // Station 3.4 (decision D3): the channels of the refund. They come
             // from the payment rows of the original sale. The cashier chooses
             // how the refund is spread over them and the server enforces it;
@@ -1739,6 +1837,49 @@ export async function POST(request: NextRequest) {
                   eq(saleItems.saleId, returnAgainst),
                   eq(saleItems.tenantId, session.user.tenantId),
                 ))
+
+              // Station 4.3: the gift cards of the original sale. The block on
+              // a gift card applies to the line the return comes from, not only
+              // to the item the request names: a request may name a service and
+              // point at the line of a gift card.
+              const originalItemIds = Array.from(new Set(
+                originalSaleItems
+                  .map((si) => si.itemId)
+                  .filter((itemId): itemId is string => !!itemId),
+              ))
+              const originalGiftCards = originalItemIds.length > 0
+                ? await tx
+                    .select({ id: items.id, isGiftCard: items.isGiftCard })
+                    .from(items)
+                    .where(inArray(items.id, originalItemIds))
+                : []
+              const originalGiftCardItemIds = new Set(
+                originalGiftCards.filter((row) => row.isGiftCard).map((row) => row.id),
+              )
+
+              // Station 4.3: the performers of the original lines. A return
+              // line copies the performers of the exact line it comes from,
+              // so the staff report and the future commission see the same
+              // people on the sale and on its return.
+              const originalSaleItemIds = originalSaleItems.map((si) => si.id)
+              const originalPerformers = originalSaleItemIds.length > 0
+                ? await tx
+                    .select({
+                      saleItemId: saleItemPerformers.saleItemId,
+                      userId: saleItemPerformers.userId,
+                      shareBps: saleItemPerformers.shareBps,
+                    })
+                    .from(saleItemPerformers)
+                    .where(and(
+                      eq(saleItemPerformers.tenantId, session.user.tenantId),
+                      inArray(saleItemPerformers.saleItemId, originalSaleItemIds),
+                    ))
+                : []
+              for (const row of originalPerformers) {
+                const list = performersByOriginalLine.get(row.saleItemId) ?? []
+                list.push({ userId: row.userId, shareBps: row.shareBps })
+                performersByOriginalLine.set(row.saleItemId, list)
+              }
 
               const existingReturnIds = existingReturns.map((r) => r.id)
               const existingReturnItems = existingReturnIds.length > 0
@@ -1969,6 +2110,12 @@ export async function POST(request: NextRequest) {
                 cartLines: cartItems,
                 costPriceOf: (itemId) =>
                   tenantItems.find((item) => item.id === itemId)?.costPrice ?? 0,
+                // Station 4.3: the people of the original lines and the gift
+                // cards of the original sale. The function of the return copies
+                // the people of the line the request names and refuses a gift
+                // card line.
+                performersOf: (saleItemId) => performersByOriginalLine.get(saleItemId) ?? [],
+                giftCardItemIds: originalGiftCardItemIds,
                 currency,
               })
 
@@ -2471,7 +2618,7 @@ export async function POST(request: NextRequest) {
             }
 
             // Create sale item
-            await tx.insert(saleItems).values({
+            const [insertedSaleItem] = await tx.insert(saleItems).values({
               tenantId: session.user.tenantId,
               saleId: newSale.id,
               itemId: cartItem.itemId || null,
@@ -2485,7 +2632,33 @@ export async function POST(request: NextRequest) {
               taxBreakdown: toTaxBreakdownJson(itemTaxBreakdown ?? null),
               total: toDbAmount(cartItem.total, currency, { integerDigits: 11 }), // Negative for returns
               serialNumberIds: cartItem.serialNumberIds?.length ? cartItem.serialNumberIds : null,
-            })
+              // Station 4.3: a return line keeps the line of the original sale
+              // it comes from. The next return of the same invoice is matched
+              // on this id and not on the item and the price.
+              //
+              // Only a return line carries that id. A sold line has no line
+              // of an original sale: the id of the request is ignored, so a
+              // sold line can never point at another line.
+              originalSaleItemId: Number(cartItem.quantity) < 0
+                ? (cartItem.originalSaleItemId ?? null)
+                : null,
+            }).returning({ id: saleItems.id })
+
+            // Station 4.3: the people who served this line. A line without
+            // performers is not assigned and has no row. The rows are written
+            // inside the transaction of the sale, so the shares of a line are
+            // complete when the transaction commits.
+            const linePerformers = cartItem.performers ?? []
+            if (insertedSaleItem && linePerformers.length > 0) {
+              await tx.insert(saleItemPerformers).values(
+                linePerformers.map((performer) => ({
+                  tenantId: session.user.tenantId,
+                  saleItemId: insertedSaleItem.id,
+                  userId: performer.userId,
+                  shareBps: performer.shareBps,
+                })),
+              )
+            }
 
               // Update warehouse stock (safe now because row is locked)
               if (lockedItem?.trackStock) {

@@ -1065,6 +1065,13 @@
       "when": 1796914302753,
       "tag": "0151_split_payment_knet",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1796915000000,
+      "tag": "0152_salon_sale_item_performers",
+      "breakpoints": true
     }
   ]
 }

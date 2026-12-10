@@ -92,7 +92,15 @@
     "sendToKitchen": "Send to Kitchen",
     "clear": "Clear",
     "hold": "Hold",
-    "processRefund": "Process Refund"
+    "processRefund": "Process Refund",
+    "servedBy": "Served by",
+    "shareTotal": "Total: <bdi>{percent}%</bdi>",
+    "addPerformer": "Add performer",
+    "removePerformer": "Remove performer",
+    "shareLabel": "Share of {name}",
+    "staffForNewLines": "Staff for new lines",
+    "staffForNewLinesPlaceholder": "Not assigned",
+    "staffForNewLinesNone": "Not assigned"
   },
   "orderType": {
     "dineIn": "Dine In",

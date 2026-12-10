@@ -1,16 +1,28 @@
 'use client'
 
-import { Plus, Minus, Trash2, ShoppingBag, Pause, Clock, ChevronRight, User, Car, Tag, Star, Heart } from 'lucide-react'
+import { Plus, Minus, Trash2, ShoppingBag, Pause, Clock, ChevronRight, User, Car, Tag, Star, Heart, ChevronDown, Check } from 'lucide-react'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
 import { addMoney, compareMoney, moneyInputStep, roundMoney, subMoney } from '@/lib/money'
 import { displayMoney, toAmountText } from '@/lib/utils/money-values'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { FormInput } from '@/components/ui/form-elements'
 import { OrderTypeSelector } from './OrderTypeSelector'
 import { TableSelector } from './TableSelector'
+import { PerformerPicker } from './PerformerPicker'
 import { useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks/useCurrency'
-import type { CartItem, Customer, Vehicle, HeldSale, SaleForReturn, LoyaltyProgram, POSBusinessConfig, RestaurantTable } from './types'
+import type { CartItem, Customer, Vehicle, HeldSale, SaleForReturn, LoyaltyProgram, POSBusinessConfig, RestaurantTable, PerformerShare, StaffOption } from './types'
+
+/** The value of the "not assigned" choice of the staff of the new lines. */
+const NOT_ASSIGNED_STAFF = '__not_assigned__'
 
 interface CartPanelProps {
   cart: CartItem[]
@@ -67,6 +79,13 @@ interface CartPanelProps {
   onTipChange?: (amount: number) => void
   onSendToKitchen?: () => void
   restaurantOrderId?: string | null
+
+  // Station 4.3: the people who may serve a line in the branch of the sale,
+  // and the performers of the lines of the cart.
+  staff?: StaffOption[]
+  onUpdatePerformers?: (cartLineId: string, performers: PerformerShare[]) => void
+  defaultStaffId?: string | null
+  onDefaultStaffChange?: (userId: string | null) => void
 }
 
 export function CartPanel({
@@ -114,6 +133,10 @@ export function CartPanel({
   onTipChange,
   onSendToKitchen,
   restaurantOrderId,
+  staff = [],
+  onUpdatePerformers,
+  defaultStaffId,
+  onDefaultStaffChange,
 }: CartPanelProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
@@ -197,6 +220,60 @@ export function CartPanel({
           )}
         </div>
 
+        {/* Station 4.3: the staff of the new lines of the cart */}
+        {onDefaultStaffChange && staff.length > 0 && !isReturnMode && (
+          <div className="mt-2">
+            <label className="block text-xs font-medium text-pp-fg-soft mb-1">
+              {t('cart.staffForNewLines')}
+            </label>
+            <Select
+              value={defaultStaffId ?? null}
+              onValueChange={(value) =>
+                onDefaultStaffChange(
+                  typeof value === 'string' && value && value !== NOT_ASSIGNED_STAFF ? value : null,
+                )
+              }
+              placeholder={t('cart.staffForNewLinesPlaceholder')}
+            >
+              <SelectTrigger
+                aria-label={t('cart.staffForNewLines')}
+                className="min-h-[44px] xl:min-h-0 w-full rounded border border-pp-border bg-pp-surface px-2 py-1 text-sm text-pp-fg"
+              >
+                <SelectValue placeholder={t('cart.staffForNewLinesPlaceholder')} />
+                <ChevronDown size={14} aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className="z-50 bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md text-pp-fg">
+                {/* The choice that takes the default away: the lines of the cart
+                    are then not assigned to anybody. */}
+                <SelectItem
+                  key="not-assigned"
+                  value={NOT_ASSIGNED_STAFF}
+                  label={t('cart.staffForNewLinesNone')}
+                  className="px-3 py-2 min-h-[44px] xl:min-h-0 cursor-pointer text-sm flex items-center gap-2 outline-none data-highlighted:bg-pp-surface-2"
+                >
+                  <span className="flex-1 truncate">{t('cart.staffForNewLinesNone')}</span>
+                  <SelectItemIndicator className="text-pp-accent">
+                    <Check size={14} aria-hidden="true" />
+                  </SelectItemIndicator>
+                </SelectItem>
+                {staff.map((member) => (
+                  <SelectItem
+                    key={member.id}
+                    value={member.id}
+                    label={member.fullName}
+                    className="px-3 py-2 min-h-[44px] xl:min-h-0 cursor-pointer text-sm flex items-center gap-2 outline-none data-highlighted:bg-pp-surface-2"
+                  >
+                    <span className="flex-1 truncate">{member.fullName}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check size={14} aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
         {/* Restaurant: Order Type + Table Selector */}
         {config.showOrderTypeSelector && onOrderTypeChange && !isReturnMode && (
           <div className="mt-2">
@@ -273,6 +350,18 @@ export function CartPanel({
                       <p className="text-xs text-pp-accent mt-0.5">
                         {t('cart.coreCharge', { currency: currencyCode, amount: displayMoney((item.coreCharge * Math.abs(item.quantity)), currencyCode) })}
                       </p>
+                    )}
+                    {/* Station 4.3: the people who served this line. The picker
+                        shows on the lines of a service in every business type,
+                        and on every line of a salon. A return line is read-only:
+                        its performers are copied from the original line. */}
+                    {(businessType === 'salon' || item.itemKind === 'service') && onUpdatePerformers && (
+                      <PerformerPicker
+                        staff={staff}
+                        performers={item.performers ?? []}
+                        onChange={(performers) => onUpdatePerformers(item.cartLineId, performers)}
+                        readOnly={isReturnMode}
+                      />
                     )}
                   </div>
                   <button

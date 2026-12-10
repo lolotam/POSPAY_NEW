@@ -271,7 +271,10 @@
     "earlierAttemptExistsTitle": "Earlier Attempt Exists",
     "earlierAttemptExistsMessage": "An earlier attempt with different content exists. Check the last sale before starting a new one, then discard the earlier attempt.",
     "earlierAttemptExistsConfirm": "Discard Attempt",
-    "earlierAttemptExistsCancel": "Keep"
+    "earlierAttemptExistsCancel": "Keep",
+    "performerSharesIncomplete": "The shares of a line must add up to 100% before the sale can be paid.",
+    "recallPerformersInvalid": "The people of these lines are not valid any more and were removed: {lines}",
+    "recallPerformersNotVerified": "The people of these lines could not be checked against the staff of the branch, so they were kept. The sale checks them again when it is paid: {lines}"
   },
   "pendingAttempt": {
     "title": "Unfinished Checkout",
@@ -397,6 +400,7 @@
     "discountLabel": "Discount:",
     "taxLabel": "Tax:",
     "taxInclusiveLabel": "Tax (incl.):",
-    "totalLabel": "TOTAL:"
+    "totalLabel": "TOTAL:",
+    "servedBy": "Served by"
   }
 }

@@ -271,7 +271,10 @@
     "earlierAttemptExistsTitle": "توجد محاولة سابقة",
     "earlierAttemptExistsMessage": "توجد محاولة سابقة بمحتوى مختلف. تحقق من آخر عملية بيع قبل بدء عملية جديدة، ثم تجاهل المحاولة السابقة.",
     "earlierAttemptExistsConfirm": "تجاهل المحاولة السابقة",
-    "earlierAttemptExistsCancel": "إبقاء"
+    "earlierAttemptExistsCancel": "إبقاء",
+    "performerSharesIncomplete": "يجب أن مجموع حصص السطر 100% قبل دفع الفاتورة.",
+    "recallPerformersInvalid": "أُزيل مُنفِّذو هذه الأسطر لعدم صلاحيتهم: {lines}",
+    "recallPerformersNotVerified": "لم يتم التحقق من مُنفِّذي هذه الأسطر مقابل طاقم الفرع، لذلك أُبقوا. تتحقق الفاتورة منهم مرة أخرى عند الدفع: {lines}"
   },
   "pendingAttempt": {
     "title": "عملية دفع غير مكتملة",
@@ -397,6 +400,7 @@
     "discountLabel": "الخصم:",
     "taxLabel": "الضريبة:",
     "taxInclusiveLabel": "الضريبة (شاملة):",
-    "totalLabel": "الإجمالي:"
+    "totalLabel": "الإجمالي:",
+    "servedBy": "مُنفِّذ الخدمة"
   }
 }

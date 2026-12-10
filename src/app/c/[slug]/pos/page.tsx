@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { addMoney, compareMoney, mulMoney, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import {
@@ -51,6 +51,8 @@ import type {
   RefundableTender,
   ReturnLineData,
   ReturnSaleData,
+  PerformerShare,
+  StaffOption,
 } from '@/components/pos/types'
 import { toast } from '@/components/ui/toast'
 import { LoadingSpinner } from '@/components/ui/loading-spinner'
@@ -83,6 +85,7 @@ import {
   type CurrentCheckout,
 } from '@/lib/pos/checkout-intent'
 import { formatItemLabel } from '@/lib/utils/item-display'
+import { PERFORMER_SHARE_TOTAL_BPS, performersSignature, validatePerformerShares } from '@/lib/sales/performers'
 import { recalledHoldAddBack } from '@/lib/pos/hold-stock'
 import { useLocale, useTranslations } from 'next-intl'
 
@@ -358,9 +361,36 @@ export default function POSPage() {
   // Cost center check
   const [hasCostCenters, setHasCostCenters] = useState(false)
 
+  // Station 4.3: the people who may serve a line in the branch of the sale,
+  // and the staff the new lines of the cart start with.
+  const [staff, setStaff] = useState<StaffOption[]>([])
+  const [defaultStaffId, setDefaultStaffId] = useState<string | null>(null)
+  // Station 4.3: the state of the list of the staff of the branch. The list
+  // can be on its way, or its fetch can fail. A person of a hold is never
+  // dropped because the list was not there: the refs carry the state of the
+  // last fetch, so a check that waits for the list sees its answer.
+  const staffStatusRef = useRef<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const staffListRef = useRef<StaffOption[]>([])
+  const staffFetchRef = useRef<Promise<void> | null>(null)
+
   // Derived values
   const posWarehouse = activeShift?.warehouse || null
   const posProfile = activeShift?.posProfile
+  // Station 4.3: the branch of the shift is the branch of the sale, and the
+  // staff of that branch are the people the picker offers.
+  const activeBranchId = activeShift?.branchId ?? null
+
+  // Station 4.3: the performers a new line of the cart starts with. The staff
+  // of the header is a default: a line can still be changed after that.
+  //
+  // The default only applies to the lines where the picker shows (the lines
+  // of a service, and every line of a salon). A line of a product in another
+  // business type is never assigned behind the back of the cashier.
+  const performersForNewLine = (itemKind?: 'product' | 'service'): PerformerShare[] => {
+    if (company.businessType !== 'salon' && itemKind !== 'service') return []
+    if (!defaultStaffId) return []
+    return [{ userId: defaultStaffId, shareBps: PERFORMER_SHARE_TOTAL_BPS }]
+  }
   const taxInclusive = tenantInfo?.taxInclusive || false
   const allowDiscount = posProfile?.allowDiscountChange !== false
   const maxDiscountPct = posProfile ? parseFloat(posProfile.maxDiscountPercent) : 100
@@ -514,6 +544,60 @@ export default function POSPage() {
       console.error('Error fetching held sales:', error)
     }
   }, [])
+
+  // Station 4.3: the people who may serve a line in the branch of the
+  // sale. The server answers with the same set it checks a line against, so
+  // the picker never offers a person the server refuses.
+  const fetchBranchStaff = useCallback(async (branchId: string) => {
+    staffStatusRef.current = 'loading'
+    try {
+      // Station 4.3: the staff of the branch come from the route of the POS.
+      // The route answers with the same set the server checks a line against.
+      const res = await fetch(`/api/pos/performers?branchId=${encodeURIComponent(branchId)}`)
+      if (res.ok) {
+        const data = await res.json()
+        const members = Array.isArray(data)
+          ? data.map((member: { id: string; name: string }) => ({ id: member.id, fullName: member.name }))
+          : []
+        staffListRef.current = members
+        setStaff(members)
+        // The list of the branch is known: a person who is not in it may not
+        // serve a line of this branch.
+        staffStatusRef.current = 'ready'
+      } else {
+        // The list could not be read: nobody is dropped because of it, and
+        // the server checks the people of a line again when the sale is paid.
+        staffStatusRef.current = 'error'
+      }
+    } catch (error) {
+      console.error('Error fetching branch staff:', error)
+      staffStatusRef.current = 'error'
+    }
+  }, [])
+
+  // The staff of the branch of the shift are loaded when the shift (and
+  // with it the branch) changes.
+  useEffect(() => {
+    // The default staff belongs to the branch of the shift: it is dropped
+    // when the branch changes, so a person of another branch is never the
+    // default of a new line.
+    setDefaultStaffId(null)
+    if (!activeBranchId) {
+      staffStatusRef.current = 'idle'
+      staffListRef.current = []
+      setStaff([])
+      return
+    }
+    // The list of the branch is loaded again: the people of the previous
+    // branch are never the people of this one, and the list of this branch
+    // is on its way until the fetch settles.
+    staffStatusRef.current = 'loading'
+    staffListRef.current = []
+    setStaff([])
+    const request = fetchBranchStaff(activeBranchId)
+    staffFetchRef.current = request
+    void request
+  }, [activeBranchId, fetchBranchStaff])
 
   const fetchActiveShift = useCallback(async () => {
     try {
@@ -1039,6 +1123,9 @@ export default function POSPage() {
       weight,
       isWeighable: true,
       taxTemplateId: item.taxTemplateId || null,
+      // Station 4.3: the people who serve this line.
+      performers: performersForNewLine(item.kind).length > 0 ? performersForNewLine(item.kind) : undefined,
+      itemKind: item.kind,
     }])
     setWeightInputItem(null)
   }
@@ -1062,6 +1149,9 @@ export default function POSPage() {
       total,
       modifiers: modifiers.length > 0 ? modifiers : undefined,
       taxTemplateId: item.taxTemplateId || null,
+      // Station 4.3: the people who serve this line.
+      performers: performersForNewLine(item.kind).length > 0 ? performersForNewLine(item.kind) : undefined,
+      itemKind: item.kind,
     }])
 
     // If restaurant order exists, send item to order (and kitchen)
@@ -1090,6 +1180,9 @@ export default function POSPage() {
       total,
       taxTemplateId: item.taxTemplateId || null,
       serialNumberIds: serialIds,
+      // Station 4.3: the people who serve this line.
+      performers: performersForNewLine(item.kind).length > 0 ? performersForNewLine(item.kind) : undefined,
+      itemKind: item.kind,
     }])
     setSerialPickerItem(null)
   }
@@ -1098,10 +1191,22 @@ export default function POSPage() {
     const price = normalizeCartPrice(item.sellingPrice, currencyCode)
     // F8: the quantity of the recalled hold is free again while the hold is in the cart.
     const stock = availableStockFor(item)
+    // Station 4.3: the people who serve the new line. Two lines of the same
+    // item and the same price are only merged when they are served by the
+    // same people with the same shares.
+    const newPerformers = performersForNewLine(item.kind)
 
     if (isReturnMode) {
       setCart(prev => {
-        const existing = prev.find(c => c.itemId === item.id && cartPricesEqual(c.unitPrice, price, currencyCode))
+        // Station 4.3: a return line is only merged with a line of the same
+        // original sale. A line that was loaded from an invoice keeps its own
+        // original line, and two lines of the same invoice that were sold for
+        // two different people are two different lines.
+        const existing = prev.find(c =>
+          c.itemId === item.id &&
+          cartPricesEqual(c.unitPrice, price, currencyCode) &&
+          !c.originalSaleItemId,
+        )
         if (existing) {
           return prev.map(c =>
             c.cartLineId === existing.cartLineId
@@ -1121,6 +1226,11 @@ export default function POSPage() {
             quantity: -1,
             unitPrice: price,
             total: -price,
+            // Station 4.3: a line the cashier adds from the grid does not
+            // belong to a line of the original sale, so it has no people of
+            // its own. The server copies the people of the original line
+            // only when the match is unambiguous.
+            performers: undefined,
           }]
         }
       })
@@ -1133,7 +1243,11 @@ export default function POSPage() {
     }
 
     setCart(prev => {
-      const existing = prev.find(c => c.itemId === item.id && cartPricesEqual(c.unitPrice, price, currencyCode))
+      const existing = prev.find(c =>
+        c.itemId === item.id &&
+        cartPricesEqual(c.unitPrice, price, currencyCode) &&
+        performersSignature(c.performers) === performersSignature(newPerformers),
+      )
       const totalInCart = prev.filter(c => c.itemId === item.id).reduce((sum, c) => sum + c.quantity, 0)
 
       if (item.trackStock && totalInCart >= stock) {
@@ -1160,6 +1274,10 @@ export default function POSPage() {
           unitPrice: price,
           total: price,
           taxTemplateId: item.taxTemplateId || null,
+          // Station 4.3: the people who serve this line, and the kind of the
+          // item (the picker shows on the lines of a service).
+          performers: newPerformers.length > 0 ? newPerformers : undefined,
+          itemKind: item.kind,
         }]
       }
     })
@@ -1203,6 +1321,14 @@ export default function POSPage() {
             total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(newQty), currencyCode), currencyCode),
           }
         : c
+    ))
+  }
+
+  // Station 4.3: the people who serve a line of the cart. The line keeps
+  // its place in the cart: only its performers change.
+  function updatePerformers(cartLineId: string, performers: PerformerShare[]) {
+    setCart(cart.map(c =>
+      c.cartLineId === cartLineId ? { ...c, performers } : c
     ))
   }
 
@@ -1454,6 +1580,27 @@ export default function POSPage() {
     const validCartItems: CartItem[] = []
     const invalidItems: string[] = []
     const outOfStockItems: string[] = []
+    // Station 4.3: the lines of the hold whose performers are not valid any
+    // more. They are shown to the cashier and they lose their performers, so
+    // the sale can still go through and the people can be picked again.
+    const invalidPerformerLines: string[] = []
+    // Station 4.3: the lines of the hold whose people could not be checked
+    // against the staff of the branch, because the list of the branch could
+    // not be fetched. The people stay on the line and the cashier is warned:
+    // the server checks them again when the sale is paid.
+    const unverifiedPerformerLines: string[] = []
+    // Station 4.3: the check of the people of the hold waits for the list of
+    // the staff of the branch when it is still on its way. A person is never
+    // dropped because the list was not there yet.
+    if (staffStatusRef.current === 'loading') {
+      await staffFetchRef.current
+    }
+    const staffMembers = staffListRef.current
+    // The list of the branch is known only when its fetch succeeded. An empty
+    // list that was fetched is an answer of its own: nobody of that branch
+    // may serve a line.
+    const staffKnown = staffStatusRef.current === 'ready'
+    const allowedStaffIds = new Set(staffMembers.map((member) => member.id))
 
     // The quantities the hold reserves. The item list subtracted them from the stock, so
     // the part it really subtracted is free again for the cart that recalls the hold
@@ -1479,6 +1626,31 @@ export default function POSPage() {
         } else {
           const unitPrice = normalizeCartPrice(cartItem.unitPrice as unknown as MoneyInput, currencyCode)
           const adjustedQty = item.trackStock ? Math.min(cartItem.quantity, availableStock) : cartItem.quantity
+
+          // Station 4.3: the people of the hold are checked again when the
+          // hold is recalled. The shares have to add up to 100%, and every
+          // person has to be one of the staff of the branch right now.
+          const holdPerformers = cartItem.performers ?? []
+          let recalledPerformers: PerformerShare[] | undefined =
+            holdPerformers.length > 0 ? holdPerformers : undefined
+          if (holdPerformers.length > 0) {
+            const sharesValid = validatePerformerShares(holdPerformers).ok
+            // Station 4.3: the people of the hold are checked against the
+            // staff of the branch. Only a person who is known not to be
+            // allowed is dropped: when the list of the branch is not known,
+            // nobody can be checked, so the people of the line stay and the
+            // server checks them again when the sale is paid.
+            const notAllowed = staffKnown
+              ? holdPerformers.filter((performer) => !allowedStaffIds.has(performer.userId))
+              : []
+            if (!sharesValid || notAllowed.length > 0) {
+              invalidPerformerLines.push(cartItem.name)
+              recalledPerformers = undefined
+            } else if (!staffKnown) {
+              unverifiedPerformerLines.push(cartItem.name)
+            }
+          }
+
           validCartItems.push({
             cartLineId: cartItem.cartLineId || `${cartItem.itemId}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
             itemId: cartItem.itemId,
@@ -1487,6 +1659,12 @@ export default function POSPage() {
             unitPrice,
             total: moneyNumber(mulMoney(toAmountText(unitPrice), String(adjustedQty), currencyCode), currencyCode),
             taxTemplateId: cartItem.taxTemplateId ?? item.taxTemplateId ?? null,
+            // Station 4.3: the hold keeps the performers of its lines, and the
+            // sale that consumes the hold checks them again. The people are
+            // checked here too: one of them may have left the branch since
+            // the hold was taken.
+            performers: recalledPerformers,
+            itemKind: item.kind,
           })
           if (item.trackStock && adjustedQty < cartItem.quantity) {
             toast.warning(t('posPage.quantityAdjusted', {
@@ -1503,6 +1681,17 @@ export default function POSPage() {
     }
     if (outOfStockItems.length > 0) {
       toast.warning(t('posPage.removedOutOfStockItems', { items: outOfStockItems.join(', ') }))
+    }
+    if (invalidPerformerLines.length > 0) {
+      // Station 4.3: the people of these lines are not valid any more, so
+      // the cashier is told which lines have to be picked again.
+      toast.warning(t('posPage.recallPerformersInvalid', { lines: invalidPerformerLines.join(', ') }))
+    }
+    if (unverifiedPerformerLines.length > 0) {
+      // Station 4.3: the people of these lines could not be checked against
+      // the staff of the branch. They stay on the lines, and the server
+      // checks them again when the sale is paid.
+      toast.warning(t('posPage.recallPerformersNotVerified', { lines: unverifiedPerformerLines.join(', ') }))
     }
 
     if (validCartItems.length === 0) {
@@ -1628,6 +1817,15 @@ export default function POSPage() {
     const returnItems: CartItem[] = []
     for (const item of returnableItems) {
       const serialIds = item.serialNumberIds as string[] | undefined
+      // Station 4.3: the people who served the line of the original sale.
+      // The return line carries them, read-only: the server copies them from
+      // the exact line anyway.
+      const performers = (item.performers ?? []).map((performer) => ({
+        userId: performer.userId,
+        shareBps: performer.shareBps,
+        fullName: performer.user?.fullName,
+      }))
+      const itemKind = item.item?.kind ?? undefined
       if (serialIds?.length) {
         // Serial-tracked: create one cart line per serial for individual removal
         const unitPrice = parseFloat(item.unitPrice)
@@ -1640,6 +1838,11 @@ export default function POSPage() {
             unitPrice,
             total: -unitPrice,
             serialNumberIds: [serialIds[i]],
+            // Station 4.3: the line of the original sale this return line
+            // comes from. The server copies the performers of that exact line.
+            originalSaleItemId: item.id,
+            performers: performers.length > 0 ? performers : undefined,
+            itemKind,
           })
         }
       } else {
@@ -1651,6 +1854,13 @@ export default function POSPage() {
           quantity: -Math.abs(parseFloat(item.quantity)),
           unitPrice: parseFloat(item.unitPrice),
           total: -Math.abs(parseFloat(item.total)),
+          // Station 4.3: the line of the original sale this return line comes
+          // from. The server copies the performers of that exact line, so a
+          // line that was sold twice for two people is returned with the right
+          // people.
+          originalSaleItemId: item.id,
+          performers: performers.length > 0 ? performers : undefined,
+          itemKind,
         })
       }
     }
@@ -1816,6 +2026,10 @@ export default function POSPage() {
         unitPrice: item.unitPrice,
         quantity: item.quantity,
         serialNumberIds: item.serialNumberIds,
+        // Station 4.3: the line of the original sale this return line comes
+        // from. The screen matches the line on it, the way the server does,
+        // so the amount of the return is the same number on both sides.
+        originalSaleItemId: item.originalSaleItemId,
       })),
       currency: currencyCode,
     })
@@ -2103,7 +2317,24 @@ export default function POSPage() {
 
   // ─── Payment / Sale Completion ────────────────────────────────
 
+  // Station 4.3: the shares of a line add up to 100%. A line without a
+  // performer is not assigned and is allowed.
+  function performersComplete(): boolean {
+    // Station 4.3: the same rule the server applies: the shares of a line
+    // add up to 100%, no person is twice on the line, and a line carries at
+    // most ten people.
+    return cart.every((item) => validatePerformerShares(item.performers).ok)
+  }
+
   async function openPaymentModal() {
+    // Station 4.3: the sale is only sent when the shares of every line add up
+    // to 100%. A line with a wrong share is refused by the server, so the
+    // cashier is told before the payment starts.
+    if (!performersComplete()) {
+      toast.error(t('posPage.performerSharesIncomplete'))
+      return
+    }
+
     let credit = 0
     if (selectedCustomer?.id) {
       try {
@@ -2379,10 +2610,20 @@ export default function POSPage() {
         } catch { /* non-critical */ }
       }
 
-      const receiptItems = (saleData.items || []).map((item: { id: string; itemName: string; quantity: string; unitPrice: string; discount: string; total: string; serialNumberIds?: string[] }) => {
+      const receiptItems = (saleData.items || []).map((item: { id: string; itemName: string; quantity: string; unitPrice: string; discount: string; total: string; serialNumberIds?: string[]; performers?: Array<{ userId: string; shareBps: number; user?: { id: string; fullName: string } | null }> }) => {
         const serialNumbers = (item.serialNumberIds || []).map(id => serialMap.get(id)).filter(Boolean)
         const serialLine = serialNumbers.length > 0
           ? `<div style="font-size:9px;color:#666;margin-top:1px">${t('receipt.serialPrefix')}<bdi dir="ltr">${serialNumbers.map(s => escapeHtml(s!)).join(', ')}</bdi></div>`
+          : ''
+        // Station 4.3: the people who served the line, with their share when
+        // the line was served by more than one person.
+        const performers = item.performers ?? []
+        const performerLine = performers.length > 0
+          ? `<div style="font-size:9px;color:#666;margin-top:1px">${escapeHtml(t('receipt.servedBy'))}: ${performers.map((performer) => {
+              const name = escapeHtml(performer.user?.fullName ?? '')
+              const share = performers.length > 1 ? ` (${(performer.shareBps / 100).toFixed(2)}%)` : ''
+              return `${name}${share}`
+            }).join(', ')}</div>`
           : ''
         return `
         <div style="margin-bottom:4px">
@@ -2392,6 +2633,7 @@ export default function POSPage() {
             <span>${displayMoney(item.total, currencyCode)}</span>
           </div>
           ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span>-${displayMoney(item.discount, currencyCode)}</span></div>` : ''}
+          ${performerLine}
           ${serialLine}
         </div>
       `
@@ -2602,6 +2844,12 @@ export default function POSPage() {
             onTipChange={config.enableTips ? setTipAmount : undefined}
             onSendToKitchen={config.enableKitchenSend ? handleSendToKitchen : undefined}
             restaurantOrderId={restaurantOrderId}
+            // Station 4.3: the people who may serve a line in the branch of the
+            // sale, and the performers of the lines of the cart.
+            staff={staff}
+            onUpdatePerformers={updatePerformers}
+            defaultStaffId={defaultStaffId}
+            onDefaultStaffChange={setDefaultStaffId}
           />
         }
       />

@@ -1,0 +1,162 @@
+// The staff of a branch (station 4.3).
+//
+// A person may serve a line of a sale only when they may work in the branch of
+// that sale. The rule is the rule of the branch scope of station 1.9 (the
+// loader lives in src/lib/branches/scope.ts):
+//
+//   - the person is active;
+//   - and they are the owner of the company, or their access mode is
+//     'company', or they have a grant for the branch itself or for the
+//     activity the branch belongs to.
+//
+// The scope is fail closed: a scoped person without any grant row is allowed
+// nowhere, and an unknown or inactive person is allowed nowhere.
+//
+// This module owns that rule for the performers of a sale line. Station 4.10
+// (the appointments per staff) reuses the same helper, so the rule stays in
+// one place.
+
+import { and, eq, inArray, isNotNull, or } from 'drizzle-orm'
+import { branches, userScopes, users } from '@/lib/db/schema'
+import type { TenantDb } from '@/lib/db/tenant-context'
+
+/** One person of a branch. */
+export interface BranchStaffMember {
+  id: string
+  fullName: string
+  role: string
+}
+
+/** The answer of the check of a list of people. */
+export interface BranchStaffCheck {
+  /** True when every person of the list is allowed in the branch. */
+  ok: boolean
+  /** The people of the list that are allowed in the branch. */
+  allowed: string[]
+  /** The people of the list that are not allowed in the branch. */
+  refused: string[]
+}
+
+/**
+ * The people who may work in a branch.
+ *
+ * The grants of a person are joined to the branch: a grant for the branch
+ * itself and a grant for the activity of the branch both open it. The owner of
+ * the company and a company user open every branch.
+ *
+ * @param db - The handle of the caller (the transaction of the sale)
+ * @param tenantId - The tenant the branch belongs to
+ * @param branchId - The branch the people must be allowed in
+ * @param userIds - The people to look for, or null for every person of the branch
+ */
+async function queryBranchStaff(
+  db: TenantDb,
+  tenantId: string,
+  branchId: string,
+  userIds: string[] | null,
+): Promise<BranchStaffMember[]> {
+  // The branch has to exist in the tenant of the caller. A branch that does
+  // not exist (or that belongs to another company) opens no branch at all:
+  // without this check the owner of the company and the company users would
+  // be allowed in a branch that is not there, and the check would leak the
+  // staff of a branch outside the scope of the caller.
+  const branchRows = await db
+    .select({ id: branches.id })
+    .from(branches)
+    .where(and(eq(branches.tenantId, tenantId), eq(branches.id, branchId)))
+    .limit(1)
+  if (branchRows.length === 0) return []
+
+  const rows = await db
+    .select({
+      id: users.id,
+      fullName: users.fullName,
+      role: users.role,
+    })
+    .from(users)
+    .leftJoin(
+      userScopes,
+      and(
+        eq(userScopes.tenantId, users.tenantId),
+        eq(userScopes.userId, users.id),
+      ),
+    )
+    .leftJoin(
+      branches,
+      and(
+        eq(branches.tenantId, users.tenantId),
+        eq(branches.id, branchId),
+        or(
+          eq(branches.id, userScopes.branchId),
+          eq(branches.activityId, userScopes.activityId),
+        ),
+      ),
+    )
+    .where(and(
+      eq(users.tenantId, tenantId),
+      eq(users.isActive, true),
+      userIds && userIds.length > 0 ? inArray(users.id, userIds) : undefined,
+      or(
+        eq(users.role, 'owner'),
+        eq(users.accessMode, 'company'),
+        isNotNull(branches.id),
+      ),
+    ))
+    .orderBy(users.fullName)
+
+  // A person with several grant rows for the branch comes back once per row.
+  const seen = new Map<string, BranchStaffMember>()
+  for (const row of rows) {
+    if (!seen.has(row.id)) {
+      seen.set(row.id, { id: row.id, fullName: row.fullName, role: row.role })
+    }
+  }
+
+  return Array.from(seen.values())
+}
+
+/**
+ * The people who may serve a line in a branch.
+ *
+ * The list is the list of the picker of the POS: it is the same set the check
+ * of a line uses, so the POS never offers a person the server refuses.
+ *
+ * @param db - The handle of the caller (the transaction of the sale)
+ * @param tenantId - The tenant the branch belongs to
+ * @param branchId - The branch the people must be allowed in
+ */
+export async function loadBranchStaff(
+  db: TenantDb,
+  tenantId: string,
+  branchId: string,
+): Promise<BranchStaffMember[]> {
+  return queryBranchStaff(db, tenantId, branchId, null)
+}
+
+/**
+ * The check of a list of people against a branch.
+ *
+ * The check runs one query for the whole list, so a cart with many lines
+ * costs one statement and not one per line.
+ *
+ * @param db - The handle of the caller (the transaction of the sale)
+ * @param tenantId - The tenant the branch belongs to
+ * @param branchId - The branch the people must be allowed in
+ * @param userIds - The people to check
+ */
+export async function checkStaffAllowedInBranch(
+  db: TenantDb,
+  tenantId: string,
+  branchId: string,
+  userIds: readonly string[],
+): Promise<BranchStaffCheck> {
+  const unique = Array.from(new Set(userIds))
+  if (unique.length === 0) return { ok: true, allowed: [], refused: [] }
+
+  const rows = await queryBranchStaff(db, tenantId, branchId, unique)
+  const allowed = rows.map((row) => row.id)
+  const allowedSet = new Set(allowed)
+  const refused = unique.filter((id) => !allowedSet.has(id))
+
+  return { ok: refused.length === 0, allowed, refused }
+}

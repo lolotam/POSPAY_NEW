@@ -302,7 +302,8 @@
     "voidInvoiceItem": "Invoice {invoiceNo}",
     "invoiceVoided": "Invoice voided",
     "voidBlockedByReturn": "This invoice has an active return and cannot be voided. Make a return instead to correct it.",
-    "failedToVoidInvoice": "Failed to void invoice"
+    "failedToVoidInvoice": "Failed to void invoice",
+    "servedBy": "Served by"
   },
   "salesOrderList": {
     "loading": "Loading sales orders...",
@@ -745,5 +746,25 @@
     "cancel": "Cancel",
     "creating": "Creating...",
     "createCategory": "Create Category"
+  },
+  "salesByStaff": {
+    "title": "Sales by Staff",
+    "fromDate": "From Date",
+    "toDate": "To Date",
+    "generate": "Generate",
+    "empty": "Select a date range and click Generate to view the sales by staff.",
+    "pickDates": "Please select both dates",
+    "failed": "Failed to generate report",
+    "staff": "Staff",
+    "lines": "Lines",
+    "quantity": "Quantity",
+    "soldLines": "Sold Lines",
+    "returnedLines": "Returned Lines",
+    "soldQuantity": "Sold Quantity",
+    "returnedQuantity": "Returned Quantity",
+    "netSales": "Net Sales",
+    "returns": "Returns",
+    "netAfterReturns": "Net After Returns",
+    "notAssigned": "Not assigned"
   }
 }

@@ -19,6 +19,8 @@ import { assertStampsAgree } from '@/lib/branches/writers'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { checkStaffAllowedInBranch, loadBranchStaff } from '@/lib/branches/staff'
+import { validatePerformerShares } from '@/lib/sales/performers'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single held sale (for recall)
@@ -59,7 +61,39 @@ export async function GET(
         return NextResponse.json({ error: 'Held sale not found' }, { status: 404 })
       }
 
-      return NextResponse.json(visible)
+      // Station 4.3: the people of the lines of the hold are checked against
+      // the staff of the branch of the hold. The hold was taken before, and a
+      // person may have left the branch since. The lines whose people are not
+      // valid any more are named in the answer, so the reader of the hold
+      // knows they have to be picked again.
+      // The scope check above already refused a hold of another branch, so the
+      // branch of the hold is inside the scope of the reader here: the staff of
+      // that branch may be read.
+      const holdBranchId = visible.branchId
+      const holdItems = (visible.cartItems as Array<{
+        name?: string
+        performers?: Array<{ userId: string; shareBps: number }>
+      }>) ?? []
+      const performerIds = Array.from(new Set(
+        holdItems.flatMap((item) => (item.performers ?? []).map((performer) => performer.userId)),
+      ))
+
+      const invalidPerformerLines: string[] = []
+      if (holdBranchId && performerIds.length > 0) {
+        const staff = await loadBranchStaff(db, session.user.tenantId, holdBranchId)
+        const allowed = new Set(staff.map((member) => member.id))
+        for (const item of holdItems) {
+          const performers = item.performers ?? []
+          if (performers.length === 0) continue
+          const sharesValid = validatePerformerShares(performers).ok
+          const notAllowed = performers.some((performer) => !allowed.has(performer.userId))
+          if (!sharesValid || notAllowed) {
+            invalidPerformerLines.push(item.name ?? '')
+          }
+        }
+      }
+
+      return NextResponse.json({ ...visible, performersInvalid: invalidPerformerLines })
     })
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
@@ -94,6 +128,22 @@ export async function PUT(
     if (!parsed.success) return parsed.response
     const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours, heldSaleRevision, posOpeningEntryId } = parsed.data
 
+    // Station 4.3: the shares of the performers of the lines of the hold are
+    // checked before anything is written. The rule of the branch (who may
+    // serve a line) runs inside the transaction, once the branch of the hold
+    // is known.
+    for (const [index, cartItem] of cartItems.entries()) {
+      const validation = validatePerformerShares(cartItem.performers)
+      if (!validation.ok) {
+        return NextResponse.json({
+          error: validation.message,
+          code: 'PERFORMERS_INVALID',
+          reason: validation.reason,
+          line: index + 1,
+        }, { status: 400 })
+      }
+    }
+
     // The actor is the resolved tenant user: the shift of a hold can only be
     // bound to the shift of the cashier that holds the cart.
     const userId = await resolveUserIdRequired(session)
@@ -120,7 +170,7 @@ export async function PUT(
       // never released twice (station 1.10, F9).
       type HeldSaleUpdate =
         | { error: null; status: number; row: typeof heldSales.$inferSelect | null }
-        | { error: string; status: number; row: null; reason?: string }
+        | { error: string; status: number; row: null; reason?: string; code?: string; line?: number }
 
       const updated = await db.transaction(async (tx): Promise<HeldSaleUpdate> => {
         // K2: the shift is locked BEFORE the hold. The binding of the hold is
@@ -307,6 +357,38 @@ export async function PUT(
           throw error
         }
 
+        // Station 1.9b, B27: the scope of the hold is already enforced above
+        // by the check of the row under the lock, so no extra scope check runs
+        // here.
+
+        // Station 4.3: the people who served the lines of the hold must be
+        // allowed in the branch of the hold. The check runs one query for
+        // every line of the hold and before the hold is written.
+        const performerIds = Array.from(new Set(
+          cartItems.flatMap((cartItem) => (cartItem.performers ?? []).map((performer) => performer.userId)),
+        ))
+        if (performerIds.length > 0) {
+          const staffCheck = await checkStaffAllowedInBranch(
+            tx as unknown as TenantDb,
+            session.user.tenantId,
+            nextBranchId,
+            performerIds,
+          )
+          if (!staffCheck.ok) {
+            const refused = new Set(staffCheck.refused)
+            const refusedLine = cartItems.findIndex((cartItem) =>
+              (cartItem.performers ?? []).some((performer) => refused.has(performer.userId)),
+            )
+            return {
+              error: 'A performer of this hold may not work in the branch of the hold.',
+              status: 400,
+              row: null,
+              reason: 'NOT_ALLOWED',
+              code: 'PERFORMERS_INVALID',
+              line: refusedLine + 1,
+            }
+          }
+        }
         // The hold number is kept: the hold of the cashier stays the same hold.
         // F7: the hold is held again, so its expiry is renewed with the policy of a
         // new hold: an expired hold that is held again is listed again.
@@ -341,7 +423,12 @@ export async function PUT(
       // that another cashier changed is refused with 409 (station 1.10, R2).
       if (updated.error) {
         return NextResponse.json(
-          { error: updated.error, ...(updated.reason ? { reason: updated.reason } : {}) },
+          {
+            error: updated.error,
+            ...(updated.reason ? { reason: updated.reason } : {}),
+            ...(updated.code ? { code: updated.code } : {}),
+            ...(updated.line ? { line: updated.line } : {}),
+          },
           { status: updated.status }
         )
       }

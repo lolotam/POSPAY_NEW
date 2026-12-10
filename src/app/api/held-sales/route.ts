@@ -18,6 +18,8 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { heldSaleInsert } from '@/lib/branches/inserts'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
+import { validatePerformerShares } from '@/lib/sales/performers'
 
 // GET all held sales for the tenant
 // Query params:
@@ -92,6 +94,21 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours, posOpeningEntryId } = parsed.data
 
+    // Station 4.3: the shares of the performers of the lines of the hold are
+    // checked before anything is written. The rule of the branch (who may
+    // serve a line) runs below, once the branch of the hold is known.
+    for (const [index, cartItem] of cartItems.entries()) {
+      const validation = validatePerformerShares(cartItem.performers)
+      if (!validation.ok) {
+        return NextResponse.json({
+          error: validation.message,
+          code: 'PERFORMERS_INVALID',
+          reason: validation.reason,
+          line: index + 1,
+        }, { status: 400 })
+      }
+    }
+
     // Calculate expiration timestamp (the same policy for a new hold and for a re-hold)
     const expiresAt = computeHoldExpiry(expirationHours)
 
@@ -165,6 +182,52 @@ export async function POST(request: NextRequest) {
         const conflict = hierarchyErrorResponse(error)
         if (conflict) return conflict
         throw error
+      }
+
+      // Station 1.9, K6: the hold lands in this branch, so the branch has to
+      // be inside the scope of the person. The check runs before the
+      // performers of the hold are looked at: a request that names a branch
+      // outside the scope never tells the caller whether a person may work in
+      // that branch.
+      requireBranchAccess(scopeOf(session), holdBranchId)
+
+      // Station 4.3: the people who served the lines of the hold must be
+      // allowed in the branch of the hold. The check runs one query for every
+      // line of the hold and before the hold is written.
+      const performerIds = Array.from(new Set(
+        cartItems.flatMap((cartItem) => (cartItem.performers ?? []).map((performer) => performer.userId)),
+      ))
+      if (performerIds.length > 0) {
+        // Station 4.3: the people of the hold are checked against the branch
+        // of the hold. A hold without a branch has no rule to check them
+        // against, so the hold is refused: the check is never skipped.
+        if (!holdBranchId) {
+          const refusedLine = cartItems.findIndex((cartItem) => (cartItem.performers ?? []).length > 0)
+          return NextResponse.json({
+            error: 'A hold with performers needs a branch: the people of the lines must be allowed in it.',
+            code: 'PERFORMERS_INVALID',
+            reason: 'NOT_ALLOWED',
+            line: refusedLine + 1,
+          }, { status: 400 })
+        }
+        const staffCheck = await checkStaffAllowedInBranch(
+          db,
+          session.user.tenantId,
+          holdBranchId,
+          performerIds,
+        )
+        if (!staffCheck.ok) {
+          const refused = new Set(staffCheck.refused)
+          const refusedLine = cartItems.findIndex((cartItem) =>
+            (cartItem.performers ?? []).some((performer) => refused.has(performer.userId)),
+          )
+          return NextResponse.json({
+            error: 'A performer of this hold may not work in the branch of the hold.',
+            code: 'PERFORMERS_INVALID',
+            reason: 'NOT_ALLOWED',
+            line: refusedLine + 1,
+          }, { status: 400 })
+        }
       }
 
       if (references.customer && !resolvedCustomerName) {

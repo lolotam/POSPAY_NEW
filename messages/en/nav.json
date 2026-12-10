@@ -192,6 +192,7 @@
     "sales": "Sales",
     "salesByCustomer": "Sales by Customer",
     "salesByItem": "Sales by Item",
+    "salesByStaff": "Sales by Staff",
     "salesHistory": "Sales History",
     "salesInvoices": "Sales Invoices",
     "salesOrders": "Sales Orders",

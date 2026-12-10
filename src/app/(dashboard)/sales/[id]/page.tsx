@@ -32,6 +32,9 @@ interface SaleItemData {
   taxRate: string
   total: string
   item?: { name: string; sku?: string; barcode?: string; oemPartNumber?: string; pluCode?: string } | null
+  // Station 4.3: the people who served the line, with their share. The
+  // answer of the API carries the person and the share only.
+  performers?: Array<{ userId: string; shareBps: number; user?: { id: string; fullName: string } | null }> | null
 }
 
 interface PaymentData {
@@ -944,6 +947,20 @@ export default function SalesInvoiceDetailPage() {
                           <span className="font-medium text-pp-fg">
                             {item.item ? formatItemLabel(item.item, businessType) : item.itemName}
                           </span>
+                          {/* Station 4.3: the people who served the line, with
+                              their share when the line was served by more than
+                              one person. */}
+                          {item.performers && item.performers.length > 0 && (
+                            <span className="block text-xs text-pp-fg-muted">
+                              {t('salesInvoice.servedBy')}: {item.performers.map((performer) => {
+                                const name = performer.user?.fullName ?? ''
+                                const share = item.performers && item.performers.length > 1
+                                  ? ` (${(performer.shareBps / 100).toFixed(2)}%)`
+                                  : ''
+                                return `${name}${share}`
+                              }).join(', ')}
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-2 text-end">{parseFloat(item.quantity)}</td>
                         <td className="px-4 py-2 text-end">{displayMoney(parseFloat(item.unitPrice), currency)}</td>

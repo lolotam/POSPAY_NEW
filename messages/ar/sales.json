@@ -302,7 +302,8 @@
     "voidInvoiceItem": "الفاتورة {invoiceNo}",
     "invoiceVoided": "تم إبطال الفاتورة",
     "voidBlockedByReturn": "هذه الفاتورة تحتوي على مرتجع نشط ولا يمكن إبطالها. نفّذ مرتجعاً بدلاً من ذلك لتصحيحها.",
-    "failedToVoidInvoice": "تعذّر إبطال الفاتورة"
+    "failedToVoidInvoice": "تعذّر إبطال الفاتورة",
+    "servedBy": "مُنفِّذ الخدمة"
   },
   "salesOrderList": {
     "loading": "جارٍ تحميل أوامر البيع...",
@@ -745,5 +746,25 @@
     "cancel": "إلغاء",
     "creating": "جارٍ الإنشاء...",
     "createCategory": "إنشاء الفئة"
+  },
+  "salesByStaff": {
+    "title": "المبيعات حسب الموظف",
+    "fromDate": "من تاريخ",
+    "toDate": "إلى تاريخ",
+    "generate": "توليد",
+    "empty": "اختر فترة زمنية ثم اضغط توليد لعرض المبيعات حسب الموظف.",
+    "pickDates": "اختر التاريخين",
+    "failed": "تعذّر توليد التقرير",
+    "staff": "الموظف",
+    "lines": "عدد السطور",
+    "quantity": "الكمية",
+    "soldLines": "أسطر المبيعات",
+    "returnedLines": "أسطر المرتجعات",
+    "soldQuantity": "كمية المبيعات",
+    "returnedQuantity": "كمية المرتجعات",
+    "netSales": "صافي المبيعات",
+    "returns": "المرتجعات",
+    "netAfterReturns": "الصافي بعد المرتجعات",
+    "notAssigned": "غير مُسند"
   }
 }

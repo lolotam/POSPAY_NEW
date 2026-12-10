@@ -23,11 +23,38 @@ export const branchIdParamSchema = z
   .union([z.literal('all'), z.literal(''), uuidSchema])
   .optional()
 
-/** Date string in YYYY-MM-DD format */
-export const dateStringSchema = z.string().regex(
-  /^\d{4}-\d{2}-\d{2}$/,
-  'Date must be in YYYY-MM-DD format'
-)
+/**
+ * Is the text a day that exists in the calendar?
+ *
+ * The shape of a date is not enough: 2026-13-01 and 2026-02-30 have the
+ * shape of a date but no day in the calendar. The date is read back and
+ * compared with the text, so a day that does not exist is refused at
+ * validation and never reaches a query, where it would become an Invalid
+ * Date.
+ */
+function isRealCalendarDate(value: string): boolean {
+  const parts = value.split('-')
+  if (parts.length !== 3) return false
+  const year = Number(parts[0])
+  const month = Number(parts[1])
+  const day = Number(parts[2])
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false
+  // The year is set after the date is built: Date.UTC maps the years before
+  // 100 to the twentieth century.
+  const date = new Date(Date.UTC(2000, month - 1, day))
+  date.setUTCFullYear(year)
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day
+}
+
+/** Date string in YYYY-MM-DD format, and a day that exists in the calendar */
+export const dateStringSchema = z.string()
+  .regex(
+    /^\d{4}-\d{2}-\d{2}$/,
+    'Date must be in YYYY-MM-DD format',
+  )
+  .refine(isRealCalendarDate, 'Date must be a real calendar date')
 
 /** Optional date string */
 export const optionalDateString = dateStringSchema.nullish()
@@ -216,6 +243,22 @@ export const cartItemSchema = z.object({
 
 /** Cart items array with bounds */
 export const cartItemsSchema = z.array(cartItemSchema).min(1, 'Cart cannot be empty').max(200, 'Maximum 200 items')
+
+/**
+ * One performer of a sale line (station 4.3).
+ *
+ * The shape only: the rules of the shares (the sum, the duplicates, the
+ * range, the people who may serve the line) are checked by the server in
+ * src/lib/sales/performers.ts and src/lib/branches/staff.ts, so every refusal
+ * of a line has the same answer.
+ */
+export const performerShareSchema = z.object({
+  userId: uuidSchema,
+  shareBps: z.coerce.number().int(),
+})
+
+/** The performers of a line, or nothing for a line that is not assigned. */
+export const performersSchema = z.array(performerShareSchema).optional()
 
 // ==================== ENUM SCHEMAS ====================
 // Each mirrors a pgEnum from src/lib/db/schema.ts
