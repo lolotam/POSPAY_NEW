@@ -1,6 +1,7 @@
 'use client'
 
 import { Plus, FileSpreadsheet } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import { useParams, useRouter } from 'next/navigation'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { usePaginatedData } from '@/hooks'
@@ -24,6 +25,7 @@ interface Budget {
 }
 
 export default function BudgetsPage() {
+  const t = useTranslations('accounting')
   const params = useParams()
   const slug = params.slug as string
   const router = useRouter()
@@ -53,47 +55,47 @@ export default function BudgetsPage() {
   }
 
   if (loading && budgets.length === 0) {
-    return <PageLoading text="Loading budgets..." />
+    return <PageLoading text={t('budgets.loading')} />
   }
 
   return (
     <ListPageLayout
-      module="Accounting"
+      module={t('common.module')}
       moduleHref="/accounting"
-      title="Budgets"
+      title={t('budgets.title')}
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search budgets..."
+      searchPlaceholder={t('budgets.searchPlaceholder')}
       actionContent={
         <button
           onClick={() => router.push(`/c/${slug}/accounting/budgets/new`)}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          Add Budget
+          {t('budgets.addBudget')}
         </button>
       }
     >
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
-          <caption className="sr-only">Budgets</caption>
+          <caption className="sr-only">{t('budgets.caption')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Name
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('budgets.nameColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Fiscal Year
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('budgets.fiscalYearColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Cost Center
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('budgets.costCenterColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
-                Status
+              <th scope="col" className="px-3 py-2.5 text-center text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('budgets.statusColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Created
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('budgets.createdColumn')}
               </th>
             </tr>
           </thead>
@@ -103,7 +105,7 @@ export default function BudgetsPage() {
                 <td colSpan={5} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
                     <FileSpreadsheet size={32} className="text-pp-fg-muted" />
-                    <p>No budgets found. Create your first budget to track spending.</p>
+                    <p>{t('budgets.empty')}</p>
                   </div>
                 </td>
               </tr>
@@ -114,22 +116,22 @@ export default function BudgetsPage() {
                   onClick={() => router.push(`/c/${slug}/accounting/budgets/${budget.id}`)}
                   className="hover:bg-pp-surface-2 cursor-pointer transition-colors"
                 >
-                  <td className="px-4 py-3">
-                    <span className="font-medium text-pp-fg text-sm">
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                    <span className="font-medium text-pp-fg">
                       {budget.name}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft">
                     {budget.fiscalYear?.name || '-'}
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft">
                     {budget.costCenter?.name || '-'}
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td className="px-3 py-2.5 text-center text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
                     <StatusBadge status={budget.status} size="sm" />
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                    {formatDate(budget.createdAt)}
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft">
+                    <bdi dir="ltr">{formatDate(budget.createdAt)}</bdi>
                   </td>
                 </tr>
               ))

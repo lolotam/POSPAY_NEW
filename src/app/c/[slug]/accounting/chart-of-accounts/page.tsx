@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 import {
   Plus,
   ChevronRight,
@@ -44,27 +45,6 @@ const rootTypeColors: Record<string, string> = {
 
 const rootTypes = ['asset', 'liability', 'equity', 'income', 'expense'] as const
 
-const accountTypeLabels: Record<string, string> = {
-  bank: 'Bank',
-  cash: 'Cash',
-  fixed_asset: 'Fixed Asset',
-  receivable: 'Receivable',
-  stock: 'Stock',
-  current_asset: 'Current Asset',
-  accumulated_depreciation: 'Accumulated Depreciation',
-  depreciation: 'Depreciation',
-  capital_work_in_progress: 'Capital Work In Progress',
-  payable: 'Payable',
-  current_liability: 'Current Liability',
-  tax: 'Tax',
-  equity: 'Equity',
-  income_account: 'Income',
-  expense_account: 'Expense',
-  cost_of_goods_sold: 'Cost of Goods Sold',
-  round_off: 'Round Off',
-  temporary: 'Temporary',
-}
-
 const accountTypes: Record<string, string[]> = {
   asset: ['current_asset', 'bank', 'cash', 'receivable', 'stock', 'fixed_asset', 'accumulated_depreciation', 'depreciation', 'capital_work_in_progress'],
   liability: ['current_liability', 'payable', 'tax'],
@@ -93,6 +73,7 @@ function AccountTreeNode({
   search,
   currency,
   tenantSlug,
+  accountTypeLabels,
 }: {
   account: Account
   depth: number
@@ -103,7 +84,9 @@ function AccountTreeNode({
   search: string
   currency: string
   tenantSlug: string
+  accountTypeLabels: Record<string, string>
 }) {
+  const t = useTranslations('accounting')
   const isExpanded = expandedIds.has(account.id)
   const hasChildren = account.children && account.children.length > 0
   const balance = parseFloat(account.balance || '0')
@@ -133,13 +116,13 @@ function AccountTreeNode({
   return (
     <>
       <tr className="border-t border-pp-border hover:bg-pp-surface-2 transition-colors">
-        <td className="px-4 py-2.5">
+        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
           <div className="flex items-center" style={{ paddingInlineStart: `${depth * 24}px` }}>
             {hasChildren ? (
               <button
                 onClick={() => toggleExpand(account.id)}
                 className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-0.5 me-1.5 text-pp-fg-muted hover:text-pp-fg-soft rounded"
-                aria-label={isExpanded ? 'Collapse' : 'Expand'}
+                aria-label={isExpanded ? t('chartOfAccounts.collapse') : t('chartOfAccounts.expand')}
               >
                 {isExpanded ? <ChevronDown size={16} /> : <ChevronRight className="rtl:-scale-x-100" size={16} />}
               </button>
@@ -152,24 +135,24 @@ function AccountTreeNode({
               <FileText size={16} className="me-2 text-pp-fg-muted flex-shrink-0" />
             )}
             {account.isGroup ? (
-              <span className="font-medium text-pp-fg text-sm">
+              <span className="font-medium text-pp-fg text-sm whitespace-nowrap">
                 {account.name}
               </span>
             ) : (
               <Link
                 href={`/c/${tenantSlug}/accounting/general-ledger?accountId=${account.id}`}
-                className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center font-medium text-pp-primary hover:underline text-sm"
-                title="View General Ledger"
+                className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center font-medium text-pp-primary hover:underline text-sm whitespace-nowrap"
+                title={t('chartOfAccounts.viewGeneralLedger')}
               >
                 {account.name}
               </Link>
             )}
           </div>
         </td>
-        <td className="px-4 py-2.5 text-sm text-pp-fg-soft font-mono">
-          {account.accountNumber}
+        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft font-mono whitespace-nowrap">
+          <bdi dir="ltr">{account.accountNumber}</bdi>
         </td>
-        <td className="px-4 py-2.5">
+        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
           <span
             className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
               rootTypeColors[account.rootType] || 'bg-pp-surface-2 text-pp-fg-soft'
@@ -178,16 +161,16 @@ function AccountTreeNode({
             {accountTypeLabels[account.accountType] || account.accountType}
           </span>
         </td>
-        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
+        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums whitespace-nowrap">
           <span className={balance < 0 ? 'text-pp-danger' : 'text-pp-fg'}>
-            {displayMoney(balance, currency, { symbol: true })}
+            <bdi dir="ltr">{displayMoney(balance, currency, { symbol: true })}</bdi>
           </span>
         </td>
-        <td className="px-4 py-2.5 text-end">
+        <td className="px-3 py-2.5 text-end">
           <div className="flex items-center justify-end gap-1">
             <button
               onClick={() => onEdit(account)}
-              aria-label={`Edit ${account.name}`}
+              aria-label={t('chartOfAccounts.editAccount', { name: account.name })}
               className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
             >
               <Pencil size={16} />
@@ -195,7 +178,7 @@ function AccountTreeNode({
             {!account.isSystemAccount && (
               <button
                 onClick={() => onDelete(account)}
-                aria-label={`Delete ${account.name}`}
+                aria-label={t('chartOfAccounts.deleteAccount', { name: account.name })}
                 className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
               >
                 <Trash2 size={16} />
@@ -218,6 +201,7 @@ function AccountTreeNode({
             search={search}
             currency={currency}
             tenantSlug={tenantSlug}
+            accountTypeLabels={accountTypeLabels}
           />
         ))}
     </>
@@ -225,6 +209,7 @@ function AccountTreeNode({
 }
 
 export default function ChartOfAccountsPage() {
+  const t = useTranslations('accounting')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -239,6 +224,36 @@ export default function ChartOfAccountsPage() {
   const [deleteAccount, setDeleteAccount] = useState<Account | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [settingUp, setSettingUp] = useState(false)
+
+  // Enum codes stay unchanged; only their display label is translated.
+  const rootTypeLabels: Record<string, string> = {
+    asset: t('chartOfAccounts.rootTypes.asset'),
+    liability: t('chartOfAccounts.rootTypes.liability'),
+    equity: t('chartOfAccounts.rootTypes.equity'),
+    income: t('chartOfAccounts.rootTypes.income'),
+    expense: t('chartOfAccounts.rootTypes.expense'),
+  }
+
+  const accountTypeLabels: Record<string, string> = {
+    bank: t('chartOfAccounts.accountTypes.bank'),
+    cash: t('chartOfAccounts.accountTypes.cash'),
+    fixed_asset: t('chartOfAccounts.accountTypes.fixed_asset'),
+    receivable: t('chartOfAccounts.accountTypes.receivable'),
+    stock: t('chartOfAccounts.accountTypes.stock'),
+    current_asset: t('chartOfAccounts.accountTypes.current_asset'),
+    accumulated_depreciation: t('chartOfAccounts.accountTypes.accumulated_depreciation'),
+    depreciation: t('chartOfAccounts.accountTypes.depreciation'),
+    capital_work_in_progress: t('chartOfAccounts.accountTypes.capital_work_in_progress'),
+    payable: t('chartOfAccounts.accountTypes.payable'),
+    current_liability: t('chartOfAccounts.accountTypes.current_liability'),
+    tax: t('chartOfAccounts.accountTypes.tax'),
+    equity: t('chartOfAccounts.accountTypes.equity'),
+    income_account: t('chartOfAccounts.accountTypes.income_account'),
+    expense_account: t('chartOfAccounts.accountTypes.expense_account'),
+    cost_of_goods_sold: t('chartOfAccounts.accountTypes.cost_of_goods_sold'),
+    round_off: t('chartOfAccounts.accountTypes.round_off'),
+    temporary: t('chartOfAccounts.accountTypes.temporary'),
+  }
 
   const fetchAccounts = useCallback(async () => {
     try {
@@ -262,11 +277,11 @@ export default function ChartOfAccountsPage() {
         setFlatAccounts(Array.isArray(data) ? data : data.data || [])
       }
     } catch {
-      toast.error('Failed to load accounts')
+      toast.error(t('chartOfAccounts.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [t])
 
   const { refresh } = useRealtimeData(fetchAccounts, { entityType: 'account' })
 
@@ -311,7 +326,7 @@ export default function ChartOfAccountsPage() {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (!form.name.trim() || !form.accountNumber.trim() || !form.accountType) {
-      toast.error('Name, account number, and account type are required')
+      toast.error(t('chartOfAccounts.requiredFields'))
       return
     }
 
@@ -339,15 +354,15 @@ export default function ChartOfAccountsPage() {
       })
 
       if (res.ok) {
-        toast.success(editingAccount ? 'Account updated' : 'Account created')
+        toast.success(editingAccount ? t('chartOfAccounts.accountUpdated') : t('chartOfAccounts.accountCreated'))
         handleCloseModal()
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to save account')
+        toast.error(data.error || t('chartOfAccounts.saveFailed'))
       }
     } catch {
-      toast.error('Error saving account')
+      toast.error(t('chartOfAccounts.saveError'))
     } finally {
       setSaving(false)
     }
@@ -361,15 +376,15 @@ export default function ChartOfAccountsPage() {
         method: 'DELETE',
       })
       if (res.ok) {
-        toast.success('Account deleted')
+        toast.success(t('chartOfAccounts.accountDeleted'))
         setDeleteAccount(null)
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete account')
+        toast.error(data.error || t('chartOfAccounts.deleteFailed'))
       }
     } catch {
-      toast.error('Error deleting account')
+      toast.error(t('chartOfAccounts.deleteError'))
     } finally {
       setDeleting(false)
     }
@@ -381,7 +396,7 @@ export default function ChartOfAccountsPage() {
   )
 
   if (loading && accounts.length === 0) {
-    return <PageLoading text="Loading chart of accounts..." />
+    return <PageLoading text={t('chartOfAccounts.loading')} />
   }
 
   const selectClass =
@@ -391,42 +406,42 @@ export default function ChartOfAccountsPage() {
 
   return (
     <ListPageLayout
-      module="Accounting"
+      module={t('common.module')}
       moduleHref="/accounting"
-      title="Chart of Accounts"
+      title={t('chartOfAccounts.title')}
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search accounts..."
+      searchPlaceholder={t('chartOfAccounts.searchPlaceholder')}
       actionContent={
         <button
           onClick={handleAdd}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          Add Account
+          {t('chartOfAccounts.addAccount')}
         </button>
       }
     >
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
-          <caption className="sr-only">Chart of Accounts</caption>
+          <caption className="sr-only">{t('chartOfAccounts.caption')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Account Name
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('chartOfAccounts.accountNameColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Number
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('chartOfAccounts.numberColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Type
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('chartOfAccounts.typeColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                Balance
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('chartOfAccounts.balanceColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                Actions
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('chartOfAccounts.actionsColumn')}
               </th>
             </tr>
           </thead>
@@ -437,7 +452,7 @@ export default function ChartOfAccountsPage() {
                   <div className="flex flex-col items-center gap-3">
                     <Sparkles size={32} className="text-pp-primary" />
                     <p className="text-pp-fg-soft text-sm">
-                      No accounts found. Set up your default Chart of Accounts to get started.
+                      {t('chartOfAccounts.empty')}
                     </p>
                     <button
                       onClick={async () => {
@@ -447,17 +462,17 @@ export default function ChartOfAccountsPage() {
                           if (res.ok) {
                             const data = await res.json()
                             if (data.alreadySetup) {
-                              toast.success('Accounting already set up. Refreshing...')
+                              toast.success(t('chartOfAccounts.alreadySetup'))
                             } else {
-                              toast.success(`Default Chart of Accounts created (${data.accountsCreated} accounts)`)
+                              toast.success(t('chartOfAccounts.setupCreated', { count: data.accountsCreated }))
                             }
                             refresh()
                           } else {
                             const data = await res.json()
-                            toast.error(data.error || 'Failed to set up accounting')
+                            toast.error(data.error || t('chartOfAccounts.setupFailed'))
                           }
                         } catch {
-                          toast.error('Error setting up accounting')
+                          toast.error(t('chartOfAccounts.setupError'))
                         } finally {
                           setSettingUp(false)
                         }
@@ -468,12 +483,12 @@ export default function ChartOfAccountsPage() {
                       {settingUp ? (
                         <>
                           <Loader2 size={16} className="animate-spin" />
-                          Setting up...
+                          {t('chartOfAccounts.settingUp')}
                         </>
                       ) : (
                         <>
                           <Sparkles size={16} />
-                          Setup Default Accounts
+                          {t('chartOfAccounts.setupDefaultAccounts')}
                         </>
                       )}
                     </button>
@@ -493,6 +508,7 @@ export default function ChartOfAccountsPage() {
                   search={search}
                   currency={currency}
                   tenantSlug={tenantSlug}
+                  accountTypeLabels={accountTypeLabels}
                 />
               ))
             )}
@@ -505,40 +521,40 @@ export default function ChartOfAccountsPage() {
         <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
           <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6">
             <h2 className="text-lg font-semibold text-pp-fg mb-4">
-              {editingAccount ? 'Edit Account' : 'Add Account'}
+              {editingAccount ? t('chartOfAccounts.editTitle') : t('chartOfAccounts.addTitle')}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Account Name *
+                  {t('chartOfAccounts.accountNameLabel')}
                 </label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   className={inputClass}
-                  placeholder="e.g. Cash in Hand"
+                  placeholder={t('chartOfAccounts.accountNamePlaceholder')}
                   required
                 />
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Account Number *
+                  {t('chartOfAccounts.accountNumberLabel')}
                 </label>
                 <input
                   type="text"
                   value={form.accountNumber}
                   onChange={(e) => setForm({ ...form, accountNumber: e.target.value })}
                   className={inputClass}
-                  placeholder="e.g. 1100"
+                  placeholder={t('chartOfAccounts.accountNumberPlaceholder')}
                   required
                 />
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Root Type *
+                  {t('chartOfAccounts.rootTypeLabel')}
                 </label>
                 <select
                   value={form.rootType}
@@ -554,7 +570,7 @@ export default function ChartOfAccountsPage() {
                 >
                   {rootTypes.map((rt) => (
                     <option key={rt} value={rt}>
-                      {rt.charAt(0).toUpperCase() + rt.slice(1)}
+                      {rootTypeLabels[rt] || rt}
                     </option>
                   ))}
                 </select>
@@ -562,7 +578,7 @@ export default function ChartOfAccountsPage() {
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Account Type *
+                  {t('chartOfAccounts.accountTypeLabel')}
                 </label>
                 <select
                   value={form.accountType}
@@ -570,7 +586,7 @@ export default function ChartOfAccountsPage() {
                   className={selectClass}
                   required
                 >
-                  <option value="">Select account type</option>
+                  <option value="">{t('chartOfAccounts.selectAccountType')}</option>
                   {(accountTypes[form.rootType] || []).map((at) => (
                     <option key={at} value={at}>
                       {accountTypeLabels[at] || at}
@@ -581,7 +597,7 @@ export default function ChartOfAccountsPage() {
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Parent Account
+                  {t('chartOfAccounts.parentAccountLabel')}
                 </label>
                 <select
                   value={form.parentId}
@@ -596,7 +612,7 @@ export default function ChartOfAccountsPage() {
                   }}
                   className={selectClass}
                 >
-                  <option value="">None (Root Level)</option>
+                  <option value="">{t('chartOfAccounts.noneRootLevel')}</option>
                   {parentOptions.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.accountNumber} - {a.name}
@@ -614,20 +630,20 @@ export default function ChartOfAccountsPage() {
                   className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                 />
                 <label htmlFor="isGroup" className="text-sm text-pp-fg-soft">
-                  Is Group (container for child accounts)
+                  {t('chartOfAccounts.isGroupLabel')}
                 </label>
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Description
+                  {t('chartOfAccounts.descriptionLabel')}
                 </label>
                 <textarea
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
                   className={inputClass}
                   rows={2}
-                  placeholder="Optional description"
+                  placeholder={t('chartOfAccounts.descriptionPlaceholder')}
                 />
               </div>
 
@@ -637,7 +653,7 @@ export default function ChartOfAccountsPage() {
                   onClick={handleCloseModal}
                   className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -645,7 +661,7 @@ export default function ChartOfAccountsPage() {
                   className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
-                  {editingAccount ? 'Update' : 'Create'}
+                  {editingAccount ? t('common.update') : t('common.create')}
                 </button>
               </div>
             </form>
@@ -658,9 +674,9 @@ export default function ChartOfAccountsPage() {
         isOpen={!!deleteAccount}
         onClose={() => setDeleteAccount(null)}
         onConfirm={handleDelete}
-        title="Delete Account"
-        message={`Are you sure you want to delete "${deleteAccount?.name}"? This action cannot be undone.`}
-        confirmText="Delete"
+        title={t('chartOfAccounts.deleteTitle')}
+        message={t('chartOfAccounts.deleteMessage', { name: deleteAccount?.name ?? '' })}
+        confirmText={t('chartOfAccounts.deleteConfirmText')}
         variant="danger"
         processing={deleting}
       />

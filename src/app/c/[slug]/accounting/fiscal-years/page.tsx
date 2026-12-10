@@ -1,12 +1,13 @@
 'use client'
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { Plus, Loader2, Pencil, Trash2, Lock, LockOpen } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { usePaginatedData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { Pagination, StatusBadge } from '@/components/ui'
+import { Badge, Pagination } from '@/components/ui'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 
 interface FiscalYear {
@@ -25,6 +26,7 @@ const emptyForm = {
 }
 
 export default function FiscalYearsPage() {
+  const t = useTranslations('accounting')
   const [showModal, setShowModal] = useState(false)
   const [editingFY, setEditingFY] = useState<FiscalYear | null>(null)
   const [form, setForm] = useState(emptyForm)
@@ -73,12 +75,12 @@ export default function FiscalYearsPage() {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (!form.name.trim() || !form.startDate || !form.endDate) {
-      toast.error('All fields are required')
+      toast.error(t('fiscalYears.allFieldsRequired'))
       return
     }
 
     if (new Date(form.endDate) <= new Date(form.startDate)) {
-      toast.error('End date must be after start date')
+      toast.error(t('fiscalYears.endDateAfterStart'))
       return
     }
 
@@ -100,15 +102,15 @@ export default function FiscalYearsPage() {
       })
 
       if (res.ok) {
-        toast.success(editingFY ? 'Fiscal year updated' : 'Fiscal year created')
+        toast.success(editingFY ? t('fiscalYears.fiscalYearUpdated') : t('fiscalYears.fiscalYearCreated'))
         handleCloseModal()
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to save fiscal year')
+        toast.error(data.error || t('fiscalYears.saveFailed'))
       }
     } catch {
-      toast.error('Error saving fiscal year')
+      toast.error(t('fiscalYears.saveError'))
     } finally {
       setSaving(false)
     }
@@ -123,14 +125,14 @@ export default function FiscalYearsPage() {
         body: JSON.stringify({ isClosed: !fy.isClosed }),
       })
       if (res.ok) {
-        toast.success(fy.isClosed ? 'Fiscal year reopened' : 'Fiscal year closed')
+        toast.success(fy.isClosed ? t('fiscalYears.fiscalYearReopened') : t('fiscalYears.fiscalYearClosed'))
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to update fiscal year')
+        toast.error(data.error || t('fiscalYears.updateFailed'))
       }
     } catch {
-      toast.error('Error updating fiscal year')
+      toast.error(t('fiscalYears.updateError'))
     } finally {
       setClosingId(null)
     }
@@ -144,22 +146,22 @@ export default function FiscalYearsPage() {
         method: 'DELETE',
       })
       if (res.ok) {
-        toast.success('Fiscal year deleted')
+        toast.success(t('fiscalYears.fiscalYearDeleted'))
         setDeleteFY(null)
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete fiscal year')
+        toast.error(data.error || t('fiscalYears.deleteFailed'))
       }
     } catch {
-      toast.error('Error deleting fiscal year')
+      toast.error(t('fiscalYears.deleteError'))
     } finally {
       setDeleting(false)
     }
   }
 
   if (loading && fiscalYears.length === 0) {
-    return <PageLoading text="Loading fiscal years..." />
+    return <PageLoading text={t('fiscalYears.loading')} />
   }
 
   const inputClass =
@@ -167,42 +169,42 @@ export default function FiscalYearsPage() {
 
   return (
     <ListPageLayout
-      module="Accounting"
+      module={t('common.module')}
       moduleHref="/accounting"
-      title="Fiscal Years"
+      title={t('fiscalYears.title')}
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search fiscal years..."
+      searchPlaceholder={t('fiscalYears.searchPlaceholder')}
       actionContent={
         <button
           onClick={handleAdd}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          Add Fiscal Year
+          {t('fiscalYears.addFiscalYear')}
         </button>
       }
     >
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
-          <caption className="sr-only">List of fiscal years</caption>
+          <caption className="sr-only">{t('fiscalYears.caption')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Name
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('fiscalYears.nameColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Start Date
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('fiscalYears.startDateColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                End Date
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('fiscalYears.endDateColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Status
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('fiscalYears.statusColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                Actions
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('fiscalYears.actionsColumn')}
               </th>
             </tr>
           </thead>
@@ -210,7 +212,7 @@ export default function FiscalYearsPage() {
             {fiscalYears.length === 0 ? (
               <tr>
                 <td colSpan={5} className="px-4 py-12 text-center text-pp-fg-muted">
-                  {search ? 'No fiscal years match your search' : 'No fiscal years yet. Add your first fiscal year.'}
+                  {search ? t('fiscalYears.noMatch') : t('fiscalYears.empty')}
                 </td>
               </tr>
             ) : (
@@ -220,25 +222,29 @@ export default function FiscalYearsPage() {
                   className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                   onClick={() => handleEdit(fy)}
                 >
-                  <td className="px-4 py-3">
-                    <span className="font-medium text-pp-fg">{fy.name}</span>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <span className="font-medium text-pp-fg whitespace-nowrap">{fy.name}</span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                    {new Date(fy.startDate).toLocaleDateString()}
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
+                    <bdi dir="ltr">{new Date(fy.startDate).toLocaleDateString()}</bdi>
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                    {new Date(fy.endDate).toLocaleDateString()}
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
+                    <bdi dir="ltr">{new Date(fy.endDate).toLocaleDateString()}</bdi>
                   </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={fy.isClosed ? 'closed' : 'active'} />
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    {fy.isClosed ? (
+                      <Badge variant="secondary">{t('fiscalYears.statuses.closed')}</Badge>
+                    ) : (
+                      <Badge variant="success">{t('fiscalYears.statuses.active')}</Badge>
+                    )}
                   </td>
-                  <td className="px-4 py-3 text-end">
+                  <td className="px-3 py-2.5 text-end">
                     <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => handleEdit(fy)}
                         className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1.5 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
-                        aria-label={`Edit ${fy.name}`}
-                        title="Edit"
+                        aria-label={t('fiscalYears.editFiscalYear', { name: fy.name })}
+                        title={t('fiscalYears.editAction')}
                       >
                         <Pencil size={15} />
                       </button>
@@ -250,8 +256,8 @@ export default function FiscalYearsPage() {
                             ? 'text-pp-success hover:bg-pp-success-soft'
                             : 'text-pp-warning hover:bg-pp-warning-soft'
                         }`}
-                        aria-label={fy.isClosed ? `Reopen ${fy.name}` : `Close ${fy.name}`}
-                        title={fy.isClosed ? 'Reopen' : 'Close'}
+                        aria-label={fy.isClosed ? t('fiscalYears.reopenFiscalYear', { name: fy.name }) : t('fiscalYears.closeFiscalYear', { name: fy.name })}
+                        title={fy.isClosed ? t('fiscalYears.reopenAction') : t('fiscalYears.closeAction')}
                       >
                         {closingId === fy.id ? (
                           <Loader2 size={15} className="animate-spin" />
@@ -264,8 +270,8 @@ export default function FiscalYearsPage() {
                       <button
                         onClick={() => setDeleteFY(fy)}
                         className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                        aria-label={`Delete ${fy.name}`}
-                        title="Delete"
+                        aria-label={t('fiscalYears.deleteFiscalYear', { name: fy.name })}
+                        title={t('fiscalYears.deleteAction')}
                       >
                         <Trash2 size={15} />
                       </button>
@@ -293,26 +299,26 @@ export default function FiscalYearsPage() {
         <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
           <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6">
             <h2 className="text-lg font-semibold text-pp-fg mb-4">
-              {editingFY ? 'Edit Fiscal Year' : 'Add Fiscal Year'}
+              {editingFY ? t('fiscalYears.editTitle') : t('fiscalYears.addTitle')}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Name *
+                  {t('fiscalYears.nameLabel')}
                 </label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   className={inputClass}
-                  placeholder="e.g. FY 2025-2026"
+                  placeholder={t('fiscalYears.namePlaceholder')}
                   required
                 />
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Start Date *
+                  {t('fiscalYears.startDateLabel')}
                 </label>
                 <input
                   type="date"
@@ -325,7 +331,7 @@ export default function FiscalYearsPage() {
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  End Date *
+                  {t('fiscalYears.endDateLabel')}
                 </label>
                 <input
                   type="date"
@@ -342,7 +348,7 @@ export default function FiscalYearsPage() {
                   onClick={handleCloseModal}
                   className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -350,7 +356,7 @@ export default function FiscalYearsPage() {
                   className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
-                  {editingFY ? 'Update' : 'Create'}
+                  {editingFY ? t('common.update') : t('common.create')}
                 </button>
               </div>
             </form>
@@ -363,9 +369,9 @@ export default function FiscalYearsPage() {
         isOpen={!!deleteFY}
         onClose={() => setDeleteFY(null)}
         onConfirm={handleDelete}
-        title="Delete Fiscal Year"
-        message={`Are you sure you want to delete "${deleteFY?.name}"? This cannot be undone.`}
-        confirmText="Delete"
+        title={t('fiscalYears.deleteTitle')}
+        message={t('fiscalYears.deleteMessage', { name: deleteFY?.name ?? '' })}
+        confirmText={t('fiscalYears.deleteConfirmText')}
         variant="danger"
         processing={deleting}
       />

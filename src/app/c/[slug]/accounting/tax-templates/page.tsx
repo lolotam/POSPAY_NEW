@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Plus,
   Pencil,
@@ -60,6 +61,7 @@ const selectClass =
   'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 export default function TaxTemplatesPage() {
+  const t = useTranslations('accounting')
   const [showModal, setShowModal] = useState(false)
   const [editingTemplate, setEditingTemplate] = useState<TaxTemplate | null>(null)
   const [form, setForm] = useState(emptyForm)
@@ -112,13 +114,13 @@ export default function TaxTemplatesPage() {
     fetch(`/api/accounting/tax-templates/${template.id}`)
       .then((res) => res.json())
       .then((data) => {
-        const t = data.data || data
+        const payload = data.data || data
         setForm({
-          name: t.name,
-          isActive: t.isActive,
+          name: payload.name,
+          isActive: payload.isActive,
           items:
-            t.items && t.items.length > 0
-              ? t.items.map((item: TaxTemplateItem) => ({
+            payload.items && payload.items.length > 0
+              ? payload.items.map((item: TaxTemplateItem) => ({
                   id: item.id,
                   taxName: item.taxName,
                   rate: String(item.rate),
@@ -130,7 +132,7 @@ export default function TaxTemplatesPage() {
         setShowModal(true)
       })
       .catch(() => {
-        toast.error('Failed to load tax template details')
+        toast.error(t('taxTemplates.loadDetailsFailed'))
       })
   }
 
@@ -159,14 +161,14 @@ export default function TaxTemplatesPage() {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (!form.name.trim()) {
-      toast.error('Template name is required')
+      toast.error(t('taxTemplates.nameRequired'))
       return
     }
 
     // Validate items
     const validItems = form.items.filter((item) => item.taxName.trim() && item.rate)
     if (validItems.length === 0) {
-      toast.error('At least one tax item with name and rate is required')
+      toast.error(t('taxTemplates.taxItemRequired'))
       return
     }
 
@@ -196,15 +198,15 @@ export default function TaxTemplatesPage() {
       })
 
       if (res.ok) {
-        toast.success(editingTemplate ? 'Tax template updated' : 'Tax template created')
+        toast.success(editingTemplate ? t('taxTemplates.templateUpdated') : t('taxTemplates.templateCreated'))
         handleCloseModal()
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to save tax template')
+        toast.error(data.error || t('taxTemplates.saveFailed'))
       }
     } catch {
-      toast.error('Error saving tax template')
+      toast.error(t('taxTemplates.saveError'))
     } finally {
       setSaving(false)
     }
@@ -218,59 +220,59 @@ export default function TaxTemplatesPage() {
         method: 'DELETE',
       })
       if (res.ok) {
-        toast.success('Tax template deleted')
+        toast.success(t('taxTemplates.templateDeleted'))
         setDeleteTemplate(null)
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete tax template')
+        toast.error(data.error || t('taxTemplates.deleteFailed'))
       }
     } catch {
-      toast.error('Error deleting tax template')
+      toast.error(t('taxTemplates.deleteError'))
     } finally {
       setDeleting(false)
     }
   }
 
   if (loading && templates.length === 0) {
-    return <PageLoading text="Loading tax templates..." />
+    return <PageLoading text={t('taxTemplates.loading')} />
   }
 
   return (
     <ListPageLayout
-      module="Accounting"
+      module={t('common.module')}
       moduleHref="/accounting"
-      title="Tax Templates"
+      title={t('taxTemplates.title')}
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search tax templates..."
+      searchPlaceholder={t('taxTemplates.searchPlaceholder')}
       actionContent={
         <button
           onClick={handleAdd}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          Add Tax Template
+          {t('taxTemplates.addTaxTemplate')}
         </button>
       }
     >
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
-          <caption className="sr-only">Tax Templates</caption>
+          <caption className="sr-only">{t('taxTemplates.caption')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Name
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('taxTemplates.nameColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
-                Tax Items
+              <th scope="col" className="px-3 py-2.5 text-center text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('taxTemplates.taxItemsColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
-                Status
+              <th scope="col" className="px-3 py-2.5 text-center text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('taxTemplates.statusColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                Actions
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('taxTemplates.actionsColumn')}
               </th>
             </tr>
           </thead>
@@ -280,7 +282,7 @@ export default function TaxTemplatesPage() {
                 <td colSpan={4} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
                     <Receipt size={32} className="text-pp-fg-muted" />
-                    <p>No tax templates found. Add your first tax template to get started.</p>
+                    <p>{t('taxTemplates.empty')}</p>
                   </div>
                 </td>
               </tr>
@@ -291,31 +293,31 @@ export default function TaxTemplatesPage() {
                   onClick={() => handleEdit(template)}
                   className="hover:bg-pp-surface-2 cursor-pointer transition-colors"
                 >
-                  <td className="px-4 py-3">
-                    <span className="font-medium text-pp-fg text-sm">
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <span className="font-medium text-pp-fg whitespace-nowrap">
                       {template.name}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td className="px-3 py-2.5 text-center text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
-                      {template.items?.length || 0}
+                      <bdi dir="ltr">{template.items?.length || 0}</bdi>
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td className="px-3 py-2.5 text-center text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                     <StatusBadge status={template.isActive ? 'active' : 'inactive'} size="sm" />
                   </td>
-                  <td className="px-4 py-3 text-end">
+                  <td className="px-3 py-2.5 text-end">
                     <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => handleEdit(template)}
-                        aria-label={`Edit ${template.name}`}
+                        aria-label={t('taxTemplates.editTemplate', { name: template.name })}
                         className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                       >
                         <Pencil size={16} />
                       </button>
                       <button
                         onClick={() => setDeleteTemplate(template)}
-                        aria-label={`Delete ${template.name}`}
+                        aria-label={t('taxTemplates.deleteTemplate', { name: template.name })}
                         className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                       >
                         <Trash2 size={16} />
@@ -343,20 +345,20 @@ export default function TaxTemplatesPage() {
         <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
           <div className="bg-pp-surface rounded shadow-xl w-full max-w-2xl p-6 max-h-[90dvh] overflow-y-auto">
             <h2 className="text-lg font-semibold text-pp-fg mb-4">
-              {editingTemplate ? 'Edit Tax Template' : 'Add Tax Template'}
+              {editingTemplate ? t('taxTemplates.editTitle') : t('taxTemplates.addTitle')}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                    Template Name *
+                    {t('taxTemplates.templateNameLabel')}
                   </label>
                   <input
                     type="text"
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
                     className={inputClass}
-                    placeholder="e.g. VAT 15%"
+                    placeholder={t('taxTemplates.templateNamePlaceholder')}
                     required
                   />
                 </div>
@@ -370,7 +372,7 @@ export default function TaxTemplatesPage() {
                       className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                     />
                     <label htmlFor="isActive" className="text-sm text-pp-fg-soft">
-                      Active
+                      {t('taxTemplates.activeLabel')}
                     </label>
                   </div>
                 </div>
@@ -380,7 +382,7 @@ export default function TaxTemplatesPage() {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-sm font-medium text-pp-fg-soft">
-                    Tax Items
+                    {t('taxTemplates.taxItemsLabel')}
                   </label>
                   <button
                     type="button"
@@ -388,7 +390,7 @@ export default function TaxTemplatesPage() {
                     className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                   >
                     <Plus size={14} />
-                    Add Item
+                    {t('taxTemplates.addItem')}
                   </button>
                 </div>
 
@@ -396,17 +398,17 @@ export default function TaxTemplatesPage() {
                   <table className="w-full">
                     <thead className="bg-pp-surface-2">
                       <tr>
-                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">
-                          Tax Name *
+                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted whitespace-nowrap">
+                          {t('taxTemplates.taxNameColumn')}
                         </th>
-                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-24">
-                          Rate (%) *
+                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-24 whitespace-nowrap">
+                          {t('taxTemplates.rateColumn')}
                         </th>
-                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">
-                          Account
+                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted whitespace-nowrap">
+                          {t('taxTemplates.accountColumn')}
                         </th>
                         <th className="px-3 py-2 text-center text-xs font-medium text-pp-fg-muted w-20">
-                          Incl.
+                          {t('taxTemplates.includedColumn')}
                         </th>
                         <th className="px-3 py-2 w-10" />
                       </tr>
@@ -420,7 +422,7 @@ export default function TaxTemplatesPage() {
                               value={item.taxName}
                               onChange={(e) => updateItem(index, 'taxName', e.target.value)}
                               className={inputClass}
-                              placeholder="e.g. VAT"
+                              placeholder={t('taxTemplates.taxNamePlaceholder')}
                             />
                           </td>
                           <td className="px-3 py-2">
@@ -441,7 +443,7 @@ export default function TaxTemplatesPage() {
                               onChange={(e) => updateItem(index, 'accountId', e.target.value || null)}
                               className={selectClass}
                             >
-                              <option value="">Select account</option>
+                              <option value="">{t('taxTemplates.selectAccount')}</option>
                               {accounts.map((acc) => (
                                 <option key={acc.id} value={acc.id}>
                                   {acc.accountNumber} - {acc.name}
@@ -463,7 +465,7 @@ export default function TaxTemplatesPage() {
                                 type="button"
                                 onClick={() => removeItem(index)}
                                 className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                                aria-label="Remove item"
+                                aria-label={t('taxTemplates.removeItem')}
                               >
                                 <X size={14} />
                               </button>
@@ -482,7 +484,7 @@ export default function TaxTemplatesPage() {
                   onClick={handleCloseModal}
                   className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -490,7 +492,7 @@ export default function TaxTemplatesPage() {
                   className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
-                  {editingTemplate ? 'Update' : 'Create'}
+                  {editingTemplate ? t('common.update') : t('common.create')}
                 </button>
               </div>
             </form>
@@ -503,9 +505,9 @@ export default function TaxTemplatesPage() {
         isOpen={!!deleteTemplate}
         onClose={() => setDeleteTemplate(null)}
         onConfirm={handleDelete}
-        title="Delete Tax Template"
-        message={`Are you sure you want to delete "${deleteTemplate?.name}"? This will also remove all associated tax items. This action cannot be undone.`}
-        confirmText="Delete"
+        title={t('taxTemplates.deleteTitle')}
+        message={t('taxTemplates.deleteMessage', { name: deleteTemplate?.name ?? '' })}
+        confirmText={t('taxTemplates.deleteConfirmText')}
         variant="danger"
         processing={deleting}
       />

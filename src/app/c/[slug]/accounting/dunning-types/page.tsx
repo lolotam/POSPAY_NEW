@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { useCurrency } from '@/hooks/useCurrency'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -42,6 +43,7 @@ const initialForm = {
 }
 
 export default function DunningTypesPage() {
+  const t = useTranslations('accounting')
   const { currency } = useCurrency()
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -87,7 +89,7 @@ export default function DunningTypesPage() {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (!form.name.trim()) {
-      toast.error('Name is required')
+      toast.error(t('dunningTypes.nameRequired'))
       return
     }
 
@@ -109,73 +111,73 @@ export default function DunningTypesPage() {
       })
 
       if (res.ok) {
-        toast.success(editingId ? 'Dunning type updated' : 'Dunning type created')
+        toast.success(editingId ? t('dunningTypes.updated') : t('dunningTypes.created'))
         setShowModal(false)
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to save')
+        toast.error(data.error || t('dunningTypes.saveFailed'))
       }
     } catch {
-      toast.error('Error saving dunning type')
+      toast.error(t('dunningTypes.saveError'))
     } finally {
       setSaving(false)
     }
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Delete this dunning type?')) return
+    if (!confirm(t('dunningTypes.deleteConfirm'))) return
     setDeleting(id)
     try {
       const res = await fetch(`/api/accounting/dunning-types/${id}`, { method: 'DELETE' })
       if (res.ok) {
-        toast.success('Dunning type deleted')
+        toast.success(t('dunningTypes.deleted'))
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete')
+        toast.error(data.error || t('dunningTypes.deleteFailed'))
       }
     } catch {
-      toast.error('Error deleting')
+      toast.error(t('dunningTypes.deleteError'))
     } finally {
       setDeleting(null)
     }
   }
 
   if (loading && types.length === 0) {
-    return <PageLoading text="Loading dunning types..." />
+    return <PageLoading text={t('dunningTypes.loading')} />
   }
 
   return (
     <ListPageLayout
-      module="Accounting"
+      module={t('common.module')}
       moduleHref="/accounting"
-      title="Dunning Types"
+      title={t('dunningTypes.title')}
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search dunning types..."
+      searchPlaceholder={t('dunningTypes.searchPlaceholder')}
       actionContent={
         <button
           onClick={openCreate}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          New Dunning Type
+          {t('dunningTypes.newDunningType')}
         </button>
       }
     >
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
-          <caption className="sr-only">Dunning Types</caption>
+          <caption className="sr-only">{t('dunningTypes.caption')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Name</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Day Range</th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Fee</th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Interest Rate (%)</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Active</th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Actions</th>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('dunningTypes.nameColumn')}</th>
+              <th scope="col" className="px-3 py-2.5 text-center text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('dunningTypes.dayRangeColumn')}</th>
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('dunningTypes.feeColumn')}</th>
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('dunningTypes.interestRateColumn')}</th>
+              <th scope="col" className="px-3 py-2.5 text-center text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('dunningTypes.activeColumn')}</th>
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('dunningTypes.actionsColumn')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-pp-border">
@@ -184,42 +186,42 @@ export default function DunningTypesPage() {
                 <td colSpan={6} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
                     <AlertTriangle size={32} className="text-pp-fg-muted" />
-                    <p>No dunning types found. Create one to get started.</p>
+                    <p>{t('dunningTypes.empty')}</p>
                   </div>
                 </td>
               </tr>
             ) : (
-              types.map((dt) => (
-                <tr key={dt.id} className="hover:bg-pp-surface-2 transition-colors">
-                  <td className="px-4 py-3 text-sm font-medium text-pp-fg">{dt.name}</td>
-                  <td className="px-4 py-3 text-sm text-center text-pp-fg-soft">
-                    Day {dt.startDay} - {dt.endDay}
+              types.map((dunningType) => (
+                <tr key={dunningType.id} className="hover:bg-pp-surface-2 transition-colors">
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-medium text-pp-fg whitespace-nowrap">{dunningType.name}</td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-center text-pp-fg-soft whitespace-nowrap">
+                    {t('dunningTypes.dayRange', { start: dunningType.startDay, end: dunningType.endDay })}
                   </td>
-                  <td className="px-4 py-3 text-sm text-end text-pp-fg-soft">
-                    {displayMoney(dt.dunningFee, currency)}
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">
+                    <bdi dir="ltr">{displayMoney(dunningType.dunningFee, currency)}</bdi>
                   </td>
-                  <td className="px-4 py-3 text-sm text-end text-pp-fg-soft">
-                    {Number(dt.interestRate).toFixed(2)}%
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">
+                    <bdi dir="ltr">{Number(dunningType.interestRate).toFixed(2)}%</bdi>
                   </td>
-                  <td className="px-4 py-3 text-center">
-                    <span className={`inline-block w-2 h-2 rounded-full ${dt.isActive ? 'bg-pp-success' : 'bg-pp-surface-3'}`} />
+                  <td className="px-3 py-2.5 text-center text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <span className={`inline-block w-2 h-2 rounded-full ${dunningType.isActive ? 'bg-pp-success' : 'bg-pp-surface-3'}`} />
                   </td>
-                  <td className="px-4 py-3 text-end">
+                  <td className="px-3 py-2.5 text-end">
                     <div className="flex items-center justify-end gap-1">
                       <button
-                        onClick={() => openEdit(dt)}
+                        onClick={() => openEdit(dunningType)}
                         className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-info hover:bg-pp-info-soft rounded transition-colors"
-                        title="Edit"
+                        title={t('dunningTypes.editAction')}
                       >
                         <Pencil size={16} />
                       </button>
                       <button
-                        onClick={() => handleDelete(dt.id)}
-                        disabled={deleting === dt.id}
+                        onClick={() => handleDelete(dunningType.id)}
+                        disabled={deleting === dunningType.id}
                         className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors disabled:opacity-50"
-                        title="Delete"
+                        title={t('dunningTypes.deleteAction')}
                       >
-                        {deleting === dt.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
+                        {deleting === dunningType.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
                       </button>
                     </div>
                   </td>
@@ -244,24 +246,24 @@ export default function DunningTypesPage() {
         <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
           <div className="bg-pp-surface rounded shadow-xl w-full max-w-lg p-6">
             <h2 className="text-lg font-semibold text-pp-fg mb-4">
-              {editingId ? 'Edit Dunning Type' : 'New Dunning Type'}
+              {editingId ? t('dunningTypes.editTitle') : t('dunningTypes.addTitle')}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Name *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('dunningTypes.nameLabel')}</label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   className={inputClass}
-                  placeholder="e.g., First Reminder, Final Notice"
+                  placeholder={t('dunningTypes.namePlaceholder')}
                   autoFocus
                   required
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Start Day (after due)</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('dunningTypes.startDayLabel')}</label>
                   <input
                     type="number"
                     min="0"
@@ -271,7 +273,7 @@ export default function DunningTypesPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">End Day (after due)</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('dunningTypes.endDayLabel')}</label>
                   <input
                     type="number"
                     min="0"
@@ -283,7 +285,7 @@ export default function DunningTypesPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Dunning Fee</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('dunningTypes.dunningFeeLabel')}</label>
                   <input
                     type="number"
                     step={moneyInputStep(currency)}
@@ -294,7 +296,7 @@ export default function DunningTypesPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Interest Rate (% p.a.)</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('dunningTypes.interestRateLabel')}</label>
                   <input
                     type="number"
                     step="0.01"
@@ -306,13 +308,13 @@ export default function DunningTypesPage() {
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Email Body Text</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('dunningTypes.emailBodyLabel')}</label>
                 <textarea
                   value={form.bodyText}
                   onChange={(e) => setForm({ ...form, bodyText: e.target.value })}
                   rows={3}
                   className={inputClass}
-                  placeholder="Email template text for this dunning level..."
+                  placeholder={t('dunningTypes.emailBodyPlaceholder')}
                 />
               </div>
               <label className="flex items-center gap-2 cursor-pointer">
@@ -322,7 +324,7 @@ export default function DunningTypesPage() {
                   onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
                   className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                 />
-                <span className="text-sm font-medium text-pp-fg-soft">Active</span>
+                <span className="text-sm font-medium text-pp-fg-soft">{t('dunningTypes.activeLabel')}</span>
               </label>
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -330,15 +332,15 @@ export default function DunningTypesPage() {
                   onClick={() => setShowModal(false)}
                   className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
-                  {editingId ? 'Update' : 'Create'}
+                  {editingId ? t('common.update') : t('common.create')}
                 </button>
               </div>
             </form>

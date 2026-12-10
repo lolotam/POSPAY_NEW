@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -82,6 +83,7 @@ const emptyItem: BudgetItem = {
 }
 
 export default function BudgetDetailPage() {
+  const t = useTranslations('accounting')
   const { currency } = useCurrency()
   const params = useParams()
   const slug = params.slug as string
@@ -94,8 +96,6 @@ export default function BudgetDetailPage() {
   const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([])
   const [costCenters, setCostCenters] = useState<CostCenter[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
-
-
 
   const [form, setForm] = useState({
     name: '',
@@ -130,15 +130,15 @@ export default function BudgetDetailPage() {
             : [{ ...emptyItem }]
         )
       } else {
-        toast.error('Budget not found')
+        toast.error(t('budgets.notFound'))
         router.push(`/c/${slug}/accounting/budgets`)
       }
     } catch {
-      toast.error('Failed to load budget')
+      toast.error(t('budgets.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [id, slug, router])
+  }, [id, slug, router, t])
 
   useRealtimeData(fetchBudget, { entityType: 'budget', filterIds: [id] })
 
@@ -213,13 +213,13 @@ export default function BudgetDetailPage() {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (!form.name.trim()) {
-      toast.error('Budget name is required')
+      toast.error(t('budgets.nameRequired'))
       return
     }
 
     const validItems = items.filter((item) => item.accountId && (item.monthlyAmount || item.annualAmount))
     if (validItems.length === 0) {
-      toast.error('At least one budget item with an account and amount is required')
+      toast.error(t('budgets.itemRequired'))
       return
     }
 
@@ -247,17 +247,17 @@ export default function BudgetDetailPage() {
       })
 
       if (res.ok) {
-        toast.success('Budget updated successfully')
+        toast.success(t('budgets.updated'))
         fetchBudget()
       } else if (res.status === 409) {
-        toast.error('This record was modified by another user. Please refresh and try again.')
+        toast.error(t('budgets.conflict'))
         fetchBudget()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to update budget')
+        toast.error(data.error || t('budgets.updateFailed'))
       }
     } catch {
-      toast.error('Error updating budget')
+      toast.error(t('budgets.updateError'))
     } finally {
       setSaving(false)
     }
@@ -266,11 +266,11 @@ export default function BudgetDetailPage() {
   async function handleDelete() {
     const res = await fetch(`/api/accounting/budgets/${id}`, { method: 'DELETE' })
     if (res.ok) {
-      toast.success('Budget deleted')
+      toast.success(t('budgets.deleted'))
       router.push(`/c/${slug}/accounting/budgets`)
     } else {
       const data = await res.json()
-      toast.error(data.error || 'Failed to delete budget')
+      toast.error(data.error || t('budgets.deleteFailed'))
     }
   }
 
@@ -281,25 +281,25 @@ export default function BudgetDetailPage() {
       body: JSON.stringify({ status: 'cancelled', expectedUpdatedAt: budget?.updatedAt }),
     })
     if (res.ok) {
-      toast.success('Budget cancelled')
+      toast.success(t('budgets.cancelled'))
       fetchBudget()
     } else if (res.status === 409) {
-      toast.error('This record was modified by another user. Please refresh and try again.')
+      toast.error(t('budgets.conflict'))
       fetchBudget()
     } else {
       const data = await res.json()
-      toast.error(data.error || 'Failed to cancel budget')
+      toast.error(data.error || t('budgets.cancelFailed'))
     }
   }
 
   if (loading) {
-    return <PageLoading text="Loading budget..." />
+    return <PageLoading text={t('budgets.loading')} />
   }
 
   if (!budget) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-pp-fg-muted">Budget not found</p>
+        <p className="text-pp-fg-muted">{t('budgets.notFound')}</p>
       </div>
     )
   }
@@ -319,11 +319,11 @@ export default function BudgetDetailPage() {
           </Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
           <Link href={`/c/${slug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-            Accounting
+            {t('common.module')}
           </Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
           <Link href={`/c/${slug}/accounting/budgets`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-            Budgets
+            {t('budgets.breadcrumbBudgets')}
           </Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
           <span className="text-pp-fg font-medium">{budget.name}</span>
@@ -347,31 +347,31 @@ export default function BudgetDetailPage() {
         <form onSubmit={handleSave} className="max-w-5xl mx-auto space-y-6">
           {isCancelled && (
             <div className="bg-pp-danger-soft border border-pp-danger rounded p-3 text-sm text-pp-danger">
-              This budget has been cancelled and cannot be edited.
+              {t('budgets.cancelledNotice')}
             </div>
           )}
 
           {/* Budget Details */}
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <h2 className="text-sm font-semibold text-pp-fg mb-4">Budget Details</h2>
+            <h2 className="text-sm font-semibold text-pp-fg mb-4">{t('budgets.budgetDetails')}</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Budget Name *
+                  {t('budgets.budgetNameLabel')}
                 </label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   className={inputClass}
-                  placeholder="e.g. FY 2025-2026 Operating Budget"
+                  placeholder={t('budgets.budgetNamePlaceholder')}
                   required
                   disabled={!isEditable}
                 />
               </div>
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Status
+                  {t('budgets.statusLabel')}
                 </label>
                 <select
                   value={form.status}
@@ -379,13 +379,13 @@ export default function BudgetDetailPage() {
                   className={selectClass}
                   disabled={!isEditable}
                 >
-                  <option value="draft">Draft</option>
-                  <option value="active">Active</option>
+                  <option value="draft">{t('budgets.statuses.draft')}</option>
+                  <option value="active">{t('budgets.statuses.active')}</option>
                 </select>
               </div>
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Fiscal Year
+                  {t('budgets.fiscalYearLabel')}
                 </label>
                 <select
                   value={form.fiscalYearId}
@@ -393,7 +393,7 @@ export default function BudgetDetailPage() {
                   className={selectClass}
                   disabled={!isEditable}
                 >
-                  <option value="">Select fiscal year</option>
+                  <option value="">{t('budgets.selectFiscalYear')}</option>
                   {fiscalYears.map((fy) => (
                     <option key={fy.id} value={fy.id}>
                       {fy.name}
@@ -403,7 +403,7 @@ export default function BudgetDetailPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Cost Center
+                  {t('budgets.costCenterLabel')}
                 </label>
                 <select
                   value={form.costCenterId}
@@ -411,7 +411,7 @@ export default function BudgetDetailPage() {
                   className={selectClass}
                   disabled={!isEditable}
                 >
-                  <option value="">Select cost center</option>
+                  <option value="">{t('budgets.selectCostCenter')}</option>
                   {costCenters.map((cc) => (
                     <option key={cc.id} value={cc.id}>
                       {cc.name}
@@ -425,7 +425,7 @@ export default function BudgetDetailPage() {
           {/* Budget Items */}
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-semibold text-pp-fg">Budget Items</h2>
+              <h2 className="text-sm font-semibold text-pp-fg">{t('budgets.budgetItems')}</h2>
               {isEditable && (
                 <button
                   type="button"
@@ -433,7 +433,7 @@ export default function BudgetDetailPage() {
                   className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                 >
                   <Plus size={14} />
-                  Add Row
+                  {t('budgets.addRow')}
                 </button>
               )}
             </div>
@@ -442,17 +442,17 @@ export default function BudgetDetailPage() {
               <table className="w-full">
                 <thead className="bg-pp-surface-2">
                   <tr>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">
-                      Account *
+                    <th className="px-3 py-2 text-start text-[11px] font-medium text-pp-fg-muted whitespace-nowrap sm:text-xs">
+                      {t('budgets.accountColumn')}
                     </th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-36">
-                      Monthly Amount
+                    <th className="px-3 py-2 text-start text-[11px] font-medium text-pp-fg-muted whitespace-nowrap sm:text-xs w-36">
+                      {t('budgets.monthlyAmountColumn')}
                     </th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-36">
-                      Annual Amount
+                    <th className="px-3 py-2 text-start text-[11px] font-medium text-pp-fg-muted whitespace-nowrap sm:text-xs w-36">
+                      {t('budgets.annualAmountColumn')}
                     </th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-32">
-                      Control Action
+                    <th className="px-3 py-2 text-start text-[11px] font-medium text-pp-fg-muted whitespace-nowrap sm:text-xs w-32">
+                      {t('budgets.controlActionColumn')}
                     </th>
                     {isEditable && <th className="px-3 py-2 w-10" />}
                   </tr>
@@ -467,7 +467,7 @@ export default function BudgetDetailPage() {
                           className={selectClass}
                           disabled={!isEditable}
                         >
-                          <option value="">Select account</option>
+                          <option value="">{t('budgets.selectAccount')}</option>
                           {accounts.map((acc) => (
                             <option key={acc.id} value={acc.id}>
                               {acc.accountNumber} - {acc.name}
@@ -506,9 +506,9 @@ export default function BudgetDetailPage() {
                           className={selectClass}
                           disabled={!isEditable}
                         >
-                          <option value="warn">Warn</option>
-                          <option value="stop">Stop</option>
-                          <option value="ignore">Ignore</option>
+                          <option value="warn">{t('budgets.controlActions.warn')}</option>
+                          <option value="stop">{t('budgets.controlActions.stop')}</option>
+                          <option value="ignore">{t('budgets.controlActions.ignore')}</option>
                         </select>
                       </td>
                       {isEditable && (
@@ -518,7 +518,7 @@ export default function BudgetDetailPage() {
                               type="button"
                               onClick={() => removeItem(index)}
                               className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                              aria-label="Remove row"
+                              aria-label={t('budgets.removeRow')}
                             >
                               <X size={14} />
                             </button>
@@ -541,7 +541,7 @@ export default function BudgetDetailPage() {
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                Save Changes
+                {t('budgets.saveChanges')}
               </button>
             </div>
           )}
@@ -560,32 +560,32 @@ export default function BudgetDetailPage() {
         if (isDraft) {
           a.push({
             key: 'delete',
-            label: 'Delete',
+            label: t('budgets.deleteAction'),
             icon: <Trash2 size={14} />,
             variant: 'danger',
             position: 'left',
             onClick: handleDelete,
             confirmation: {
-              title: 'Delete Budget',
-              message: `Are you sure you want to delete "${budget.name}"? This will also remove all budget items. This action cannot be undone.`,
+              title: t('budgets.deleteTitle'),
+              message: t('budgets.deleteMessage', { name: budget.name }),
               variant: 'danger',
-              confirmText: 'Delete',
+              confirmText: t('budgets.deleteAction'),
             },
           })
         }
         if (isActive) {
           a.push({
             key: 'cancel',
-            label: 'Cancel Budget',
+            label: t('budgets.cancelAction'),
             icon: <Ban size={14} />,
             variant: 'danger',
             position: 'left',
             onClick: handleCancel,
             confirmation: {
-              title: 'Cancel Budget',
-              message: `Are you sure you want to cancel "${budget.name}"? A cancelled budget cannot be edited.`,
+              title: t('budgets.cancelTitle'),
+              message: t('budgets.cancelMessage', { name: budget.name }),
               variant: 'warning',
-              confirmText: 'Cancel Budget',
+              confirmText: t('budgets.cancelConfirmText'),
             },
           })
         }
