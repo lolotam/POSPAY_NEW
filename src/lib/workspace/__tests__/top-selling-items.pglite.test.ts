@@ -140,7 +140,7 @@ describe('top_selling_items keeps the service lines of a work-order invoice (PGl
   })
 
   it('a company-wide person sees the service line grouped by its name', async () => {
-    const result = await fetchChartData(COMPANY_SCOPE, db, 'top_selling_items')
+    const result = await fetchChartData(COMPANY_SCOPE, db, 'top_selling_items', TENANT_ID)
 
     expect(result).not.toBeNull()
     const labels = result!.labels as string[]
@@ -154,7 +154,7 @@ describe('top_selling_items keeps the service lines of a work-order invoice (PGl
 
   it('a person scoped to the branch of the invoice sees its service line', async () => {
     const scope: BranchScope = { mode: 'scoped', branchIds: [BRANCH_A] }
-    const result = await fetchChartData(scope, db, 'top_selling_items')
+    const result = await fetchChartData(scope, db, 'top_selling_items', TENANT_ID)
 
     expect(result).not.toBeNull()
     const labels = result!.labels as string[]
