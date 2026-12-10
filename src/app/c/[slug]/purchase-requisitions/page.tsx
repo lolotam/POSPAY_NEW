@@ -128,7 +128,7 @@ export default function PurchaseRequisitionsPage() {
             key={tab.value}
             type="button"
             onClick={() => setStatusFilter(tab.value)}
-            className={`px-3 py-2 min-h-[44px] xl:min-h-0 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
+            className={`px-3 py-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
               statusFilter === tab.value
                 ? 'border-pp-accent text-pp-fg'
                 : 'border-transparent text-pp-fg-muted hover:text-pp-fg'
