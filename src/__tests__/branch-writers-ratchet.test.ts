@@ -428,6 +428,9 @@ const CHILD_SYSTEM_PATH_PREFIXES: readonly string[] = [
 
 const CHILD_SYSTEM_PATHS: ReadonlySet<string> = new Set([
   'src/lib/billing/delete-tenant.ts',
+  // Platform subscription checkout (no company person, no branch).
+  'src/lib/billing/pending-checkout.ts',
+  'src/lib/billing/pending-checkout-guard.ts',
   'src/lib/setup/create-seed-data.ts',
   'src/lib/payments/gateways/provider-check.ts',
   'src/lib/payments/gateways/webhook.ts',
