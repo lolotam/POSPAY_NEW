@@ -475,7 +475,8 @@ export function CartPanel({
                 )}
               </span>
               <span>
-                {discountAmount > 0 ? `-${currencyCode} ${displayMoney(discountAmount, currencyCode)}` : `${currencyCode} 0.00`}
+                {/* The zero of the discount is money of the currency of the company: it carries its decimals (QA-017). */}
+                {discountAmount > 0 ? `-${currencyCode} ${displayMoney(discountAmount, currencyCode)}` : `${currencyCode} ${displayMoney(0, currencyCode)}`}
               </span>
             </button>
           )}

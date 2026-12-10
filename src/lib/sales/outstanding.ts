@@ -9,6 +9,7 @@ import {
   sales,
 } from '@/lib/db/schema'
 import { addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
 import { isMoneyTenderMethod } from '@/lib/sales/tenders'
 import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 
@@ -37,13 +38,14 @@ export interface SalePaymentAllocations {
   /** The journal entries that were reconciled with the sale. */
   jeAllocated: string
   /**
-   * The money that was paid on a sale that carries no payment row at all
-   * (station 3.4, fix round 6).
+   * The money that was paid on a sale and that no payment row carries
+   * (station 3.4, fix round 6, fix round 7).
    *
    * A sale that was paid without a tender list has no payment row: the
    * engine of the shift reads its money from the header of the sale. The
-   * header is read only when there is no payment row, and the part of it
-   * that the allocations already carry is never counted twice.
+   * header keeps that money after the first collection of the sale, and the
+   * part of it that the payment rows, the payment entries and the journal
+   * entries already carry is never counted twice.
    */
   legacyHeaderPaid: string
   /**
@@ -184,8 +186,21 @@ export async function readSalePaymentAllocations(
     currency,
   )
 
+  // Station 3.4, fix round 7: a payment row carries what the invoice was
+  // paid with (applied_amount). A row that was written before the column
+  // existed settles the invoice with its whole amount.
+  const appliedOf = (payment: { amount: string; appliedAmount?: string | null }) =>
+    moneyText(payment.appliedAmount ?? payment.amount, currency)
+
   const directPaid = sumMoney(
-    salePayments.filter((payment: { voidedAt: Date | null }) => !payment.voidedAt).map((payment: { amount: string }) => payment.amount),
+    salePayments.filter((payment: { voidedAt: Date | null }) => !payment.voidedAt).map(appliedOf),
+    currency,
+  )
+  // The payment rows of the sale, the voided ones included: the header of a
+  // sale still carries the money of a voided row, and that money is not a
+  // payment of the sale any more.
+  const grossPaid = sumMoney(
+    salePayments.map(appliedOf),
     currency,
   )
   const peAllocated = sumMoney(
@@ -197,24 +212,40 @@ export async function readSalePaymentAllocations(
     currency,
   )
 
-  // Station 3.4 (fix round 6): a sale that carries no payment row at all
-  // was paid before the tenders existed: the money of such a sale is on the
-  // header of the sale. The header is read only when there is no payment
-  // row, and the part of it that the allocations already carry (the payment
-  // entries and the journal entries that were reconciled with the sale add
-  // themselves to the header) is never counted twice.
+  // Station 3.4 (fix round 6) and fix round 7: a sale that was paid
+  // before the tenders existed carries no payment row: the money of such a
+  // sale is on the header of the sale.
+  //
+  // The header was read only while the sale carried no payment row at all,
+  // so the first collection of such a sale made the header disappear: the
+  // money of the header was forgotten and the customer could collect it a
+  // second time. The header is read always now, and the part of it that the
+  // payment rows, the payment entries and the journal entries already carry
+  // is never counted twice.
+  //
+  // The payment rows are counted gross (the voided ones included): a voided
+  // row is money the sale does not have any more, and the header of the sale
+  // still carries it, so it must not come back as legacy money.
   let legacyHeaderPaid = zero
-  if (salePayments.length === 0) {
-    const headerRow = await db.query.sales.findFirst({
-      where: eq(sales.id, saleId),
-      columns: { paidAmount: true },
-    })
-    if (headerRow?.paidAmount) {
-      const headerPaid = roundMoney(String(headerRow.paidAmount), currency)
-      const alreadyInHeader = sumMoney([peAllocated, jeAllocated], currency)
-      const extra = subMoney(headerPaid, alreadyInHeader, currency)
-      legacyHeaderPaid = compareMoney(extra, zero, currency) > 0 ? extra : zero
-    }
+  const headerRow = await db.query.sales.findFirst({
+    where: eq(sales.id, saleId),
+    columns: { paidAmount: true, status: true },
+  })
+  // A voided sale carries no money: its header is the money it never had.
+  if (headerRow && headerRow.status !== 'void' && headerRow.paidAmount) {
+    const headerPaid = roundMoney(String(headerRow.paidAmount), currency)
+    // Only money that is there can carry the header: the rows of a return
+    // are negative, and they never carry anything.
+    const alreadyCarried = sumMoney(
+      [
+        compareMoney(grossPaid, zero, currency) > 0 ? grossPaid : zero,
+        compareMoney(peAllocated, zero, currency) > 0 ? peAllocated : zero,
+        compareMoney(jeAllocated, zero, currency) > 0 ? jeAllocated : zero,
+      ],
+      currency,
+    )
+    const extra = subMoney(headerPaid, alreadyCarried, currency)
+    legacyHeaderPaid = compareMoney(extra, zero, currency) > 0 ? extra : zero
   }
 
   return {

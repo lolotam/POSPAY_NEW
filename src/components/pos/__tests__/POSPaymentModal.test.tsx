@@ -55,6 +55,8 @@ const PAYMENT_METHODS: PaymentMethodConfig[] = [
 interface HarnessProps {
   initialAmountPaid?: string
   initialPaymentMethod?: string
+  /** The tenders the screen starts with (station 3.4). */
+  initialTenders?: PosTender[]
   initialRefundMethod?: string
   initialCreditAmount?: string
   overrides?: Partial<React.ComponentProps<typeof POSPaymentModal>>
@@ -71,6 +73,7 @@ interface HarnessProps {
 function renderPaymentModal({
   initialAmountPaid = '7.209',
   initialPaymentMethod = 'cash',
+  initialTenders,
   initialRefundMethod = 'cash',
   initialCreditAmount = '',
   overrides = {},
@@ -88,9 +91,11 @@ function renderPaymentModal({
   function Harness() {
     // Station 3.4: the screen works with the list of the tenders. The last
     // one of the list is the tender the screen edits.
-    const [tenders, setTenders] = useState<PosTender[]>([
-      { id: 'tender-1', method: initialPaymentMethod, amount: initialAmountPaid },
-    ])
+    const [tenders, setTenders] = useState<PosTender[]>(
+      initialTenders ?? [
+        { id: 'tender-1', method: initialPaymentMethod, amount: initialAmountPaid },
+      ],
+    )
     const activeTender = tenders[tenders.length - 1]
     const [creditAmount, setCreditAmount] = useState(initialCreditAmount)
     const [refundMethod, setRefundMethod] = useState(initialRefundMethod)
@@ -183,6 +188,69 @@ function renderPaymentModal({
 }
 
 describe('POSPaymentModal', () => {
+  it('prefills a gift card with what is still due after the other tenders (Codex P2 #2)', async () => {
+    const withGiftCard: PaymentMethodConfig[] = [
+      { paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 },
+      { paymentMethod: 'gift_card', isDefault: false, allowInReturns: false, sortOrder: 2 },
+    ]
+
+    const { onTendersChangeSpy } = renderPaymentModal({
+      initialPaymentMethod: 'gift_card',
+      // The customer already paid 4.000 in cash: the card may only carry the
+      // 3.209 that are still due, never the whole 7.209 of the sale.
+      initialTenders: [
+        { id: 'tender-1', method: 'cash', amount: '4.000' },
+        { id: 'tender-2', method: 'gift_card', amount: '0.000' },
+      ],
+      overrides: {
+        enabledPaymentMethods: withGiftCard,
+        giftCardInfo: {
+          id: 'gc-1',
+          cardNumber: 'GC-001',
+          currentBalance: 10,
+          status: 'active',
+          expiryDate: null,
+          customerName: null,
+        },
+      },
+    })
+
+    await waitFor(() => expect(onTendersChangeSpy).toHaveBeenCalled())
+    const lastCall = onTendersChangeSpy.mock.calls[onTendersChangeSpy.mock.calls.length - 1][0]
+    expect(lastCall[0].amount).toBe('4.000')
+    expect(lastCall[1].amount).toBe('3.209')
+  })
+
+  it('prefills a gift card with the balance of the card when it is the smaller of the two', async () => {
+    const withGiftCard: PaymentMethodConfig[] = [
+      { paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 },
+      { paymentMethod: 'gift_card', isDefault: false, allowInReturns: false, sortOrder: 2 },
+    ]
+
+    const { onTendersChangeSpy } = renderPaymentModal({
+      initialPaymentMethod: 'gift_card',
+      initialTenders: [
+        { id: 'tender-1', method: 'cash', amount: '4.000' },
+        { id: 'tender-2', method: 'gift_card', amount: '0.000' },
+      ],
+      overrides: {
+        enabledPaymentMethods: withGiftCard,
+        giftCardInfo: {
+          id: 'gc-2',
+          cardNumber: 'GC-002',
+          currentBalance: 1.5,
+          status: 'active',
+          expiryDate: null,
+          customerName: null,
+        },
+      },
+    })
+
+    await waitFor(() => expect(onTendersChangeSpy).toHaveBeenCalled())
+    const lastCall = onTendersChangeSpy.mock.calls[onTendersChangeSpy.mock.calls.length - 1][0]
+    expect(lastCall[1].amount).toBe('1.500')
+  })
+
   it('shows KWD quick amount buttons for total 7.209 and Change Due KWD 2.791 when choosing 10', async () => {
     const user = userEvent.setup({ delay: null })
     const { onAmountPaidSpy } = renderPaymentModal()
@@ -434,7 +502,9 @@ describe('POSPaymentModal', () => {
     expect(
       screen.getByText('رصيد البطاقة أقل من الإجمالي. المتبقي KWD 4.209 يحتاج إلى دفعة أخرى.'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'إتمام البيع' })).toBeEnabled()
+    // The card carries its balance only: a card of 3.000 does not settle a
+    // sale of 7.209, so the sale waits for another tender.
+    expect(screen.getByRole('button', { name: 'إتمام البيع' })).toBeDisabled()
   })
 
   it('enforces refund credit guard and emits raw refund method codes in Arabic', async () => {

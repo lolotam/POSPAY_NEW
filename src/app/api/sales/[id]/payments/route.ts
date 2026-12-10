@@ -389,7 +389,6 @@ export async function POST(
               throw new Error(`OVERPAYMENT:${balanceDue}`)
             }
 
-            const newTotalPaid = moneyNumber(addMoney(currentPaid, totalPayment, currency), currency)
             // Station 3.4 (decision D4, fix round 6): the excess of the
             // collection is what is paid over what the customer still owes.
             // The returns that already took the receivable down made the
@@ -402,6 +401,23 @@ export async function POST(
               moneyText(creditUsed, currency),
               currency,
             )
+            // Station 3.4, fix round 7: the part of the collection that
+            // settles the invoice. The rest of the receipt is money the
+            // customer keeps: it is credited to the credit of the customer,
+            // or it is the change the cashier gave back. Only the part that
+            // settles the invoice is a payment of the invoice.
+            const appliedTotalText = compareMoney(totalPaymentText, outstanding, currency) < 0
+              ? totalPaymentText
+              : outstanding
+            const cashCardText = moneyText(cashCardAmount, currency)
+            const appliedCashText = compareMoney(cashCardText, appliedTotalText, currency) < 0
+              ? cashCardText
+              : appliedTotalText
+            const appliedCreditText = subMoney(appliedTotalText, appliedCashText, currency)
+            // The header of the sale carries what the invoice was paid with:
+            // the part of the collection that settles it, and the money the
+            // sale was paid with before this collection.
+            const newTotalPaid = moneyNumber(addMoney(currentPaid, appliedTotalText, currency), currency)
             const excessRaw = subMoney(totalPaymentText, outstanding, currency)
             const overpayment = compareMoney(excessRaw, '0', currency) > 0
               ? moneyNumber(excessRaw, currency)
@@ -413,7 +429,9 @@ export async function POST(
               saleTotal,
               {
                 ...allocations,
-                directPaid: addMoney(allocations.directPaid, totalPayment, currency),
+                // Only the part of the collection that settles the invoice
+                // joins the payments of the sale.
+                directPaid: addMoney(allocations.directPaid, appliedTotalText, currency),
               },
               currency,
             ).outstanding
@@ -472,6 +490,10 @@ export async function POST(
                 saleId,
                 branchId: sale.branchId,
                 amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
+                // Station 3.4, fix round 7: the part of the receipt that
+                // settled the invoice. The amount above stays gross: it is
+                // the cash the cashier handed over.
+                appliedAmount: toDbAmount(appliedCashText, currency, { integerDigits: 11 }),
                 method: method || 'cash',
                 reference: reference || null,
                 receivedBy: userId,
@@ -486,6 +508,9 @@ export async function POST(
                 saleId,
                 branchId: sale.branchId,
                 amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
+                // Station 3.4, fix round 7: the part of the receipt that
+                // settled the invoice.
+                appliedAmount: toDbAmount(appliedCreditText, currency, { integerDigits: 11 }),
                 method: 'credit',
                 reference: null,
                 receivedBy: userId,

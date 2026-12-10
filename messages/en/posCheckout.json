@@ -99,6 +99,9 @@
     "needProfileFirst": "You need to create a POS profile and assign yourself before opening a shift",
     "setUpProfile": "Set Up POS Profile",
     "askAdmin": "Ask an administrator to assign you to a POS profile",
+    "askManager": "Ask your manager to assign you a POS profile",
+    "assignProfile": "Assign a POS profile",
+    "assignProfileHint": "Assign a POS profile to yourself or to the cashier, then the shift can be opened.",
     "profileLabel": "POS Profile *",
     "selectProfile": "Select profile...",
     "openingBalances": "Opening Balances",
@@ -401,7 +404,8 @@
     "taxLabel": "Tax:",
     "taxInclusiveLabel": "Tax (incl.):",
     "totalLabel": "TOTAL:",
-    "servedBy": "Served by"
+    "servedBy": "Served by",
+    "refundTotalLabel": "REFUND:"
   },
   "performers": {
     "sharesInvalid": "Shares must add up to 100%",

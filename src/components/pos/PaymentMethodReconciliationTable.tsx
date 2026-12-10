@@ -161,8 +161,9 @@ export function PaymentMethodReconciliationTable({
                     </div>
                   ) : (
                     <div className="relative">
+                      {/* The prefix of the counted amount is the currency of the company, not a dollar sign (QA-016). */}
                       <span className="absolute start-2 top-1/2 -translate-y-1/2 text-pp-fg-muted text-sm">
-                        $
+                        {currency}
                       </span>
                       <input
                         type="number"

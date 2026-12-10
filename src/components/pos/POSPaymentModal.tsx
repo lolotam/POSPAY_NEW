@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { addMoney, compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle, Plus, X, Landmark } from 'lucide-react'
@@ -266,6 +266,42 @@ export function POSPaymentModal({
         currencyCode,
       )
     : 0
+
+  // Station 3.4, fix round 7 (Codex P2 #2): the gift card pre-fills the
+  // amount of its tender with the balance of the card, or with what is
+  // still due for that tender. The other tenders of the sale are already
+  // paid, so they are not due any more: the card never carries more than
+  // what the sale still owes.
+  //
+  // The prefill happens once per card: the cashier may edit the amount
+  // afterwards, and the prefill must not come back over the edit.
+  const giftCardPrefillRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!giftCardInfo || giftCardInfo.status !== 'active') {
+      giftCardPrefillRef.current = null
+      return
+    }
+    const cardKey = `${giftCardInfo.id}:${giftCardInfo.currentBalance}`
+    if (giftCardPrefillRef.current === cardKey) return
+    giftCardPrefillRef.current = cardKey
+
+    const balanceText = moneyText(giftCardInfo.currentBalance, currencyCode)
+    const amountText = compareMoney(balanceText, activeRemainingText, currencyCode) < 0
+      ? balanceText
+      : activeRemainingText
+    if (tenders.length > 0) {
+      onTendersChange(
+        tenders.map((tender, index) =>
+          index === tenders.length - 1 ? { ...tender, amount: amountText } : tender,
+        ),
+      )
+    }
+    setAmountPaid(moneyText(amountText, currencyCode))
+    // The prefill runs when the card of the cashier changes, not when the
+    // amount of the tender changes: the edit of the cashier is never
+    // overwritten.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [giftCardInfo])
 
   // The caption of the exact quick amount is display-only: the button keeps its
   // "exact" identity in every language.

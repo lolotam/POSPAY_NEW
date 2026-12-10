@@ -42,6 +42,8 @@ import { computeReturnAmount, type ExpandedCartItem } from '@/lib/sales/return-a
 import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { normalizePerformers, publicPerformers, validatePerformerShares, type PerformerShare } from '@/lib/sales/performers'
+import { checkOpenShiftForCash } from '@/lib/pos/open-shift'
+import { checkPosProfileRules, resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
 
 const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
 
@@ -592,6 +594,7 @@ export async function POST(request: NextRequest) {
                 { status: 409 }
               )
             }
+
           }
 
           // The hold of this checkout carries its own branch, its own shift and
@@ -998,6 +1001,33 @@ export async function POST(request: NextRequest) {
             }
           }
 
+          // QA-015: the cash of a company that works with shifts is counted in
+          // the drawer of a shift. A cash sale that happens in no shift is
+          // money that no drawer holds and no reconciliation sees, so it is
+          // refused. A return is left alone here: it gives the money back, it
+          // does not take it in.
+          //
+          // The rule comes after the rule of the hold: a hold that is bound to
+          // a shift is refused with its own reason (409), and the cash of
+          // that sale is never the first thing the cashier is told about.
+          if (!isReturn) {
+            const hasCashTender = usesTenderList
+              ? (bodyPayments ?? []).some((tender) => tender.method === 'cash')
+              : paymentMethod === 'cash' && (amountPaid ?? 0) > 0
+            const shiftCheck = await checkOpenShiftForCash({
+              db,
+              tenantId: session.user.tenantId,
+              posOpeningEntryId,
+              hasCashTender,
+            })
+            if (!shiftCheck.ok) {
+              return NextResponse.json(
+                { error: shiftCheck.error, code: shiftCheck.code },
+                { status: shiftCheck.status },
+              )
+            }
+          }
+
           // Resolve denormalized names
           let resolvedCustomerName = customerName
           let resolvedVehiclePlate = vehiclePlate
@@ -1225,6 +1255,46 @@ export async function POST(request: NextRequest) {
           }
           finalSubtotal = calculatedSubtotal
           finalTotal = moneyNumber(serverTotal, currency)
+        }
+
+        // QA-014: the rules of the register of the cashier are enforced on
+        // the server. The screen hides the controls the register forbids,
+        // but the screen is not the rule: the price of an item may not be
+        // changed and a discount may not be applied unless the register
+        // allows it, and a discount never goes over the maximum of the
+        // register.
+        if (!isReturn) {
+          const profileRules = await resolveSalePosProfileRules(db, {
+            tenantId: session.user.tenantId,
+            userId,
+            posOpeningEntryId: posOpeningEntryId ?? null,
+          })
+          if (profileRules) {
+            const cataloguePrices = new Map<string, string>()
+            for (const item of tenantItems) {
+              cataloguePrices.set(item.id, moneyText(item.sellingPrice, currency))
+            }
+            const refusal = checkPosProfileRules({
+              rules: profileRules,
+              currency,
+              lines: expandedCartItems.map((item) => ({
+                itemId: item.itemId || null,
+                name: item.name,
+                unitPrice: moneyText(item.unitPrice, currency),
+                discount: moneyText(item.discount, currency),
+                quantity: item.quantity,
+              })),
+              cataloguePrices,
+              headerDiscount: moneyText(finalDiscount, currency),
+              subtotal: moneyText(finalSubtotal, currency),
+            })
+            if (!refusal.ok) {
+              return NextResponse.json(
+                { error: refusal.error, code: refusal.code },
+                { status: refusal.status },
+              )
+            }
+          }
         }
 
           // PRE-TRANSACTION STOCK CHECK (for early validation and user feedback)
@@ -2436,6 +2506,36 @@ export async function POST(request: NextRequest) {
               }
             }
 
+          // Station 3.4, fix round 7: the part of every receipt that
+          // settled the invoice. The change the cashier gave back comes out
+          // of the cash, and the store credit of the customer settles the
+          // invoice first. The gross amount of the row stays what the
+          // cashier handed over: it is the money of the drawer.
+          const invoiceTotalText = moneyText(totalAmount, currency)
+          const saleChangeText = isReturn ? '0' : (changeText ?? '0')
+          let dueLeft = invoiceTotalText
+          let changeLeft = saleChangeText
+          const appliedCreditText = isReturn
+            ? '0'
+            : compareMoney(moneyText(creditUsed, currency), dueLeft, currency) < 0
+              ? moneyText(creditUsed, currency)
+              : dueLeft
+          if (!isReturn) {
+            dueLeft = subMoney(dueLeft, appliedCreditText, currency)
+          }
+          const appliedOfTender = (amount: string, method: string): string => {
+            if (isReturn) return amount
+            let gross = amount
+            if (method === 'cash' && compareMoney(changeLeft, '0', currency) > 0) {
+              const taken = compareMoney(changeLeft, gross, currency) < 0 ? changeLeft : gross
+              gross = subMoney(gross, taken, currency)
+              changeLeft = subMoney(changeLeft, taken, currency)
+            }
+            const applied = compareMoney(gross, dueLeft, currency) > 0 ? dueLeft : gross
+            dueLeft = subMoney(dueLeft, applied, currency)
+            return compareMoney(applied, '0', currency) > 0 ? applied : '0'
+          }
+
           // Station 3.4: one payment row per tender. The cash row stays
           // gross: it holds the cash the cashier handed over, the change is
           // taken out of it by the shift engine.
@@ -2450,6 +2550,9 @@ export async function POST(request: NextRequest) {
                 saleId: newSale.id,
                 branchId: newSale.branchId,
                 amount: toDbAmount(tender.amount, currency, { integerDigits: 11 }),
+                // Station 3.4, fix round 7: the part of the receipt that
+                // settled the invoice.
+                appliedAmount: toDbAmount(appliedOfTender(tender.amount, tender.method), currency, { integerDigits: 11 }),
                 method: tender.method as PaymentMethod,
                 reference: tender.reference ?? null,
                 receivedBy: userId,
@@ -2464,6 +2567,13 @@ export async function POST(request: NextRequest) {
               saleId: newSale.id,
               branchId: newSale.branchId,
               amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
+              // Station 3.4, fix round 7: the part of the receipt that
+              // settled the invoice.
+              appliedAmount: toDbAmount(
+                appliedOfTender(moneyText(cashCardAmount, currency), paymentMethod || 'cash'),
+                currency,
+                { integerDigits: 11 },
+              ),
               method: paymentMethod || 'cash',
               receivedBy: userId,
             }))
@@ -2476,6 +2586,9 @@ export async function POST(request: NextRequest) {
               saleId: newSale.id,
               branchId: newSale.branchId,
               amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
+              // Station 3.4, fix round 7: the part of the receipt that
+              // settled the invoice.
+              appliedAmount: toDbAmount(appliedCreditText, currency, { integerDigits: 11 }),
               method: 'credit',
               receivedBy: userId,
               // The credit of the customer comes after the tenders of the

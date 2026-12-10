@@ -119,6 +119,33 @@ describe('PaymentMethodReconciliationTable', () => {
     expect(within(tbody).queryByText('Store Credit')).not.toBeInTheDocument()
   })
 
+  it('counts the cash in the currency of the company and never in dollars (QA-016)', () => {
+    const breakdown: PaymentMethodBreakdown = {
+      openingBalances: { cash: 10 },
+      salesByMethod: {
+        cash: { sales: 5, returns: 0, netSales: 5, transactionCount: 1 },
+      },
+      expectedAmounts: { cash: 15 },
+      varianceByMethod: { cash: 0 },
+      totalVariance: 0,
+    }
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <PaymentMethodReconciliationTable
+          breakdown={breakdown}
+          actualAmounts={{}}
+          readOnly={false}
+        />
+      </CompanyContextProvider>,
+    )
+
+    const input = screen.getByRole('spinbutton')
+    // The prefix of the counted amount is the currency of the company.
+    expect(input.parentElement?.textContent).toContain('KWD')
+    expect(input.parentElement?.textContent).not.toContain('$')
+  })
+
   it('shows the Arabic labels beside the unchanged payment values', () => {
     const breakdown: PaymentMethodBreakdown = {
       openingBalances: { cash: 10, card: 0 },

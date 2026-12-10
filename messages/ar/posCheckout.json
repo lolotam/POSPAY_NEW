@@ -99,6 +99,9 @@
     "needProfileFirst": "يجب إنشاء ملف نقطة بيع وإسناده إليك قبل فتح الوردية",
     "setUpProfile": "إعداد ملف نقطة البيع",
     "askAdmin": "اطلب من المسؤول إسنادك إلى ملف نقطة بيع",
+    "askManager": "اطلب من مديرك إسنادك إلى ملف نقطة بيع",
+    "assignProfile": "إسناد ملف نقطة بيع",
+    "assignProfileHint": "أسند ملف نقطة بيع لنفسك أو للكاشير، عندها يمكن فتح الوردية.",
     "profileLabel": "ملف نقطة البيع *",
     "selectProfile": "اختر الملف...",
     "openingBalances": "الأرصدة الافتتاحية",
@@ -401,7 +404,8 @@
     "taxLabel": "الضريبة:",
     "taxInclusiveLabel": "الضريبة (شاملة):",
     "totalLabel": "الإجمالي:",
-    "servedBy": "المنفّذ:"
+    "servedBy": "المنفّذ:",
+    "refundTotalLabel": "المسترد:"
   },
   "performers": {
     "sharesInvalid": "مجموع النسب لازم يكون 100%",

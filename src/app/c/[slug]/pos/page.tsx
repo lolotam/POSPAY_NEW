@@ -2287,19 +2287,11 @@ export default function POSPage() {
           customerName: data.customerName,
         }
         setGiftCardInfo(info)
-        // Auto-fill amount with min(balance, payableTotal)
-        const tip = config.enableTips ? tipAmount : 0
-        const payableTotalText = computePayableTotalText(tip)
-        const creditUsedText = toAmountText(parseFloat(creditAmount) || 0)
-        const rawRemaining = subMoney(payableTotalText, creditUsedText, currencyCode)
-        const remainingText = compareMoney(rawRemaining, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawRemaining
-        const cardBalanceText = toAmountText(info.currentBalance)
         if (info.status === 'active') {
-          const giftCardAmount = compareMoney(cardBalanceText, remainingText, currencyCode) < 0
-            ? moneyText(cardBalanceText, currencyCode)
-            : remainingText
-          setAmountPaid(giftCardAmount)
           // Station 3.4: the card belongs to the tender that is being edited.
+          // The amount of the tender is prefilled by the payment screen: the
+          // balance of the card, or what is still due for that tender after
+          // the other tenders (Codex P2 #2).
           setTenders(list => updateActiveTender(list, { giftCardId: info.id }))
         }
       } else {
@@ -2699,6 +2691,18 @@ export default function POSPage() {
         ? `<div style="display:flex;justify-content:space-between;font-size:10px"><span>${t('payment.changeDue')}</span><span>${displayMoney(saleData.changeAmount, currencyCode)}</span></div>`
         : ''
 
+      // The total of a return is a refund: the lines of the receipt are
+      // negative, so the total has to be negative too (RCPT). The label says
+      // what the line is.
+      const isReturnReceipt = Boolean(saleData.isReturn)
+      const receiptTotalText = moneyText(saleData.total, currencyCode)
+      const signedTotalText = isReturnReceipt && compareMoney(receiptTotalText, '0', currencyCode) > 0
+        ? subMoney('0', receiptTotalText, currencyCode)
+        : receiptTotalText
+      const receiptTotalLabel = isReturnReceipt
+        ? t('receipt.refundTotalLabel')
+        : t('receipt.totalLabel')
+
       // The wrapper carries the language and the direction, so the print
       // document and the fallback window both read in the right direction.
       const html = `<div lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}">
@@ -2717,7 +2721,7 @@ export default function POSPage() {
           <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${displayMoney(saleData.subtotal, currencyCode)}</span></div>
           ${compareMoney(saleData.discountAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span>-${displayMoney(saleData.discountAmount, currencyCode)}</span></div>` : ''}
           ${compareMoney(saleData.taxAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${displayMoney(saleData.taxAmount, currencyCode)}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${t('receipt.totalLabel')}</span><span>${currencyCode} ${displayMoney(saleData.total, currencyCode)}</span></div>
+          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span>${currencyCode} ${displayMoney(signedTotalText, currencyCode)}</span></div>
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">${payments}${changeLine}</div>
