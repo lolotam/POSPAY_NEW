@@ -20,15 +20,15 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'viewAccounting')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, profitAndLossQuerySchema)
-    if (!parsed.success) return parsed.response
-    const { fromDate, toDate, compareFromDate, compareToDate } = parsed.data
-    const costCenterId = parsed.data.costCenterId || undefined
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, profitAndLossQuerySchema)
+      if (!parsed.success) return parsed.response
+      const { fromDate, toDate, compareFromDate, compareToDate } = parsed.data
+      const costCenterId = parsed.data.costCenterId || undefined
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const result = await getProfitAndLoss(db, session.user.tenantId, fromDate, toDate, costCenterId, currency)

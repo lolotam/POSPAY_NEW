@@ -22,14 +22,14 @@ export async function PUT(request: NextRequest) {
     const permError = requirePermission(session, 'manageTables')
     if (permError) return permError
 
-    const parsed = await validateBody(request, updateTableLayoutSchema)
-    if (!parsed.success) return parsed.response
-    const { tables } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, updateTableLayoutSchema)
+      if (!parsed.success) return parsed.response
+      const { tables } = parsed.data
 
       await db.transaction(async (tx) => {
         for (const table of tables) {

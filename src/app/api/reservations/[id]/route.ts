@@ -33,14 +33,14 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company
       // screen: a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       const reservation = await db.query.reservations.findFirst({
         where: eq(reservations.id, id),
@@ -82,32 +82,32 @@ export async function PUT(
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateReservationSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      customerName,
-      customerPhone,
-      customerEmail,
-      tableId,
-      reservationDate,
-      reservationTime,
-      partySize,
-      estimatedDuration,
-      status,
-      notes,
-      specialRequests,
-      source,
-      cancellationReason,
-      expectedUpdatedAt,
-    } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company
       // screen: a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateReservationSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        customerName,
+        customerPhone,
+        customerEmail,
+        tableId,
+        reservationDate,
+        reservationTime,
+        partySize,
+        estimatedDuration,
+        status,
+        notes,
+        specialRequests,
+        source,
+        cancellationReason,
+        expectedUpdatedAt,
+      } = parsed.data
 
       const result = await db.transaction(async (tx) => {
         // Lock and get current reservation
@@ -226,18 +226,18 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    // Get cancellation reason from body (optional)
-    const parsed = await validateBody(request, deleteReservationSchema)
-    const cancellationReason = parsed.success ? (parsed.data?.cancellationReason || null) : null
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company
       // screen: a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      // Get cancellation reason from body (optional)
+      const parsed = await validateBody(request, deleteReservationSchema)
+      const cancellationReason = parsed.success ? (parsed.data?.cancellationReason || null) : null
 
       const result = await db.transaction(async (tx) => {
         // Lock and get current reservation

@@ -275,12 +275,12 @@ export async function POST(request: NextRequest) {
       // take a number another branch already has.
       // withTenant already wraps in a transaction — no nested db.transaction()
       // (nested transactions reset SET LOCAL RLS context on commit).
-      const entryNumber = await nextDailyCounterNumber(db, session.user.tenantId, 'POS', new Date())
-
       // Station 1.9, K6: the shift lands in this branch, so the branch has to
-      // be inside the scope of the person. The check runs before the insert,
-      // so the answer of a scoped person is a 403.
+      // be inside the scope of the person. The check runs before the counter
+      // and before the insert, so a refusal of the scope writes nothing (B15).
       requireBranchAccess(scopeOf(session), shiftBranchId)
+
+      const entryNumber = await nextDailyCounterNumber(db, session.user.tenantId, 'POS', new Date())
 
       // Create opening entry
       const [openingEntry] = await db.insert(posOpeningEntries).values(posOpeningEntryInsert({

@@ -109,14 +109,14 @@ export async function POST(request: NextRequest) {
     if (quotaError) return quotaError
 
     const userId = await resolveUserIdRequired(session)
-    const parsed = await validateBody(request, createDealerAllocationSchema)
-    if (!parsed.success) return parsed.response
-    const { dealerId, vehicleInventoryId: vehInvId, askingPrice, minimumPrice, notes } = parsed.data
 
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the dealer allocations have no branch dimension, so
       // a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, createDealerAllocationSchema)
+      if (!parsed.success) return parsed.response
+      const { dealerId, vehicleInventoryId: vehInvId, askingPrice, minimumPrice, notes } = parsed.data
 
       // Validate dealer exists
       const dealer = await db.query.dealers.findFirst({

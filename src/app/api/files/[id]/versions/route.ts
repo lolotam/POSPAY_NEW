@@ -26,14 +26,14 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       // Verify the file exists
       const file = await db.query.files.findFirst({
@@ -87,9 +87,14 @@ export async function POST(
     const permError = requirePermission(session, 'manageFiles')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+    // Station 1.9b: a company screen refuses a branch-limited person before the
+    // request is read and before the quota is consumed (B7). The file is read
+    // and the quota is checked outside the tenant transaction, so the refusal
+    // opens a short transaction that loads the scope and nothing else.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     const formData = await request.formData()
     const file = formData.get('file') as File | null
     const changeDescription = formData.get('changeDescription') as string | null
@@ -121,6 +126,10 @@ export async function POST(
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       // Get the original file
       const originalFile = await db.query.files.findFirst({

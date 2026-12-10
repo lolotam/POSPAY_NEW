@@ -99,24 +99,23 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createBankAccountSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      accountName,
-      bankName,
-      accountNumber,
-      branchCode,
-      iban,
-      swiftCode,
-      isDefault,
-    } = parsed.data
-
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+      const parsed = await validateBody(request, createBankAccountSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        accountName,
+        bankName,
+        accountNumber,
+        branchCode,
+        iban,
+        swiftCode,
+        isDefault,
+      } = parsed.data
 
       return await db.transaction(async (tx) => {
         // If isDefault is true, unset any existing default bank account

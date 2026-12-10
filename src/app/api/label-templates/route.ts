@@ -8,6 +8,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { labelTemplatesListSchema, createLabelTemplateSchema } from '@/lib/validation/schemas/label-templates'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(request: NextRequest) {
   try {
@@ -36,11 +38,15 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const parsed = await validateBody(request, createLabelTemplateSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, widthMm, heightMm, labelShape, cornerRadius, elements, isDefault } = parsed.data
-
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createLabelTemplateSchema)
+      if (!parsed.success) return { _response: parsed.response }
+      const { name, description, widthMm, heightMm, labelShape, cornerRadius, elements, isDefault } = parsed.data
+
       const permError = requirePermission(session, 'manageSettings')
       if (permError) return { _response: permError }
 
@@ -83,6 +89,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(result, { status: 201 })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/label-templates', error)
     return NextResponse.json({ error: 'Failed to create label template' }, { status: 500 })
   }

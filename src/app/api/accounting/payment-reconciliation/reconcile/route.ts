@@ -26,9 +26,6 @@ export async function POST(request: NextRequest) {
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  const parsed = await validateBody(request, paymentReconciliationReconcileSchema)
-  if (!parsed.success) return parsed.response
-
   // The broadcasts of the write are sent after the transaction commits: a
   // client must never see a change that was rolled back (station 1.9, fix
   // round 2, item 3).
@@ -37,15 +34,16 @@ export async function POST(request: NextRequest) {
   let result
   try {
     result = await withAuthTenantTransaction(async (session, tx) => {
-      const tenantId = session.user.tenantId
-      const { allocations } = parsed.data
-
       // Station 1.9b, review round 2 (finding 1): the reconciliation screen has
       // no branch dimension, so a scoped person is refused before any read (B7,
       // OD-3). An allocation against a journal entry runs no scope check at all
       // below, so the guard is the only thing that keeps a scoped accountant
       // from reallocating company-wide payments.
       requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, paymentReconciliationReconcileSchema)
+      if (!parsed.success) return parsed.response
+      const tenantId = session.user.tenantId
+      const { allocations } = parsed.data
 
       // The scope of the person, loaded with the transaction.
       const branchScope = scopeOf(session)

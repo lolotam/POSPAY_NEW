@@ -38,39 +38,38 @@ export async function PATCH(
     const permError = requirePermission(session, 'manageTenant')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    const parsed = await validateBody(request, updateBranchSchema, { keepNulls: true })
-    if (!parsed.success) return parsed.response
-    const {
-      activityId,
-      name,
-      nameAr,
-      code,
-      address,
-      phone,
-      timezone,
-      makeDefault,
-      deactivate,
-    } = parsed.data
     const tenantId = session.user.tenantId
-
-    if (timezone && !isValidTimeZone(timezone)) {
-      return NextResponse.json({ error: 'Invalid timezone' }, { status: 400 })
-    }
 
     let outcome:
       | { kind: 'notFound'; message?: string }
       | { kind: 'conflict'; reason: HierarchyReason; message: string }
       | { kind: 'updated'; data: typeof branches.$inferSelect; changed: boolean }
+      | { kind: 'invalid'; response: NextResponse }
 
     try {
       outcome = await withTenantTransaction(session, async (db) => {
         // Station 1.9b: a screen with no branch dimension is a company screen:
         // a scoped person is refused before any read (B7, OD-3).
         requireCompanyScreen(scopeOf(session))
+        const paramsParsed = validateParams(await params, idParamSchema)
+        if (!paramsParsed.success) return { kind: 'invalid' as const, response: paramsParsed.response }
+        const { id } = paramsParsed.data
+        const parsed = await validateBody(request, updateBranchSchema, { keepNulls: true })
+        if (!parsed.success) return { kind: 'invalid' as const, response: parsed.response }
+        const {
+          activityId,
+          name,
+          nameAr,
+          code,
+          address,
+          phone,
+          timezone,
+          makeDefault,
+          deactivate,
+        } = parsed.data
+        if (timezone && !isValidTimeZone(timezone)) {
+          return { kind: 'invalid' as const, response: NextResponse.json({ error: 'Invalid timezone' }, { status: 400 }) }
+        }
 
         // The lock is taken before anything mutable is read.
         await lockHierarchy(db, tenantId)
@@ -183,6 +182,8 @@ export async function PATCH(
       throw error
     }
 
+    if (outcome.kind === 'invalid') return outcome.response
+
     if (outcome.kind === 'notFound') {
       return NextResponse.json({ error: outcome.message || 'Branch not found' }, { status: 404 })
     }
@@ -191,7 +192,7 @@ export async function PATCH(
     }
 
     if (outcome.changed) {
-      logAndBroadcast(tenantId, 'branch', 'updated', id)
+      logAndBroadcast(tenantId, 'branch', 'updated', outcome.data.id)
     }
 
     return NextResponse.json(outcome.data)

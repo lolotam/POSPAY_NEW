@@ -14,23 +14,23 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const key = request.nextUrl.searchParams.get('key')
-    if (!key) {
-      return NextResponse.json({ error: 'key parameter is required' }, { status: 400 })
-    }
-
-    const allowedKeys = getQuickListKeys()
-    if (!allowedKeys.includes(key)) {
-      return NextResponse.json({ error: 'Invalid quick list key' }, { status: 400 })
-    }
-
-    const limitParam = request.nextUrl.searchParams.get('limit')
-    const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 5, 1), 50) : 5
-
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the workspace screens have no branch
       // dimension, so a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+
+      const key = request.nextUrl.searchParams.get('key')
+      if (!key) {
+        return NextResponse.json({ error: 'key parameter is required' }, { status: 400 })
+      }
+
+      const allowedKeys = getQuickListKeys()
+      if (!allowedKeys.includes(key)) {
+        return NextResponse.json({ error: 'Invalid quick list key' }, { status: 400 })
+      }
+
+      const limitParam = request.nextUrl.searchParams.get('limit')
+      const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 5, 1), 50) : 5
 
       const data = await fetchQuickListData(scopeOf(session), db, key, limit)
       if (!data) {

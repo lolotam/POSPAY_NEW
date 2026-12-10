@@ -16,20 +16,20 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 // POST - Apply bulk price updates
 export async function POST(request: NextRequest) {
   try {
-  const parsed = await validateBody(request, bulkPriceUpdateSchema)
-  if (!parsed.success) return parsed.response
-  const { updates } = parsed.data
+    const result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b: the prices of the items are the pricing of the whole
+      // company, so the screen is a company screen: a scoped person is refused
+      // before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
-    const permError = requirePermission(session, 'manageItems')
-    if (permError) return { error: permError }
+      const parsed = await validateBody(request, bulkPriceUpdateSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const { updates } = parsed.data
 
-    // Station 1.9b: the prices of the items are the pricing of the whole
-    // company, so the screen is a company screen: a scoped person is refused
-    // before any read (B7, OD-3).
-    requireCompanyScreen(scopeOf(session))
+      const permError = requirePermission(session, 'manageItems')
+      if (permError) return { error: permError }
 
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
+      const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
     // The currency of the tenant decides the number of decimals of every price below.

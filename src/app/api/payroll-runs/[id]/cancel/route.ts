@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { withTenantTransaction } from '@/lib/db'
+import { withTenant, withTenantTransaction } from '@/lib/db'
 import { payrollRuns, salarySlips } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -19,9 +19,6 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
     const session = await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -30,17 +27,29 @@ export async function POST(
     const permError = requirePermission(session, 'processPayroll')
     if (permError) return permError
 
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The quota lookup
+    // reads the pool outside the transaction, so the refusal opens a short
+    // transaction of its own.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     const quotaError = await requireQuota(session.user.tenantId, 'essential')
     if (quotaError) return quotaError
-
-    const parsed = await validateBody(request, cancelPayrollRunSchema)
-    if (!parsed.success) return parsed.response
-    const { cancellationReason } = parsed.data
 
     const result = await withTenantTransaction(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return { error: paramsParsed.response }
+      const { id } = paramsParsed.data
+
+      const parsed = await validateBody(request, cancelPayrollRunSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const { cancellationReason } = parsed.data
 
       const run = await db.query.payrollRuns.findFirst({
         where: eq(payrollRuns.id, id),
@@ -109,7 +118,7 @@ export async function POST(
         .where(eq(payrollRuns.id, id))
         .returning()
 
-      return { data: updated, slipIds }
+      return { data: updated, slipIds, id }
     })
 
     if (!result) {
@@ -123,7 +132,7 @@ export async function POST(
     for (const slipId of result.slipIds) {
       logAndBroadcast(session.user.tenantId, 'salary-slip', 'updated', slipId)
     }
-    logAndBroadcast(session.user.tenantId, 'payroll-run', 'updated', id)
+    logAndBroadcast(session.user.tenantId, 'payroll-run', 'updated', result.id)
 
     return NextResponse.json(result.data)
   } catch (error) {

@@ -21,15 +21,15 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'manageSalaryComponents')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, salaryComponentsListSchema)
-    if (!parsed.success) return parsed.response
-    const { all, page, pageSize, search, type, active } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+
+      const parsed = validateSearchParams(request, salaryComponentsListSchema)
+      if (!parsed.success) return parsed.response
+      const { all, page, pageSize, search, type, active } = parsed.data
 
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
@@ -107,41 +107,49 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageSalaryComponents')
     if (permError) return permError
 
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The quota lookup
+    // reads the pool outside the transaction, so the refusal opens a short
+    // transaction of its own.
+    await withTenant(session!, async () => {
+      requireCompanyScreen(scopeOf(session!))
+    })
+
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
-
-    const parsed = await validateBody(request, createSalaryComponentSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name,
-      abbreviation,
-      componentType,
-      formulaExpression,
-      defaultAmount,
-      isStatutory,
-      isFlexibleBenefit,
-      dependsOnPaymentDays,
-      doNotIncludeInTotal,
-      isPayableByEmployer,
-      expenseAccountId,
-      payableAccountId,
-      description,
-      sortOrder,
-    } = parsed.data
-
-    // Validate formula if provided
-    if (formulaExpression) {
-      const formulaError = validateFormula(formulaExpression)
-      if (formulaError) {
-        return NextResponse.json({ error: `Invalid formula: ${formulaError}` }, { status: 400 })
-      }
-    }
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+
+      const parsed = await validateBody(request, createSalaryComponentSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name,
+        abbreviation,
+        componentType,
+        formulaExpression,
+        defaultAmount,
+        isStatutory,
+        isFlexibleBenefit,
+        dependsOnPaymentDays,
+        doNotIncludeInTotal,
+        isPayableByEmployer,
+        expenseAccountId,
+        payableAccountId,
+        description,
+        sortOrder,
+      } = parsed.data
+
+      // Validate formula if provided
+      if (formulaExpression) {
+        const formulaError = validateFormula(formulaExpression)
+        if (formulaError) {
+          return NextResponse.json({ error: `Invalid formula: ${formulaError}` }, { status: 400 })
+        }
+      }
 
       // Check for duplicate abbreviation within tenant (case-insensitive) - RLS scopes
       const existing = await db.query.salaryComponents.findFirst({

@@ -24,15 +24,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const parsed = validateSearchParams(request, wasteLogListSchema)
-    if (!parsed.success) return parsed.response
-    const { search, startDate, endDate, page, pageSize } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, wasteLogListSchema)
+      if (!parsed.success) return parsed.response
+      const { search, startDate, endDate, page, pageSize } = parsed.data
 
       // Build where conditions (tenantId filter handled by RLS)
       const conditions: ReturnType<typeof eq>[] = []
@@ -109,21 +109,29 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageItems')
     if (permError) return permError
 
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The quota lookup
+    // reads the pool outside the transaction, so the refusal opens a short
+    // transaction of its own.
+    await withTenant(session!, async () => {
+      requireCompanyScreen(scopeOf(session!))
+    })
+
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
-
-    const parsed = await validateBody(request, createWasteLogSchema)
-    if (!parsed.success) return parsed.response
-    const { itemId, quantity: parsedQuantity, unit, reason, notes } = parsed.data
-
-    // Resolve the user ID for the recordedBy field
-    const recordedBy = await resolveUserIdRequired(session!)
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+
+      const parsed = await validateBody(request, createWasteLogSchema)
+      if (!parsed.success) return parsed.response
+      const { itemId, quantity: parsedQuantity, unit, reason, notes } = parsed.data
+
+      // Resolve the user ID for the recordedBy field
+      const recordedBy = await resolveUserIdRequired(session!)
 
       const currency = await getTenantCurrency(db, session!.user.tenantId)
       // Get item to calculate cost amount

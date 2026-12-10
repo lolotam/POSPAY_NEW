@@ -9,6 +9,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { updateSavedReportSchema } from '@/lib/validation/schemas/settings'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(
   _request: NextRequest,
@@ -56,15 +58,19 @@ export async function PUT(
     const permError = requirePermission(session, 'manageSavedReports')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    const parsed = await validateBody(request, updateSavedReportSchema)
-    if (!parsed.success) return parsed.response
-    const { name, filters, columns, isPublic } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      const parsed = await validateBody(request, updateSavedReportSchema)
+      if (!parsed.success) return parsed.response
+      const { name, filters, columns, isPublic } = parsed.data
+
       const [updated] = await db.update(savedReports)
         .set({
           ...(name !== undefined && { name }),
@@ -87,6 +93,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/saved-reports/[id]', error)
     return NextResponse.json({ error: 'Failed to update saved report' }, { status: 500 })
   }
@@ -104,11 +113,15 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageSavedReports')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       const [deleted] = await db.delete(savedReports)
         .where(and(
           eq(savedReports.id, id),
@@ -124,6 +137,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/saved-reports/[id]', error)
     return NextResponse.json({ error: 'Failed to delete saved report' }, { status: 500 })
   }

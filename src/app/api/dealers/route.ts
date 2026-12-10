@@ -14,23 +14,23 @@ import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const parsed = validateSearchParams(request, dealersListSchema)
-    if (!parsed.success) return parsed.response
-    const { search, status, type, page, pageSize, all } = parsed.data
-
     return await withTenant(session, async (db) => {
-      // Station 1.9b, disposition W: a dealer belongs to the branch of its
-      // warehouse, so a scoped person sees only the dealers of the warehouses
-      // of their own branches. A dealer without a warehouse belongs to no
-      // branch and stays invisible to a scoped person.
-      const scope = scopeOf(session)
+      // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+      // dealers screen is company-only, so a scoped person is refused before
+      // the query string is read and before any row is looked up.
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, dealersListSchema)
+      if (!parsed.success) return parsed.response
+      const { search, status, type, page, pageSize, all } = parsed.data
+
       const conditions = []
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -43,8 +43,6 @@ export async function GET(request: NextRequest) {
       }
       if (status) conditions.push(eq(dealers.status, status))
       if (type) conditions.push(eq(dealers.type, type))
-      const scoped = warehouseBranchFilter(scope, warehouses.branchId)
-      if (scoped) conditions.push(scoped)
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined
 
       const [{ count: totalCount }] = await db
@@ -91,6 +89,12 @@ export async function POST(request: NextRequest) {
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
+    // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+    // dealers screen is company-only, so a scoped person is refused before the
+    // quota lookup and before the body is read.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
     const parsed = await validateBody(request, createDealerSchema)
@@ -98,23 +102,6 @@ export async function POST(request: NextRequest) {
     const body = parsed.data
 
     return await withTenant(session, async (db) => {
-      // Station 1.9b, disposition W: a dealer belongs to the branch of its
-      // warehouse. A scoped person may only create a dealer in a warehouse of
-      // their own branches, and never a dealer without a warehouse: a dealer
-      // without a warehouse belongs to no branch (B1a), so only a company-wide
-      // person may create one.
-      const scope = scopeOf(session)
-      let warehouseBranchId: string | null = null
-      if (body.warehouseId) {
-        const [warehouse] = await db
-          .select({ branchId: warehouses.branchId })
-          .from(warehouses)
-          .where(eq(warehouses.id, body.warehouseId))
-          .limit(1)
-        warehouseBranchId = warehouse?.branchId ?? null
-      }
-      requireBranchAccess(scope, warehouseBranchId)
-
       // The currency of the tenant decides the number of decimals of the credit limit.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 

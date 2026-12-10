@@ -32,10 +32,6 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    const parsed = await validateBody(request, aiChatSchema)
-    if (!parsed.success) return parsed.response
-    const { message, context } = parsed.data
-
     const tenantId = session.user.tenantId
     const userId = session.user.id
     // No role => no permissions (never fall back to a real role)
@@ -80,6 +76,9 @@ export async function POST(request: NextRequest) {
       // Station 1.9b, disposition C (B7): the AI chat screen has no
       // branch dimension, so a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, aiChatSchema)
+      if (!parsed.success) return parsed.response
+      const { message, context } = parsed.data
 
       // Fetch conversation history (last 10 messages)
       let conversationHistory: { role: string; content: string }[] = []

@@ -32,14 +32,15 @@ export async function GET(
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the vehicle imports have no branch dimension, so
       // a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       const [record] = await db
         .select()
@@ -70,17 +71,17 @@ export async function PUT(
     }
     const permError = requirePermission(session, 'manageVehicles')
     if (permError) return permError
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateVehicleImportSchema, { keepNulls: true })
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the vehicle imports have no branch dimension, so
       // a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateVehicleImportSchema, { keepNulls: true })
+      if (!parsed.success) return parsed.response
+      const body = parsed.data
 
       const [record] = await db
         .select()
@@ -286,14 +287,15 @@ export async function DELETE(
     }
     const permError = requirePermission(session, 'manageVehicles')
     if (permError) return permError
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the vehicle imports have no branch dimension, so
       // a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       const [record] = await db
         .select()

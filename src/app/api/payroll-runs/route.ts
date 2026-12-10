@@ -27,14 +27,14 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'viewPayroll')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, payrollRunsListSchema)
-    if (!parsed.success) return parsed.response
-    const { page, pageSize, year, status } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, payrollRunsListSchema)
+      if (!parsed.success) return parsed.response
+      const { page, pageSize, year, status } = parsed.data
 
       const conditions = []
       if (year) conditions.push(eq(payrollRuns.payrollYear, year))
@@ -82,23 +82,31 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'processPayroll')
     if (permError) return permError
 
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The quota lookup
+    // reads the pool outside the transaction, so the refusal opens a short
+    // transaction of its own.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
-
-    const parsed = await validateBody(request, createPayrollRunSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      payrollMonth,
-      payrollYear,
-      totalWorkingDays,
-      employmentTypes,
-      departments,
-    } = parsed.data
 
     return await withTenantTransaction(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createPayrollRunSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        payrollMonth,
+        payrollYear,
+        totalWorkingDays,
+        employmentTypes,
+        departments,
+      } = parsed.data
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const monthStr = String(payrollMonth).padStart(2, '0')

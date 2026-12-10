@@ -21,18 +21,18 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'viewReports')
     if (permError) return permError
 
-    const { searchParams } = new URL(request.url)
-    const fromDate = searchParams.get('fromDate')
-    const toDate = searchParams.get('toDate')
-
-    if (!fromDate || !toDate) {
-      return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
-    }
-
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the ledger has no branch
       // dimension, so a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+
+      const { searchParams } = new URL(request.url)
+      const fromDate = searchParams.get('fromDate')
+      const toDate = searchParams.get('toDate')
+
+      if (!fromDate || !toDate) {
+        return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
+      }
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
 

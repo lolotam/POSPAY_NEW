@@ -152,24 +152,23 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createEmployeeProfileSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      userId, employeeCode, employmentType, employmentStatus,
-      department, designation, hireDate, confirmationDate,
-      baseSalary, salaryFrequency,
-      bankName, bankBranch, bankAccountNumber, bankAccountName, bankRoutingNumber,
-      taxId, taxIdType, socialSecurityId, socialSecurityIdType,
-      employerContributionId, employerContributionIdType,
-      dateOfBirth, gender, emergencyContactName, emergencyContactPhone,
-      address, notes,
-    } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, createEmployeeProfileSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        userId, employeeCode, employmentType, employmentStatus,
+        department, designation, hireDate, confirmationDate,
+        baseSalary, salaryFrequency,
+        bankName, bankBranch, bankAccountNumber, bankAccountName, bankRoutingNumber,
+        taxId, taxIdType, socialSecurityId, socialSecurityIdType,
+        employerContributionId, employerContributionIdType,
+        dateOfBirth, gender, emergencyContactName, emergencyContactPhone,
+        address, notes,
+      } = parsed.data
 
       // Check for duplicate userId (one profile per user per tenant, RLS scopes the query)
       const existingProfile = await db.query.employeeProfiles.findFirst({

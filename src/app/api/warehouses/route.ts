@@ -12,7 +12,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { warehousesListSchema, createWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { getDefaultBranch, hierarchyConflictResponse, lockHierarchy } from '@/lib/branches'
 import { warehouseInsert } from '@/lib/branches/inserts'
-import { branchFilter, requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, requireCompanyScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all warehouses for the tenant (with pagination support)
@@ -177,12 +177,16 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createWarehouseSchema)
-    if (!parsed.success) return parsed.response
-    const { name, code, address, phone, email, isDefault } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const parsed = await validateBody(request, createWarehouseSchema)
+      if (!parsed.success) return parsed.response
+      const { name, code, address, phone, email, isDefault } = parsed.data
+
       // The hierarchy lock comes first: the default branch is read under it.
       await lockHierarchy(db, session!.user.tenantId)
 

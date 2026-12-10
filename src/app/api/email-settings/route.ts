@@ -8,6 +8,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation'
 import { updateEmailSettingsSchema } from '@/lib/validation/schemas/settings'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const MASK = '••••••••'
 
@@ -20,6 +22,11 @@ export async function GET() {
     }
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (PM decision 2026-12-10): only the company
+      // settings screens call this handler, so a scoped person is refused
+      // before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const [settings] = await db
         .select()
         .from(emailSettings)
@@ -62,6 +69,9 @@ export async function GET() {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/email-settings', error)
     return NextResponse.json({ error: 'Failed to fetch email settings' }, { status: 500 })
   }
@@ -78,26 +88,30 @@ export async function PUT(request: Request) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const parsed = await validateBody(request, updateEmailSettingsSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      provider,
-      isEnabled,
-      fromName,
-      fromEmail,
-      replyToEmail,
-      smtpHost,
-      smtpPort,
-      smtpSecure,
-      smtpUser,
-      smtpPassword,
-      sendgridApiKey,
-      resendApiKey,
-      dailyLimit,
-      monthlyLimit,
-    } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, updateEmailSettingsSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        provider,
+        isEnabled,
+        fromName,
+        fromEmail,
+        replyToEmail,
+        smtpHost,
+        smtpPort,
+        smtpSecure,
+        smtpUser,
+        smtpPassword,
+        sendgridApiKey,
+        resendApiKey,
+        dailyLimit,
+        monthlyLimit,
+      } = parsed.data
+
       // Check if settings exist
       const [existing] = await db
         .select()
@@ -166,6 +180,9 @@ export async function PUT(request: Request) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/email-settings', error)
     return NextResponse.json({ error: 'Failed to update email settings' }, { status: 500 })
   }

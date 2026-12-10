@@ -9,7 +9,7 @@ import type { EntityType } from '@/lib/websocket/events'
 import { validateFile, storeFile, computeFileHash, deleteStoredFile } from '@/lib/files'
 import { invalidateStorageCache, requireQuota } from '@/lib/db/storage-quota'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
-import { scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { requireCompanyScreen, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { BranchScopeError } from '@/lib/branches/errors'
 
@@ -57,6 +57,16 @@ interface AttachmentHandlerOptions {
    * P); a screen with no branch dimension answers 403 (disposition C).
    */
   hiddenParentOnRead: 'not-found' | 'forbidden'
+  /**
+   * True when the screen has no branch dimension at all (disposition C).
+   *
+   * The person is then refused before the request is read: before the query
+   * string, before the body and before the storage quota is touched. The
+   * validator still refuses the person, so a caller that forgets the flag
+   * stays refused; the flag only moves the refusal to the front of the
+   * handler (B7).
+   */
+  companyOnly?: boolean
 }
 
 /** The parent a validator answered, in one shape. */
@@ -68,6 +78,30 @@ function parentOf(answer: boolean | AttachmentParent): AttachmentParent {
  * The branch ids of the event of an attachment: the branch of the parent, or
  * none when the parent has no branch (fail closed, as today).
  */
+/**
+ * The refusal of a company-only attachment route, or null when the person may
+ * use the screen.
+ *
+ * The scope of a person is loaded inside a tenant transaction, so the refusal
+ * opens a short transaction that loads the scope and nothing else. The scope
+ * is then kept on the session, so the transaction of the handler itself does
+ * not load it a second time.
+ */
+async function refuseCompanyOnly(
+  session: NonNullable<Awaited<ReturnType<typeof authWithCompany>>>
+): Promise<Response | null> {
+  try {
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+    return null
+  } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
+}
+
 function branchIdsOf(parent: AttachmentParent): string[] | undefined {
   return parent.branchId ? [parent.branchId] : undefined
 }
@@ -83,6 +117,14 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
       const permError = requirePermission(session, options.permission)
       if (permError) return permError
+
+      // Disposition C: a company-only screen refuses a branch-limited person
+      // before the request is read, before the quota is consumed and before
+      // anything is written (B7).
+      if (options.companyOnly) {
+        const refusal = await refuseCompanyOnly(session)
+        if (refusal) return refusal
+      }
 
       const { id } = await params
 
@@ -141,6 +183,14 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
       const permError = requirePermission(session, options.permission)
       if (permError) return permError
+
+      // Disposition C: a company-only screen refuses a branch-limited person
+      // before the request is read, before the quota is consumed and before
+      // anything is written (B7).
+      if (options.companyOnly) {
+        const refusal = await refuseCompanyOnly(session)
+        if (refusal) return refusal
+      }
 
       const { id } = await params
 
@@ -257,6 +307,14 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
       const permError = requirePermission(session, options.permission)
       if (permError) return permError
+
+      // Disposition C: a company-only screen refuses a branch-limited person
+      // before the request is read, before the quota is consumed and before
+      // anything is written (B7).
+      if (options.companyOnly) {
+        const refusal = await refuseCompanyOnly(session)
+        if (refusal) return refusal
+      }
 
       const { id: entityId } = await params
       const { searchParams } = new URL(request.url)

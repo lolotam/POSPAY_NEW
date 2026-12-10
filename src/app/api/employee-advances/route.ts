@@ -86,17 +86,16 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createEmployeeAdvanceSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      employeeProfileId, requestedAmount, recoveryMethod, recoveryInstallments,
-      purpose, reason, notes,
-    } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, createEmployeeAdvanceSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        employeeProfileId, requestedAmount, recoveryMethod, recoveryInstallments,
+        purpose, reason, notes,
+      } = parsed.data
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const profile = await db.query.employeeProfiles.findFirst({

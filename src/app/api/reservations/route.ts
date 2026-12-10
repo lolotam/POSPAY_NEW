@@ -30,14 +30,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const parsed = validateSearchParams(request, reservationsListSchema)
-    if (!parsed.success) return parsed.response
-    const { status, tableId, date, fromDate, toDate, search, page, pageSize, all } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company
       // screen: a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, reservationsListSchema)
+      if (!parsed.success) return parsed.response
+      const { status, tableId, date, fromDate, toDate, search, page, pageSize, all } = parsed.data
 
       // Build where conditions
       const conditions = []
@@ -133,32 +133,32 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
-    if (quotaError) return quotaError
-
     const userId = await resolveUserIdRequired(session)
-
-    const parsed = await validateBody(request, createReservationSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      customerId,
-      customerName,
-      customerPhone,
-      customerEmail,
-      tableId,
-      reservationDate,
-      reservationTime,
-      partySize,
-      estimatedDuration,
-      notes,
-      specialRequests,
-      source,
-    } = parsed.data
 
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company
       // screen: a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const quotaError = await requireQuota(session.user.tenantId, 'standard')
+      if (quotaError) return quotaError
+
+      const parsed = await validateBody(request, createReservationSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        customerId,
+        customerName,
+        customerPhone,
+        customerEmail,
+        tableId,
+        reservationDate,
+        reservationTime,
+        partySize,
+        estimatedDuration,
+        notes,
+        specialRequests,
+        source,
+      } = parsed.data
 
       // Validate table if provided
       if (tableId) {

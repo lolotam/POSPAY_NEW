@@ -19,9 +19,6 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
     const session = await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -33,14 +30,16 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, cancelEmployeeAdvanceSchema)
-    if (!parsed.success) return parsed.response
-    const { cancellationReason } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, cancelEmployeeAdvanceSchema)
+      if (!parsed.success) return parsed.response
+      const { cancellationReason } = parsed.data
 
       const advance = await db.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),

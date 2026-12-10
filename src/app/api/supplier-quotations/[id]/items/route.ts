@@ -19,21 +19,21 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+    const result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b, disposition C: this screen has no branch dimension, so it
+      // is reserved for company-wide users (OD-3). The check runs before any
+      // read and before any cache lookup (B7).
+      requireCompanyScreen(scopeOf(session))
 
-  const parsed = await validateBody(request, addQuotationItemSchema)
-  if (!parsed.success) return parsed.response
-  const body = parsed.data
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return { error: paramsParsed.response }
+      const { id } = paramsParsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
-    // Station 1.9b, disposition C: this screen has no branch dimension, so it
-    // is reserved for company-wide users (OD-3). The check runs before any
-    // read and before any cache lookup (B7).
-    requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, addQuotationItemSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const body = parsed.data
 
-    const permError = requirePermission(session, 'managePurchases')
+      const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')

@@ -72,17 +72,17 @@ export async function PUT(
     if (permError) return permError
 
     const userId = await resolveUserIdRequired(session)
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateDealerAllocationSchema)
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
 
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the dealer allocations have no branch dimension, so
       // a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateDealerAllocationSchema)
+      if (!parsed.success) return parsed.response
+      const body = parsed.data
 
       const existing = await db.query.dealerAllocations.findFirst({
         where: eq(dealerAllocations.id, id),

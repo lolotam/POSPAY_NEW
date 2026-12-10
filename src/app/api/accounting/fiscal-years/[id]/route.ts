@@ -58,18 +58,18 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
     const permError = requirePermission(session, 'manageAccounting')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateFiscalYearSchema)
-    if (!parsed.success) return parsed.response
-    const { name, startDate, endDate, isClosed } = parsed.data
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateFiscalYearSchema)
+      if (!parsed.success) return parsed.response
+      const { name, startDate, endDate, isClosed } = parsed.data
       const existing = await db.query.fiscalYears.findFirst({
         where: eq(fiscalYears.id, id),
       })

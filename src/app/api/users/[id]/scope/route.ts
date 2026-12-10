@@ -51,7 +51,19 @@ type ScopeFailure = {
 }
 
 /** The answer of the transaction: either the payload or a refusal. */
-type ScopeOutcome = { kind: 'ok'; payload: ScopePayload } | ScopeFailure
+type ScopeOutcome =
+  | { kind: 'ok'; payload: ScopePayload }
+  | ScopeFailure
+  | { kind: 'response'; response: NextResponse }
+
+/**
+ * The answer of the write: the payload, a refusal, and the person whose scope
+ * changed (the broadcast that follows the commit needs it).
+ */
+type ScopeWriteOutcome =
+  | { kind: 'ok'; payload: ScopePayload; userId: string }
+  | ScopeFailure
+  | { kind: 'response'; response: NextResponse }
 
 /** The error of the route, with the stable reason of the refusal. */
 function failure(status: number, error: string, reason: string): ScopeFailure {
@@ -188,14 +200,14 @@ export async function GET(
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: userId } = paramsParsed.data
-
-    const outcome = await withTenantTransaction(session, async (db) => {
+    const outcome = await withTenantTransaction(session, async (db): Promise<ScopeOutcome> => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return { kind: 'response' as const, response: paramsParsed.response }
+      const { id: userId } = paramsParsed.data
 
       const tenantId = session.user.tenantId
 
@@ -230,6 +242,8 @@ export async function GET(
         payload: { accessMode: effectiveAccessMode(target), grants },
       }
     })
+
+    if (outcome.kind === 'response') return outcome.response
 
     if (outcome.kind === 'error') {
       return NextResponse.json(
@@ -266,23 +280,23 @@ export async function PUT(
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: userId } = paramsParsed.data
-
-    const parsed = await validateBody(request, updateUserScopeSchema)
-    if (!parsed.success) return parsed.response
-    const { accessMode } = parsed.data
-
-    // The same grant twice is one grant: the list is compared with the rows
-    // of the table, so it is deduplicated before it is written.
-    const activityIds = [...new Set(parsed.data.activityIds)]
-    const branchIds = [...new Set(parsed.data.branchIds)]
-
-    const outcome = await withTenantTransaction(session, async (db): Promise<ScopeOutcome> => {
+    const outcome = await withTenantTransaction(session, async (db): Promise<ScopeWriteOutcome> => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return { kind: 'response', response: paramsParsed.response }
+      const { id: userId } = paramsParsed.data
+
+      const parsed = await validateBody(request, updateUserScopeSchema)
+      if (!parsed.success) return { kind: 'response', response: parsed.response }
+      const { accessMode } = parsed.data
+
+      // The same grant twice is one grant: the list is compared with the rows
+      // of the table, so it is deduplicated before it is written.
+      const activityIds = [...new Set(parsed.data.activityIds)]
+      const branchIds = [...new Set(parsed.data.branchIds)]
 
       const tenantId = session.user.tenantId
 
@@ -438,8 +452,11 @@ export async function PUT(
             ...grantedBranchIds.map((branchId): ScopeGrant => ({ branchId })),
           ],
         },
+        userId,
       }
     })
+
+    if (outcome.kind === 'response') return outcome.response
 
     if (outcome.kind === 'error') {
       return NextResponse.json(
@@ -449,11 +466,11 @@ export async function PUT(
     }
 
     // The broadcast comes after the commit.
-    logAndBroadcast(session.user.tenantId, 'user', 'updated', userId)
+    logAndBroadcast(session.user.tenantId, 'user', 'updated', outcome.userId)
 
     // B22: the live connections of the person apply the new scope at once, without
     // a reconnect. The call never fails the PUT: the scope is already committed.
-    notifyUserScopeChanged(session.user.tenantId, userId, 'refresh')
+    notifyUserScopeChanged(session.user.tenantId, outcome.userId, 'refresh')
 
     return NextResponse.json(outcome.payload)
   } catch (error) {

@@ -25,6 +25,7 @@ import {
 } from '@/lib/branches/scope-coverage'
 import {
   enumerateHandlers,
+  stripComments,
   unenumeratedHandlerExports,
   type EnumeratedHandler,
 } from '@/lib/branches/handler-enumeration'
@@ -439,6 +440,114 @@ describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
     expect(union).toEqual([...BRANCH_STAMPED_TABLES].sort())
   })
 
+  /**
+   * The factory that builds a delegated handler, with its source.
+   *
+   * A route that does not declare its handler but re-exports one built by a
+   * library (`export const POST = handler.POST`) has no body of its own: the
+   * code that reads the request lives in the library, so the closure of the
+   * handler cannot prove where the guard runs. The factory is resolved through
+   * the import of the route file, and its source is checked instead.
+   */
+  function delegatedFactory(
+    relPath: string,
+    method: string
+  ): { factory: string; source: string } | null {
+    const source = stripComments(readFile(relPath))
+    const delegated = new RegExp(
+      `export\\s+const\\s+${method}\\s*=\\s*([A-Za-z_$][\\w$]*)\\s*\\.\\s*${method}\\b`
+    ).exec(source)
+    if (!delegated) return null
+
+    const built = new RegExp(
+      `(?:const|let|var)\\s+${delegated[1]}\\s*=\\s*([A-Za-z_$][\\w$]*)\\s*\\(`
+    ).exec(source)
+    if (!built) return null
+    const factory = built[1]
+
+    const imported = new RegExp(
+      `import\\s*\\{[^}]*\\b${factory}\\b[^}]*\\}\\s*from\\s*['"]([^'"]+)['"]`
+    ).exec(source)
+    if (!imported) return null
+
+    const spec = imported[1]
+    const base = spec.startsWith('@/')
+      ? path.join(SRC_ROOT, spec.slice(2))
+      : path.resolve(path.dirname(path.join(REPO_ROOT, relPath)), spec)
+    for (const candidate of [`${base}.ts`, path.join(base, 'index.ts')]) {
+      if (fs.existsSync(candidate)) {
+        return { factory, source: stripComments(fs.readFileSync(candidate, 'utf8')) }
+      }
+    }
+    return null
+  }
+
+  it('7. every C handler calls requireCompanyScreen before any body read and before any DB write', () => {
+    // Review round 2b: a company-only screen refuses a branch-limited person
+    // before the request is parsed and before anything is written, so a
+    // malformed body and a write can never be reached by a scoped person.
+    const violations: string[] = []
+
+    for (const [key, entry] of Object.entries(HANDLER_DISPOSITIONS)) {
+      if (entry.d !== 'C') continue
+      const handler = byKey.get(key)
+      if (!handler) continue
+
+      const guard = /\brequireCompanyScreen\s*\(/.exec(handler.closure)
+      if (!guard) {
+        violations.push(`${key}: the closure names no requireCompanyScreen call`)
+        continue
+      }
+
+      const bodyRead = /\bvalidateBody\s*\(|\brequest\.json\s*\(|\.formData\s*\(/.exec(handler.closure)
+      if (bodyRead && bodyRead.index < guard.index) {
+        violations.push(`${key}: requireCompanyScreen runs after the request body is read`)
+      }
+
+      const write = /\b(?:db|tx|rawDb|trx|client)\s*\.\s*(?:insert|update|delete)\s*\(/.exec(
+        handler.closure
+      )
+      if (write && write.index < guard.index) {
+        violations.push(`${key}: requireCompanyScreen runs after a database write`)
+      }
+
+      // A delegated handler (`export const POST = handler.POST`): the body of
+      // the handler lives in a library, so the library is checked too. The
+      // route has to switch the early refusal on, otherwise the library reads
+      // the body, the query string and the storage quota of a person it is
+      // going to refuse.
+      const delegated = delegatedFactory(handler.file, handler.method)
+      if (delegated) {
+        if (!/companyOnly\s*:\s*true/.test(stripComments(readFile(handler.file)))) {
+          violations.push(
+            `${key}: a delegated C handler must build its handler with companyOnly: true`
+          )
+        }
+
+        const factoryGuard = /\brequireCompanyScreen\s*\(/.exec(delegated.source)
+        if (!factoryGuard) {
+          violations.push(`${key}: the factory ${delegated.factory} names no requireCompanyScreen call`)
+        } else {
+          const factoryBodyRead =
+            /\brequest\.formData\s*\(|\brequest\.json\s*\(|\bvalidateBody\s*\(/.exec(delegated.source)
+          if (factoryBodyRead && factoryBodyRead.index < factoryGuard.index) {
+            violations.push(
+              `${key}: ${delegated.factory} reads the request body before requireCompanyScreen`
+            )
+          }
+          const factoryWrite =
+            /\b(?:db|tx|rawDb|trx|client)\s*\.\s*(?:insert|update|delete)\s*\(/.exec(delegated.source)
+          if (factoryWrite && factoryWrite.index < factoryGuard.index) {
+            violations.push(
+              `${key}: ${delegated.factory} writes to the database before requireCompanyScreen`
+            )
+          }
+        }
+      }
+    }
+
+    expect(violations).toEqual([])
+  })
   it('B31(d): no nextDocumentNumber DOCUMENT_SERIES points at an RLS branch table', () => {
     const toSnake = (s: string) => s.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)
     const rlsSqlTables = new Set(RLS_BRANCH_TABLES.map(toSnake))

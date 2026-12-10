@@ -115,18 +115,17 @@ export async function PUT(
 
     const currentUserId = await resolveUserIdRequired(session!)
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateCommissionPayoutSchema)
-    if (!parsed.success) return parsed.response
-    const { status, paymentMethod, paymentReference, notes } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateCommissionPayoutSchema)
+      if (!parsed.success) return parsed.response
+      const { status, paymentMethod, paymentReference, notes } = parsed.data
 
       // Get current payout
       const existingPayout = await db.query.commissionPayouts.findFirst({

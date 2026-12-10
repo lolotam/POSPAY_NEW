@@ -24,14 +24,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const parsed = validateSearchParams(request, filesListSchema)
-    if (!parsed.success) return parsed.response
-    const { folderId, attachedToType, attachedToId, search, type, starred, collectionId, page, pageSize, all } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, filesListSchema)
+      if (!parsed.success) return parsed.response
+      const { folderId, attachedToType, attachedToId, search, type, starred, collectionId, page, pageSize, all } = parsed.data
 
       const conditions = []
 
@@ -142,6 +142,14 @@ export async function POST(request: NextRequest) {
 
     const permError = requirePermission(session, 'uploadFiles')
     if (permError) return permError
+
+    // Station 1.9b: a company screen refuses a branch-limited person before the
+    // request is read and before the quota is consumed (B7). The file is read
+    // and the quota is checked outside the tenant transaction, so the refusal
+    // opens a short transaction that loads the scope and nothing else.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
 
     const formData = await request.formData()
     const file = formData.get('file') as File | null

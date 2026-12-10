@@ -156,14 +156,7 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageTenant')
     if (permError) return permError
 
-    const parsed = await validateBody(request, createBranchSchema)
-    if (!parsed.success) return parsed.response
-    const { activityId, name, nameAr, code, address, phone, timezone } = parsed.data
     const tenantId = session.user.tenantId
-
-    if (timezone && !isValidTimeZone(timezone)) {
-      return NextResponse.json({ error: 'Invalid timezone' }, { status: 400 })
-    }
 
     let created: typeof branches.$inferSelect
     try {
@@ -171,6 +164,12 @@ export async function POST(request: NextRequest) {
         // Station 1.9b: a screen with no branch dimension is a company screen:
         // a scoped person is refused before any read (B7, OD-3).
         requireCompanyScreen(scopeOf(session))
+        const parsed = await validateBody(request, createBranchSchema)
+        if (!parsed.success) return { kind: 'invalid' as const, response: parsed.response }
+        const { activityId, name, nameAr, code, address, phone, timezone } = parsed.data
+        if (timezone && !isValidTimeZone(timezone)) {
+          return { kind: 'invalid' as const, response: NextResponse.json({ error: 'Invalid timezone' }, { status: 400 }) }
+        }
 
         // The hierarchy lock comes first: the default of the tenant and the
         // code uniqueness are read under it.
@@ -221,6 +220,8 @@ export async function POST(request: NextRequest) {
 
         return { kind: 'created' as const, row }
       })
+
+      if (outcome.kind === 'invalid') return outcome.response
 
       if (outcome.kind === 'notFound') {
         return NextResponse.json({ error: 'Activity not found' }, { status: 404 })

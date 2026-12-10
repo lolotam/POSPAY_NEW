@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateModifierGroupSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single modifier group with modifiers and item count
 export async function GET(
@@ -64,14 +66,18 @@ export async function PUT(
     const permError = requirePermission(session, 'manageItems')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateModifierGroupSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, minSelections, maxSelections, isRequired, isActive, sortOrder } = parsed.data
-
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateModifierGroupSchema)
+      if (!parsed.success) return parsed.response
+      const { name, description, minSelections, maxSelections, isRequired, isActive, sortOrder } = parsed.data
+
       const [updated] = await db.update(modifierGroups)
         .set({
           name,
@@ -95,6 +101,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/modifier-groups/[id]', error)
     return NextResponse.json({ error: 'Failed to update modifier group' }, { status: 500 })
   }
@@ -110,11 +119,15 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageItems')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       // Check for associated modifiers
       const [modifierCount] = await db
         .select({ count: sql<number>`count(*)::int` })
@@ -141,6 +154,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/modifier-groups/[id]', error)
     return NextResponse.json({ error: 'Failed to delete modifier group' }, { status: 500 })
   }

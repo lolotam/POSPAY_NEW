@@ -15,7 +15,7 @@ import {
   resolveBranchForNewProfile,
 } from '@/lib/branches'
 import { posProfileInsert } from '@/lib/branches/inserts'
-import { branchFilter, requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, requireCompanyScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET current user's POS profiles (profiles they have access to)
 export async function GET(request: NextRequest) {
@@ -137,43 +137,47 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createPosProfileSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name,
-      code,
-      warehouseId,
-      costCenterId,
-      isDefault,
-      applyDiscountOn,
-      // Permissions
-      allowRateChange,
-      allowDiscountChange,
-      maxDiscountPercent,
-      allowNegativeStock,
-      validateStockOnSave,
-      // Display
-      hideUnavailableItems,
-      autoAddItemToCart,
-      // Print
-      printReceiptOnComplete,
-      skipPrintPreview,
-      receiptPrintFormat,
-      showLogoOnReceipt,
-      receiptHeader,
-      receiptFooter,
-      // Payment
-      defaultPaymentMethod,
-      allowCreditSale,
-      // Payment methods to enable
-      paymentMethods,
-      // Users to assign
-      userIds,
-      userAssignments,
-    } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createPosProfileSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name,
+        code,
+        warehouseId,
+        costCenterId,
+        isDefault,
+        applyDiscountOn,
+        // Permissions
+        allowRateChange,
+        allowDiscountChange,
+        maxDiscountPercent,
+        allowNegativeStock,
+        validateStockOnSave,
+        // Display
+        hideUnavailableItems,
+        autoAddItemToCart,
+        // Print
+        printReceiptOnComplete,
+        skipPrintPreview,
+        receiptPrintFormat,
+        showLogoOnReceipt,
+        receiptHeader,
+        receiptFooter,
+        // Payment
+        defaultPaymentMethod,
+        allowCreditSale,
+        // Payment methods to enable
+        paymentMethods,
+        // Users to assign
+        userIds,
+        userAssignments,
+      } = parsed.data
+
       // The hierarchy lock comes first: the branch of the register is read
       // under it, so a branch edit cannot slip in between.
       await lockHierarchy(db, session.user.tenantId)

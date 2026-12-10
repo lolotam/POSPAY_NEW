@@ -9,6 +9,8 @@ import { requireQuota, adjustFileStorage } from '@/lib/db/storage-quota'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(request: NextRequest) {
   try {
@@ -20,33 +22,36 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const formData = await request.formData()
-    const file = formData.get('logo') as File | null
-
-    if (!file) {
-      return NextResponse.json({ error: 'No file provided' }, { status: 400 })
-    }
-
-    // Validate file size (max 2MB)
-    if (file.size > 2 * 1024 * 1024) {
-      return NextResponse.json({ error: 'File too large. Maximum 2MB' }, { status: 400 })
-    }
-
-    // The quota is checked against the uploaded file's own size, so a file bigger than the
-    // remaining space is refused before anything is stored.
-    const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
-    if (quotaError) return quotaError
-
-    // The real type comes from the bytes, never from the MIME type the client sent.
-    const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
-    const bytes = await file.arrayBuffer()
-    const buffer = Buffer.from(bytes)
-    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
-    if (!typeCheck.valid) {
-      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
-    }
-
     const result = await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const formData = await request.formData()
+      const file = formData.get('logo') as File | null
+
+      if (!file) {
+        return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+      }
+
+      // Validate file size (max 2MB)
+      if (file.size > 2 * 1024 * 1024) {
+        return NextResponse.json({ error: 'File too large. Maximum 2MB' }, { status: 400 })
+      }
+
+      // The quota is checked against the uploaded file's own size, so a file bigger than the
+      // remaining space is refused before anything is stored.
+      const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
+      if (quotaError) return quotaError
+
+      // The real type comes from the bytes, never from the MIME type the client sent.
+      const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
+      const bytes = await file.arrayBuffer()
+      const buffer = Buffer.from(bytes)
+      const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
+      if (!typeCheck.valid) {
+        return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+      }
 
       // Delete old logo from R2 if exists
       const oldLogo = await db.query.tenants.findFirst({
@@ -80,9 +85,13 @@ export async function POST(request: NextRequest) {
     if (result === null) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    if (result instanceof NextResponse) return result
 
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/settings/logo', error)
     return NextResponse.json({ error: 'Failed to upload logo' }, { status: 500 })
   }
@@ -91,6 +100,10 @@ export async function POST(request: NextRequest) {
 export async function DELETE() {
   try {
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Only settings managers can delete logo
       const permError = requirePermission(session, 'manageSettings')
       if (permError) return { error: permError }
@@ -130,6 +143,9 @@ export async function DELETE() {
 
     return NextResponse.json({ success: true })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/settings/logo', error)
     return NextResponse.json({ error: 'Failed to remove logo' }, { status: 500 })
   }

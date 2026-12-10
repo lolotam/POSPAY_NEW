@@ -14,20 +14,20 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 // POST - Preview bulk price updates (shows current vs new prices)
 export async function POST(request: NextRequest) {
   try {
-  const parsed = await validateBody(request, bulkPriceUpdatePreviewSchema)
-  if (!parsed.success) return parsed.response
-  const body = parsed.data
+    const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: the prices of the items are the pricing of the whole
+      // company, so the screen is a company screen: a scoped person is refused
+      // before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
 
-  const result = await withAuthTenant(async (session, db) => {
-    const permError = requirePermission(session, 'manageItems')
-    if (permError) return { error: permError }
+      const parsed = await validateBody(request, bulkPriceUpdatePreviewSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const body = parsed.data
 
-    // Station 1.9b: the prices of the items are the pricing of the whole
-    // company, so the screen is a company screen: a scoped person is refused
-    // before any read (B7, OD-3).
-    requireCompanyScreen(scopeOf(session))
+      const permError = requirePermission(session, 'manageItems')
+      if (permError) return { error: permError }
 
-    // The currency of the tenant decides the number of decimals of every price below.
+      // The currency of the tenant decides the number of decimals of every price below.
     const currency = await getTenantCurrency(db, session.user.tenantId)
 
     const itemIds = body.updates.map(u => u.itemId)

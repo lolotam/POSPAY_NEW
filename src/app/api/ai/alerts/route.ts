@@ -99,14 +99,13 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const parsed = await validateBody(request, updateAlertSchema)
-  if (!parsed.success) return parsed.response
-  const { id, ids, action } = parsed.data
-
   return await withTenant(session, async (db) => {
     // Station 1.9b: a screen with no branch dimension is a company screen:
     // a scoped person is refused before any read (B7, OD-3).
     requireCompanyScreen(scopeOf(session))
+    const parsed = await validateBody(request, updateAlertSchema)
+    if (!parsed.success) return parsed.response
+    const { id, ids, action } = parsed.data
 
     const targetIds = ids || (id ? [id] : [])
 

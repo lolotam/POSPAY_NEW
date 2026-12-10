@@ -14,23 +14,23 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const keysParam = request.nextUrl.searchParams.get('keys')
-    if (!keysParam) {
-      return NextResponse.json({ error: 'keys parameter is required' }, { status: 400 })
-    }
-
-    const requestedKeys = keysParam.split(',').map((k) => k.trim()).filter(Boolean)
-    const allowedKeys = getMetricKeys()
-    const validKeys = requestedKeys.filter((k) => allowedKeys.includes(k))
-
-    if (validKeys.length === 0) {
-      return NextResponse.json({ error: 'No valid metric keys provided' }, { status: 400 })
-    }
-
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the workspace screens have no branch
       // dimension, so a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+
+      const keysParam = request.nextUrl.searchParams.get('keys')
+      if (!keysParam) {
+        return NextResponse.json({ error: 'keys parameter is required' }, { status: 400 })
+      }
+
+      const requestedKeys = keysParam.split(',').map((k) => k.trim()).filter(Boolean)
+      const allowedKeys = getMetricKeys()
+      const validKeys = requestedKeys.filter((k) => allowedKeys.includes(k))
+
+      if (validKeys.length === 0) {
+        return NextResponse.json({ error: 'No valid metric keys provided' }, { status: 400 })
+      }
 
       const results = await fetchMetrics(scopeOf(session), db, validKeys)
       return NextResponse.json(results)

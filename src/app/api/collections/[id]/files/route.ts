@@ -30,17 +30,16 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, addFilesToCollectionSchema)
-    if (!parsed.success) return parsed.response
-    const { fileIds } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, addFilesToCollectionSchema)
+      if (!parsed.success) return parsed.response
+      const { fileIds } = parsed.data
 
       // Verify collection exists
       const collection = await db.query.collections.findFirst({
@@ -111,17 +110,17 @@ export async function DELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = validateSearchParams(request, removeFileFromCollectionParamsSchema)
-    if (!parsed.success) return parsed.response
-    const { fileId } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = validateSearchParams(request, removeFileFromCollectionParamsSchema)
+      if (!parsed.success) return parsed.response
+      const { fileId } = parsed.data
 
       // Verify collection exists
       const collection = await db.query.collections.findFirst({

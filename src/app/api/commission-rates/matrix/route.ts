@@ -11,6 +11,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { commissionRateMatrixGetSchema, commissionRateMatrixUpdateSchema } from '@/lib/validation/schemas/commissions'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET commission rates matrix for a user
 export async function GET(request: NextRequest) {
@@ -104,11 +106,15 @@ export async function PUT(request: NextRequest) {
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const parsed = await validateBody(request, commissionRateMatrixUpdateSchema)
-    if (!parsed.success) return parsed.response
-    const { userId, rates: rateEntries } = parsed.data
-
     return await withTenantTransaction(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, commissionRateMatrixUpdateSchema)
+      if (!parsed.success) return parsed.response
+      const { userId, rates: rateEntries } = parsed.data
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const preparedEntries: Array<{
         categoryId: string | null | undefined
@@ -203,6 +209,9 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ success: true, operations: results.length })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/commission-rates/matrix', error)
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
       return NextResponse.json({ error: error.message }, { status: 400 })

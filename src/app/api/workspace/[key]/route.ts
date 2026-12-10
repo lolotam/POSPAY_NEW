@@ -59,30 +59,38 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { key } = await params
     const basePath = `/c/${session.user.tenantSlug}`
 
     // Try to load user's custom config from DB
+    let key = ''
     let existing: { blocks: unknown } | undefined
     try {
-      existing = await withTenant(session, async (db) => {
+      const outcome = await withTenant(session, async (db) => {
         // Station 1.9b: a screen with no branch dimension is a company screen:
         // a scoped person is refused before any read (B7, OD-3).
         requireCompanyScreen(scopeOf(session))
 
-        return db.query.workspaceConfigs.findFirst({
+        // The key of the workspace is read after the refusal, never before it.
+        const { key: workspaceKey } = await params
+
+        const config = await db.query.workspaceConfigs.findFirst({
           where: and(
             eq(workspaceConfigs.userId, session.user.id),
-            eq(workspaceConfigs.workspaceKey, key),
+            eq(workspaceConfigs.workspaceKey, workspaceKey),
           ),
         })
+
+        return { key: workspaceKey, config }
       })
+      key = outcome.key
+      existing = outcome.config
     } catch (error) {
       // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
       const refusal = hierarchyErrorResponse(error)
       if (refusal) return refusal
 
       // Table may not exist yet (migration not run) - fall back to defaults
+      key = (await params).key
     }
 
     if (existing) {
@@ -131,15 +139,15 @@ export async function PUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { key } = await params
-    const parsed = await validateBody(request, updateWorkspaceSchema)
-    if (!parsed.success) return parsed.response
-    const blocks = parsed.data.blocks as unknown as WorkspaceBlock[]
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const { key } = await params
+      const parsed = await validateBody(request, updateWorkspaceSchema)
+      if (!parsed.success) return parsed.response
+      const blocks = parsed.data.blocks as unknown as WorkspaceBlock[]
 
       const now = new Date()
 
@@ -198,12 +206,12 @@ export async function DELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { key } = await params
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const { key } = await params
 
       await db
         .delete(workspaceConfigs)

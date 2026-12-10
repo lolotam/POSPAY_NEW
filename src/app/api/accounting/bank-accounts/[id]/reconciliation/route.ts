@@ -120,19 +120,18 @@ export async function POST(
     const quotaError = await requireQuota(session!.user.tenantId, 'essential')
     if (quotaError) return quotaError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, reconcileBankAccountSchema)
-    if (!parsed.success) return parsed.response
-    const { fromDate, toDate } = parsed.data
-
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, reconcileBankAccountSchema)
+      if (!parsed.success) return parsed.response
+      const { fromDate, toDate } = parsed.data
 
       // Verify bank account exists
       const account = await db.query.bankAccounts.findFirst({

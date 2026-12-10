@@ -18,6 +18,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    // Station 1.9b: a company screen refuses a branch-limited person before
+    // the request is read (B7). The file is read and parsed outside the tenant
+    // transaction, so the refusal opens a short transaction that loads the
+    // scope and nothing else.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     const formData = await request.formData()
     const file = formData.get('file') as File
     const entityName = formData.get('entity') as string

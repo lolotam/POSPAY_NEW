@@ -36,7 +36,6 @@
     "src/app/api/account/usage/[tenantId]/route.ts": "account",
     "src/app/api/account/usage/route.ts": "account",
     "src/app/api/account/wallet/route.ts": "account",
-    "src/app/api/accounting/bank-accounts/sample-template/route.ts": "static-file",
     "src/app/api/accounts/[accountId]/currency/route.ts": "account",
     "src/app/api/ai/chat/route.ts": "wrapped-plus-raw-db",
     "src/app/api/ai/generate-letterhead/route.ts": "tenant-session-no-db",

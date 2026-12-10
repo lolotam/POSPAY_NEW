@@ -11,6 +11,9 @@ const handler = createAttachmentHandler({
   broadcastEntityType: 'purchase-requisition',
   permission: 'createRequisitions',
   hiddenParentOnRead: 'forbidden',
+  // The screen has no branch dimension: the person is refused before the
+  // request is read and before the storage quota is touched.
+  companyOnly: true,
   validateEntity: async (db, id, scope) => {
     requireCompanyScreen(scope)
     const [record] = await db.select({ id: purchaseRequisitions.id })

@@ -11,30 +11,30 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 // GET - Compare quotations side by side
 export async function GET(request: NextRequest) {
   try {
-  const { searchParams } = new URL(request.url)
-  const quotationIds = searchParams.get('ids')?.split(',').filter(Boolean) || []
-  const requisitionId = searchParams.get('requisitionId')
-
-  // Validate UUID format for ID params
-  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  if (requisitionId && !UUID_RE.test(requisitionId)) {
-    return NextResponse.json({ error: 'Invalid requisitionId format' }, { status: 400 })
-  }
-  for (const qId of quotationIds) {
-    if (!UUID_RE.test(qId)) {
-      return NextResponse.json({ error: 'Invalid quotation ID format' }, { status: 400 })
-    }
-  }
-
-  if (quotationIds.length === 0 && !requisitionId) {
-    return NextResponse.json({ error: 'Provide quotation ids or requisitionId' }, { status: 400 })
-  }
-
   const result = await withAuthTenant(async (session, db) => {
     // Station 1.9b, disposition C: this screen has no branch dimension, so it
     // is reserved for company-wide users (OD-3). The check runs before any
     // read and before any cache lookup (B7).
     requireCompanyScreen(scopeOf(session))
+
+    const { searchParams } = new URL(request.url)
+    const quotationIds = searchParams.get('ids')?.split(',').filter(Boolean) || []
+    const requisitionId = searchParams.get('requisitionId')
+
+    // Validate UUID format for ID params
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    if (requisitionId && !UUID_RE.test(requisitionId)) {
+      return { error: NextResponse.json({ error: 'Invalid requisitionId format' }, { status: 400 }) }
+    }
+    for (const qId of quotationIds) {
+      if (!UUID_RE.test(qId)) {
+        return { error: NextResponse.json({ error: 'Invalid quotation ID format' }, { status: 400 }) }
+      }
+    }
+
+    if (quotationIds.length === 0 && !requisitionId) {
+      return { error: NextResponse.json({ error: 'Provide quotation ids or requisitionId' }, { status: 400 }) }
+    }
 
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }

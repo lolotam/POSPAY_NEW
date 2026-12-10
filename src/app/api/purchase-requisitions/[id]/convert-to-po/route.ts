@@ -22,25 +22,25 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+    const result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b, review round 2 (finding 1): a purchase requisition carries
+      // no branch, so the conversion is a company-wide screen (OD-3). A scoped
+      // person is refused before any read (B7): otherwise they could convert a
+      // requisition of another branch by sending a warehouse of their own branch.
+      requireCompanyScreen(scopeOf(session))
 
-  const parsed = await validateBody(request, convertRequisitionToPOSchema)
-  if (!parsed.success) return parsed.response
-  const body = parsed.data
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return { error: paramsParsed.response }
+      const { id } = paramsParsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
-    const permError = requirePermission(session, 'managePurchases')
-    if (permError) return { error: permError }
+      const parsed = await validateBody(request, convertRequisitionToPOSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const body = parsed.data
 
-    // Station 1.9b, review round 2 (finding 1): a purchase requisition carries
-    // no branch, so the conversion is a company-wide screen (OD-3). A scoped
-    // person is refused before any read (B7): otherwise they could convert a
-    // requisition of another branch by sending a warehouse of their own branch.
-    requireCompanyScreen(scopeOf(session))
+      const permError = requirePermission(session, 'managePurchases')
+      if (permError) return { error: permError }
 
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
+      const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
     const currency = await getTenantCurrency(tx, session.user.tenantId)

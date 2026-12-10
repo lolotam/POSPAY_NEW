@@ -149,6 +149,7 @@ body, and recorded in a manifest. `UNFILTERED_READ_ALLOWLIST` is empty.
   `item_serial_numbers`, `dealers`, `purchase_receipts` and `purchase_requisition_items`. For these the W filter is an
   inner join for scoped people (a `NULL` row drops out) and unchanged for company scope. A helper
   `warehouseBranchFilter(scope, warehouses.branchId)` in `scope.ts` holds the rule so that no route writes it by hand.
+  PM decision 2026-12-10: the warehouse filter of B1a does not apply to dealers; dealers are company-only per Appendix A (may be relaxed later if dealership branches need it).
 - **B2.** Filter explicitly on every table, RLS or not (WSR-012 pattern: never rely on RLS alone).
 - **B3.** Two-ended documents (`stock_transfers`): a list filters
   `or(branchFilter(scope, fromBranchId), branchFilter(scope, toBranchId))`; a detail is visible when either end is in

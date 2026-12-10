@@ -34,17 +34,18 @@ export async function POST(
     }
     const permError = requirePermission(session, 'manageVehicles')
     if (permError) return permError
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, calculateImportTaxSchema)
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
 
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the vehicle imports have no branch dimension, so
       // a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, calculateImportTaxSchema)
+      if (!parsed.success) return parsed.response
+      const body = parsed.data
 
       const [record] = await db
         .select()

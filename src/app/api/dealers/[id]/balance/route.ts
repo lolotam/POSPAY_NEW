@@ -11,7 +11,7 @@ import { formatMoneyPlain, subMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { scopeOf, visibleRow } from '@/lib/branches/scope'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET dealer balance summary
 export async function GET(
@@ -32,23 +32,20 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+      // dealers screen is company-only, so a scoped person is refused before
+      // the id is looked up.
+      requireCompanyScreen(scopeOf(session))
+
       // The currency of the tenant decides the number of decimals of the balances below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       // Get dealer
       const dealer = await db.query.dealers.findFirst({
         where: eq(dealers.id, id),
-        with: { warehouse: true },
       })
 
       if (!dealer) {
-        return NextResponse.json({ error: 'Dealer not found' }, { status: 404 })
-      }
-
-      // Station 1.9b, disposition W: a dealer belongs to the branch of its
-      // warehouse. A dealer of a warehouse outside the scope of the person
-      // answers like a dealer that does not exist.
-      if (!visibleRow(scopeOf(session), { branchId: dealer.warehouse?.branchId ?? null })) {
         return NextResponse.json({ error: 'Dealer not found' }, { status: 404 })
       }
 

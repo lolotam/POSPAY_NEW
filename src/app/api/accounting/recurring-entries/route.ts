@@ -112,23 +112,6 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createRecurringEntrySchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name,
-      entryType,
-      remarks,
-      recurrencePattern,
-      startDate,
-      endDate,
-      items,
-    } = parsed.data
-
-    // Validate double entry (business logic - keep outside schema)
-    if (endDate && endDate < startDate) {
-      return NextResponse.json({ error: 'End date must be after start date' }, { status: 400 })
-    }
-
     const tenantId = session!.user.tenantId
 
     // Validate party and cost center requirements
@@ -136,6 +119,21 @@ export async function POST(request: NextRequest) {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+      const parsed = await validateBody(request, createRecurringEntrySchema)
+      if (!parsed.success) return { response: parsed.response }
+      const {
+        name,
+        entryType,
+        remarks,
+        recurrencePattern,
+        startDate,
+        endDate,
+        items,
+      } = parsed.data
+      // Validate double entry (business logic - keep outside schema)
+      if (endDate && endDate < startDate) {
+        return { response: NextResponse.json({ error: 'End date must be after start date' }, { status: 400 }) }
+      }
 
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(db, tenantId)
@@ -195,12 +193,13 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      return { lines }
+      return { lines, name, entryType, remarks, recurrencePattern, startDate, endDate, items }
     })
+    if ('response' in validationResult) return validationResult.response
     if ('error' in validationResult) {
       return NextResponse.json({ error: validationResult.error }, { status: 400 })
     }
-    const lines = validationResult.lines
+    const { lines, name, entryType, remarks, recurrencePattern, startDate, endDate, items } = validationResult
     const nextRunDate = calculateNextRunDate(startDate, recurrencePattern)
 
     // If end date is set and next run date is past it, template starts inactive

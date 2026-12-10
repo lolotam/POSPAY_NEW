@@ -58,22 +58,26 @@ export async function PUT(
     const permError = requirePermission(session, 'manageCustomers')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateCustomerSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name, firstName, lastName, companyName, email, phone, mobilePhone, alternatePhone,
-      addressLine1, addressLine2, city, state, postalCode, country,
-      useSameBillingAddress, billingAddressLine1, billingAddressLine2, billingCity, billingState, billingPostalCode, billingCountry,
-      taxId, taxExempt, businessType, creditLimit, paymentTerms, defaultPaymentMethod,
-      customerType, referralSource, marketingOptIn, birthday, notes, specialInstructions, driverLicenseNumber,
-      paymentTermsTemplateId, expectedUpdatedAt
-    } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateCustomerSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name, firstName, lastName, companyName, email, phone, mobilePhone, alternatePhone,
+        addressLine1, addressLine2, city, state, postalCode, country,
+        useSameBillingAddress, billingAddressLine1, billingAddressLine2, billingCity, billingState, billingPostalCode, billingCountry,
+        taxId, taxExempt, businessType, creditLimit, paymentTerms, defaultPaymentMethod,
+        customerType, referralSource, marketingOptIn, birthday, notes, specialInstructions, driverLicenseNumber,
+        paymentTermsTemplateId, expectedUpdatedAt
+      } = parsed.data
+
       const currency = creditLimit ? await getTenantCurrency(db, session!.user.tenantId) : null
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {

@@ -125,18 +125,18 @@ export async function POST(request: NextRequest) {
     if (quotaError) return quotaError
 
     const userId = await resolveUserIdRequired(session)
-    const parsed = await validateBody(request, createDealerPaymentSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      dealerId, type, direction, amount, paymentMethod, referenceNo,
-      vehicleInventoryId: vehInvId, dealerAllocationId, saleId,
-      paymentDate, dueDate, notes,
-    } = parsed.data
 
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the dealer payments have no branch dimension, so
       // a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, createDealerPaymentSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        dealerId, type, direction, amount, paymentMethod, referenceNo,
+        vehicleInventoryId: vehInvId, dealerAllocationId, saleId,
+        paymentDate, dueDate, notes,
+      } = parsed.data
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const parsedAmount = parseMoneyInput(toAmountText(amount), currency)

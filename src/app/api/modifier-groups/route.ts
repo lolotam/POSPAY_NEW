@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { modifierGroupsListSchema, createModifierGroupSchema } from '@/lib/validation/schemas/restaurant'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all modifier groups for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -100,11 +102,15 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createModifierGroupSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, minSelections, maxSelections, isRequired, sortOrder } = parsed.data
-
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const parsed = await validateBody(request, createModifierGroupSchema)
+      if (!parsed.success) return parsed.response
+      const { name, description, minSelections, maxSelections, isRequired, sortOrder } = parsed.data
+
       const [newGroup] = await db.insert(modifierGroups).values({
         tenantId: session!.user.tenantId,
         name,
@@ -121,6 +127,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newGroup)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/modifier-groups', error)
     return NextResponse.json({ error: 'Failed to create modifier group' }, { status: 500 })
   }

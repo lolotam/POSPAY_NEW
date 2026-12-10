@@ -22,30 +22,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const parsed = await validateBody(request, bulkFileOperationSchema)
-    if (!parsed.success) return parsed.response
-    const { action, fileIds, targetFolderId, tags } = parsed.data
-
-    // Permission check based on action type
-    if (action === 'delete') {
-      const permError = requirePermission(session, 'deleteFiles')
-      if (permError) return permError
-    } else if (action === 'move') {
-      const permError = requirePermission(session, 'manageFiles')
-      if (permError) return permError
-    } else if (['star', 'unstar', 'addTags', 'removeTags'].includes(action)) {
-      const permError = requirePermission(session, 'uploadFiles')
-      if (permError) return permError
-    } else {
-      return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
-    }
-
-    const { ip, userAgent } = getRequestMeta(request)
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, bulkFileOperationSchema)
+      if (!parsed.success) return parsed.response
+      const { action, fileIds, targetFolderId, tags } = parsed.data
+
+      // Permission check based on action type
+      if (action === 'delete') {
+        const permError = requirePermission(session, 'deleteFiles')
+        if (permError) return permError
+      } else if (action === 'move') {
+        const permError = requirePermission(session, 'manageFiles')
+        if (permError) return permError
+      } else if (['star', 'unstar', 'addTags', 'removeTags'].includes(action)) {
+        const permError = requirePermission(session, 'uploadFiles')
+        if (permError) return permError
+      } else {
+        return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
+      }
+
+      const { ip, userAgent } = getRequestMeta(request)
 
       let affected = 0
 

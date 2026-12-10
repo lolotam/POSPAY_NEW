@@ -44,46 +44,45 @@ export async function PUT(request: NextRequest) {
     const permError = requirePermission(session, 'manageAccounting')
     if (permError) return permError
 
-    const parsed = await validateBody(request, updateAccountingSettingsSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      defaultReceivableAccountId,
-      defaultPayableAccountId,
-      defaultIncomeAccountId,
-      defaultExpenseAccountId,
-      defaultCashAccountId,
-      defaultBankAccountId,
-      defaultTaxAccountId,
-      defaultCOGSAccountId,
-      defaultRoundOffAccountId,
-      defaultStockAccountId,
-      defaultWriteOffAccountId,
-      defaultAdvanceReceivedAccountId,
-      defaultAdvancePaidAccountId,
-      currentFiscalYearId,
-      autoPostSales,
-      autoPostPurchases,
-      // Cost center & stock adjustment
-      defaultCostCenterId,
-      defaultStockAdjustmentAccountId,
-      // Payroll defaults
-      defaultSalaryPayableAccountId,
-      defaultStatutoryPayableAccountId,
-      defaultSalaryExpenseAccountId,
-      defaultEmployerContributionAccountId,
-      defaultEmployeeAdvanceAccountId,
-      defaultGiftCardLiabilityAccountId,
-      defaultCashOverShortAccountId,
-      defaultTaxTemplateId,
-      defaultPurchaseTaxTemplateId,
-    } = parsed.data
-
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+      const parsed = await validateBody(request, updateAccountingSettingsSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        defaultReceivableAccountId,
+        defaultPayableAccountId,
+        defaultIncomeAccountId,
+        defaultExpenseAccountId,
+        defaultCashAccountId,
+        defaultBankAccountId,
+        defaultTaxAccountId,
+        defaultCOGSAccountId,
+        defaultRoundOffAccountId,
+        defaultStockAccountId,
+        defaultWriteOffAccountId,
+        defaultAdvanceReceivedAccountId,
+        defaultAdvancePaidAccountId,
+        currentFiscalYearId,
+        autoPostSales,
+        autoPostPurchases,
+        // Cost center & stock adjustment
+        defaultCostCenterId,
+        defaultStockAdjustmentAccountId,
+        // Payroll defaults
+        defaultSalaryPayableAccountId,
+        defaultStatutoryPayableAccountId,
+        defaultSalaryExpenseAccountId,
+        defaultEmployerContributionAccountId,
+        defaultEmployeeAdvanceAccountId,
+        defaultGiftCardLiabilityAccountId,
+        defaultCashOverShortAccountId,
+        defaultTaxTemplateId,
+        defaultPurchaseTaxTemplateId,
+      } = parsed.data
 
       // Check if settings exist
       const existing = await db.query.accountingSettings.findFirst({

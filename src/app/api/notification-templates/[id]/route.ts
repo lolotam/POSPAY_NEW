@@ -9,6 +9,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { updateNotificationTemplateSchema } from '@/lib/validation/schemas/settings'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 interface RouteParams {
   params: Promise<{ id: string }>
@@ -60,24 +62,28 @@ export async function PUT(request: Request, { params }: RouteParams) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    const parsed = await validateBody(request, updateNotificationTemplateSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name,
-      channel,
-      triggerEvent,
-      isAutoTrigger,
-      smsContent,
-      emailSubject,
-      emailBody,
-      isActive,
-    } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      const parsed = await validateBody(request, updateNotificationTemplateSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name,
+        channel,
+        triggerEvent,
+        isAutoTrigger,
+        smsContent,
+        emailSubject,
+        emailBody,
+        isActive,
+      } = parsed.data
+
       // Check if template exists
       const [existing] = await db
         .select()
@@ -122,6 +128,9 @@ export async function PUT(request: Request, { params }: RouteParams) {
       return NextResponse.json(template)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/notification-templates/[id]', error)
     return NextResponse.json({ error: 'Failed to update template' }, { status: 500 })
   }
@@ -138,11 +147,15 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       // Check if template exists
       const [existing] = await db
         .select()
@@ -171,6 +184,9 @@ export async function DELETE(request: Request, { params }: RouteParams) {
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/notification-templates/[id]', error)
     return NextResponse.json({ error: 'Failed to delete template' }, { status: 500 })
   }

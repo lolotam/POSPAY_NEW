@@ -11,6 +11,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET diagram for a vehicle type
 export async function GET(
@@ -77,41 +79,45 @@ export async function POST(
     const permError = requirePermission(session, 'manageVehicleTypes')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    const formData = await request.formData()
-    const file = formData.get('file') as File | null
-
-    if (!file) {
-      return NextResponse.json({ error: 'No file uploaded' }, { status: 400 })
-    }
-
-    const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
-    const validation = validateFile(file, { maxSize: 5 * 1024 * 1024 })
-    if (!validation.valid) {
-      return NextResponse.json({ error: validation.error }, { status: 400 })
-    }
-
-    const imageWidth = formData.get('width') ? parseInt(formData.get('width') as string, 10) : null
-    const imageHeight = formData.get('height') ? parseInt(formData.get('height') as string, 10) : null
-
-    // The quota is checked against the uploaded file's own size, so a file bigger than the
-    // remaining space is refused before anything is stored.
-    const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
-    if (quotaError) return quotaError
-
-    // The real type comes from the bytes, never from the MIME type the client sent.
-    const bytes = await file.arrayBuffer()
-    const buffer = Buffer.from(bytes)
-    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
-    if (!typeCheck.valid) {
-      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
-    }
-    const contentHash = computeFileHash(buffer)
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before the body is read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      const formData = await request.formData()
+      const file = formData.get('file') as File | null
+
+      if (!file) {
+        return NextResponse.json({ error: 'No file uploaded' }, { status: 400 })
+      }
+
+      const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
+      const validation = validateFile(file, { maxSize: 5 * 1024 * 1024 })
+      if (!validation.valid) {
+        return NextResponse.json({ error: validation.error }, { status: 400 })
+      }
+
+      const imageWidth = formData.get('width') ? parseInt(formData.get('width') as string, 10) : null
+      const imageHeight = formData.get('height') ? parseInt(formData.get('height') as string, 10) : null
+
+      // The quota is checked against the uploaded file's own size, so a file bigger than the
+      // remaining space is refused before anything is stored.
+      const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
+      if (quotaError) return quotaError
+
+      // The real type comes from the bytes, never from the MIME type the client sent.
+      const bytes = await file.arrayBuffer()
+      const buffer = Buffer.from(bytes)
+      const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
+      if (!typeCheck.valid) {
+        return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+      }
+      const contentHash = computeFileHash(buffer)
+
       const vehicleType = await db.query.vehicleTypes.findFirst({
         where: and(
           eq(vehicleTypes.id, id),
@@ -228,6 +234,9 @@ export async function POST(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicle-types/[id]/diagram', error)
     return NextResponse.json({ error: 'Failed to upload diagram' }, { status: 500 })
   }
@@ -244,11 +253,15 @@ export async function DELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       const vehicleType = await db.query.vehicleTypes.findFirst({
         where: and(
           eq(vehicleTypes.id, id),
@@ -308,6 +321,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicle-types/[id]/diagram', error)
     return NextResponse.json({ error: 'Failed to delete diagram' }, { status: 500 })
   }

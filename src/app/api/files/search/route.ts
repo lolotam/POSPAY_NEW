@@ -22,18 +22,18 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'manageFiles')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, fileSearchSchema)
-    if (!parsed.success) return parsed.response
-    const { q, tags, type, starred, page, pageSize } = parsed.data
-
-    if (!q && !tags && !type && !starred) {
-      return NextResponse.json({ error: 'At least one search parameter is required (q, tags, type, starred)' }, { status: 400 })
-    }
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, fileSearchSchema)
+      if (!parsed.success) return parsed.response
+      const { q, tags, type, starred, page, pageSize } = parsed.data
+
+      if (!q && !tags && !type && !starred) {
+        return NextResponse.json({ error: 'At least one search parameter is required (q, tags, type, starred)' }, { status: 400 })
+      }
 
       const conditions = []
 

@@ -128,19 +128,18 @@ export async function POST(
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: customerId } = paramsParsed.data
-    const parsed = await validateBody(request, customerCreditSchema)
-    if (!parsed.success) return parsed.response
-    const { amount, type, notes } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
       // Station 1.9b, disposition C (Carbon finding 1): the write changes the
       // credit of a customer and posts a ledger entry for the company as a
       // whole, so a scoped person is refused before anything is read.
       requireCompanyScreen(scopeOf(session!))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id: customerId } = paramsParsed.data
+      const parsed = await validateBody(request, customerCreditSchema)
+      if (!parsed.success) return parsed.response
+      const { amount, type, notes } = parsed.data
 
       const currency = await getTenantCurrency(db, session!.user.tenantId)
       const parsedAmount = parseMoneyInput(toAmountText(amount), currency)

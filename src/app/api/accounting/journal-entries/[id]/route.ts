@@ -83,19 +83,18 @@ export async function PUT(
     const permError = requirePermission(session, 'manageAccounting')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateJournalEntrySchema)
-    if (!parsed.success) return parsed.response
     const tenantId = session!.user.tenantId
-
-    const { expectedUpdatedAt, postingDate, entryType, remarks, items } = parsed.data
 
     return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateJournalEntrySchema)
+      if (!parsed.success) return parsed.response
+      const { expectedUpdatedAt, postingDate, entryType, remarks, items } = parsed.data
 
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(db, tenantId)

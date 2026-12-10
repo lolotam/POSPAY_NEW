@@ -11,6 +11,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
 const MAX_SIZE = 5 * 1024 * 1024 // 5MB
@@ -24,34 +26,38 @@ export async function POST(
     const permError = requirePermission(session, 'manageItems')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: itemId } = paramsParsed.data
-    const formData = await request.formData()
-    const file = formData.get('image') as File | null
-
-    if (!file) {
-      return NextResponse.json({ error: 'No file provided' }, { status: 400 })
-    }
-
-    if (file.size > MAX_SIZE) {
-      return NextResponse.json({ error: 'File too large. Maximum 5MB' }, { status: 400 })
-    }
-
-    // The quota is checked against the uploaded file's own size, so a file bigger than the
-    // remaining space is refused before anything is stored.
-    const quotaError = await requireQuota(session!.user.tenantId, 'file', file.size)
-    if (quotaError) return quotaError
-
-    // The real type comes from the bytes, never from the MIME type the client sent.
-    const bytes = await file.arrayBuffer()
-    const buffer = Buffer.from(bytes)
-    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, ALLOWED_TYPES)
-    if (!typeCheck.valid) {
-      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
-    }
-
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id: itemId } = paramsParsed.data
+      const formData = await request.formData()
+      const file = formData.get('image') as File | null
+
+      if (!file) {
+        return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+      }
+
+      if (file.size > MAX_SIZE) {
+        return NextResponse.json({ error: 'File too large. Maximum 5MB' }, { status: 400 })
+      }
+
+      // The quota is checked against the uploaded file's own size, so a file bigger than the
+      // remaining space is refused before anything is stored.
+      const quotaError = await requireQuota(session!.user.tenantId, 'file', file.size)
+      if (quotaError) return quotaError
+
+      // The real type comes from the bytes, never from the MIME type the client sent.
+      const bytes = await file.arrayBuffer()
+      const buffer = Buffer.from(bytes)
+      const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, ALLOWED_TYPES)
+      if (!typeCheck.valid) {
+        return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+      }
+
       // Verify item exists
       const item = await db.query.items.findFirst({
         where: eq(items.id, itemId),
@@ -87,6 +93,9 @@ export async function POST(
       return NextResponse.json({ imageUrl })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/items/[id]/image', error)
     return NextResponse.json({ error: 'Failed to upload image' }, { status: 500 })
   }
@@ -101,11 +110,15 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageItems')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: itemId } = paramsParsed.data
-
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id: itemId } = paramsParsed.data
+
       const item = await db.query.items.findFirst({
         where: eq(items.id, itemId),
         columns: { id: true, imageUrl: true, imageSize: true },
@@ -136,6 +149,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/items/[id]/image', error)
     return NextResponse.json({ error: 'Failed to remove image' }, { status: 500 })
   }

@@ -112,17 +112,16 @@ export async function PUT(
     const permError = requirePermission(session, 'manageFiles')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateCollectionSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, color, icon } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateCollectionSchema)
+      if (!parsed.success) return parsed.response
+      const { name, description, color, icon } = parsed.data
 
       const existing = await db.query.collections.findFirst({
         where: eq(collections.id, id),

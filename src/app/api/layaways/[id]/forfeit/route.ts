@@ -33,16 +33,6 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-  const parsed = await validateBody(request, layawayForfeitSchema)
-  if (!parsed.success) return parsed.response
-
-  const { refundPercentage, refundAmount, refundToCredit, reason } = parsed.data
-
-
   const preSession = await authWithCompany()
   if (!preSession) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -62,6 +52,15 @@ export async function POST(
       if (refusal) return { error: refusal }
       throw error
     }
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return { error: paramsParsed.response }
+    const { id } = paramsParsed.data
+
+    const parsed = await validateBody(request, layawayForfeitSchema)
+    if (!parsed.success) return { error: parsed.response }
+
+    const { refundPercentage, refundAmount, refundToCredit, reason } = parsed.data
 
     // Get layaway with lock (RLS filters by tenant)
     const [layaway] = await tx
@@ -199,6 +198,7 @@ export async function POST(
       },
       tenantId: session.user.tenantId,
       customerId: layaway.customerId,
+      id,
     }
   })
 
@@ -210,7 +210,7 @@ export async function POST(
   }
 
   // Broadcast changes
-  logAndBroadcast(result.tenantId, 'layaway', 'updated', id)
+  logAndBroadcast(result.tenantId, 'layaway', 'updated', result.id)
   if (result.customerId) {
     logAndBroadcast(result.tenantId, 'customer', 'updated', result.customerId)
   }

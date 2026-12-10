@@ -8,6 +8,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { printTemplatesListSchema, createPrintTemplateSchema } from '@/lib/validation/schemas/settings'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(request: NextRequest) {
   const parsed = validateSearchParams(request, printTemplatesListSchema)
@@ -33,15 +35,19 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const parsed = await validateBody(request, createPrintTemplateSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name, documentType, letterHeadId, paperSize, orientation,
-      margins, showLogo, showHeader, showFooter, customCss,
-      headerFields, bodyFields, footerFields, isDefault
-    } = parsed.data
-
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createPrintTemplateSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name, documentType, letterHeadId, paperSize, orientation,
+        margins, showLogo, showHeader, showFooter, customCss,
+        headerFields, bodyFields, footerFields, isDefault
+      } = parsed.data
+
       const permError = requirePermission(session, 'manageSettings')
       if (permError) return { error: permError }
 
@@ -82,9 +88,13 @@ export async function POST(request: NextRequest) {
     if (result === null) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    if (result instanceof NextResponse) return result
 
     return NextResponse.json(result, { status: 201 })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/print-templates', error)
     return NextResponse.json({ error: 'Failed to create print template' }, { status: 500 })
   }

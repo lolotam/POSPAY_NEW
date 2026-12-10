@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { dealers, warehouses } from '@/lib/db/schema'
+import { dealers } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -13,7 +13,7 @@ import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(
   request: NextRequest,
@@ -27,19 +27,17 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+      // dealers screen is company-only, so a scoped person is refused before
+      // the id is looked up.
+      requireCompanyScreen(scopeOf(session))
+
       const [record] = await db
-        .select({ dealer: dealers, branchId: warehouses.branchId })
+        .select()
         .from(dealers)
-        .leftJoin(warehouses, eq(dealers.warehouseId, warehouses.id))
         .where(eq(dealers.id, id))
       if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-      // Station 1.9b, disposition W: a dealer belongs to the branch of its
-      // warehouse. A dealer of a warehouse outside the scope of the person
-      // answers like a dealer that does not exist.
-      if (!visibleRow(scopeOf(session), { branchId: record.branchId })) {
-        return NextResponse.json({ error: 'Not found' }, { status: 404 })
-      }
-      return NextResponse.json(record.dealer)
+      return NextResponse.json(record)
     })
   } catch (error) {
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
@@ -59,6 +57,12 @@ export async function PUT(
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     const permError = requirePermission(session, 'manageDealers')
     if (permError) return permError
+    // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+    // dealers screen is company-only, so a scoped person is refused before the
+    // params are validated and before the body is read.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -67,32 +71,6 @@ export async function PUT(
     const body = parsed.data
 
     return await withTenant(session, async (db) => {
-      // Station 1.9b, disposition W: a dealer belongs to the branch of its
-      // warehouse, so the branch of the warehouse of the dealer and the branch
-      // of the warehouse it is moved to have to be inside the scope of the
-      // person before the dealer is written. A dealer without a warehouse
-      // belongs to no branch (B1a): only a company-wide person may write one.
-      const scope = scopeOf(session)
-      const [current] = await db
-        .select({ branchId: warehouses.branchId })
-        .from(dealers)
-        .leftJoin(warehouses, eq(dealers.warehouseId, warehouses.id))
-        .where(eq(dealers.id, id))
-      if (!current) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-      requireBranchAccess(scope, current.branchId)
-      if (body.warehouseId !== undefined) {
-        let targetBranchId: string | null = null
-        if (body.warehouseId) {
-          const [target] = await db
-            .select({ branchId: warehouses.branchId })
-            .from(warehouses)
-            .where(eq(warehouses.id, body.warehouseId))
-            .limit(1)
-          targetBranchId = target?.branchId ?? null
-        }
-        requireBranchAccess(scope, targetBranchId)
-      }
-
       // The currency of the tenant decides the number of decimals of the credit limit.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -156,17 +134,16 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+      // dealers screen is company-only, so a scoped person is refused before
+      // the id is looked up.
+      requireCompanyScreen(scopeOf(session))
+
       const [record] = await db
-        .select({ id: dealers.id, name: dealers.name, branchId: warehouses.branchId })
+        .select({ id: dealers.id, name: dealers.name })
         .from(dealers)
-        .leftJoin(warehouses, eq(dealers.warehouseId, warehouses.id))
         .where(eq(dealers.id, id))
       if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-
-      // Station 1.9b, disposition W: a dealer belongs to the branch of its
-      // warehouse, so the branch of that warehouse has to be inside the scope
-      // of the person before the dealer is deactivated.
-      requireBranchAccess(scopeOf(session), record.branchId)
 
       // Soft delete - deactivate instead of hard delete
       const [updated] = await db.update(dealers)

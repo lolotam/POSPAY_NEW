@@ -24,19 +24,19 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageFiles')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
-    if (quotaError) return quotaError
-
-    const parsed = await validateBody(request, bulkCopySchema)
-    if (!parsed.success) return parsed.response
-    const { fileIds, targetFolderId } = parsed.data
-
-    const { ip, userAgent } = getRequestMeta(request)
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const quotaError = await requireQuota(session.user.tenantId, 'standard')
+      if (quotaError) return quotaError
+
+      const parsed = await validateBody(request, bulkCopySchema)
+      if (!parsed.success) return parsed.response
+      const { fileIds, targetFolderId } = parsed.data
+
+      const { ip, userAgent } = getRequestMeta(request)
 
       // Validate target folder if provided
       if (targetFolderId) {

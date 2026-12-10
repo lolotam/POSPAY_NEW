@@ -10,6 +10,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateModifierGroupItemsSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET list associated menu items for a modifier group
 export async function GET(
@@ -86,14 +88,18 @@ export async function POST(
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateModifierGroupItemsSchema)
-    if (!parsed.success) return parsed.response
-    const { itemIds } = parsed.data
-
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateModifierGroupItemsSchema)
+      if (!parsed.success) return parsed.response
+      const { itemIds } = parsed.data
+
       // Verify group exists
       const group = await db.query.modifierGroups.findFirst({
         where: eq(modifierGroups.id, id),
@@ -127,6 +133,9 @@ export async function POST(
       return NextResponse.json({ success: true, count: itemIds.length })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/modifier-groups/[id]/items', error)
     return NextResponse.json({ error: 'Failed to update item associations' }, { status: 500 })
   }

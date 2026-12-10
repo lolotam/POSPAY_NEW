@@ -131,7 +131,7 @@ export async function GET(request: NextRequest) {
 // Only requires email + role. Always creates a staff invite and sends an email,
 // regardless of whether the email already has an account. warehouseIds is
 // accepted by the schema but not applied (no user row exists until acceptance).
-export async function POST(request: NextRequest) {
+export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const session = await authWithCompany()
     if (!session) {
@@ -142,40 +142,57 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
 
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The quota lookup
+    // reads the pool outside the transaction, so the refusal opens a short
+    // transaction of its own.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createInviteSchema)
-    if (!parsed.success) return parsed.response
-    const { email, role } = parsed.data
-
-    // email is already normalized (lowercased + trimmed) by Zod emailSchema
-    const normalizedEmail = email
-
-    // Business rule: 'owner' cannot be created via POS, only through account dashboard
-    if (role === 'owner') {
-      return NextResponse.json({ error: 'Invalid role. Owner role can only be assigned through account management.' }, { status: 400 })
-    }
-
-    // Role hierarchy: cannot create users at or above your own level
-    if (!canModifyUser(session.user.role, role, role)) {
-      return NextResponse.json({ error: 'You cannot create users with this role' }, { status: 403 })
-    }
-
     // Check if email already exists as a user in this tenant (RLS scopes the query)
-    const existingUser = await withTenant(session, async (tenantDb) => {
+    const outcome = await withTenant(session, async (tenantDb) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
-      return tenantDb.query.users.findFirst({
+      const parsed = await validateBody(request, createInviteSchema)
+      if (!parsed.success) return { error: parsed.response }
+
+      const { email, role } = parsed.data
+
+      // email is already normalized (lowercased + trimmed) by Zod emailSchema
+      const normalizedEmail = email
+
+      // Business rule: 'owner' cannot be created via POS, only through account dashboard
+      if (role === 'owner') {
+        return { error: NextResponse.json({ error: 'Invalid role. Owner role can only be assigned through account management.' }, { status: 400 }) }
+      }
+
+      // Role hierarchy: cannot create users at or above your own level
+      if (!canModifyUser(session.user.role, role, role)) {
+        return { error: NextResponse.json({ error: 'You cannot create users with this role' }, { status: 403 }) }
+      }
+
+      const existingUser = await tenantDb.query.users.findFirst({
         where: eq(users.email, normalizedEmail),
       })
+
+      if (existingUser) {
+        return { error: NextResponse.json({ error: 'A user with this email already exists in this company' }, { status: 400 }) }
+      }
+
+      return { normalizedEmail, role }
     })
 
-    if (existingUser) {
-      return NextResponse.json({ error: 'A user with this email already exists in this company' }, { status: 400 })
-    }
+    // The callback answers `{ error }` for a refusal and `{ normalizedEmail, role }`
+    // otherwise; the member without `error` carries `error?: undefined`.
+    if ('error' in outcome && outcome.error) return outcome.error
+
+    const { normalizedEmail, role } = outcome
 
     // Every email goes through the invite flow, whether or not a global account
     // exists. This keeps the response identical (no account enumeration) and

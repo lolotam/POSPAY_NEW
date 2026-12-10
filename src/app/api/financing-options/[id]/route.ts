@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateFinancingOptionSchema } from '@/lib/validation/schemas/dealership'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single financing option
 export async function GET(
@@ -53,20 +55,24 @@ export async function PUT(
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateFinancingOptionSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      lenderName, contactInfo, loanType,
-      minAmount, maxAmount, minTermMonths, maxTermMonths,
-      interestRateMin, interestRateMax,
-      notes, isActive,
-    } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateFinancingOptionSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        lenderName, contactInfo, loanType,
+        minAmount, maxAmount, minTermMonths, maxTermMonths,
+        interestRateMin, interestRateMax,
+        notes, isActive,
+      } = parsed.data
+
       const [updated] = await db.update(financingOptions)
         .set({
           lenderName: lenderName!,
@@ -95,6 +101,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/financing-options/[id]', error)
     return NextResponse.json({ error: 'Failed to update financing option' }, { status: 500 })
   }
@@ -110,12 +119,16 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       // Soft delete - set isActive to false
       const [updated] = await db.update(financingOptions)
         .set({
@@ -135,6 +148,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/financing-options/[id]', error)
     return NextResponse.json({ error: 'Failed to delete financing option' }, { status: 500 })
   }

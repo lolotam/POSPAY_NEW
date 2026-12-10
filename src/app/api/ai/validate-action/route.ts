@@ -19,16 +19,16 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function POST(request: NextRequest) {
   try {
-    const parsed = await validateBody(request, validateActionSchema)
-    if (!parsed.success) return parsed.response
-    const { action } = parsed.data
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = parsed.data.data as any
 
     const result = await withAuthTenant(async (session, db) => {
       // Station 1.9b, disposition C (B7): the AI validation screen has no
       // branch dimension, so a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, validateActionSchema)
+      if (!parsed.success) return parsed.response
+      const { action } = parsed.data
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const data = parsed.data.data as any
 
       let warnings: SmartWarning[] = []
 
@@ -141,6 +141,7 @@ export async function POST(request: NextRequest) {
       return { warnings, timestamp: new Date().toISOString() }
     })
 
+    if (result instanceof NextResponse) return result
     if (!result) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

@@ -23,14 +23,14 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'manageSalaryComponents')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, salaryStructuresListSchema)
-    if (!parsed.success) return parsed.response
-    const { all, page, pageSize, search, active } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, salaryStructuresListSchema)
+      if (!parsed.success) return parsed.response
+      const { all, page, pageSize, search, active } = parsed.data
 
       const conditions = []
       if (search) conditions.push(ilike(salaryStructures.name, `%${escapeLikePattern(search)}%`))
@@ -89,17 +89,25 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageSalaryComponents')
     if (permError) return permError
 
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The quota lookup
+    // reads the pool outside the transaction, so the refusal opens a short
+    // transaction of its own.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
-
-    const parsed = await validateBody(request, createSalaryStructureSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, components: componentEntries } = parsed.data
 
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createSalaryStructureSchema)
+      if (!parsed.success) return parsed.response
+      const { name, description, components: componentEntries } = parsed.data
 
       // Create structure
       const [structure] = await db

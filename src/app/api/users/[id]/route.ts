@@ -26,15 +26,15 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       const user = await db.query.users.findFirst({
         where: eq(users.id, id),
@@ -81,18 +81,19 @@ export async function PUT(
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateUserSchema)
-    if (!parsed.success) return parsed.response
-    const { fullName, email, role, isActive, password, expectedUpdatedAt } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      const parsed = await validateBody(request, updateUserSchema)
+      if (!parsed.success) return parsed.response
+      const { fullName, email, role, isActive, password, expectedUpdatedAt } = parsed.data
 
       // Use transaction with FOR UPDATE lock for optimistic locking
       const result = await db.transaction(async (tx) => {
@@ -263,20 +264,20 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    // Cannot delete self
-    if (id === session.user.id) {
-      return NextResponse.json({ error: 'You cannot deactivate your own account' }, { status: 400 })
-    }
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      // Cannot delete self
+      if (id === session.user.id) {
+        return NextResponse.json({ error: 'You cannot deactivate your own account' }, { status: 400 })
+      }
 
       // Check user exists (RLS scopes the query)
       const user = await db.query.users.findFirst({

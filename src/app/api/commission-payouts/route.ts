@@ -176,18 +176,16 @@ export async function POST(request: NextRequest) {
 
     const currentUserId = await resolveUserIdRequired(session)
 
-    const parsed = await validateBody(request, createCommissionPayoutSchema)
-    if (!parsed.success) return parsed.response
-    const { userId, periodStart, periodEnd, notes } = parsed.data
-
-    const startDate = new Date(periodStart)
-    const endDate = new Date(periodEnd)
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, createCommissionPayoutSchema)
+      if (!parsed.success) return parsed.response
+      const { userId, periodStart, periodEnd, notes } = parsed.data
+      const startDate = new Date(periodStart)
+      const endDate = new Date(periodEnd)
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
 

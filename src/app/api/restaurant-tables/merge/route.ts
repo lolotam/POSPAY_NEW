@@ -23,19 +23,19 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageTables')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
-    if (quotaError) return quotaError
-
-    const parsed = await validateBody(request, mergeTablesSchema)
-    if (!parsed.success) return parsed.response
-    const { tableIds, name, serverId, notes } = parsed.data
-
     const userId = await resolveUserIdRequired(session)
 
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const quotaError = await requireQuota(session.user.tenantId, 'standard')
+      if (quotaError) return quotaError
+
+      const parsed = await validateBody(request, mergeTablesSchema)
+      if (!parsed.success) return parsed.response
+      const { tableIds, name, serverId, notes } = parsed.data
 
       // Fetch all specified tables
       const tables = await db

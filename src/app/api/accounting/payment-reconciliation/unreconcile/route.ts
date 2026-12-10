@@ -13,20 +13,19 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST: Reverse a reconciliation (unallocate a payment entry reference)
 export async function POST(request: NextRequest) {
-  const parsed = await validateBody(request, paymentReconciliationUnreconcileSchema)
-  if (!parsed.success) return parsed.response
 
   let result
   try {
   result = await withAuthTenantTransaction(async (session, tx) => {
-    const denied = requirePermission(session, 'manageAccounting')
-    if (denied) return denied
-
     // Station 1.9b, review round 2 (finding 1): the reconciliation screen has no
     // branch dimension, so a scoped person is refused before any read (B7, OD-3).
     // A reference of type journal_entry runs no scope check below, so without
     // this guard a scoped accountant reverses a company-wide allocation.
     requireCompanyScreen(scopeOf(session))
+    const parsed = await validateBody(request, paymentReconciliationUnreconcileSchema)
+    if (!parsed.success) return parsed.response
+    const denied = requirePermission(session, 'manageAccounting')
+    if (denied) return denied
 
     const tenantId = session.user.tenantId
     const { paymentEntryReferenceIds } = parsed.data

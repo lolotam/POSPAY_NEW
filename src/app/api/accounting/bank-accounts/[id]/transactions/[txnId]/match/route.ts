@@ -22,13 +22,6 @@ export async function POST(
     const permError = requirePermission(session, 'manageAccounting')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), txnId: z.string().uuid() }))
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id, txnId } = paramsParsed.data
-    const parsed = await validateBody(request, matchBankTransactionSchema)
-    if (!parsed.success) return parsed.response
-    const { voucherType, voucherId } = parsed.data
-
     const tenantId = session!.user.tenantId
 
     const quotaError = await requireQuota(tenantId, 'standard')
@@ -38,6 +31,12 @@ export async function POST(
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+      const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), txnId: z.string().uuid() }))
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id, txnId } = paramsParsed.data
+      const parsed = await validateBody(request, matchBankTransactionSchema)
+      if (!parsed.success) return parsed.response
+      const { voucherType, voucherId } = parsed.data
 
       // Verify bank account exists
       const account = await db.query.bankAccounts.findFirst({

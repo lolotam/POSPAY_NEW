@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
-import { db } from '@/lib/db'
+import { db, withTenant } from '@/lib/db'
 import { vehicleMakes } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
@@ -9,6 +9,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateVehicleMakeSchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const SHARED_DATA_FORBIDDEN = 'Vehicle makes and models are shared reference data and can only be changed by a platform administrator'
 
@@ -50,6 +52,13 @@ export async function PUT(
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The reference
+    // data is shared by every company, so it carries no branch at all.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     if (!session.user.isSuperAdmin) {
       return NextResponse.json({ error: SHARED_DATA_FORBIDDEN }, { status: 403 })
     }
@@ -86,6 +95,9 @@ export async function PUT(
     }
     return NextResponse.json(updated)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicle-makes/[id]', error)
     return NextResponse.json({ error: 'Failed to update vehicle make' }, { status: 500 })
   }
@@ -100,6 +112,13 @@ export async function DELETE(
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The reference
+    // data is shared by every company, so it carries no branch at all.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     if (!session.user.isSuperAdmin) {
       return NextResponse.json({ error: SHARED_DATA_FORBIDDEN }, { status: 403 })
     }
@@ -125,6 +144,9 @@ export async function DELETE(
     }
     return NextResponse.json({ success: true })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicle-makes/[id]', error)
     return NextResponse.json({ error: 'Failed to delete vehicle make' }, { status: 500 })
   }

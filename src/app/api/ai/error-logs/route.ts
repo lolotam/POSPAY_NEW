@@ -151,14 +151,13 @@ export async function PUT(request: NextRequest) {
   const permError = requirePermission(session, 'manageSettings')
   if (permError) return permError
 
-  const parsed = await validateBody(request, updateErrorLogSchema)
-  if (!parsed.success) return parsed.response
-  const { id, action, resolutionStatus, resolutionNotes } = parsed.data
-
   return await withTenant(session, async (db) => {
     // Station 1.9b: a screen with no branch dimension is a company screen:
     // a scoped person is refused before any read (B7, OD-3).
     requireCompanyScreen(scopeOf(session))
+    const parsed = await validateBody(request, updateErrorLogSchema)
+    if (!parsed.success) return parsed.response
+    const { id, action, resolutionStatus, resolutionNotes } = parsed.data
 
     // User-reported logs: only sys-control can change status; tenant users cannot change after submit
     const [existing] = await db

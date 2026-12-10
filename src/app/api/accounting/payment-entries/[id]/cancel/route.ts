@@ -13,16 +13,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-  // Validate body before auth/quota checks
-  const parsed = await validateBody(request, cancelPaymentEntrySchema)
-  if (!parsed.success) return parsed.response
-  const { cancellationReason } = parsed.data
 
   // Check quota before starting transaction
   const preSession = await authWithCompany()
@@ -33,15 +24,20 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   let result
   try {
   result = await withAuthTenantTransaction(async (session, tx) => {
-    const denied = requirePermission(session, 'manageAccounting')
-    if (denied) return denied
-
     // Station 1.9b, review round 2 (finding 1 and section 3b): an accounting
     // screen has no branch dimension, so a scoped person is refused before any
     // read (B7, OD-3). Without this guard a scoped accountant could cancel a
     // company-wide payment entry: an unallocated advance or an entry linked to
     // a journal entry runs no scope check at all in the loop below.
     requireCompanyScreen(scopeOf(session))
+    const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+    const parsed = await validateBody(request, cancelPaymentEntrySchema)
+    if (!parsed.success) return parsed.response
+    const { cancellationReason } = parsed.data
+    const denied = requirePermission(session, 'manageAccounting')
+    if (denied) return denied
 
     const tenantId = session.user.tenantId
 

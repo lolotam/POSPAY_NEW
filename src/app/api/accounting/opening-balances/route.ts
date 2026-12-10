@@ -133,24 +133,26 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createOpeningBalancesSchema)
-    if (!parsed.success) return parsed.response
-    const { entries, postingDate, importFromExisting } = parsed.data
-
     const tenantId = session!.user.tenantId
 
     // Prevent duplicate opening balance postings
-    const existingCheck = await withTenant(session!, async (db) => {
+    const opening = await withTenant(session!, async (db) => {
       // Station 1.9b, disposition C (B7): the opening balances screen has no
       // branch dimension, so a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session!))
+      const parsed = await validateBody(request, createOpeningBalancesSchema)
+      if (!parsed.success) return { response: parsed.response }
+      const { entries, postingDate, importFromExisting } = parsed.data
 
       const [check] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(glEntries)
         .where(eq(glEntries.isOpening, true))
-      return Number(check.count) > 0
+      return { exists: Number(check.count) > 0, entries, postingDate, importFromExisting }
     })
+
+    if ('response' in opening) return opening.response
+    const { exists: existingCheck, entries, postingDate, importFromExisting } = opening
 
     if (existingCheck) {
       return NextResponse.json({

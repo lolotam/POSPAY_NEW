@@ -95,9 +95,6 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageTenant')
     if (permError) return permError
 
-    const parsed = await validateBody(request, createActivitySchema)
-    if (!parsed.success) return parsed.response
-    const { name, nameAr, businessType } = parsed.data
     const tenantId = session.user.tenantId
 
     let created: typeof activities.$inferSelect
@@ -106,6 +103,9 @@ export async function POST(request: NextRequest) {
         // Station 1.9b: a screen with no branch dimension is a company screen:
         // a scoped person is refused before any read (B7, OD-3).
         requireCompanyScreen(scopeOf(session))
+        const parsed = await validateBody(request, createActivitySchema)
+        if (!parsed.success) return { kind: 'invalid' as const, response: parsed.response }
+        const { name, nameAr, businessType } = parsed.data
 
         // The hierarchy lock comes first: the default of the tenant and the
         // uniqueness of the name are read under it.
@@ -138,6 +138,8 @@ export async function POST(request: NextRequest) {
 
         return { kind: 'created' as const, row: created }
       })
+
+      if (outcome.kind === 'invalid') return outcome.response
 
       if (outcome.kind === 'conflict') {
         return hierarchyConflictResponse(outcome.reason, outcome.message)

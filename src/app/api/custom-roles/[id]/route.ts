@@ -27,21 +27,19 @@ export async function PUT(
     const permError = requirePermission(session, 'manageTenant')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateCustomRoleSchema)
-    if (!parsed.success) return parsed.response
-    const { name, baseRole, description, color, isActive, permissions } = parsed.data
-
-    if (baseRole === 'owner') {
-      return NextResponse.json({ error: 'Cannot base custom roles on owner' }, { status: 400 })
-    }
-
     const result = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateCustomRoleSchema)
+      if (!parsed.success) return parsed.response
+      const { name, baseRole, description, color, isActive, permissions } = parsed.data
+      if (baseRole === 'owner') {
+        return NextResponse.json({ error: 'Cannot base custom roles on owner' }, { status: 400 })
+      }
 
       // Check role exists (RLS scopes)
       const existing = await db.query.customRoles.findFirst({
@@ -102,6 +100,7 @@ export async function PUT(
       return { role: updated }
     })
 
+    if (result instanceof NextResponse) return result
     if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     if ('error' in result) {
       return NextResponse.json({ error: result.error }, { status: (result as { status?: number }).status || 400 })

@@ -23,25 +23,30 @@ export async function POST(request: Request) {
     const permError = requirePermission(session, 'manageTenant')
     if (permError) return permError
 
-    const parsed = await validateBody(request, resetRolePermissionsSchema)
-    if (!parsed.success) return parsed.response
-    const { role } = parsed.data
-
-    if (role === 'owner') {
-      return NextResponse.json({ error: 'Owner permissions cannot be modified' }, { status: 400 })
-    }
-
-    await withTenant(session, async (db) => {
+    const outcome = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, resetRolePermissionsSchema)
+      if (!parsed.success) return { error: parsed.response }
+
+      const { role } = parsed.data
+
+      if (role === 'owner') {
+        return { error: NextResponse.json({ error: 'Owner permissions cannot be modified' }, { status: 400 }) }
+      }
 
       await db.delete(rolePermissionOverrides).where(
         and(
           eq(rolePermissionOverrides.role, role as typeof rolePermissionOverrides.role.enumValues[number]),
         )
       )
+
+      return { ok: true }
     })
+
+    if ('error' in outcome) return outcome.error
 
     invalidatePermissionCache(session.user.tenantId)
     logAndBroadcast(session.user.tenantId, 'settings', 'updated', 'role-permissions', { userId: session.user.id })

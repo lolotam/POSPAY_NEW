@@ -8,6 +8,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation'
 import { updateLabelSettingsSchema } from '@/lib/validation/schemas/label-templates'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const LABEL_SETTINGS_KEY = 'label_settings'
 
@@ -58,18 +60,22 @@ export async function PUT(request: NextRequest) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const parsed = await validateBody(request, updateLabelSettingsSchema)
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
-
-    // Sanitize codeWord: uppercase letters only, max 10, no duplicates
-    const codeWord = (body.codeWord || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10)
-    // Remove duplicate letters (keep first occurrence)
-    const uniqueCodeWord = [...new Set(codeWord)].join('')
-
-    const newSettings = { codeWord: uniqueCodeWord }
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, updateLabelSettingsSchema)
+      if (!parsed.success) return parsed.response
+      const body = parsed.data
+
+      // Sanitize codeWord: uppercase letters only, max 10, no duplicates
+      const codeWord = (body.codeWord || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10)
+      // Remove duplicate letters (keep first occurrence)
+      const uniqueCodeWord = [...new Set(codeWord)].join('')
+
+      const newSettings = { codeWord: uniqueCodeWord }
+
       // Own row only: RLS also exposes shared rows, which this tenant cannot update
       const existing = await db.query.settings.findFirst({
         where: and(eq(settings.key, LABEL_SETTINGS_KEY), eq(settings.tenantId, session.user.tenantId)),
@@ -96,6 +102,9 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json(newSettings)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/label-settings', error)
     return NextResponse.json({ error: 'Failed to update label settings' }, { status: 500 })
   }

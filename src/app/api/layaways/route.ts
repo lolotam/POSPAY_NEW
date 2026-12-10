@@ -35,15 +35,15 @@ function moneyError(name: string, value: number | string, currency: string): str
 // GET all layaways for the tenant (with pagination)
 export async function GET(request: NextRequest) {
   try {
-    const parsed = validateSearchParams(request, layawaysListSchema)
-    if (!parsed.success) return parsed.response
-
-    const { all, page, pageSize, search, status, customerId } = parsed.data
-
     const result = await withAuthTenant(async (session, db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, layawaysListSchema)
+      if (!parsed.success) return parsed.response
+
+      const { all, page, pageSize, search, status, customerId } = parsed.data
 
       // Build where conditions - RLS handles tenant filtering
       const conditions: ReturnType<typeof eq>[] = []
@@ -150,6 +150,7 @@ export async function GET(request: NextRequest) {
     if (!result) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    if (result instanceof NextResponse) return result
 
     // Return array directly for 'all' mode, or paginated response
     if ('isAll' in result && result.isAll) {
@@ -172,11 +173,6 @@ export async function GET(request: NextRequest) {
 
 // POST create new layaway
 export async function POST(request: NextRequest) {
-  const parsed = await validateBody(request, createLayawaySchema)
-  if (!parsed.success) return parsed.response
-
-  const { customerId, items, depositAmount, taxAmount, dueDate, notes } = parsed.data
-
   try {
     const result = await withAuthTenantTransaction(async (session, tx) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
@@ -184,10 +180,16 @@ export async function POST(request: NextRequest) {
       try {
         requireCompanyScreen(scopeOf(session))
       } catch (error) {
-      const refusal = hierarchyErrorResponse(error)
+        const refusal = hierarchyErrorResponse(error)
         if (refusal) return { error: refusal }
         throw error
       }
+
+      const parsed = await validateBody(request, createLayawaySchema)
+      if (!parsed.success) return { error: parsed.response }
+
+      const { customerId, items, depositAmount, taxAmount, dueDate, notes } = parsed.data
+
       const permError = requirePermission(session, 'createSales')
       if (permError) return { error: permError }
 

@@ -8,6 +8,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation'
 import { updateTenantSchema } from '@/lib/validation/schemas/users'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET tenant settings (tax rate, currency, etc.)
 export async function GET() {
@@ -60,65 +62,67 @@ export async function PUT(request: NextRequest) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const parsed = await validateBody(request, updateTenantSchema)
-    if (!parsed.success) return parsed.response
-    const { businessType, timezone, aiEnabled, taxRate, taxInclusive } = parsed.data
-
-    // The default activity is the authority for the business type (K7): the
-    // type is changed in Settings -> Activities, never through the tenant
-    // settings, so the two writers cannot drift apart.
-    if (businessType !== undefined) {
-      return NextResponse.json(
-        { error: 'Change the business type from Settings → Activities' },
-        { status: 400 }
-      )
-    }
-
-    // Build update data
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const updateData: Record<string, any> = { updatedAt: new Date() }
-
-    if (timezone !== undefined) {
-      // Validate timezone using Intl API
-      try {
-        Intl.DateTimeFormat(undefined, { timeZone: timezone })
-      } catch {
-        return NextResponse.json({ error: 'Invalid timezone' }, { status: 400 })
-      }
-      updateData.timezone = timezone
-    }
-
-    if (taxRate !== undefined) {
-      updateData.taxRate = String(taxRate)
-    }
-
-    if (taxInclusive !== undefined) {
-      updateData.taxInclusive = taxInclusive
-    }
-
-    if (aiEnabled !== undefined) {
-      updateData.aiEnabled = !!aiEnabled
-      // Record consent timestamp when enabling AI for the first time
-      if (aiEnabled) {
-        const tenant = await withTenant(session, async (db) => {
-          return db.query.tenants.findFirst({
-            where: eq(tenants.id, session.user.tenantId),
-            columns: { aiConsentAcceptedAt: true },
-          })
-        })
-        if (!tenant?.aiConsentAcceptedAt) {
-          updateData.aiConsentAcceptedAt = new Date()
-        }
-      }
-    }
-
-    if (Object.keys(updateData).length <= 1) {
-      return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 })
-    }
-
     // Note: tenants table doesn't have RLS, but we use withTenant for consistency
     // and to ensure proper connection handling
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before the body is read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, updateTenantSchema)
+      if (!parsed.success) return parsed.response
+      const { businessType, timezone, aiEnabled, taxRate, taxInclusive } = parsed.data
+
+      // The default activity is the authority for the business type (K7): the
+      // type is changed in Settings -> Activities, never through the tenant
+      // settings, so the two writers cannot drift apart.
+      if (businessType !== undefined) {
+        return NextResponse.json(
+          { error: 'Change the business type from Settings → Activities' },
+          { status: 400 }
+        )
+      }
+
+      // Build update data
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const updateData: Record<string, any> = { updatedAt: new Date() }
+
+      if (timezone !== undefined) {
+        // Validate timezone using Intl API
+        try {
+          Intl.DateTimeFormat(undefined, { timeZone: timezone })
+        } catch {
+          return NextResponse.json({ error: 'Invalid timezone' }, { status: 400 })
+        }
+        updateData.timezone = timezone
+      }
+
+      if (taxRate !== undefined) {
+        updateData.taxRate = String(taxRate)
+      }
+
+      if (taxInclusive !== undefined) {
+        updateData.taxInclusive = taxInclusive
+      }
+
+      if (aiEnabled !== undefined) {
+        updateData.aiEnabled = !!aiEnabled
+        // Record consent timestamp when enabling AI for the first time
+        if (aiEnabled) {
+          const tenant = await db.query.tenants.findFirst({
+            where: eq(tenants.id, session.user.tenantId),
+            columns: { aiConsentAcceptedAt: true },
+          })
+          if (!tenant?.aiConsentAcceptedAt) {
+            updateData.aiConsentAcceptedAt = new Date()
+          }
+        }
+      }
+
+      if (Object.keys(updateData).length <= 1) {
+        return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 })
+      }
+
       await db.update(tenants)
         .set(updateData)
         .where(eq(tenants.id, session.user.tenantId))
@@ -129,6 +133,9 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ success: true, ...updateData })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/tenant', error)
     return NextResponse.json({ error: 'Failed to update settings' }, { status: 500 })
   }

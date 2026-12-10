@@ -24,13 +24,12 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, paymentReconciliationAllocateSchema)
-    if (!parsed.success) return parsed.response
-
     const result = await withAuthTenant(async (session, db) => {
       // Station 1.9b, disposition C (B7): the reconciliation screen has no
       // branch dimension, so a scoped person is refused before any read.
       requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, paymentReconciliationAllocateSchema)
+      if (!parsed.success) return parsed.response
 
       const { payments, invoices } = parsed.data
 

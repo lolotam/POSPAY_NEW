@@ -99,16 +99,15 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createBudgetSchema)
-    if (!parsed.success) return parsed.response
-    const { name, fiscalYearId, costCenterId, items } = parsed.data
-
     const tenantId = session!.user.tenantId
 
     return await withTenantTransaction(session!, async (tx) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+      const parsed = await validateBody(request, createBudgetSchema)
+      if (!parsed.success) return parsed.response
+      const { name, fiscalYearId, costCenterId, items } = parsed.data
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(tx, tenantId)
 

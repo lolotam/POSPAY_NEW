@@ -114,15 +114,15 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createGiftCardSchema)
-    if (!parsed.success) return parsed.response
-    const { cardNumber, initialBalance, pin, expiryDate, issuedTo } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createGiftCardSchema)
+      if (!parsed.success) return parsed.response
+      const { cardNumber, initialBalance, pin, expiryDate, issuedTo } = parsed.data
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const parsedBalance = parseMoneyInput(toAmountText(initialBalance), currency)

@@ -16,16 +16,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const parsed = await validateBody(request, bugReportSchema)
-    if (!parsed.success) return parsed.response
-    const { title, description, severity, url, userAgent } = parsed.data
-
-    const level = severity === 'critical' || severity === 'error' ? 'error' : severity === 'warning' ? 'warning' : 'info'
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, bugReportSchema)
+      if (!parsed.success) return parsed.response
+      const { title, description, severity, url, userAgent } = parsed.data
+      const level = severity === 'critical' || severity === 'error' ? 'error' : severity === 'warning' ? 'warning' : 'info'
 
       const [entry] = await db.insert(aiErrorLogs).values({
         tenantId: session.user.tenantId,
