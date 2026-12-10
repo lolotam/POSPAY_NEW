@@ -1336,7 +1336,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
             {activeTab === 'freshness' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel>PLU Code</FormLabel>
+                  <FormLabel>{t('items.fieldPluCode')}</FormLabel>
                   <FormInput
                     type="text"
                     value={formData.pluCode}

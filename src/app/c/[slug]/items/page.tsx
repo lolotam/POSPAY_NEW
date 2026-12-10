@@ -595,6 +595,8 @@ export default function ItemsPage() {
               <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{categoryTerm}</th>
               <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnCost')}</th>
               <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.price')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{tc('column.kind')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{tc('column.duration')}</th>
               <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.stock')}</th>
               <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.reserved')}</th>
               <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.available')}</th>
