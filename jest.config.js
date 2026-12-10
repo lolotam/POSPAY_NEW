@@ -22,7 +22,14 @@ module.exports = {
     '**/__tests__/**/*.[jt]s?(x)',
     '**/?(*.)+(spec|test).[jt]s?(x)',
   ],
-  testPathIgnorePatterns: ['/node_modules/', '/.next/', '/e2e/'],
+  // The commissions engine keeps its shared test fixtures inside __tests__ without a
+  // .test suffix, so jest must not pick them up as empty test suites.
+  testPathIgnorePatterns: [
+    '/node_modules/',
+    '/.next/',
+    '/e2e/',
+    '<rootDir>/src/lib/commissions/engine/__tests__/(engine-ii-fixtures|period-input-fixtures)\\.ts$',
+  ],
   collectCoverageFrom: [
     'src/**/*.{ts,tsx}',
     '!src/**/*.d.ts',
