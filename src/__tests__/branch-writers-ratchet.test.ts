@@ -70,8 +70,8 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/sales/[id]/payments/route.ts', table: 'payments', inserts: 2 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'stock_movements', inserts: 1 },
-  { file: 'src/app/api/sales/route.ts', table: 'payments', inserts: 3 },
-  { file: 'src/app/api/sales/route.ts', table: 'refunds', inserts: 1 },
+  { file: 'src/app/api/sales/route.ts', table: 'payments', inserts: 4 },
+  { file: 'src/app/api/sales/route.ts', table: 'refunds', inserts: 2 },
   { file: 'src/app/api/sales/route.ts', table: 'sales', inserts: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/stock-adjustments/bulk/route.ts', table: 'stock_movements', inserts: 1 },
@@ -836,7 +836,7 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     expect(missing).toEqual([])
   })
 
-  it('lifts the branch scope in one helper and the two sale paths only', () => {
+  it('lifts the branch scope in one helper and the three sale paths only', () => {
     const callers: string[] = []
     for (const root of SCAN_ROOTS) {
       const rootDir = path.join(REPO_ROOT, root)
@@ -851,11 +851,15 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
 
     // Station 1.9, K7 and station 1.9b, B12: the elevation exists for the reads that need the
     // rows of another branch: the return path of the sale route (the origin
-    // of the return and the returns already posted against it) and the void
+    // of the return and the returns already posted against it), the void
     // path of the sale route (the returns already posted against the invoice
     // that is voided, which may live in another branch), plus the named
-    // `pageReturns` read of the list (B12). No other path may lift the scope.
+    // `pageReturns` read of the list (B12) and the reads of the manual
+    // collection (the payments of the sale and the returns that were already
+    // posted against it, station 3.4, decision D4). No other path may lift
+    // the scope.
     expect(callers.sort()).toEqual([
+      'src/app/api/sales/[id]/payments/route.ts',
       'src/app/api/sales/[id]/route.ts',
       'src/app/api/sales/route.ts',
       'src/lib/branches/scope.ts',
@@ -866,19 +870,56 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     const content = fs.readFileSync(path.join(REPO_ROOT, 'src/app/api/sales/route.ts'), 'utf8')
     const calls = content.split('withScopeElevated(').length - 1
 
-    // Station 1.9b, B12: the list read of `returnStatus` is the second
-    // allowed caller of the elevation. It is one named function, so the
-    // ratchet pins it by name and the count stays at two.
-    expect(calls).toBe(2)
+    // Station 1.9b, B12: the list read of `returnStatus` is one allowed
+    // caller of the elevation. It is one named function, so the ratchet pins
+    // it by name.
+    //
+    // Station 3.4, decision D4 (fix round 6): the return path lifts the scope
+    // for the reads that may live in another branch: the origin of the
+    // return, and the payment rows of the original sale together with the
+    // plan of the return (the refunds that were already made against it, the
+    // overpayment that was credited to the customer and the payments that
+    // were allocated to it). The blocks run one after the other and read
+    // only.
+    //
+    // The count is three in the merged code: the named read of the list
+    // (B12), the read of the origin of the return (station 1.9, K7) and the
+    // read of the plan of the return (station 3.4, D4). The three callers of
+    // the elevation are the three files of the list above.
+    expect(calls).toBe(3)
     expect(content).toContain('if (isReturn && returnAgainst) {')
     expect(content).toContain('async function pageReturns(')
   })
 
-  it('lifts the branch scope in the void path of the sale route only', () => {
+  it('lifts the branch scope in the reads of the manual collection only', () => {
+    const content = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/app/api/sales/[id]/payments/route.ts'),
+      'utf8',
+    )
+    const calls = content.split('withScopeElevated(').length - 1
+
+    // Station 3.4, decision D4 (fix round 6): the manual collection reads the
+    // payments of the sale and the returns that were already posted against
+    // it, and a return may have been posted in another branch. Both reads
+    // lift the scope of the transaction for the time of the read and restore
+    // it right after, and both read only: the money of the drawer is never
+    // written by a read.
+    expect(calls).toBe(2)
+    expect(content).toContain('readSalePaymentAllocations')
+  })
+
+
+  it('lifts the branch scope in the reads of the sale and in the void path only', () => {
     const content = fs.readFileSync(path.join(REPO_ROOT, 'src/app/api/sales/[id]/route.ts'), 'utf8')
     const calls = content.split('withScopeElevated(').length - 1
 
-    expect(calls).toBe(1)
+    // Station 1.9, K7 and station 3.4, D4: the screen of the sale lifts
+    // the scope for the reads that may live in another branch (the payments
+    // that were allocated to the sale, the refunds that were already made
+    // against it and the overpayment that was credited to the customer) in
+    // one block, and the void path lifts it for the returns that were posted
+    // against the invoice that is voided.
+    expect(calls).toBe(2)
     expect(content).toContain('existingReturns')
   })
 

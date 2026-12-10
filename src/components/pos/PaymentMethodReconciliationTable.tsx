@@ -4,7 +4,7 @@ import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
 import { isZeroMoney, moneyInputStep, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { useCurrency } from '@/hooks/useCurrency'
-import { DollarSign, CreditCard, Banknote } from 'lucide-react'
+import { DollarSign, CreditCard, Banknote, Landmark } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 export interface PaymentMethodBreakdown {
@@ -38,6 +38,7 @@ const RECONCILIATION_PAYMENT_METHODS = [
   'credit',
   'gift_card',
   'mobile_payment',
+  'knet',
 ] as const
 
 const PAYMENT_METHOD_ICONS: Record<string, React.ReactNode> = {
@@ -47,6 +48,7 @@ const PAYMENT_METHOD_ICONS: Record<string, React.ReactNode> = {
   credit: <DollarSign size={18} />,
   gift_card: <CreditCard size={18} />,
   mobile_payment: <CreditCard size={18} />,
+  knet: <Landmark size={18} />,
 }
 
 interface PaymentMethodReconciliationTableProps {
@@ -65,13 +67,20 @@ export function PaymentMethodReconciliationTable({
   const { currency } = useCurrency()
   const t = useTranslations('posCheckout')
   const openingMethods = Object.keys(breakdown.openingBalances || {})
+  // Station 3.4 (decision D1): a card or a KNET terminal that starts the
+  // shift at zero has no opening balance, but the money it took is money the
+  // shift has to give back at the close: the methods the shift was paid with
+  // reconcile too, and so does the cash drawer when the shift took cash.
+  const activityMethods = Object.entries(breakdown.salesByMethod || {})
+    .filter(([, totals]) => totals.transactionCount > 0)
+    .map(([method]) => method)
 
   // A tender the shift does not know keeps its raw code as its caption.
   const methodLabel = (method: string) =>
     (RECONCILIATION_PAYMENT_METHODS as readonly string[]).includes(method)
       ? t(`paymentMethods.shift.${method}` as Parameters<typeof t>[0])
       : method
-  const selectedMethods = resolveReconciledMethods(openingMethods)
+  const selectedMethods = resolveReconciledMethods(openingMethods, activityMethods)
 
   // Transform breakdown into table rows
   const rows: PaymentReconciliationRow[] = selectedMethods.map((method) => {

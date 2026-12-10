@@ -119,6 +119,7 @@ export default function SalesInvoiceDetailPage() {
     credit: t('paymentMethods.credit'),
     gift_card: t('paymentMethods.giftCard'),
     online: t('paymentMethods.online'),
+    knet: t('paymentMethods.knet'),
   }
   const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
     pending: { label: t('salesInvoice.statusPending'), color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
@@ -376,7 +377,14 @@ export default function SalesInvoiceDetailPage() {
         fetchSale()
       } else {
         const data = await res.json()
-        toast.error(data.error || t('salesInvoice.failedToVoidInvoice'))
+        // Station 3.4 (decision D5): a sale with an active return is never
+        // voided: the mistake is fixed with another return. The answer of the
+        // server says so, and the screen says it in the language of the user.
+        toast.error(
+          data.code === 'SALE_HAS_ACTIVE_RETURN'
+            ? t('salesInvoice.voidBlockedByReturn')
+            : (data.error || t('salesInvoice.failedToVoidInvoice')),
+        )
       }
     } catch {
       toast.error(t('salesInvoice.failedToVoidInvoice'))

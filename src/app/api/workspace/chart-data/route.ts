@@ -29,7 +29,10 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'Invalid chart key' }, { status: 400 })
       }
 
-      const data = await fetchChartData(scopeOf(session), db, key)
+      // The scope comes first, the tenant id last (station 1.9b and
+      // station 3.4): the scope narrows the branches of the chart and the
+      // tenant id decides the currency of the amounts.
+      const data = await fetchChartData(scopeOf(session), db, key, session.user.tenantId)
       if (!data) {
         return NextResponse.json({ error: 'Chart data not found' }, { status: 404 })
       }

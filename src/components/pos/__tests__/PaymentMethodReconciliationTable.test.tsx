@@ -72,7 +72,7 @@ describe('PaymentMethodReconciliationTable', () => {
     expect(within(tfoot).getByText('0.000')).toBeInTheDocument()
   })
 
-  it('falls back to cash alone with opening 0 when openingBalances is empty', () => {
+  it('reconciles the cash and the card terminal when the shift was opened without a float for them', () => {
     const breakdown: PaymentMethodBreakdown = {
       openingBalances: {},
       salesByMethod: {
@@ -105,10 +105,16 @@ describe('PaymentMethodReconciliationTable', () => {
 
     const tbody = screen.getAllByRole('rowgroup')[1]
     const bodyRows = within(tbody).getAllByRole('row')
-    expect(bodyRows).toHaveLength(1)
+    // The cash drawer and the card terminal: the shift was paid with the
+    // card, so the card reconciles even though the shift was opened without
+    // a float for it (station 3.4, decision D1).
+    expect(bodyRows).toHaveLength(2)
     expect(within(tbody).getByText('Cash')).toBeInTheDocument()
-    expect(within(tbody).getByRole('spinbutton')).toBeInTheDocument()
-    expect(within(tbody).queryByText('Card')).not.toBeInTheDocument()
+    expect(within(tbody).getByText('Card')).toBeInTheDocument()
+    expect(within(tbody).getAllByRole('spinbutton')).toHaveLength(2)
+    // The bank transfer has no float to count and the store credit is not
+    // money of the drawer: they reconcile only when the shift was opened
+    // with them.
     expect(within(tbody).queryByText('Bank Transfer')).not.toBeInTheDocument()
     expect(within(tbody).queryByText('Store Credit')).not.toBeInTheDocument()
   })

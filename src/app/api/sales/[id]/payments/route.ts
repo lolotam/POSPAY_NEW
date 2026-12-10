@@ -5,7 +5,7 @@ import { withTenant } from '@/lib/db'
 import { sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
 import { eq, and, isNotNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, subMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postPaymentToGL, postCreditPaymentToGL } from '@/lib/accounting/auto-post'
@@ -20,7 +20,7 @@ import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIde
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { paymentInsert } from '@/lib/branches/inserts'
-import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -121,12 +121,29 @@ export async function GET(
       // payment entries that were allocated to it and the journal entries
       // that were reconciled with it. A journal entry that was cancelled is
       // not a payment of the sale.
-      const allocations = await readSalePaymentAllocations(
-        scopeOf(session),
-        db,
-        session.user.tenantId,
-        saleId,
-        currency,
+      //
+      // Station 3.4 (decision D4, fix round 6): the payments of the sale and
+      // the returns that were already posted against it may live in another
+      // branch, and the money tables hide the rows of the other branches
+      // from a scoped person. The read therefore runs with the branch scope
+      // lifted: what the customer still owes is the real one. The scope of
+      // the transaction is restored right after the read, and the read
+      // itself writes nothing.
+      const allocations = await withScopeElevated(
+        db as unknown as ScopeElevationClient,
+        async () =>
+          readSalePaymentAllocations(
+            // The scope comes first (station 1.9b). This read runs with the
+            // branch scope of the transaction lifted, so the money of the
+            // sale is read from every branch on purpose: a payment of the
+            // sale and a return that was posted against it may live in
+            // another branch (station 3.4, decision D4).
+            COMPANY_SCOPE,
+            db,
+            session.user.tenantId,
+            saleId,
+            currency,
+          ),
       )
       const { totalPaid, outstanding } = saleOutstanding(
         moneyText(sale.total, currency),
@@ -326,17 +343,42 @@ export async function POST(
             // -> the counter -> the insert of the payment -> the usage row.
             const saleCustomerId = sale.customerId
 
-            // Calculate current balance from non-voided payments (inside transaction with lock)
-            const existingPayments = await tx.query.payments.findMany({
-              where: and(
-              eq(payments.saleId, saleId),
-              eq(payments.tenantId, session.user.tenantId),
-            ),
-            })
-            const activePayments = existingPayments.filter(p => !p.voidedAt)
-            const currentPaid = moneyNumber(sumMoney(activePayments.map(p => p.amount), currency), currency)
+            // Station 3.4 (decision D4): one definition decides what is paid
+            // and what is still due: the payments of the sale, the payment
+            // entries that were allocated to it, the journal entries that were
+            // reconciled with it and the receivable that the returns already
+            // took down. The sale is locked, so the figure cannot change
+            // under this write: a collection can never take more than what
+            // the customer still owes.
             const saleTotal = moneyText(sale.total, currency)
-            const balanceDue = moneyNumber(subMoney(saleTotal, currentPaid, currency), currency)
+            // Station 3.4 (decision D4, fix round 6): the payments of the sale
+            // and the returns that were already posted against it may live in
+            // another branch, and the money tables hide the rows of the other
+            // branches from a scoped person. The read therefore runs with the
+            // branch scope lifted, so a return that was posted in another
+            // branch counts. The read writes nothing, and the scope of the
+            // transaction is restored right after it.
+            const allocations = await withScopeElevated(
+              tx as unknown as ScopeElevationClient,
+              async () =>
+                readSalePaymentAllocations(
+                  // The scope comes first (station 1.9b): the read runs
+                  // with the branch scope of the transaction lifted, so
+                  // the money of the sale is read from every branch on
+                  // purpose (station 3.4, decision D4).
+                  COMPANY_SCOPE,
+                  tx,
+                  session.user.tenantId,
+                  saleId,
+                  currency,
+                ),
+            )
+            const { totalPaid: currentPaid, outstanding } = saleOutstanding(
+              saleTotal,
+              allocations,
+              currency,
+            )
+            const balanceDue = moneyNumber(outstanding, currency)
 
             if (balanceDue <= 0) {
               throw new Error('ALREADY_PAID')
@@ -348,10 +390,34 @@ export async function POST(
             }
 
             const newTotalPaid = moneyNumber(addMoney(currentPaid, totalPayment, currency), currency)
-            const overpayment = compareMoney(newTotalPaid, saleTotal, currency) > 0
-              ? moneyNumber(subMoney(newTotalPaid, saleTotal, currency), currency)
+            // Station 3.4 (decision D4, fix round 6): the excess of the
+            // collection is what is paid over what the customer still owes.
+            // The returns that already took the receivable down made the
+            // balance smaller, so the excess is measured against the balance
+            // of the sale and not against its total: the money that is paid
+            // over the balance is the money that goes to the store credit of
+            // the customer.
+            const totalPaymentText = addMoney(
+              moneyText(cashCardAmount, currency),
+              moneyText(creditUsed, currency),
+              currency,
+            )
+            const excessRaw = subMoney(totalPaymentText, outstanding, currency)
+            const overpayment = compareMoney(excessRaw, '0', currency) > 0
+              ? moneyNumber(excessRaw, currency)
               : 0
-            const isFullyPaid = compareMoney(newTotalPaid, saleTotal, currency) >= 0
+            // What the customer still owes after this payment. The payment
+            // joins the payments of the sale, so the figure is the one the
+            // screen and the reports read.
+            const newOutstanding = saleOutstanding(
+              saleTotal,
+              {
+                ...allocations,
+                directPaid: addMoney(allocations.directPaid, totalPayment, currency),
+              },
+              currency,
+            ).outstanding
+            const isFullyPaid = compareMoney(newOutstanding, '0', currency) <= 0
 
             // Store credit can only be used or added against a customer account; without one the
             // payment would be recorded but never debited (or the overpayment would vanish)
@@ -535,12 +601,10 @@ export async function POST(
 
             return {
               totalPaid: newTotalPaid,
-              balanceDue: moneyNumber(
-                compareMoney(saleTotal, newTotalPaid, currency) > 0
-                  ? subMoney(saleTotal, newTotalPaid, currency)
-                  : '0',
-                currency,
-              ),
+              // The amount that is still due, as the definition of the sale
+              // reads it: the returns that already took the receivable down
+              // are part of it.
+              balanceDue: moneyNumber(newOutstanding, currency),
               status: newStatus,
               customerId: sale.customerId,
             }

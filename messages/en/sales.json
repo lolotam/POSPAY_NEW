@@ -110,7 +110,19 @@
     "credit": "Credit",
     "giftCard": "Gift Card",
     "storeCredit": "Store Credit",
-    "online": "Online"
+    "online": "Online",
+    "knet": "KNET"
+  },
+  "reportPaymentMethods": {
+    "cash": "Cash",
+    "card": "Card",
+    "bankTransfer": "Bank Transfer",
+    "credit": "Store Credit",
+    "giftCard": "Gift Card",
+    "mobilePayment": "Mobile Payment",
+    "knet": "KNET",
+    "online": "Online",
+    "onAccount": "On Account"
   },
   "statuses": {
     "draft": "Draft",
@@ -167,6 +179,7 @@
     "voidSale": "Void sale {invoiceNo}",
     "voidedTitle": "Sale Voided",
     "voidedMessage": "Sale {invoiceNo} has been voided successfully.",
+    "voidBlockedByReturn": "This sale has an active return and cannot be voided. Make a return instead to correct it.",
     "paymentRequired": "Payment Required",
     "enterPaymentAmount": "Please enter a payment amount",
     "paymentError": "Payment Error",
@@ -288,6 +301,7 @@
     "voidInvoiceTitle": "Void Invoice",
     "voidInvoiceItem": "Invoice {invoiceNo}",
     "invoiceVoided": "Invoice voided",
+    "voidBlockedByReturn": "This invoice has an active return and cannot be voided. Make a return instead to correct it.",
     "failedToVoidInvoice": "Failed to void invoice"
   },
   "salesOrderList": {

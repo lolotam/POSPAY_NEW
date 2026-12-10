@@ -53,6 +53,7 @@ interface DailySummaryData {
 const DAILY_PAYMENT_METHODS = [
   'cash',
   'card',
+  'knet',
   'bank_transfer',
   'credit',
   'gift_card',

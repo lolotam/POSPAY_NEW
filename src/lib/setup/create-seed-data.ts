@@ -1122,6 +1122,9 @@ async function seedModesOfPayment(
     { name: 'Bank Transfer', type: 'bank' as const, methodKey: 'bank_transfer', accountId: bankAccountId, sortOrder: 2 },
     { name: 'Credit Card', type: 'bank' as const, methodKey: 'card', accountId: bankAccountId, sortOrder: 3 },
     { name: 'Cheque', type: 'bank' as const, methodKey: 'cheque', accountId: bankAccountId, sortOrder: 4 },
+    // Station 3.4 (decision D1): the money of a KNET tender is money of the
+    // bank, never money of the drawer.
+    { name: 'KNET', type: 'bank' as const, methodKey: 'knet', accountId: bankAccountId, sortOrder: 5 },
   ]
 
   for (const mode of defaultModes) {

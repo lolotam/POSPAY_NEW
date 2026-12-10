@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -28,6 +29,33 @@ function formatCurrency(amount: number, currency: string): string {
   return displayMoney(amount, currency)
 }
 
+/**
+ * The name of a payment method in the report.
+ *
+ * Station 3.4: the group of a sale that is paid with several tenders is the
+ * method of its payment rows, so the group carries the raw code of the
+ * method (knet, gift_card). The report shows the name of the method, and a
+ * method the report does not know keeps its raw code.
+ *
+ * Station 3.4 (decision D4): the report has a row of its own for the money
+ * that was not collected: the part of the sales that is on the account of the
+ * customer and the part of the returns that took the receivable down.
+ *
+ * The names live in the messages, in English and in Arabic, so the report
+ * shows the name of the method in the language of the screen.
+ */
+const PAYMENT_METHOD_LABEL_KEYS = {
+  cash: 'reportPaymentMethods.cash',
+  card: 'reportPaymentMethods.card',
+  bank_transfer: 'reportPaymentMethods.bankTransfer',
+  credit: 'reportPaymentMethods.credit',
+  gift_card: 'reportPaymentMethods.giftCard',
+  mobile_payment: 'reportPaymentMethods.mobilePayment',
+  knet: 'reportPaymentMethods.knet',
+  online: 'reportPaymentMethods.online',
+  on_account: 'reportPaymentMethods.onAccount',
+} as const
+
 const exportColumns: ExportColumn[] = [
   { key: 'group', header: 'Period', width: 20 },
   { key: 'totalSales', header: 'Total Sales', format: 'currency', width: 15 },
@@ -38,6 +66,7 @@ const exportColumns: ExportColumn[] = [
 
 export default function SalesSummaryPage() {
   const { currency } = useCurrency()
+  const t = useTranslations('sales')
   // The branch the reports are read of (station 1.8): the choice of the
   // header, remembered for the user.
   const company = useCompanyOptional()
@@ -73,6 +102,14 @@ export default function SalesSummaryPage() {
   }
 
   const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+
+  // The name of the group: the name of the payment method in the language of
+  // the screen, and the raw group when the report does not know it.
+  const groupLabel = (group: string): string => {
+    const key = PAYMENT_METHOD_LABEL_KEYS[group as keyof typeof PAYMENT_METHOD_LABEL_KEYS]
+    if (!key) return group
+    return t(key)
+  }
 
   return (
     <ReportPageLayout
@@ -143,7 +180,7 @@ export default function SalesSummaryPage() {
               <tbody>
                 {data.data.map((row, i) => (
                   <tr key={i} className="border-t border-pp-border">
-                    <td className="px-4 py-2.5 text-sm text-pp-fg">{row.group}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg">{groupLabel(row.group)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.totalSales, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-danger">{formatCurrency(row.totalReturns, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.netSales, currency)}</td>

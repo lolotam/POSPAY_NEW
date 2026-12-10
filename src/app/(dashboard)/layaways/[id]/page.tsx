@@ -20,7 +20,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { formatItemLabel } from '@/lib/utils/item-display'
 
 const paymentMethodLabels: Record<string, string> = {
-  cash: 'Cash', card: 'Card', bank_transfer: 'Bank Transfer', credit: 'Credit', gift_card: 'Gift Card',
+  cash: 'Cash', card: 'Card', bank_transfer: 'Bank Transfer', credit: 'Credit', gift_card: 'Gift Card', knet: 'KNET',
 }
 
 interface LayawayItem {

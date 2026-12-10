@@ -85,6 +85,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
     bank_transfer: t('paymentMethods.bankTransfer'),
     credit: t('paymentMethods.credit'),
     gift_card: t('paymentMethods.giftCard'),
+    knet: t('paymentMethods.knet'),
   }
   const statusLabels: Record<string, string> = {
     active: t('statuses.active'),

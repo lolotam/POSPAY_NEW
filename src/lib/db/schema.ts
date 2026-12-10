@@ -11,8 +11,8 @@ export const userRoleEnum = pgEnum('user_role', [
   'system_manager', 'accounts_manager', 'sales_manager', 'purchase_manager',
   'hr_manager', 'stock_manager', 'pos_user', 'report_user', 'dealer_sales'
 ])
-export const paymentMethodEnum = pgEnum('payment_method', ['cash', 'card', 'bank_transfer', 'credit', 'gift_card', 'online'])
-export type PaymentMethod = 'cash' | 'card' | 'bank_transfer' | 'credit' | 'gift_card' | 'online'
+export const paymentMethodEnum = pgEnum('payment_method', ['cash', 'card', 'bank_transfer', 'credit', 'gift_card', 'online', 'knet'])
+export type PaymentMethod = 'cash' | 'card' | 'bank_transfer' | 'credit' | 'gift_card' | 'online' | 'knet'
 export const saleStatusEnum = pgEnum('sale_status', ['pending', 'partial', 'completed', 'void'])
 export const workOrderStatusEnum = pgEnum('work_order_status', ['draft', 'confirmed', 'in_progress', 'completed', 'invoiced', 'cancelled'])
 export const appointmentStatusEnum = pgEnum('appointment_status', ['scheduled', 'confirmed', 'arrived', 'completed', 'cancelled', 'no_show'])
@@ -2535,6 +2535,11 @@ export const sales = pgTable('sales', {
   total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
   paidAmount: decimal('paid_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   paymentMethod: paymentMethodEnum('payment_method'),
+  // Station 3.4 (D2): the cash the cashier handed over and the change he gave
+  // back. They are for audit and printing only: the cash payment row stays
+  // gross and the shift engine keeps deriving the change the way it always did.
+  cashTendered: decimal('cash_tendered', { precision: 14, scale: 3 }),
+  changeAmount: decimal('change_amount', { precision: 14, scale: 3 }),
   paymentTermsTemplateId: uuid('payment_terms_template_id'), // FK to paymentTermsTemplates
   status: saleStatusEnum('status').notNull().default('pending'),
   isReturn: boolean('is_return').notNull().default(false),
@@ -2631,6 +2636,11 @@ export const payments = pgTable('payments', {
   method: paymentMethodEnum('method').notNull(),
   reference: varchar('reference', { length: 255 }),
   receivedBy: uuid('received_by').references(() => users.id),
+  // Station 3.4: the order of the tender inside the sale, the order the
+  // cashier gave the tenders in. The tenders of a sale are read in this
+  // order, so the remainder of a proportional split of a refund lands on
+  // the same tender on every side of the return.
+  sortOrder: integer('sort_order').notNull().default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   // Void tracking for audit trail (RC-12)
   voidedAt: timestamp('voided_at'),

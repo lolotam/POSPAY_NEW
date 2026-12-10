@@ -9,6 +9,10 @@ import {
 } from '@/lib/db/schema'
 import { eq, and, or, sql, desc } from 'drizzle-orm'
 import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
+import { addMoney, compareMoney, roundMoney, subMoney } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { getChangeByDay } from '@/lib/reports/tender-amounts'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // ==================== NUMBER CARD METRICS ====================
 
@@ -222,7 +226,9 @@ interface ChartResult {
   }>
 }
 
-type ChartFn = (scope: BranchScope, db: TenantDb) => Promise<ChartResult>
+// The scope narrows the branches of the chart (station 1.9b) and the
+// tenant id decides the currency of the amounts (station 3.4).
+type ChartFn = (scope: BranchScope, db: TenantDb, tenantId: string) => Promise<ChartResult>
 
 const CHARTS: Record<string, ChartFn> = {
   sales_last_7_days: async (scope, db) => {
@@ -250,7 +256,12 @@ const CHARTS: Record<string, ChartFn> = {
     return { labels, datasets: [{ label: 'Sales', data }] }
   },
 
-  sales_by_payment_method: async (scope, db) => {
+  sales_by_payment_method: async (scope, db, tenantId) => {
+    // Station 3.4: the currency of the tenant decides the decimals of every
+    // amount of the chart. The default currency is only the fallback of a
+    // tenant row that has none.
+    const currency = await getTenantCurrency(db, tenantId)
+
     const rows = await db
       .select({
         method: payments.method,
@@ -265,11 +276,26 @@ const CHARTS: Record<string, ChartFn> = {
       ))
       .groupBy(payments.method)
 
+    // Station 3.4: the cash is counted without the change the sales gave
+    // back, with the rule of the shift engine.
+    const changeByDay = await getChangeByDay(db, tenantId, {}, currency)
+    let totalChange = roundMoney('0', currency)
+    for (const change of changeByDay.values()) {
+      totalChange = addMoney(totalChange, change, currency)
+    }
+
     const labels = rows.map((r) => {
       const m = r.method as string
       return m.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
     })
-    const data = rows.map((r) => Number(r.total))
+    const data = rows.map((r) => {
+      const total = moneyText(r.total, currency)
+      if (r.method !== 'cash' || compareMoney(totalChange, '0', currency) <= 0) {
+        return Number(total)
+      }
+      const net = subMoney(total, totalChange, currency)
+      return Number(compareMoney(net, '0', currency) < 0 ? 0 : net)
+    })
 
     return {
       labels,
@@ -435,10 +461,15 @@ export function getChartKeys(): string[] {
   return Object.keys(CHARTS)
 }
 
-export async function fetchChartData(scope: BranchScope, db: TenantDb, key: string): Promise<ChartResult | null> {
+export async function fetchChartData(
+  scope: BranchScope,
+  db: TenantDb,
+  key: string,
+  tenantId: string,
+): Promise<ChartResult | null> {
   const fn = CHARTS[key]
   if (!fn) return null
-  return fn(scope, db)
+  return fn(scope, db, tenantId)
 }
 
 // ==================== QUICK LISTS ====================

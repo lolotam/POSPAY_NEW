@@ -47,6 +47,10 @@ import type {
   RestaurantTable,
   SelectedModifier,
   GiftCardInfo,
+  PosTender,
+  RefundableTender,
+  ReturnLineData,
+  ReturnSaleData,
 } from '@/components/pos/types'
 import { toast } from '@/components/ui/toast'
 import { LoadingSpinner } from '@/components/ui/loading-spinner'
@@ -59,6 +63,8 @@ import type { PaperSize } from '@/lib/print/types'
 import { useCurrency } from '@/hooks/useCurrency'
 import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type ResolvedTaxTemplate, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { POS_ITEMS_LIMIT } from '@/components/pos/types'
+import { computeReturnRefundPlan, computeStoreCreditRefundPlan, splitRefundByTender, type ReturnRefundBasis } from '@/lib/sales/tenders'
+import { computeReturnAmount } from '@/lib/sales/return-amount'
 import { usePOSBusinessConfig } from '@/hooks/usePOSBusinessConfig'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useSession } from 'next-auth/react'
@@ -90,7 +96,104 @@ type SaleResponse = {
 
 // The receipt has its own tender names; an unknown method falls back to the raw
 // code, exactly as the receipt does today.
-const RECEIPT_PAYMENT_METHODS = ['cash', 'card', 'credit'] as const
+const RECEIPT_PAYMENT_METHODS = [
+  'cash',
+  'card',
+  'credit',
+  'knet',
+  'bank_transfer',
+  'gift_card',
+] as const
+
+/**
+ * Reads the basis of the plan of the return that the server sends with the
+ * sale (station 3.4, decision D4).
+ *
+ * The screen runs the same function over it as the server, so the money that
+ * is paid back and the part of the return that reduces what the customer
+ * still owes are the same numbers on both sides. A basis that does not hold
+ * up is refused: the screen then falls back to what the cashier picks.
+ */
+function readRefundBasis(raw: unknown): ReturnRefundBasis | null {
+  if (!raw || typeof raw !== 'object') return null
+  const basis = raw as Partial<ReturnRefundBasis>
+  if (!Array.isArray(basis.rows)) return null
+  if (!Array.isArray(basis.refundedByMethod)) return null
+  if (typeof basis.saleTotal !== 'string') return null
+  if (typeof basis.creditedOverpayment !== 'string') return null
+  if (typeof basis.receivableOutstanding !== 'string') return null
+
+  const isMoneyRow = (row: unknown): row is { method: string; amount: string } =>
+    typeof (row as { method?: unknown } | null)?.method === 'string' &&
+    typeof (row as { amount?: unknown } | null)?.amount === 'string'
+
+  if (!basis.rows.every(isMoneyRow)) return null
+  if (!basis.refundedByMethod.every(isMoneyRow)) return null
+
+  return {
+    rows: basis.rows,
+    saleTotal: basis.saleTotal,
+    creditedOverpayment: basis.creditedOverpayment,
+    refundedByMethod: basis.refundedByMethod,
+    receivableOutstanding: basis.receivableOutstanding,
+    headerPaymentMethod:
+      typeof basis.headerPaymentMethod === 'string' ? basis.headerPaymentMethod : undefined,
+    headerPaidAmount:
+      typeof basis.headerPaidAmount === 'string' ? basis.headerPaidAmount : undefined,
+  }
+}
+
+/**
+ * Reads the original sale of a return and the returns that were already
+ * posted against it (station 3.4, decision D4).
+ *
+ * The screen computes the amount of the return with these rows, running the
+ * same function the server runs, so the amount the screen shows and the
+ * amount the server accepts are the same number. A sale that does not hold
+ * up is refused: the screen then falls back to what the cashier picks.
+ */
+function readReturnSaleData(raw: unknown): ReturnSaleData | null {
+  if (!raw || typeof raw !== 'object') return null
+  const sale = raw as Partial<ReturnSaleData>
+  if (typeof sale.total !== 'string') return null
+  if (typeof sale.subtotal !== 'string') return null
+  if (!Array.isArray(sale.items)) return null
+  if (!Array.isArray(sale.returns)) return null
+
+  const isLine = (line: unknown): line is ReturnLineData => {
+    if (!line || typeof line !== 'object') return false
+    const row = line as Partial<ReturnLineData>
+    if (row.itemId !== null && typeof row.itemId !== 'string') return false
+    return (
+      typeof row.itemName === 'string' &&
+      typeof row.unitPrice === 'string' &&
+      typeof row.quantity === 'string' &&
+      typeof row.total === 'string'
+    )
+  }
+
+  if (!sale.items.every(isLine)) return null
+  if (
+    !sale.returns.every(
+      (returned) =>
+        typeof returned?.total === 'string' && Array.isArray(returned?.items) && returned.items.every(isLine),
+    )
+  ) {
+    return null
+  }
+
+  return {
+    total: sale.total,
+    subtotal: sale.subtotal,
+    discountAmount: typeof sale.discountAmount === 'string' ? sale.discountAmount : null,
+    items: sale.items,
+    returns: sale.returns.map((returned) => ({
+      total: returned.total,
+      discountAmount: typeof returned.discountAmount === 'string' ? returned.discountAmount : null,
+      items: returned.items,
+    })),
+  }
+}
 
 export default function POSPage() {
   const { currency: currencyCode } = useCurrency()
@@ -134,9 +237,12 @@ export default function POSPage() {
 
   // Payment state
   const [showPayment, setShowPayment] = useState(false)
-  const [paymentMethod, setPaymentMethod] = useState('cash')
+  const [paymentMethod, setPaymentMethodValue] = useState('cash')
   const [refundMethod, setRefundMethod] = useState('cash')
-  const [amountPaid, setAmountPaid] = useState('')
+  const [amountPaid, setAmountPaidValue] = useState('')
+  // Station 3.4: the tenders of the sale. The last one is the tender the
+  // payment screen edits; the order of the list travels with the request.
+  const [tenders, setTenders] = useState<PosTender[]>([])
   const [creditAmount, setCreditAmount] = useState('')
   const [customerCredit, setCustomerCredit] = useState(0)
   const [processing, setProcessing] = useState(false)
@@ -179,6 +285,19 @@ export default function POSPage() {
   // Return mode state
   const [isReturnMode, setIsReturnMode] = useState(false)
   const [returnAgainstSale, setReturnAgainstSale] = useState<SaleForReturn | null>(null)
+  // Station 3.4 (decision D3): the tenders of the original sale that can still
+  // be refunded, and the split of the refund the cashier chose.
+  const [refundableTenders, setRefundableTenders] = useState<RefundableTender[]>([])
+  // Station 3.4 (decision D4): the basis of the plan of the return. The
+  // server sends it with the sale, so the screen and the server run the same
+  // function over the same numbers.
+  const [refundBasis, setRefundBasis] = useState<ReturnRefundBasis | null>(null)
+  // Station 3.4 (decision D4): the original sale of the return and the
+  // returns that were already posted against it. The screen computes the
+  // amount of the return with them, the way the server computes it.
+  const [returnSale, setReturnSale] = useState<ReturnSaleData | null>(null)
+  const [refundSplit, setRefundSplit] = useState<{ method: string; amount: string }[]>([])
+  const [refundSplitEdited, setRefundSplitEdited] = useState(false)
   const [showReturnLookupModal, setShowReturnLookupModal] = useState(false)
   const [returnSearchQuery, setReturnSearchQuery] = useState('')
   const [returnSearchResults, setReturnSearchResults] = useState<SaleForReturn[]>([])
@@ -277,6 +396,29 @@ export default function POSPage() {
   }, [enabledPaymentMethods])
 
   useUnsavedChangesWarning(cart.length > 0, t('posPage.unsavedCartWarning'))
+
+  /**
+   * The tender the payment screen edits is the last one of the list: the
+   * method buttons and the amount field belong to it (station 3.4).
+   */
+  function updateActiveTender(list: PosTender[], patch: Partial<PosTender>): PosTender[] {
+    if (list.length === 0) return list
+    return list.map((tender, index) =>
+      index === list.length - 1 ? { ...tender, ...patch } : tender,
+    )
+  }
+
+  /** The method of the tender the screen edits. */
+  function setPaymentMethod(method: string) {
+    setPaymentMethodValue(method)
+    setTenders(list => updateActiveTender(list, { method }))
+  }
+
+  /** The amount of the tender the screen edits. */
+  function setAmountPaid(value: string) {
+    setAmountPaidValue(value)
+    setTenders(list => updateActiveTender(list, { amount: value }))
+  }
 
   const debouncedReturnSearchQuery = useDebouncedValue(returnSearchQuery, 300)
   const debouncedItemSearch = useDebouncedValue(search, 300)
@@ -758,6 +900,7 @@ export default function POSPage() {
       clearCart()
       setShowPayment(false)
       setAmountPaid('')
+      setTenders([])
       setCreditAmount('')
     }
 
@@ -1430,8 +1573,34 @@ export default function POSPage() {
 
   // ─── Return Functions ─────────────────────────────────────────
 
-  function loadSaleForReturn(sale: SaleForReturn) {
+  async function loadSaleForReturn(sale: SaleForReturn) {
     setCart([])
+    // Station 3.4 (decision D3): the tenders of the original sale that can
+    // still be refunded. The payment screen prefills the split with them.
+    // Station 3.4 (decision D4): the basis of the plan of the return comes
+    // with them, so the screen runs the same function the server runs.
+    setRefundableTenders([])
+    setRefundBasis(null)
+    setReturnSale(null)
+    setRefundSplit([])
+    setRefundSplitEdited(false)
+    try {
+      const res = await fetch(`/api/sales/${sale.id}`)
+      if (res.ok) {
+        const data = await res.json()
+        const tenders: RefundableTender[] = Array.isArray(data.refundableTenders)
+          ? data.refundableTenders
+          : []
+        setRefundableTenders(tenders)
+        setRefundBasis(readRefundBasis(data.refundBasis))
+        // Station 3.4 (decision D4): the original sale and the returns that
+        // were already posted against it, so the screen computes the amount
+        // of the return the way the server computes it.
+        setReturnSale(readReturnSaleData(data))
+      }
+    } catch {
+      // The screen falls back to the method the cashier picks.
+    }
     // D1: the return cart replaces the cart of the hold, so the hold is dropped.
     clearRecalledHold()
     setIsReturnMode(true)
@@ -1496,6 +1665,15 @@ export default function POSPage() {
   function cancelReturnMode() {
     setIsReturnMode(false)
     setReturnAgainstSale(null)
+    // Station 3.4 (decision D3): the tenders of the last return are dropped
+    // with the return itself.
+    setRefundableTenders([])
+    // Station 3.4 (decision D4): the basis of the plan of the last return is
+    // dropped with it.
+    setRefundBasis(null)
+    setReturnSale(null)
+    setRefundSplit([])
+    setRefundSplitEdited(false)
     setCart([])
     // D1: the cart is empty, so the hold is not in it anymore.
     clearRecalledHold()
@@ -1611,6 +1789,106 @@ export default function POSPage() {
     return moneyNumber(computePosTotal(afterDiscount, saleTaxBreakdown, currencyCode), currencyCode)
   }, [afterDiscount, saleTaxBreakdown, currencyCode])
 
+  // Station 3.4 (decision D4): the plan of the return. The money that is paid
+  // back is the smaller of the amount of the return and the money that is
+  // still refundable over the tenders of the original sale; the rest of the
+  // return reduces what the customer still owes, or goes to the store credit
+  // of the customer. The server runs the same function over the same basis,
+  // so the screen and the server never disagree.
+  // Station 3.4 (decision D4): the amount of the return is the amount the
+  // server computes: the discount of the invoice and the tax of the lines
+  // are prorated over the quantity that is returned, and the last return
+  // settles the balance that is left of the original sale. The screen runs
+  // the same function over the same rows the server reads, so the amount
+  // here and the amount the server accepts are the same number.
+  const computedReturn = useMemo(() => {
+    if (!isReturnMode || !returnSale) return null
+    const computed = computeReturnAmount({
+      originalTotal: returnSale.total,
+      originalSubtotal: returnSale.subtotal,
+      originalDiscount: returnSale.discountAmount || '0',
+      originalLines: returnSale.items,
+      existingReturns: returnSale.returns,
+      existingReturnLines: returnSale.returns.flatMap((returned) => returned.items),
+      cartLines: cart.map((item) => ({
+        itemId: item.itemId,
+        name: item.name,
+        unitPrice: item.unitPrice,
+        quantity: item.quantity,
+        serialNumberIds: item.serialNumberIds,
+      })),
+      currency: currencyCode,
+    })
+    return computed.ok ? computed.amount : null
+  }, [isReturnMode, returnSale, cart, currencyCode])
+
+  // The amount of the return the screen works with: the server's
+  // calculation when it is there, and the cart of the cashier otherwise.
+  const returnTotalText =
+    computedReturn?.total ?? roundMoney(toAmountText(Math.abs(total)), currencyCode)
+
+  const refundPlan = useMemo(() => {
+    if (!refundBasis) return null
+    const planned = computeReturnRefundPlan({
+      ...refundBasis,
+      returnTotal: returnTotalText,
+      currency: currencyCode,
+    })
+    return planned.ok ? planned.plan : null
+  }, [refundBasis, returnTotalText, currencyCode])
+
+  // The tenders the screen shows and splits the refund over: the plan of the
+  // return, or what the server sent when the plan is not there yet.
+  const refundTenders = refundPlan?.tenders ?? refundableTenders
+
+  // Station 3.4 (decision D4): a refund that goes to the store credit of the
+  // customer never pays out money. The part of the return that was really
+  // paid becomes store credit, and the part the customer never paid reduces
+  // what the customer still owes. The server runs the same function over the
+  // same plan, so the screen and the server never disagree.
+  const storeCreditRefundPlan = useMemo(() => {
+    if (!refundPlan || !refundBasis) return null
+    return computeStoreCreditRefundPlan({
+      plan: refundPlan,
+      returnTotal: returnTotalText,
+      saleTotal: refundBasis.saleTotal,
+      currency: currencyCode,
+    })
+  }, [refundPlan, refundBasis, returnTotalText, currencyCode])
+
+  // The three parts of the return the screen shows. A refund to the store
+  // credit of the customer never pays out money, so its parts are the ones
+  // of the store credit plan.
+  const refundParts = refundMethod === 'credit'
+    ? {
+        money: storeCreditRefundPlan?.moneyTotal ?? roundMoney('0', currencyCode),
+        receivable: storeCreditRefundPlan?.receivableTotal ?? roundMoney('0', currencyCode),
+        storeCredit: storeCreditRefundPlan?.storeCreditTotal ?? roundMoney('0', currencyCode),
+      }
+    : {
+        money: refundPlan?.moneyTotal,
+        receivable: refundPlan?.receivableTotal,
+        storeCredit: refundPlan?.storeCreditTotal,
+      }
+
+  // Station 3.4 (decision D3): the prefill of the split of the refund. Every
+  // tender of the original sale gets a share in the proportion it paid, and
+  // the remainder of the rounding goes to the last one.
+  // Station 3.4 (decision D4): the split adds up to the money that is paid
+  // back, not to the whole return.
+  const refundPrefill = useMemo(() => {
+    if (!refundPlan) return []
+    if (compareMoney(refundPlan.moneyTotal, '0', currencyCode) <= 0) return []
+    return splitRefundByTender(
+      refundPlan.moneyTotal,
+      refundTenders.map((tender) => ({ method: tender.method, amount: tender.refundable })),
+      currencyCode,
+    )
+  }, [refundPlan, refundTenders, currencyCode])
+
+  // The split the screen shows: the prefill, until the cashier edits it.
+  const effectiveRefundSplit = refundSplitEdited ? refundSplit : refundPrefill
+
   const filteredVehicles = useMemo(() => {
     if (!selectedCustomer?.id) return vehicles
     const customerVehicles = vehicles.filter(v => v.customerId === selectedCustomer.id)
@@ -1645,17 +1923,24 @@ export default function POSPage() {
     const payableTotalText = computePayableTotalText(tip)
     const payableTotal = moneyNumber(payableTotalText, currencyCode)
     const creditVal = parseFloat(creditAmount) || 0
-    const amountVal = parseFloat(amountPaid) || 0
-    const rawRemaining = subMoney(payableTotalText, toAmountText(creditVal), currencyCode)
-    const remainingAfterCreditText = compareMoney(rawRemaining, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawRemaining
-    const remainingAfterCredit = moneyNumber(remainingAfterCreditText, currencyCode)
-    const cashCardPaid = amountVal
-    // Credit payment = sell on credit (no money received now), so amountPaid must be 0
-    const effectiveCashCardPaid = paymentMethod === 'credit'
-      ? 0
-      : paymentMethod === 'cash'
-        ? cashCardPaid
-        : (compareMoney(toAmountText(cashCardPaid), remainingAfterCreditText, currencyCode) < 0 ? cashCardPaid : remainingAfterCredit)
+    // Station 3.4: the request carries the list of the tenders, in the order
+    // the cashier built them in. The amount of every tender is exact decimal
+    // text, so the request of a retry is the very same request.
+    const tenderList = tenders.length > 0
+      ? tenders
+      : [{ id: 'tender-amount', method: paymentMethod, amount: amountPaid || '0' }]
+    // Station 3.4 (decision D3): a tender of zero carries no money, and the
+    // server refuses a tender that is not positive. A sale that is paid with
+    // the store credit of the customer alone therefore travels with
+    // `creditAmount` and without a list of tenders: the button that uses the
+    // credit of the customer leaves no cash behind.
+    const payingTenders = tenderList.filter(
+      (tender) => compareMoney(moneyText(tender.amount, currencyCode), '0', currencyCode) > 0,
+    )
+    const amountVal = moneyNumber(
+      sumMoney(payingTenders.map((tender) => toAmountText(tender.amount)), currencyCode),
+      currencyCode,
+    )
 
     const body = {
       customerId: selectedCustomer?.id,
@@ -1671,7 +1956,18 @@ export default function POSPage() {
         unitPrice: moneyText(ci.unitPrice, currencyCode),
         total: moneyText(ci.total, currencyCode),
       })),
-      paymentMethod,
+      // Station 3.4: the list of the tenders. The single method of the older
+      // clients is not sent with it: the server works with the list. A sale
+      // that is paid with the store credit of the customer alone has no
+      // tender at all, and the list is left out.
+      payments: payingTenders.length > 0
+        ? payingTenders.map((tender) => ({
+            method: tender.method,
+            amount: moneyText(tender.amount, currencyCode),
+            reference: tender.reference || undefined,
+            giftCardId: tender.giftCardId || undefined,
+          }))
+        : undefined,
       subtotal: moneyText(subtotal, currencyCode),
       discount: moneyText(discountAmount, currencyCode),
       discountType: saleDiscount.value > 0 ? saleDiscount.type : undefined,
@@ -1679,7 +1975,6 @@ export default function POSPage() {
       tax: moneyText(tax, currencyCode),
       taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
       total: payableTotalText,
-      amountPaid: effectiveCashCardPaid,
       creditAmount: creditVal,
       addOverpaymentToCredit: false,
       loyaltyPointsRedeemed: loyaltyRedeemPoints > 0 ? loyaltyRedeemPoints : undefined,
@@ -1704,7 +1999,9 @@ export default function POSPage() {
    * the recovery of an earlier attempt compares the cart with it (station 1.10, F9).
    */
   function buildReturnRequestBody(): Record<string, unknown> {
-    const refundAmount = Math.abs(total)
+    // Station 3.4 (decision D4): the amount of the refund is the amount the
+    // server computes for this return.
+    const refundAmount = moneyNumber(returnTotalText, currencyCode)
     return {
       customerId: selectedCustomer?.id,
       warehouseId: posWarehouse?.id,
@@ -1723,7 +2020,31 @@ export default function POSPage() {
       returnAgainst: returnAgainstSale?.id,
       refundAmount,
       refundMethod,
+      // Station 3.4 (decision D3): the split of the refund, chosen by the
+      // cashier. The server checks it against what is left of every tender.
+      refundTenders: buildRefundTenders(),
     }
+  }
+
+  /**
+   * The split of the refund the cashier chose, as the server reads it.
+   *
+   * A share the cashier cleared is a share of zero: it carries no money, so
+   * it is left out. When every share is left out, the request carries no
+   * split at all: the server then spreads the money that is paid back over
+   * the tenders of the original sale.
+   */
+  function buildRefundTenders(): Array<{ method: string; amount: string }> | undefined {
+    if (refundMethod === 'credit' || effectiveRefundSplit.length === 0) return undefined
+    const zeroText = roundMoney('0', currencyCode)
+    const shares = effectiveRefundSplit
+      .map((share) => ({
+        method: share.method,
+        // A cleared field is a share of zero, never an invalid amount.
+        amount: share.amount.trim() === '' ? zeroText : moneyText(share.amount, currencyCode),
+      }))
+      .filter((share) => compareMoney(share.amount, zeroText, currencyCode) !== 0)
+    return shares.length > 0 ? shares : undefined
   }
 
   // ─── Gift Card Lookup ─────────────────────────────────────────
@@ -1753,7 +2074,12 @@ export default function POSPage() {
         const remainingText = compareMoney(rawRemaining, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawRemaining
         const cardBalanceText = toAmountText(info.currentBalance)
         if (info.status === 'active') {
-          setAmountPaid(compareMoney(cardBalanceText, remainingText, currencyCode) < 0 ? moneyText(cardBalanceText, currencyCode) : remainingText)
+          const giftCardAmount = compareMoney(cardBalanceText, remainingText, currencyCode) < 0
+            ? moneyText(cardBalanceText, currencyCode)
+            : remainingText
+          setAmountPaid(giftCardAmount)
+          // Station 3.4: the card belongs to the tender that is being edited.
+          setTenders(list => updateActiveTender(list, { giftCardId: info.id }))
         }
       } else {
         const data = await res.json().catch(() => ({}))
@@ -1792,8 +2118,18 @@ export default function POSPage() {
     }
     setCustomerCredit(credit)
     const tip = config.enableTips ? tipAmount : 0
-    setAmountPaid(computePayableTotalText(tip))
+    const payableText = computePayableTotalText(tip)
+    setAmountPaid(payableText)
     setCreditAmount('')
+    // Station 3.4: the sale starts with one tender: the method of the profile
+    // and the whole amount that is due. The cashier may add more tenders.
+    setTenders([
+      {
+        id: `tender-${Date.now()}`,
+        method: paymentMethod,
+        amount: payableText,
+      },
+    ])
     setShowPayment(true)
   }
 
@@ -1808,11 +2144,13 @@ export default function POSPage() {
 
     if (isReturnMode) {
       const refundAmount = Math.abs(total)
-      // The body of the request is built by one function, like the body of a sale.
-      const body = buildReturnRequestBody()
 
       setProcessing(true)
       try {
+        // The body of the request is built by one function, like the body of
+        // a sale. It is built inside the try: a body that cannot be built is
+        // an answer for the cashier, not a crash of the register.
+        const body = buildReturnRequestBody()
         if (!userId) {
           toast.error(t('posPage.sessionMissingReturn'))
           return
@@ -1871,8 +2209,24 @@ export default function POSPage() {
           setConflictNotice({ open: true, kind: 'return' })
           toast.error(t('posPage.conflictDifferentContent'))
         } else {
-          const error = result.json as { error?: string } | null
-          toast.error(error?.error || t('posPage.failedToProcessReturn'))
+          const error = result.json as {
+            error?: string
+            code?: string
+            requestedCash?: string
+            availableCash?: string
+          } | null
+          if (error?.code === 'REFUND_CASH_EXCEEDS_DRAWER') {
+            // Station 3.4 (decision D3): the drawer of the shift does not
+            // hold enough cash for this refund.
+            toast.error(
+              t('payment.refundCashExceedsDrawer', {
+                amount: displayMoney(error.requestedCash, currencyCode, { symbol: 'code' }),
+                available: displayMoney(error.availableCash, currencyCode, { symbol: 'code' }),
+              })
+            )
+          } else {
+            toast.error(error?.error || t('posPage.failedToProcessReturn'))
+          }
         }
       } catch (error) {
         console.error('Error processing return:', error)
@@ -2034,10 +2388,10 @@ export default function POSPage() {
         <div style="margin-bottom:4px">
           <div style="font-weight:500">${escapeHtml(item.itemName)}</div>
           <div style="display:flex;justify-content:space-between;font-size:10px">
-            <span>${parseFloat(item.quantity)} x ${displayMoney(parseFloat(item.unitPrice), currencyCode)}</span>
-            <span>${displayMoney(parseFloat(item.total), currencyCode)}</span>
+            <span>${parseFloat(item.quantity)} x ${displayMoney(item.unitPrice, currencyCode)}</span>
+            <span>${displayMoney(item.total, currencyCode)}</span>
           </div>
-          ${parseFloat(item.discount) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span>-${displayMoney(parseFloat(item.discount), currencyCode)}</span></div>` : ''}
+          ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span>-${displayMoney(item.discount, currencyCode)}</span></div>` : ''}
           ${serialLine}
         </div>
       `
@@ -2046,9 +2400,17 @@ export default function POSPage() {
       const payments = (saleData.payments || []).map((p: { id: string; method: string; amount: string }) => `
         <div style="display:flex;justify-content:space-between;font-size:10px">
           <span>${escapeHtml(receiptTenderLabel(p.method))}</span>
-          <span>${displayMoney(parseFloat(p.amount), currencyCode)}</span>
+          <span>${displayMoney(p.amount, currencyCode)}</span>
         </div>
       `).join('')
+
+      // Station 3.4 (decision D2): the change the cashier gave back is printed
+      // on the receipt. The cash tender keeps the amount that was handed
+      // over, so the two lines tell the customer what was paid and what came
+      // back.
+      const changeLine = compareMoney(saleData.changeAmount || '0', '0', currencyCode) > 0
+        ? `<div style="display:flex;justify-content:space-between;font-size:10px"><span>${t('payment.changeDue')}</span><span>${displayMoney(saleData.changeAmount, currencyCode)}</span></div>`
+        : ''
 
       // The wrapper carries the language and the direction, so the print
       // document and the fallback window both read in the right direction.
@@ -2065,13 +2427,13 @@ export default function POSPage() {
         <div style="font-size:11px">${receiptItems}</div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
-          <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${displayMoney(parseFloat(saleData.subtotal), currencyCode)}</span></div>
-          ${parseFloat(saleData.discountAmount) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span>-${displayMoney(parseFloat(saleData.discountAmount), currencyCode)}</span></div>` : ''}
-          ${parseFloat(saleData.taxAmount) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${displayMoney(parseFloat(saleData.taxAmount), currencyCode)}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${t('receipt.totalLabel')}</span><span>${currencyCode} ${displayMoney(parseFloat(saleData.total), currencyCode)}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${displayMoney(saleData.subtotal, currencyCode)}</span></div>
+          ${compareMoney(saleData.discountAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span>-${displayMoney(saleData.discountAmount, currencyCode)}</span></div>` : ''}
+          ${compareMoney(saleData.taxAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${displayMoney(saleData.taxAmount, currencyCode)}</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${t('receipt.totalLabel')}</span><span>${currencyCode} ${displayMoney(saleData.total, currencyCode)}</span></div>
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
-        <div style="font-size:10px">${payments}</div>
+        <div style="font-size:10px">${payments}${changeLine}</div>
         <div style="text-align:center;margin-top:16px;padding-top:8px;border-top:1px dashed #999;font-size:10px">
           <p>${customFooter}</p>
         </div>
@@ -2214,13 +2576,13 @@ export default function POSPage() {
             onSetQuantityDirectly={setQuantityDirectly}
             onClearCart={clearCart}
             onCancelReturnMode={cancelReturnMode}
-            subtotal={subtotal}
+            subtotal={isReturnMode && computedReturn ? moneyNumber(computedReturn.subtotal, currencyCode) : subtotal}
             itemCount={itemCount}
-            discountAmount={discountAmount}
+            discountAmount={isReturnMode && computedReturn ? moneyNumber(computedReturn.discount, currencyCode) : discountAmount}
             saleDiscount={saleDiscount}
-            tax={tax}
+            tax={isReturnMode && computedReturn ? moneyNumber(computedReturn.tax, currencyCode) : tax}
             isTaxExempt={isTaxExempt}
-            total={total}
+            total={isReturnMode ? moneyNumber(returnTotalText, currencyCode) : total}
             loyaltyRedeemValue={loyaltyRedeemValue}
             loyaltyRedeemPoints={loyaltyRedeemPoints}
             heldSales={heldSales}
@@ -2249,12 +2611,25 @@ export default function POSPage() {
         onClose={() => setShowPayment(false)}
         onCompleteSale={completeSale}
         isReturnMode={isReturnMode}
-        total={total}
+        total={isReturnMode ? moneyNumber(returnTotalText, currencyCode) : total}
         loyaltyRedeemValue={loyaltyRedeemValue}
         selectedCustomer={selectedCustomer}
         processing={processing}
         paymentMethod={paymentMethod}
         setPaymentMethod={handlePaymentMethodChange}
+        tenders={tenders}
+        onTendersChange={setTenders}
+        refundableTenders={refundTenders}
+        refundSplit={effectiveRefundSplit}
+        onRefundSplitChange={(split) => {
+          setRefundSplit(split)
+          setRefundSplitEdited(true)
+        }}
+        // Station 3.4 (decision D4): the money that is paid back and the part
+        // of the return that is not money.
+        refundMoneyTotal={refundParts.money}
+        refundReceivableTotal={refundParts.receivable}
+        refundStoreCreditTotal={refundParts.storeCredit}
         refundMethod={refundMethod}
         setRefundMethod={setRefundMethod}
         amountPaid={amountPaid}
@@ -2292,7 +2667,7 @@ export default function POSPage() {
         isOpen={showReturnLookupModal}
         onClose={() => { setShowReturnLookupModal(false); setReturnSearchQuery(''); setReturnSearchResults([]) }}
         onLoadSaleForReturn={loadSaleForReturn}
-        onManualReturnMode={() => { setShowReturnLookupModal(false); setIsReturnMode(true); setReturnAgainstSale(null); toast.info(t('posPage.manualReturnMode')) }}
+        onManualReturnMode={() => { setShowReturnLookupModal(false); setIsReturnMode(true); setReturnAgainstSale(null); setRefundableTenders([]); setRefundSplit([]); setRefundSplitEdited(false); toast.info(t('posPage.manualReturnMode')) }}
         returnSearchQuery={returnSearchQuery}
         setReturnSearchQuery={setReturnSearchQuery}
         returnSearchResults={returnSearchResults}

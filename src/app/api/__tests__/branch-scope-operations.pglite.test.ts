@@ -74,6 +74,7 @@ import { BranchScopeError } from '@/lib/branches/errors'
 import { hashRequest, reserveOrReplay } from '@/lib/idempotency/server'
 import { POST as openPosShift } from '@/app/api/pos-opening-entries/route'
 import { POST as createSale } from '@/app/api/sales/route'
+import { POST as addSalePayment } from '@/app/api/sales/[id]/payments/route'
 import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { GET as getUserScope, PUT as putUserScope } from '@/app/api/users/[id]/scope/route'
 import { notifyUserScopeChanged } from '@/lib/websocket/broadcast'
@@ -632,6 +633,12 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       expect(returnRes.status).toBe(200)
 
       // 3. USER_SCOPED_MGR is scoped ONLY to BRANCH_A (Branch B return is hidden by RLS)
+      // Station 3.4 (decision D4, final review): an invoice that has an active
+      // return is not voided at all. The return already paid the money back
+      // and already gave the store credit of the customer back, so the void
+      // would count the money of the returned part a second time (the credit,
+      // the receivable, the cash of the drawer and the revenue). The return
+      // has to be voided first.
       actAs(USER_SCOPED_MGR, 'manager')
       const voidRes = await voidSale(
         makeRequest(`http://localhost/api/sales/${saleA.id}`, 'PUT', {
@@ -639,7 +646,9 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         }),
         idParams(saleA.id)
       )
-      expect(voidRes.status).toBe(200)
+      expect(voidRes.status).toBe(409)
+      const voidBody = (await voidRes.json()) as { code?: string }
+      expect(voidBody.code).toBe('SALE_HAS_ACTIVE_RETURN')
 
       const [stockA, stockB, voidMovements] = await withoutTenant((tx) =>
         Promise.all([
@@ -652,12 +661,118 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         ])
       )
 
-      // Only the 1 unreturned unit is restored to WH_A (17 + 1 = 18, NOT 17 + 3 = 20)
-      expect(parseFloat(stockA[0].currentStock)).toBe(18)
+      // Nothing was restored: neither the returned quantity nor the rest of
+      // it. The stock of the invoice is 17 in WH_A and 22 in WH_B.
+      expect(parseFloat(stockA[0].currentStock)).toBe(17)
       expect(parseFloat(stockB[0].currentStock)).toBe(22)
-      expect(parseFloat(stockA[0].currentStock) + parseFloat(stockB[0].currentStock)).toBe(40)
-      expect(voidMovements).toHaveLength(1)
-      expect(parseFloat(voidMovements[0].quantity)).toBe(1)
+      expect(parseFloat(stockA[0].currentStock) + parseFloat(stockB[0].currentStock)).toBe(39)
+      expect(voidMovements).toHaveLength(0)
+    })
+  })
+
+  // ============ 5b. THE COLLECTION READS THE RETURNS OF ANOTHER BRANCH ============
+
+  describe('5b. The manual collection reads the returns of another branch (station 3.4, D4)', () => {
+    it('counts a return that was posted in another branch in the balance of the sale', async () => {
+      // The sale is in branch A: 4.000 in cash and 16.000 on the account of
+      // the customer.
+      actAs(USER_OWNER, 'owner')
+      const openingA = await openShiftViaApi(PROFILE_A)
+      const saleRes = await createSale(
+        makeRequest('http://localhost/api/sales', 'POST', {
+          customerId: CUSTOMER_ID,
+          posOpeningEntryId: openingA.id,
+          warehouseId: WH_A,
+          cartItems: [{ itemId: ITEM_ID, name: 'Brake Pad', quantity: 2, unitPrice: 10, discount: 0 }],
+          subtotal: 20,
+          discount: 0,
+          tax: 0,
+          total: 20,
+          payments: [
+            { method: 'cash', amount: '4.000' },
+            { method: 'credit', amount: '16.000' },
+          ],
+        })
+      )
+      expect(saleRes.status).toBe(200)
+      const sale = (await saleRes.json()) as { id: string }
+
+      // The manager of branch B may act in branch B as well, and the
+      // cashier of branch A may only act in branch A: the refund of branch B
+      // is hidden from him by the money tables.
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.userScopes).values([
+          {
+            tenantId: TENANT_ID,
+            userId: USER_SCOPED_MGR,
+            activityId: null,
+            branchId: BRANCH_B,
+          },
+          {
+            tenantId: TENANT_ID,
+            userId: USER_CASHIER,
+            activityId: null,
+            branchId: BRANCH_A,
+          },
+        ])
+      })
+
+      // The shift of branch B and the return: the manager of branch B is
+      // assigned to the register of branch A as well, so the return may
+      // leave the branch of the original sale.
+      actAs(USER_SCOPED_MGR, 'manager')
+      const openingB = await openShiftViaApi(PROFILE_B)
+
+      // The return is posted in branch B: 4.000 go back in cash and 6.000
+      // take the receivable of the sale down.
+      const returnRes = await createSale(
+        makeRequest('http://localhost/api/sales', 'POST', {
+          customerId: CUSTOMER_ID,
+          isReturn: true,
+          returnAgainst: sale.id,
+          posOpeningEntryId: openingB.id,
+          warehouseId: WH_B,
+          cartItems: [{ itemId: ITEM_ID, name: 'Brake Pad', quantity: -1, unitPrice: 10, discount: 0 }],
+          subtotal: 10,
+          total: 10,
+          refundAmount: 10,
+          refundMethod: 'cash',
+        })
+      )
+      expect(returnRes.status).toBe(200)
+
+      // The collection of 12.000: the sale still owes 10.000 (20.000 of the
+      // sale, 4.000 that were paid and 6.000 that the return took down), so
+      // 2.000 go to the store credit of the customer. The manager is scoped
+      // to branch A only: the refund of the other branch is hidden from the
+      // money tables, and the read of the balances lifts the scope for the
+      // time of the read.
+      actAs(USER_CASHIER, 'cashier')
+      const payRes = await addSalePayment(
+        makeRequest('http://localhost/api/sales/' + sale.id + '/payments', 'POST', {
+          amount: 12,
+          method: 'cash',
+          addOverpaymentToCredit: true,
+        }),
+        idParams(sale.id)
+      )
+      expect(payRes.status).toBe(200)
+      const payBody = (await payRes.json()) as { balanceDue: number; status: string }
+      expect(payBody.balanceDue).toBe(0)
+      expect(payBody.status).toBe('completed')
+
+      // The store credit of the customer is the excess over the balance of
+      // the sale: 2.000, not the 6.000 that a balance without the return of
+      // the other branch would give.
+      const credits = await withoutTenant((tx) =>
+        tx
+          .select()
+          .from(schema.customerCreditTransactions)
+          .where(eq(schema.customerCreditTransactions.customerId, CUSTOMER_ID))
+      )
+      const overpayments = credits.filter((row) => row.type === 'overpayment')
+      expect(overpayments).toHaveLength(1)
+      expect(parseFloat(overpayments[0].amount)).toBe(2)
     })
   })
 

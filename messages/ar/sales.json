@@ -110,7 +110,19 @@
     "credit": "ائتمان",
     "giftCard": "بطاقة هدايا",
     "storeCredit": "رصيد المتجر",
-    "online": "دفع إلكتروني"
+    "online": "دفع إلكتروني",
+    "knet": "كي نت"
+  },
+  "reportPaymentMethods": {
+    "cash": "نقداً",
+    "card": "بطاقة",
+    "bankTransfer": "تحويل بنكي",
+    "credit": "رصيد المتجر",
+    "giftCard": "بطاقة هدايا",
+    "mobilePayment": "دفع عبر الهاتف",
+    "knet": "كي نت",
+    "online": "دفع إلكتروني",
+    "onAccount": "على الحساب"
   },
   "statuses": {
     "draft": "مسودة",
@@ -167,6 +179,7 @@
     "voidSale": "إبطال عملية البيع {invoiceNo}",
     "voidedTitle": "تم إبطال عملية البيع",
     "voidedMessage": "تم إبطال عملية البيع {invoiceNo} بنجاح.",
+    "voidBlockedByReturn": "هذه العملية تحتوي على مرتجع نشط ولا يمكن إبطالها. نفّذ مرتجعاً بدلاً من ذلك لتصحيحها.",
     "paymentRequired": "الدفعة مطلوبة",
     "enterPaymentAmount": "الرجاء إدخال مبلغ الدفعة",
     "paymentError": "خطأ في الدفعة",
@@ -288,6 +301,7 @@
     "voidInvoiceTitle": "إبطال الفاتورة",
     "voidInvoiceItem": "الفاتورة {invoiceNo}",
     "invoiceVoided": "تم إبطال الفاتورة",
+    "voidBlockedByReturn": "هذه الفاتورة تحتوي على مرتجع نشط ولا يمكن إبطالها. نفّذ مرتجعاً بدلاً من ذلك لتصحيحها.",
     "failedToVoidInvoice": "تعذّر إبطال الفاتورة"
   },
   "salesOrderList": {

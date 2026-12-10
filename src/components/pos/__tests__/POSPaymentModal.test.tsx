@@ -4,7 +4,7 @@ import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { POSPaymentModal } from '@/components/pos/POSPaymentModal'
-import type { PaymentMethodConfig } from '@/components/pos/types'
+import type { PaymentMethodConfig, PosTender } from '@/components/pos/types'
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
 beforeAll(() => {
@@ -58,9 +58,13 @@ interface HarnessProps {
   initialRefundMethod?: string
   initialCreditAmount?: string
   overrides?: Partial<React.ComponentProps<typeof POSPaymentModal>>
+  /** The split of the refund the screen starts with (station 3.4, D3). */
+  initialRefundSplit?: { method: string; amount: string }[]
   onAmountPaidSpy?: jest.Mock
   onPaymentMethodSpy?: jest.Mock
   onRefundMethodSpy?: jest.Mock
+  onTendersChangeSpy?: jest.Mock
+  onRefundSplitChangeSpy?: jest.Mock
   locale?: 'en' | 'ar'
 }
 
@@ -73,16 +77,25 @@ function renderPaymentModal({
   onAmountPaidSpy = jest.fn(),
   onPaymentMethodSpy = jest.fn(),
   onRefundMethodSpy = jest.fn(),
+  onTendersChangeSpy = jest.fn(),
+  onRefundSplitChangeSpy = jest.fn(),
+  initialRefundSplit = [],
   locale = 'en',
 }: HarnessProps = {}) {
   const onClose = jest.fn()
   const onCompleteSale = jest.fn()
 
   function Harness() {
-    const [amountPaid, setAmountPaid] = useState(initialAmountPaid)
-    const [paymentMethod, setPaymentMethod] = useState(initialPaymentMethod)
+    // Station 3.4: the screen works with the list of the tenders. The last
+    // one of the list is the tender the screen edits.
+    const [tenders, setTenders] = useState<PosTender[]>([
+      { id: 'tender-1', method: initialPaymentMethod, amount: initialAmountPaid },
+    ])
+    const activeTender = tenders[tenders.length - 1]
     const [creditAmount, setCreditAmount] = useState(initialCreditAmount)
     const [refundMethod, setRefundMethod] = useState(initialRefundMethod)
+    // The split of the refund is a state of the screen: the cashier edits it.
+    const [refundSplit, setRefundSplit] = useState(initialRefundSplit)
     const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState('')
     const [showLoyaltyRedeem, setShowLoyaltyRedeem] = useState(false)
     const [giftCardNumber, setGiftCardNumber] = useState('')
@@ -98,20 +111,40 @@ function renderPaymentModal({
           loyaltyRedeemValue={0}
           selectedCustomer={null}
           processing={false}
-          paymentMethod={paymentMethod}
+          paymentMethod={activeTender?.method ?? initialPaymentMethod}
           setPaymentMethod={(method) => {
             onPaymentMethodSpy(method)
-            setPaymentMethod(method)
+            setTenders(list =>
+              list.map((tender, index) =>
+                index === list.length - 1 ? { ...tender, method } : tender,
+              ),
+            )
+          }}
+          tenders={tenders}
+          onTendersChange={(list) => {
+            onTendersChangeSpy(list)
+            setTenders(list)
+          }}
+          // Station 3.4 (decision D3): the split of the refund.
+          refundableTenders={[]}
+          refundSplit={refundSplit}
+          onRefundSplitChange={(next) => {
+            onRefundSplitChangeSpy(next)
+            setRefundSplit(next)
           }}
           refundMethod={refundMethod}
           setRefundMethod={(method) => {
             onRefundMethodSpy(method)
             setRefundMethod(method)
           }}
-          amountPaid={amountPaid}
+          amountPaid={activeTender?.amount ?? initialAmountPaid}
           setAmountPaid={(value) => {
             onAmountPaidSpy(value)
-            setAmountPaid(value)
+            setTenders(list =>
+              list.map((tender, index) =>
+                index === list.length - 1 ? { ...tender, amount: value } : tender,
+              ),
+            )
           }}
           creditAmount={creditAmount}
           setCreditAmount={setCreditAmount}
@@ -144,6 +177,8 @@ function renderPaymentModal({
     onAmountPaidSpy,
     onPaymentMethodSpy,
     onRefundMethodSpy,
+    onTendersChangeSpy,
+    onRefundSplitChangeSpy,
   }
 }
 
@@ -196,16 +231,17 @@ describe('POSPaymentModal', () => {
     expect(onCompleteSale).not.toHaveBeenCalled()
   })
 
-  it('shows Balance Due and keeps Complete Sale enabled for partial cash amount, while disabling Complete Sale for credit without customer', async () => {
+  it('shows Balance Due and disables Complete Sale for a partial cash amount, while disabling Complete Sale for credit without customer', async () => {
     const user = userEvent.setup({ delay: null })
     renderPaymentModal({ initialAmountPaid: '5.000' })
 
     expect(await screen.findByText('Balance Due')).toBeInTheDocument()
     expect(screen.getByText('KWD 2.209')).toBeInTheDocument()
 
-    // Current behaviour: partial cash payment keeps Complete Sale enabled
+    // Station 3.4: the sale is confirmed when nothing remains due. A partial
+    // cash amount leaves a balance, so the sale cannot be confirmed.
     const completeBtn = screen.getByRole('button', { name: 'Complete Sale' })
-    expect(completeBtn).toBeEnabled()
+    expect(completeBtn).toBeDisabled()
 
     // Credit without a selected customer disables Complete Sale
     await user.click(screen.getByRole('button', { name: 'Credit' }))
@@ -441,5 +477,115 @@ describe('POSPaymentModal', () => {
     expect(submitBtn).toBeEnabled()
     await user.click(submitBtn)
     expect(withCustomer.onCompleteSale).toHaveBeenCalledTimes(1)
+  })
+
+  it('adds a second tender, keeps the order of the list and shows the change of the two tenders', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onTendersChangeSpy } = renderPaymentModal({ initialAmountPaid: '5.000' })
+
+    await user.click(await screen.findByRole('button', { name: 'Add another payment method' }))
+
+    // Both tenders are listed, in the order they were made.
+    const rows = await screen.findAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('Cash')
+    expect(rows[0]).toHaveTextContent('5.000')
+    expect(rows[1]).toHaveTextContent('Cash')
+
+    // The exact amount is what the second tender still owes: the two tenders
+    // cover the sale, so nothing is due and nothing is changed back.
+    await user.click(screen.getByRole('button', { name: 'Exact' }))
+    expect(rows[1]).toHaveTextContent('2.209')
+    expect(screen.queryByText('Change Due')).not.toBeInTheDocument()
+
+    // Too much on the second tender: the change is shown.
+    await user.click(screen.getByRole('button', { name: '10' }))
+    expect(await screen.findByText('Change Due')).toBeInTheDocument()
+    expect(screen.getByText('KWD 7.791')).toBeInTheDocument()
+    expect(onTendersChangeSpy).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'tender-1', method: 'cash', amount: '5.000' }),
+      expect.objectContaining({ id: 'tender-2', method: 'cash' }),
+    ])
+  })
+
+  it('removes a tender by its own name and keeps the last one', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderPaymentModal({ initialAmountPaid: '5.000' })
+
+    await user.click(await screen.findByRole('button', { name: 'Add another payment method' }))
+    expect(await screen.findAllByRole('listitem')).toHaveLength(2)
+
+    // Every tender of the list names itself, so the second one is removed.
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove Cash' })
+    await user.click(removeButtons[removeButtons.length - 1])
+    expect(await screen.findAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('keeps the reference of the terminal on the tender that is edited', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onTendersChangeSpy } = renderPaymentModal({ initialPaymentMethod: 'card' })
+
+    const reference = await screen.findByLabelText('Terminal Reference')
+    await user.type(reference, 'KNET-REF-1')
+
+    expect(onTendersChangeSpy).toHaveBeenLastCalledWith([
+      expect.objectContaining({ method: 'card', reference: 'KNET-REF-1' }),
+    ])
+  })
+
+  it('reads a cleared share of the refund split as zero and blocks the refund that does not add up', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onRefundSplitChangeSpy } = renderPaymentModal({
+      initialRefundSplit: [
+        { method: 'cash', amount: '5.000' },
+        { method: 'card', amount: '5.000' },
+      ],
+      overrides: {
+        isReturnMode: true,
+        total: -10.000,
+        refundableTenders: [
+          { method: 'cash', amount: '5.000', refunded: '0.000', refundable: '5.000' },
+          { method: 'card', amount: '5.000', refunded: '0.000', refundable: '5.000' },
+        ],
+        refundMoneyTotal: '10.000',
+      },
+    })
+
+    const inputs = await screen.findAllByRole('spinbutton')
+    expect(inputs).toHaveLength(2)
+
+    // The cashier clears the card share: it is a share of zero, not an
+    // invalid amount.
+    await user.clear(inputs[1])
+    expect(onRefundSplitChangeSpy).toHaveBeenLastCalledWith([
+      { method: 'cash', amount: '5.000' },
+      { method: 'card', amount: '' },
+    ])
+
+    // The split does not add up to the money that is paid back: the refund is
+    // blocked and the cashier reads why.
+    expect(screen.getByRole('button', { name: 'Process Refund' })).toBeDisabled()
+    expect(
+      screen.getByText('The split does not add up to the amount that is paid back'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the money, the receivable and the store credit of a return in one place', async () => {
+    renderPaymentModal({
+      overrides: {
+        isReturnMode: true,
+        total: -10.000,
+        selectedCustomer: { id: 'cust-1', name: 'Noura', phone: null },
+        refundableTenders: [],
+        refundMoneyTotal: '4.000',
+        refundReceivableTotal: '6.000',
+        refundStoreCreditTotal: '0.000',
+      },
+    })
+
+    expect(await screen.findByText('Paid back in money')).toBeInTheDocument()
+    expect(screen.getByText('KWD 4.000')).toBeInTheDocument()
+    expect(screen.getByText('Reduces what the customer owes')).toBeInTheDocument()
+    expect(screen.getByText('KWD 6.000')).toBeInTheDocument()
   })
 })

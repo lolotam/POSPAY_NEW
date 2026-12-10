@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { sales, purchases, journalEntries, journalEntryItems, paymentEntryReferences } from '@/lib/db/schema'
-import { eq, and, sql, ne } from 'drizzle-orm'
-import { subMoney } from '@/lib/money'
+import { sales, purchases, journalEntries, journalEntryItems, paymentEntryReferences, refunds } from '@/lib/db/schema'
+import { eq, and, inArray, sql, ne } from 'drizzle-orm'
+import { absMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { moneyNumber } from '@/lib/utils/money-values'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { outstandingInvoicesQuerySchema } from '@/lib/validation/schemas/accounting'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
@@ -56,14 +57,36 @@ export async function GET(request: NextRequest) {
           ))
 
         for (const sale of outstandingSales) {
+          // Station 3.4 (decision D4): one definition decides what is still
+          // due: the payments of the sale, the payment entries that were
+          // allocated to it, the journal entries that were reconciled with it
+          // and the receivable that the returns already took down. A sale
+          // whose returns already settled it is not outstanding any more.
+          // The scope of the person comes first (station 1.9b): this screen
+          // has no branch dimension, so the scope is the company scope.
+          const allocations = await readSalePaymentAllocations(
+            scopeOf(session),
+            db,
+            session.user.tenantId,
+            sale.id,
+            currency,
+          )
+          const { totalPaid, outstanding } = saleOutstanding(
+            moneyText(sale.total, currency),
+            allocations,
+            currency,
+          )
+
+          if (compareMoney(outstanding, '0', currency) <= 0) continue
+
           invoices.push({
             referenceType: 'sale',
             referenceId: sale.id,
             referenceNumber: sale.invoiceNo,
             postingDate: new Date(sale.createdAt).toISOString().split('T')[0],
             totalAmount: moneyNumber(sale.total, currency),
-            paidAmount: moneyNumber(sale.paidAmount, currency),
-            outstandingAmount: moneyNumber(subMoney(sale.total, sale.paidAmount, currency), currency),
+            paidAmount: moneyNumber(totalPaid, currency),
+            outstandingAmount: moneyNumber(outstanding, currency),
           })
         }
 
@@ -74,6 +97,7 @@ export async function GET(request: NextRequest) {
           createdAt: sales.createdAt,
           total: sales.total,
           paidAmount: sales.paidAmount,
+          returnAgainst: sales.returnAgainst,
         })
           .from(sales)
           .where(and(
@@ -83,17 +107,62 @@ export async function GET(request: NextRequest) {
             sql`CAST(${sales.paidAmount} AS numeric) < CAST(${sales.total} AS numeric)`,
           ))
 
+        // Station 3.4 (decision D4, fix round 6): the refunds that were made
+        // for every return. They say how much of the return was paid back, and
+        // how much of it was applied against the original invoice.
+        const returnIds = salesReturns.map((row) => row.id)
+        const returnRefunds = returnIds.length > 0
+          ? await db
+              .select({
+                saleId: refunds.saleId,
+                method: refunds.method,
+                amount: refunds.amount,
+              })
+              .from(refunds)
+              .where(and(
+                eq(refunds.tenantId, session.user.tenantId),
+                inArray(refunds.saleId, returnIds),
+              ))
+          : []
+
         for (const ret of salesReturns) {
-          const unrefunded = subMoney(ret.total, ret.paidAmount, currency)
-          if (Number(unrefunded) > 0) {
+          const totalAbs = absMoney(ret.total, currency)
+          // What was paid back for this return: the money that went out of the
+          // drawer and the part that went to the store credit of the customer.
+          const settledByRefund = sumMoney(
+            returnRefunds
+              .filter((row) => row.saleId === ret.id)
+              .map((row) => moneyText(row.amount, currency)),
+            currency,
+          )
+          // The part of the return that was applied against its original
+          // invoice: it already took the receivable of that invoice down, so
+          // the outstanding of the invoice carries it. It must not be counted
+          // a second time as a credit note balance of the customer.
+          const appliedRaw = ret.returnAgainst
+            ? subMoney(totalAbs, settledByRefund, currency)
+            : '0'
+          const appliedToOriginal = compareMoney(appliedRaw, '0', currency) > 0 ? appliedRaw : '0'
+          // What is left of the return that was neither paid back nor applied
+          // against the original invoice.
+          const headerPaid = moneyText(ret.paidAmount, currency)
+          const settledTotal = compareMoney(headerPaid, settledByRefund, currency) > 0
+            ? headerPaid
+            : settledByRefund
+          const unrefundedRaw = subMoney(totalAbs, settledTotal, currency)
+          const unrefunded = compareMoney(unrefundedRaw, '0', currency) > 0 ? unrefundedRaw : '0'
+          const balanceRaw = subMoney(unrefunded, appliedToOriginal, currency)
+          const balance = compareMoney(balanceRaw, '0', currency) > 0 ? balanceRaw : '0'
+
+          if (compareMoney(balance, '0', currency) > 0) {
             invoices.push({
               referenceType: 'sale',
               referenceId: ret.id,
               referenceNumber: `${ret.invoiceNo} (Return)`,
               postingDate: new Date(ret.createdAt).toISOString().split('T')[0],
-              totalAmount: moneyNumber(subMoney('0', ret.total, currency), currency),
-              paidAmount: moneyNumber(subMoney('0', ret.paidAmount, currency), currency),
-              outstandingAmount: moneyNumber(subMoney('0', unrefunded, currency), currency),
+              totalAmount: moneyNumber(subMoney('0', totalAbs, currency), currency),
+              paidAmount: moneyNumber(subMoney('0', settledTotal, currency), currency),
+              outstandingAmount: moneyNumber(subMoney('0', balance, currency), currency),
             })
           }
         }

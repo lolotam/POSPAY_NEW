@@ -96,6 +96,7 @@ export function ReceiptTemplate({
       bank_transfer: 'Bank Transfer',
       mobile_payment: 'Mobile Payment',
       gift_card: 'Gift Card',
+      knet: 'KNET',
       layaway: 'Layaway',
       credit: 'Credit',
       online: 'Online'

@@ -19,7 +19,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { PageLoading } from '@/components/ui/loading-spinner'
 
 const paymentMethodLabels: Record<string, string> = {
-  cash: 'Cash', card: 'Card', bank_transfer: 'Bank Transfer', credit: 'Credit', gift_card: 'Gift Card', online: 'Online',
+  cash: 'Cash', card: 'Card', bank_transfer: 'Bank Transfer', credit: 'Credit', gift_card: 'Gift Card', online: 'Online', knet: 'KNET',
 }
 
 interface SaleItem {
@@ -153,7 +153,13 @@ export default function SalesPage() {
         fetchSales()
       } else {
         const data = await res.json()
-        setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to void sale', variant: 'error' })
+        // Station 3.4 (decision D5): a sale with an active return is never
+        // voided: the mistake is fixed with another return. This page has no
+        // translation provider, so the answer is written here in English.
+        const message = data.code === 'SALE_HAS_ACTIVE_RETURN'
+          ? 'This sale has an active return and cannot be voided. Make a return instead to correct it.'
+          : (data.error || 'Failed to void sale')
+        setAlertModal({ open: true, title: 'Error', message, variant: 'error' })
       }
     } catch {
       setAlertModal({ open: true, title: 'Error', message: 'Failed to void sale', variant: 'error' })

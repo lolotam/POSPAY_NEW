@@ -6,7 +6,8 @@
       "bank_transfer": "تحويل",
       "credit": "ائتمان",
       "gift_card": "بطاقة هدايا",
-      "mobile_payment": "دفع عبر الجوال"
+      "mobile_payment": "دفع عبر الجوال",
+      "knet": "كي نت"
     },
     "shift": {
       "cash": "نقداً",
@@ -14,7 +15,8 @@
       "bank_transfer": "تحويل بنكي",
       "credit": "رصيد المتجر",
       "gift_card": "بطاقة هدايا",
-      "mobile_payment": "دفع عبر الجوال"
+      "mobile_payment": "دفع عبر الجوال",
+      "knet": "كي نت"
     },
     "dailySummary": {
       "cash": "نقداً",
@@ -22,12 +24,16 @@
       "bank_transfer": "تحويل بنكي",
       "credit": "ائتمان",
       "gift_card": "بطاقة هدايا",
-      "mobile_payment": "دفع عبر الجوال"
+      "mobile_payment": "دفع عبر الجوال",
+      "knet": "كي نت"
     },
     "receipt": {
       "cash": "نقداً",
       "card": "بطاقة",
-      "credit": "ائتمان"
+      "credit": "ائتمان",
+      "knet": "كي نت",
+      "bank_transfer": "تحويل بنكي",
+      "gift_card": "بطاقة هدايا"
     }
   },
   "payment": {
@@ -63,7 +69,21 @@
     "customerWillOwe": "على {name} مبلغ {currency} {amount}",
     "selectCustomerForCredit": "يرجى اختيار عميل لعمليات البيع الآجلة",
     "changeDue": "المبلغ المستحق للعميل",
-    "balanceDue": "المتبقي"
+    "balanceDue": "المتبقي",
+    "tenders": "طرق الدفع المستخدمة",
+    "addTender": "إضافة طريقة دفع أخرى",
+    "removeTender": "إزالة طريقة الدفع هذه",
+    "removeTenderNamed": "إزالة {method}",
+    "reference": "مرجع الجهاز",
+    "referencePlaceholder": "رقم الإيصال أو التفويض",
+    "refundSplitTitle": "توزيع الاسترداد",
+    "refundableAmount": "المتبقي قابل للاسترداد",
+    "refundMoneyPart": "المدفوع نقدًا",
+    "refundReceivablePart": "يُنقص من المبلغ المستحق على العميل",
+    "refundStoreCreditPart": "يُضاف إلى رصيد العميل",
+    "refundSplitMismatch": "التوزيع لا يضيف إلى المبلغ المدفوع نقدًا",
+    "refundSplitOverCap": "حصة من التوزيع أكبر من المتبقي من طريقة الدفع",
+    "refundCashExceedsDrawer": "مبلغ الاسترداد النقدي ({amount}) أكبر من النقد الموجود في الدرج ({available})"
   },
   "shiftOpen": {
     "title": "فتح وردية",

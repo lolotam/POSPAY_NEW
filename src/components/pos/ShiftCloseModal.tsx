@@ -73,9 +73,20 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
           const initialActualAmounts: Record<string, number> = {}
           const breakdown = data.paymentMethodBreakdown
           if (breakdown) {
-            // Initialize all reconciled methods (opening-balance methods, or cash when empty)
+            // Initialize all reconciled methods: the opening-balance methods
+            // and the methods the shift was actually paid with (station 3.4,
+            // decision D1). A card or a KNET terminal that starts the shift
+            // at zero still has to be counted at the close, and so does the
+            // cash drawer when the shift took cash.
+            const salesByMethod = (breakdown.salesByMethod || {}) as Record<
+              string,
+              { transactionCount: number }
+            >
             const reconciledMethods = resolveReconciledMethods(
-              Object.keys(breakdown.openingBalances || {})
+              Object.keys(breakdown.openingBalances || {}),
+              Object.entries(salesByMethod)
+                .filter(([, totals]) => totals.transactionCount > 0)
+                .map(([method]) => method)
             )
             reconciledMethods.forEach(method => {
               initialActualAmounts[method] = 0

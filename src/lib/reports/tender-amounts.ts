@@ -1,0 +1,182 @@
+/**
+ * The money of the tenders of the sales of a period (station 3.4).
+ *
+ * A sale that is paid with several tenders has one payment row per tender, and
+ * the reports show every tender under its own method. The cash of a sale that
+ * gave change is counted without its change: the rule is the one of the shift
+ * engine, the tenders of the sale hold the change over the total of the sale
+ * and the change comes out of the cash.
+ *
+ * Every amount is an exact decimal text at the decimals of the currency of the
+ * company, and every operation is one of the operations of `@/lib/money`.
+ */
+
+import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm'
+import { customerCreditTransactions, payments, sales } from '@/lib/db/schema'
+import { addMoney, compareMoney, roundMoney, subMoney } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type DbInstance = any
+
+/** The filters of a report of the tenders of a period. */
+export interface TenderAmountFilters {
+  /** The first day of the period, or undefined for every day. */
+  fromDate?: string
+  /** The last day of the period, or undefined for every day. */
+  toDate?: string
+  /** The branch the tenders are filtered on, or null for every branch. */
+  branchId?: string | null
+}
+
+/** The money of the tenders of a day, per method. */
+export interface TenderAmountsByMethod {
+  date: string
+  method: string
+  /** The amount of the tenders of the method, without the change of the cash. */
+  amount: string
+  /** The number of sales that carry a tender of that method. */
+  orderCount: number
+}
+
+/**
+ * The change that the sales of a period gave back, per day.
+ *
+ * Only the sales whose tenders hold more than their total are looked at: the
+ * others cannot have a change.
+ */
+export async function getChangeByDay(
+  db: DbInstance,
+  tenantId: string,
+  filters: TenderAmountFilters,
+  currency: string,
+): Promise<Map<string, string>> {
+  const salesFilter = and(
+    eq(sales.tenantId, tenantId),
+    filters.fromDate ? gte(sales.createdAt, new Date(filters.fromDate)) : undefined,
+    filters.toDate ? lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')) : undefined,
+    sql`${sales.status} != 'void'`,
+    eq(sales.isReturn, false),
+  )
+
+  // The sales whose tenders hold more than their total: the only ones that can
+  // have given change.
+  const candidates = await db.select({
+    saleId: sales.id,
+    date: sql<string>`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`,
+    total: sql<string>`CAST(${sales.total} AS numeric)`,
+    paid: sql<string>`COALESCE(SUM(CAST(${payments.amount} AS numeric)), 0)`,
+  })
+    .from(sales)
+    .innerJoin(
+      payments,
+      and(eq(payments.saleId, sales.id), sql`${payments.voidedAt} IS NULL`),
+    )
+    .where(and(
+      salesFilter,
+      filters.branchId ? eq(payments.branchId, filters.branchId) : undefined,
+    ))
+    .groupBy(sales.id, sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`, sales.total)
+    .having(sql`COALESCE(SUM(CAST(${payments.amount} AS numeric)), 0) > CAST(${sales.total} AS numeric)`)
+
+  const changeByDay = new Map<string, string>()
+  if (candidates.length === 0) return changeByDay
+
+  // The overpayment that was credited to the credit of a customer is not money
+  // of the drawer: it is taken off the change of the sale.
+  const creditedRows = await db.select({
+    referenceId: customerCreditTransactions.referenceId,
+    amount: sql<string>`COALESCE(SUM(CAST(${customerCreditTransactions.amount} AS numeric)), 0)`,
+  })
+    .from(customerCreditTransactions)
+    .where(and(
+      eq(customerCreditTransactions.tenantId, tenantId),
+      eq(customerCreditTransactions.type, 'overpayment'),
+      eq(customerCreditTransactions.referenceType, 'sale'),
+      inArray(
+        customerCreditTransactions.referenceId,
+        candidates.map((candidate: { saleId: string }) => candidate.saleId),
+      ),
+    ))
+    .groupBy(customerCreditTransactions.referenceId)
+
+  const credited = new Map<string, string>()
+  for (const row of creditedRows) {
+    if (!row.referenceId) continue
+    credited.set(row.referenceId, moneyText(row.amount, currency))
+  }
+
+  for (const candidate of candidates) {
+    const rawChange = subMoney(
+      subMoney(
+        moneyText(candidate.paid, currency),
+        moneyText(candidate.total, currency),
+        currency,
+      ),
+      credited.get(candidate.saleId) ?? roundMoney('0', currency),
+      currency,
+    )
+    if (compareMoney(rawChange, '0', currency) <= 0) continue
+
+    changeByDay.set(
+      candidate.date,
+      addMoney(
+        changeByDay.get(candidate.date) ?? roundMoney('0', currency),
+        rawChange,
+        currency,
+      ),
+    )
+  }
+
+  return changeByDay
+}
+
+/**
+ * The money of the tenders of the sales of a period, per day and per method.
+ *
+ * The cash of a day is counted without the change the sales of that day gave
+ * back: the rule of the shift engine.
+ */
+export async function getTenderAmountsByMethod(
+  db: DbInstance,
+  tenantId: string,
+  filters: TenderAmountFilters,
+  currency: string,
+): Promise<TenderAmountsByMethod[]> {
+  const rows = await db.select({
+    date: sql<string>`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`,
+    method: payments.method,
+    amount: sql<string>`COALESCE(SUM(CAST(${payments.amount} AS numeric)), 0)`,
+    orderCount: sql<number>`COUNT(DISTINCT ${payments.saleId})::int`,
+  })
+    .from(payments)
+    .innerJoin(sales, eq(payments.saleId, sales.id))
+    .where(and(
+      eq(payments.tenantId, tenantId),
+      filters.fromDate ? gte(sales.createdAt, new Date(filters.fromDate)) : undefined,
+      filters.toDate ? lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')) : undefined,
+      sql`${sales.status} != 'void'`,
+      sql`${payments.voidedAt} IS NULL`,
+      eq(sales.isReturn, false),
+      // The branch the payment was taken at, which is the stamp of the
+      // payment itself (station 1.8).
+      filters.branchId ? eq(payments.branchId, filters.branchId) : undefined,
+    ))
+    .groupBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`, payments.method)
+
+  const changeByDay = await getChangeByDay(db, tenantId, filters, currency)
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (rows as any[]).map((row) => {
+    const amount = moneyText(row.amount, currency)
+    const change = row.method === 'cash' ? (changeByDay.get(row.date) ?? roundMoney('0', currency)) : roundMoney('0', currency)
+    const net = subMoney(amount, change, currency)
+
+    return {
+      date: row.date,
+      method: row.method,
+      amount: compareMoney(net, '0', currency) < 0 ? roundMoney('0', currency) : net,
+      orderCount: row.orderCount,
+    }
+  })
+}
