@@ -617,7 +617,7 @@ export async function PUT(
                     createdBy: userId,
                   }))
 
-                  logAndBroadcast(session.user.tenantId, 'item', 'updated', ingredient.ingredientItemId)
+                  logAndBroadcast(session.user.tenantId, 'item', 'updated', ingredient.ingredientItemId, { branchIds: [orderBranchId] })
                 }
               }
             } catch (stockError) {

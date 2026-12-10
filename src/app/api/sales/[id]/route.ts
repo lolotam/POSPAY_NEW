@@ -759,7 +759,7 @@ export async function PUT(
       })
       // WS-3: Broadcast specific item stock updates (not 'all')
       for (const itemId of result.affectedItemIds) {
-        logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId)
+        logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId, { branchIds: [result.voidedSale.branchId] })
       }
       // WS-2: Broadcast warehouse-stock updates
       if (result.warehouseId) {

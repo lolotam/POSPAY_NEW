@@ -6,7 +6,9 @@
  * - Out-of-scope branch events and branch-entity events missing `branchIds` are dropped.
  * - Connection with no loaded scope receives no branch-entity events (fail closed).
  * - Two-ended events (stock-transfer) are delivered if either branch is in scope.
- * - Non-branch entity types (e.g. item, customer) are delivered regardless of scope.
+ * - Non-branch entity types (e.g. category, customer) are delivered regardless of scope.
+ * - Station 1.9c.i (QA-041): `account` reaches a company connection only and `item`
+ *   is filtered by branch, on WS and SSE.
  * - Company-wide connection keeps full payload including `data`.
  * - `notifyDataChange`, `broadcastChange`, and `logAndBroadcast` forward `branchIds`.
  */
@@ -164,11 +166,17 @@ describe('Station 1.9b.ii (B16, B17, B19, B25): branch-filtered realtime deliver
     notifyDataChange(TENANT_ID, 'stock-transfer', 'updated', 'st-ab', { transferNo: 'ST-1' }, [BRANCH_A, BRANCH_B])
     // 5. Two-ended transfer B -> C (hidden from A)
     notifyDataChange(TENANT_ID, 'stock-transfer', 'updated', 'st-bc', { transferNo: 'ST-2' }, [BRANCH_B, BRANCH_C])
-    // 6. Non-branch master entity (item) delivered to everyone including empty scope
-    notifyDataChange(TENANT_ID, 'item', 'updated', 'item-1', { name: 'Widget' })
+    // 6. Non-branch master entity (category) delivered to everyone including empty scope
+    notifyDataChange(TENANT_ID, 'category', 'updated', 'cat-1', { name: 'Widgets' })
+    // 7. Item event of Branch A (in scope for A): station 1.9c.i filters `item` by branch
+    notifyDataChange(TENANT_ID, 'item', 'updated', 'item-a', { name: 'Widget', costPrice: '5.000' }, [BRANCH_A])
+    // 8. Item event of Branch B (out of scope for A)
+    notifyDataChange(TENANT_ID, 'item', 'updated', 'item-b', { name: 'Gadget', costPrice: '9.000' }, [BRANCH_B])
+    // 9. Item event without branchIds (a master-data edit of a company-only handler)
+    notifyDataChange(TENANT_ID, 'item', 'updated', 'item-no-branch', { name: 'Thing' })
 
     // Scoped A WS assertions (B17, B19)
-    expect(wsScopedA.sent.map((e) => e.id)).toEqual(['sale-a-1', 'st-ab', 'item-1'])
+    expect(wsScopedA.sent.map((e) => e.id)).toEqual(['sale-a-1', 'st-ab', 'cat-1', 'item-a'])
     expect(wsScopedA.sent[0]).toEqual({
       type: 'sale',
       action: 'created',
@@ -178,23 +186,35 @@ describe('Station 1.9b.ii (B16, B17, B19, B25): branch-filtered realtime deliver
     })
     expect(wsScopedA.sent[0]).not.toHaveProperty('data')
     expect(wsScopedA.sent[1]).not.toHaveProperty('data')
+    // The in-scope item event carries the identity only (station 1.9c.i, OD-D3 option 1)
+    expect(wsScopedA.sent[3]).toEqual({
+      type: 'item',
+      action: 'updated',
+      tenantId: TENANT_ID,
+      id: 'item-a',
+      timestamp: expect.any(Number),
+    })
 
     // Scoped A SSE assertions
-    expect(sseScopedAEvents.map((e) => e.id)).toEqual(['sale-a-1', 'st-ab', 'item-1'])
+    expect(sseScopedAEvents.map((e) => e.id)).toEqual(['sale-a-1', 'st-ab', 'cat-1', 'item-a'])
     expect(sseScopedAEvents[0]).not.toHaveProperty('data')
+    expect(sseScopedAEvents[3]).not.toHaveProperty('data')
 
-    // Empty scope receives only non-branch entity
-    expect(wsEmpty.sent.map((e) => e.id)).toEqual(['item-1'])
-    expect(sseEmptyEvents.map((e) => e.id)).toEqual(['item-1'])
+    // Empty scope receives only the non-branch entity
+    expect(wsEmpty.sent.map((e) => e.id)).toEqual(['cat-1'])
+    expect(sseEmptyEvents.map((e) => e.id)).toEqual(['cat-1'])
 
-    // Company receives all 6 with full data payload intact (B25)
+    // Company receives all 9 with full data payload intact (B25)
     expect(wsCompany.sent.map((e) => e.id)).toEqual([
       'sale-a-1',
       'sale-b-1',
       'wo-no-branch',
       'st-ab',
       'st-bc',
-      'item-1',
+      'cat-1',
+      'item-a',
+      'item-b',
+      'item-no-branch',
     ])
     expect(wsCompany.sent[0].data).toEqual({ total: '15.00', secretNote: 'A' })
     expect(wsCompany.sent[1].data).toEqual({ total: '99.00', secretNote: 'B' })
@@ -204,7 +224,10 @@ describe('Station 1.9b.ii (B16, B17, B19, B25): branch-filtered realtime deliver
       'wo-no-branch',
       'st-ab',
       'st-bc',
-      'item-1',
+      'cat-1',
+      'item-a',
+      'item-b',
+      'item-no-branch',
     ])
     expect(sseCompanyEvents[0].data).toEqual({ total: '15.00', secretNote: 'A' })
 
@@ -317,6 +340,85 @@ describe('Station 1.9b.ii (B16, B17, B19, B25): branch-filtered realtime deliver
     expect(wsCompany.sent.map((e) => e.id)).toEqual(['sale-b-1', 'sale-b-2'])
     expect(sseCompanyEvents.map((e) => e.id)).toEqual(['sale-b-1', 'sale-b-2'])
     expect(sseCompanyEvents[1].data).toEqual({ amount: '99.00' })
+
+    wsCompany.close()
+    wsScopedA.close()
+    wsEmpty.close()
+    if (sseCompanyId) wsManager.removeSSEClient(sseCompanyId)
+    if (sseScopedAId) wsManager.removeSSEClient(sseScopedAId)
+    if (sseEmptyId) wsManager.removeSSEClient(sseEmptyId)
+  })
+
+  it('delivers account events to company connections only and filters item events by branch, on WS and SSE (station 1.9c.i, QA-041)', async () => {
+    const companyUid = 'user-9ci-company'
+    const scopedAUid = 'user-9ci-scoped-a'
+    const emptyUid = 'user-9ci-empty'
+
+    scopesByUser.set(companyUid, COMPANY_SCOPE)
+    scopesByUser.set(scopedAUid, { mode: 'scoped', branchIds: [BRANCH_A] })
+    scopesByUser.set(emptyUid, emptyScope())
+
+    const wsCompany = await connectFakeWs(signWsToken(companyUid, companyUid))
+    const wsScopedA = await connectFakeWs(signWsToken(scopedAUid, scopedAUid))
+    const wsEmpty = await connectFakeWs(signWsToken(emptyUid, emptyUid))
+
+    const sseCompanyEvents: Array<Record<string, unknown>> = []
+    const sseScopedAEvents: Array<Record<string, unknown>> = []
+    const sseEmptyEvents: Array<Record<string, unknown>> = []
+
+    const sseCompanyId = await wsManager.addSSEClient(signWsToken(companyUid, companyUid), (chunk) => {
+      if (chunk.startsWith('data: ')) sseCompanyEvents.push(JSON.parse(chunk.slice(6)))
+      return true
+    })
+    const sseScopedAId = await wsManager.addSSEClient(signWsToken(scopedAUid, scopedAUid), (chunk) => {
+      if (chunk.startsWith('data: ')) sseScopedAEvents.push(JSON.parse(chunk.slice(6)))
+      return true
+    })
+    const sseEmptyId = await wsManager.addSSEClient(signWsToken(emptyUid, emptyUid), (chunk) => {
+      if (chunk.startsWith('data: ')) sseEmptyEvents.push(JSON.parse(chunk.slice(6)))
+      return true
+    })
+
+    expect(sseCompanyId).toBeTruthy()
+    expect(sseScopedAId).toBeTruthy()
+    expect(sseEmptyId).toBeTruthy()
+
+    wsCompany.sent = []
+    wsScopedA.sent = []
+    wsEmpty.sent = []
+
+    // A ledger account of the company changes: a branch-limited listener may not learn it,
+    // whatever branch ids the publish call carries.
+    notifyDataChange(TENANT_ID, 'account', 'updated', 'acc-1', { name: 'Cash', balance: '100.000' })
+    notifyDataChange(TENANT_ID, 'account', 'updated', 'acc-2', { name: 'Bank' }, [BRANCH_B])
+    // An item moves in the branch of the scoped person.
+    notifyDataChange(TENANT_ID, 'item', 'updated', 'item-a', { name: 'Widget', costPrice: '5.000' }, [BRANCH_A])
+    // An item moves in another branch.
+    notifyDataChange(TENANT_ID, 'item', 'updated', 'item-b', { name: 'Gadget', costPrice: '9.000' }, [BRANCH_B])
+    // A master-data edit of a company-only handler carries no branch.
+    notifyDataChange(TENANT_ID, 'item', 'updated', 'item-master', { name: 'Thing' })
+
+    // Scoped A: the in-scope item event only, identity only (R-D1, R-D3, OD-D3 option 1)
+    expect(wsScopedA.sent.map((e) => e.id)).toEqual(['item-a'])
+    expect(wsScopedA.sent[0]).toEqual({
+      type: 'item',
+      action: 'updated',
+      tenantId: TENANT_ID,
+      id: 'item-a',
+      timestamp: expect.any(Number),
+    })
+    expect(sseScopedAEvents.map((e) => e.id)).toEqual(['item-a'])
+    expect(sseScopedAEvents[0]).not.toHaveProperty('data')
+
+    // An empty scope receives neither an account event nor an item event (fail closed)
+    expect(wsEmpty.sent).toEqual([])
+    expect(sseEmptyEvents).toEqual([])
+
+    // The company connection keeps every event with its payload (R-D5)
+    expect(wsCompany.sent.map((e) => e.id)).toEqual(['acc-1', 'acc-2', 'item-a', 'item-b', 'item-master'])
+    expect(wsCompany.sent[0].data).toEqual({ name: 'Cash', balance: '100.000' })
+    expect(sseCompanyEvents.map((e) => e.id)).toEqual(['acc-1', 'acc-2', 'item-a', 'item-b', 'item-master'])
+    expect(sseCompanyEvents[0].data).toEqual({ name: 'Cash', balance: '100.000' })
 
     wsCompany.close()
     wsScopedA.close()

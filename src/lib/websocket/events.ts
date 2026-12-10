@@ -186,6 +186,14 @@ export const BRANCH_ENTITY_TYPES: ReadonlySet<EntityType> = new Set<EntityType>(
   'payment-entry',
   'dunning',
   'commission-payout',
+  // Master data whose events are published by an operation of a branch
+  // (station 1.9c.i, QA-041, OD-D2 option 1). The row itself carries no branch,
+  // but every operational publish site names the branch it came from, so a
+  // scoped POS keeps its item grid, its stock screens and its dashboard live
+  // for the changes of its own branches. An `item` event without `branchIds`
+  // (a master-data edit of a company-only handler) is dropped for a scoped
+  // connection (B17, fail closed).
+  'item',
 ])
 
 /**
@@ -200,6 +208,12 @@ export const BRANCH_ENTITY_TYPES: ReadonlySet<EntityType> = new Set<EntityType>(
  */
 export const COMPANY_ONLY_ENTITY_TYPES: ReadonlySet<EntityType> = new Set<EntityType>([
   'gl-entry',
+  // Station 1.9c.i (QA-041, OD-D1 option 1): a chart-of-accounts event tells a
+  // branch-limited listener that a ledger account of the company changed, the
+  // row carries no branch, and every screen behind it is disposition C. The
+  // account channel (`account-*` events addressed to the person's own account)
+  // is another type and stays untouched (R-D4).
+  'account',
 ])
 
 export interface PresenceEvent {

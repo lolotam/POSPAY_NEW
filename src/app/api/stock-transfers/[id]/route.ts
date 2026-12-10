@@ -707,7 +707,7 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
   logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.fromWarehouseId, { branchIds: [transfer.fromBranchId].filter(Boolean) })
   // WS-3: Broadcast specific item IDs (not 'all')
   for (const item of transfer.items) {
-    logAndBroadcast(session.user.tenantId, 'item', 'updated', item.itemId)
+    logAndBroadcast(session.user.tenantId, 'item', 'updated', item.itemId, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
   }
 
   return NextResponse.json(result)
@@ -868,7 +868,7 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
   logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.toWarehouseId, { branchIds: [transfer.toBranchId].filter(Boolean) })
   // WS-3: Broadcast specific item IDs (not 'all')
   for (const transferItem of transfer.items) {
-    logAndBroadcast(session.user.tenantId, 'item', 'updated', transferItem.itemId)
+    logAndBroadcast(session.user.tenantId, 'item', 'updated', transferItem.itemId, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
   }
 
   return NextResponse.json(result)
@@ -1107,7 +1107,7 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
     logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.toWarehouseId, { branchIds: [transfer.toBranchId].filter(Boolean) })
     // WS-3: Broadcast specific item IDs (not 'all')
     for (const item of transfer.items) {
-      logAndBroadcast(session.user.tenantId, 'item', 'updated', item.itemId)
+      logAndBroadcast(session.user.tenantId, 'item', 'updated', item.itemId, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
     }
   }
 
