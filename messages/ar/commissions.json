@@ -1,0 +1,257 @@
+{
+  "common": {
+    "loading": "جار التحميل...",
+    "search": "بحث",
+    "refresh": "تحديث",
+    "save": "حفظ",
+    "saving": "جار الحفظ...",
+    "cancel": "إلغاء",
+    "create": "إنشاء",
+    "creating": "جار الإنشاء...",
+    "edit": "تعديل",
+    "close": "إغلاق",
+    "active": "نشط",
+    "inactive": "غير نشط",
+    "none": "لا شيء",
+    "yes": "نعم",
+    "no": "لا",
+    "all": "الكل",
+    "accessDeniedTitle": "لا صلاحية الوصول إلى قواعد العمولات",
+    "accessDeniedDescription": "تدير قواعد العمولات المالك والمدير ومدير المبيعات في الشركة.",
+    "backToSettings": "العودة إلى الإعدادات"
+  },
+  "plans": {
+    "title": "خطط العمولات",
+    "subtitle": "مجموعات القواعد التي يعمل بها موظفو الشركة.",
+    "add": "خطة جديدة",
+    "loading": "جار تحميل الخطط...",
+    "emptyTitle": "لا توجد خطة بعد",
+    "emptyDescription": "أنشئ أول مجموعة قواعد للشركة.",
+    "tableCaption": "خطط عمولات الشركة",
+    "columns": {
+      "name": "الخطة",
+      "status": "الحالة",
+      "staff": "الموظفون على الخطة",
+      "rule": "القاعدة",
+      "actions": "الإجراءات"
+    },
+    "actions": {
+      "open": "النسخ",
+      "edit": "تعديل"
+    },
+    "createTitle": "خطة عمولات جديدة",
+    "editTitle": "تعديل خطة العمولات",
+    "draftNotice": "رأس الخطة مسودة: كل نسخة من الخطة تحتفظ بنسختها الخاصة من القواعد. لا يصل التعديل إلى الموظفين إلا بنسخة جديدة، أو بالإجراء الذي يطبّق النسخة الجديدة على كل موظفي الخطة.",
+    "fields": {
+      "name": "الاسم",
+      "namePlaceholder": "اسم مجموعة القواعد",
+      "description": "الوصف",
+      "descriptionPlaceholder": "الغرض من مجموعة القواعد هذه",
+      "isActive": "نشط",
+      "isActiveDescription": "الخطة غير النشطة لا تُعرض على الموظفين.",
+      "ruleType": "القاعدة",
+      "ruleTypeOptions": {
+        "perItemPct": "نسبة مئوية من كل خدمة",
+        "revenuePct": "نسبة مئوية من إيرادات الفترة",
+        "fixed": "مبلغ ثابت لكل خدمة",
+        "tiered": "شرائح الفترة"
+      },
+      "percent": "النسبة المئوية",
+      "amount": "المبلغ",
+      "accumulator": "تُحتسب الشرائح حسب",
+      "accumulatorOptions": {
+        "amount": "قيمة المبيعات",
+        "sessions": "عدد الجلسات"
+      },
+      "bands": "الشرائح",
+      "bandFrom": "من",
+      "bandRate": "معدل الشريحة",
+      "bandRateOptions": {
+        "percent": "نسبة مئوية",
+        "fixed": "مبلغ ثابت"
+      },
+      "addBand": "إضافة شريحة",
+      "removeBand": "حذف الشريحة"
+    },
+    "ruleSummary": {
+      "perItemPct": "{percent}% من كل خدمة",
+      "revenuePct": "{percent}% من إيرادات الفترة",
+      "fixed": "مبلغ ثابت قدره {amount}",
+      "tiered": "{count} شرائح للفترة"
+    },
+    "validation": {
+      "nameRequired": "اسم الخطة مطلوب",
+      "percentRequired": "النسبة المئوية مطلوبة",
+      "percentRange": "يجب أن تكون النسبة المئوية بين 0 و 100",
+      "percentInvalid": "النسبة المئوية ليست رقماً صحيحاً",
+      "percentPrecision": "النسبة المئوية تقبل منزلتين عشريتين على الأكثر",
+      "amountRequired": "المبلغ مطلوب",
+      "amountInvalid": "المبلغ ليس رقماً صحيحاً",
+      "amountPrecision": "المبلغ يقبل ثلاث منازل عشرية على الأكثر",
+      "bandsRequired": "القاعدة الشريطية تحتاج شريحة واحدة على الأقل",
+      "bandBoundRequired": "حد الشريحة مطلوب",
+      "bandBoundPrecision": "حد الشريحة يقبل ثلاث منازل عشرية على الأكثر",
+      "bandBoundSessions": "عدد الجلسات عدد صحيح",
+      "bandsAscending": "يجب أن تكون الشرائح بترتيب تصاعدي"
+    },
+    "toasts": {
+      "created": "تم إنشاء الخطة",
+      "updated": "تم حفظ الخطة",
+      "saveError": "تعذر حفظ الخطة"
+    }
+  },
+  "detail": {
+    "title": "خطة العمولات",
+    "back": "العودة إلى خطط العمولات",
+    "loading": "جار تحميل الخطة...",
+    "notFound": "الخطة غير موجودة",
+    "versionCount": "{count} نسخة",
+    "versionsEmptyTitle": "لا توجد نسخة بعد",
+    "versionsEmptyDescription": "أسند الخطة إلى موظف، أو طبّقها على كل موظفي الخطة.",
+    "unknownStaff": "موظف من الشركة",
+    "editPlan": "تعديل الخطة",
+    "versionsTitle": "نسخ الخطة",
+    "versionsTableCaption": "نسخ الخطة، صف واحد لكل موظف ولكل تاريخ",
+    "columns": {
+      "staff": "الموظف",
+      "version": "النسخة",
+      "effectiveFrom": "سارية من",
+      "wholePeriod": "كامل الفترة",
+      "createdAt": "تاريخ الإنشاء"
+    },
+    "wholePeriodYes": "شهر كامل من التاريخ",
+    "wholePeriodNo": "فترة التاريخ",
+    "addVersion": "إضافة نسخة لموظف",
+    "addVersionTitle": "نسخة جديدة لموظف",
+    "applyAll": "تطبيق النسخة الجديدة على كل موظفي الخطة",
+    "applyAllTitle": "تطبيق النسخة الجديدة على كل الموظفين",
+    "applyAllDescription": "تُنشأ نسخة جديدة لكل موظف لديه نسخة من هذه الخطة، اعتبارًا من {date}. ويُتخطى الموظف الذي لديه نسخة من الخطة بهذا التاريخ.",
+    "applyAllResultTitle": "نتيجة الإجراء",
+    "applyAllCreated": "تم إنشاء {count} نسخة",
+    "applyAllSkipped": "تم تخطي {count} موظف",
+    "skipReason": {
+      "VERSION_EXISTS": "توجد نسخة من الخطة بهذا التاريخ",
+      "INACTIVE_STAFF": "الموظف غير نشط"
+    },
+    "fields": {
+      "staff": "الموظف",
+      "staffPlaceholder": "اختر موظفًا",
+      "effectiveFrom": "سارية من",
+      "wholePeriod": "شهر كامل من التاريخ",
+      "wholePeriodDescription": "تسري القاعدة على شهر التاريخ كاملًا، لا على الأيام بعده فقط."
+    },
+    "validation": {
+      "staffRequired": "اختر موظفًا",
+      "dateRequired": "التاريخ مطلوب"
+    },
+    "toasts": {
+      "versionCreated": "تم إنشاء النسخة",
+      "versionError": "تعذر إنشاء النسخة",
+      "applied": "تم تطبيق النسخة الجديدة على موظفي الخطة",
+      "applyError": "تعذر تطبيق النسخة الجديدة"
+    }
+  },
+  "overrides": {
+    "title": "استثناءات الخدمات",
+    "subtitle": "قاعدة خدمة واحدة لموظف واحد، فوق خطة ذلك الموظف.",
+    "add": "استثناء جديد",
+    "loading": "جار تحميل الاستثناءات...",
+    "emptyTitle": "لا يوجد استثناء بعد",
+    "emptyDescription": "الاستثناء يعطي موظفًا قاعدة مختلفة لخدمة واحدة.",
+    "tableCaption": "استثناءات خدمات الشركة",
+    "filters": {
+      "staff": "الموظف",
+      "service": "الخدمة",
+      "allStaff": "كل الموظفين",
+      "allServices": "كل الخدمات",
+      "clear": "مسح عوامل التصفية"
+    },
+    "columns": {
+      "staff": "الموظف",
+      "service": "الخدمة",
+      "rule": "القاعدة",
+      "effectiveFrom": "سارية من",
+      "status": "الحالة",
+      "actions": "الإجراءات"
+    },
+    "status": {
+      "scheduled": "مجدولة",
+      "inEffect": "سارية"
+    },
+    "actions": {
+      "delete": "حذف"
+    },
+    "deleteDisabledHint": "الاستثناء ساري بالفعل ولا يمكن حذفه",
+    "ruleSummary": {
+      "percent": "{percent}% من الخدمة",
+      "fixed": "مبلغ ثابت قدره {amount}",
+      "zero": "لا شيء",
+      "followPlan": "قاعدة خطة الموظف"
+    },
+    "createTitle": "استثناء خدمة جديد",
+    "fields": {
+      "staff": "الموظف",
+      "staffPlaceholder": "اختر موظفًا",
+      "service": "الخدمة",
+      "servicePlaceholder": "اختر خدمة",
+      "ruleKind": "القاعدة",
+      "ruleKindOptions": {
+        "percent": "نسبة مئوية",
+        "fixed": "مبلغ ثابت"
+      },
+      "percent": "النسبة المئوية",
+      "amount": "المبلغ",
+      "effectiveFrom": "سارية من"
+    },
+    "validation": {
+      "staffRequired": "اختر موظفًا",
+      "serviceRequired": "اختر خدمة",
+      "percentRequired": "النسبة المئوية مطلوبة",
+      "percentRange": "يجب أن تكون النسبة المئوية بين 0 و 100",
+      "percentPrecision": "النسبة المئوية تقبل منزلتين عشريتين على الأكثر",
+      "amountRequired": "المبلغ مطلوب",
+      "dateRequired": "التاريخ مطلوب"
+    },
+    "toasts": {
+      "created": "تم إنشاء الاستثناء",
+      "createError": "تعذر إنشاء الاستثناء",
+      "deleted": "تم حذف الاستثناء",
+      "deleteError": "تعذر حذف الاستثناء"
+    }
+  },
+  "errors": {
+    "planInvalid": "مجموعة القواعد غير صالحة",
+    "planNotFound": "خطة العمولات غير موجودة",
+    "planNameExists": "توجد خطة بهذا الاسم",
+    "planHasVersions": "للخطة نسخ ولا يمكن حذفها",
+    "versionNotFound": "النسخة غير موجودة",
+    "versionExists": "لهذا الموظف نسخة من هذه الخطة بهذا التاريخ",
+    "versionConflict": "كُتبت نسخة أخرى لهذا الموظف في الوقت نفسه",
+    "staffNotFound": "الموظف ليس موظفًا نشطًا في هذه الشركة",
+    "serviceNotFound": "الخدمة غير موجودة في هذه الشركة",
+    "serviceInvalid": "قاعدة العمولة لا تسمّي إلا خدمة من الكتالوج",
+    "overrideExists": "لهذا الموظف استثناء لهذه الخدمة بهذا التاريخ",
+    "overrideInvalid": "القاعدة وقيمتها غير متوافقتين",
+    "overrideNotFound": "الاستثناء غير موجود",
+    "overrideInEffect": "الاستثناء ساري بالفعل ولا يمكن حذفه",
+    "companyScopeRequired": "قواعد العمولات تخص الشركة كلها",
+    "branchOutOfScope": "هذه الشاشة غير متاحة لفرع",
+    "forbidden": "لا تملك صلاحية إدارة قواعد العمولات",
+    "unauthorized": "انتهت الجلسة، يرجى تسجيل الدخول من جديد",
+    "notFound": "الصفحة غير موجودة",
+    "serverError": "تعذر على الخادم الإجابة",
+    "networkError": "تعذر الوصول إلى الخادم",
+    "unknown": "تعذر إتمام الإجراء",
+    "reason": {
+      "INVALID_PLAN": "مجموعة القواعد غير صالحة",
+      "INVALID_COMBINATION": "أجزاء مجموعة القواعد غير متوافقة",
+      "INVALID_CALC": "معدل أحد الأجزاء غير صالح",
+      "INVALID_THRESHOLD": "حد أحد الشرائح غير صالح",
+      "MIXED_THRESHOLDS": "يجب أن تكون حدود كل الشرائح بالمقياس نفسه",
+      "STEPS_NOT_ASCENDING": "يجب أن تكون الشرائح بترتيب تصاعدي",
+      "NO_STEPS": "القاعدة الشريطية تحتاج شريحة واحدة على الأقل",
+      "SALARY_MULTIPLE_UNSUPPORTED": "مضاعف الراتب غير متاح بعد",
+      "PACKAGE_SALE_DISABLED": "بيع الباقات غير متاح بعد"
+    }
+  }
+}

@@ -220,6 +220,7 @@ const DETAIL_PAGE_ROUTES = [
   '/stock-takes/',
   '/work-orders/',
   '/settings/warehouses/',
+  '/settings/commission-plans/',
   '/layaways/',
   '/accounting/journal-entries/',
   '/accounting/recurring-entries/',
@@ -756,6 +757,8 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
       items: [
         { href: '/settings/staff', label: 'Staff', icon: 'Users', permission: 'manageUsers' },
         { href: '/settings/commissions', label: 'Commissions', icon: 'DollarSign', permission: 'manageCommissions' },
+        { href: '/settings/commission-plans', label: 'Commission Plans', icon: 'Layers', permission: 'manageCommissions' },
+        { href: '/settings/commission-service-overrides', label: 'Service Overrides', icon: 'SlidersHorizontal', permission: 'manageCommissions' },
         { href: '/settings/notifications', label: 'Notifications', icon: 'Bell' },
         { href: '/files', label: 'File Manager', icon: 'FolderTree', permission: 'manageFiles' },
         { href: '/settings/ai-logs', label: 'AI Intelligence', icon: 'Sparkles', permission: 'manageUsers' },

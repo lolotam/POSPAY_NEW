@@ -1,0 +1,257 @@
+{
+  "common": {
+    "loading": "Loading...",
+    "search": "Search",
+    "refresh": "Refresh",
+    "save": "Save",
+    "saving": "Saving...",
+    "cancel": "Cancel",
+    "create": "Create",
+    "creating": "Creating...",
+    "edit": "Edit",
+    "close": "Close",
+    "active": "Active",
+    "inactive": "Inactive",
+    "none": "None",
+    "yes": "Yes",
+    "no": "No",
+    "all": "All",
+    "accessDeniedTitle": "No access to the commission rules",
+    "accessDeniedDescription": "The commission rules are managed by the owner, the manager and the sales manager of the company.",
+    "backToSettings": "Back to the settings"
+  },
+  "plans": {
+    "title": "Commission plans",
+    "subtitle": "The rule sets that the staff of the company work by.",
+    "add": "New plan",
+    "loading": "Loading the plans...",
+    "emptyTitle": "No plan yet",
+    "emptyDescription": "Create the first rule set of the company.",
+    "tableCaption": "The commission plans of the company",
+    "columns": {
+      "name": "Plan",
+      "status": "Status",
+      "staff": "Staff on the plan",
+      "rule": "Rule",
+      "actions": "Actions"
+    },
+    "actions": {
+      "open": "Versions",
+      "edit": "Edit"
+    },
+    "createTitle": "A new commission plan",
+    "editTitle": "Edit the commission plan",
+    "draftNotice": "The head of the plan is a draft: every version of the plan keeps its own copy of the rules. The change reaches the staff through a new version, or through the action that applies the new version to all the staff of the plan.",
+    "fields": {
+      "name": "Name",
+      "namePlaceholder": "The name of the rule set",
+      "description": "Description",
+      "descriptionPlaceholder": "What this rule set is for",
+      "isActive": "Active",
+      "isActiveDescription": "An inactive plan is not offered to the staff.",
+      "ruleType": "Rule",
+      "ruleTypeOptions": {
+        "perItemPct": "A percentage of every service",
+        "revenuePct": "A percentage of the revenue of the period",
+        "fixed": "A fixed amount for every service",
+        "tiered": "Bands of the period"
+      },
+      "percent": "Percent",
+      "amount": "Amount",
+      "accumulator": "The bands are counted by",
+      "accumulatorOptions": {
+        "amount": "The sales amount",
+        "sessions": "The number of sessions"
+      },
+      "bands": "The bands",
+      "bandFrom": "From",
+      "bandRate": "The rate of the band",
+      "bandRateOptions": {
+        "percent": "A percentage",
+        "fixed": "A fixed amount"
+      },
+      "addBand": "Add a band",
+      "removeBand": "Remove the band"
+    },
+    "ruleSummary": {
+      "perItemPct": "{percent}% of every service",
+      "revenuePct": "{percent}% of the revenue of the period",
+      "fixed": "A fixed amount of {amount}",
+      "tiered": "{count} bands of the period"
+    },
+    "validation": {
+      "nameRequired": "The name of the plan is required",
+      "percentRequired": "The percentage is required",
+      "percentRange": "The percentage must be between 0 and 100",
+      "percentInvalid": "The percentage is not a valid number",
+      "percentPrecision": "The percentage accepts at most two decimals",
+      "amountRequired": "The amount is required",
+      "amountInvalid": "The amount is not a valid number",
+      "amountPrecision": "The amount accepts at most three decimals",
+      "bandsRequired": "A banded rule needs at least one band",
+      "bandBoundRequired": "The bound of the band is required",
+      "bandBoundPrecision": "The bound of the band accepts at most three decimals",
+      "bandBoundSessions": "The number of sessions is a whole number",
+      "bandsAscending": "The bands must be in ascending order"
+    },
+    "toasts": {
+      "created": "The plan was created",
+      "updated": "The plan was saved",
+      "saveError": "The plan could not be saved"
+    }
+  },
+  "detail": {
+    "title": "The commission plan",
+    "back": "Back to the commission plans",
+    "loading": "Loading the plan...",
+    "notFound": "The plan does not exist",
+    "versionCount": "{count} versions",
+    "versionsEmptyTitle": "No version yet",
+    "versionsEmptyDescription": "Give the plan to a staff member, or apply it to all the staff of the plan.",
+    "unknownStaff": "A staff member of the company",
+    "editPlan": "Edit the plan",
+    "versionsTitle": "The versions of the plan",
+    "versionsTableCaption": "The versions of the plan, one row for every staff member and every date",
+    "columns": {
+      "staff": "Staff member",
+      "version": "Version",
+      "effectiveFrom": "Effective from",
+      "wholePeriod": "The whole period",
+      "createdAt": "Created"
+    },
+    "wholePeriodYes": "The whole month of the date",
+    "wholePeriodNo": "The period of the date",
+    "addVersion": "Add a version for a staff member",
+    "addVersionTitle": "A new version for a staff member",
+    "applyAll": "Apply the new version to all the staff of the plan",
+    "applyAllTitle": "Apply the new version to all the staff",
+    "applyAllDescription": "A new version is created for every staff member that already has a version of this plan, from {date}. A staff member that already has a version of the plan from that date is skipped.",
+    "applyAllResultTitle": "The result of the action",
+    "applyAllCreated": "{count} versions were created",
+    "applyAllSkipped": "{count} staff members were skipped",
+    "skipReason": {
+      "VERSION_EXISTS": "A version of the plan already exists from that date",
+      "INACTIVE_STAFF": "The staff member is not active"
+    },
+    "fields": {
+      "staff": "Staff member",
+      "staffPlaceholder": "Choose a staff member",
+      "effectiveFrom": "Effective from",
+      "wholePeriod": "The whole month of the date",
+      "wholePeriodDescription": "The rule covers the whole month of the date, not only the days after it."
+    },
+    "validation": {
+      "staffRequired": "Choose a staff member",
+      "dateRequired": "The date is required"
+    },
+    "toasts": {
+      "versionCreated": "The version was created",
+      "versionError": "The version could not be created",
+      "applied": "The new version was applied to the staff of the plan",
+      "applyError": "The new version could not be applied"
+    }
+  },
+  "overrides": {
+    "title": "Service overrides",
+    "subtitle": "The rule of one service for one staff member, above the plan of the staff member.",
+    "add": "New override",
+    "loading": "Loading the overrides...",
+    "emptyTitle": "No override yet",
+    "emptyDescription": "An override gives one staff member a different rule for one service.",
+    "tableCaption": "The service overrides of the company",
+    "filters": {
+      "staff": "Staff member",
+      "service": "Service",
+      "allStaff": "All the staff members",
+      "allServices": "All the services",
+      "clear": "Clear the filters"
+    },
+    "columns": {
+      "staff": "Staff member",
+      "service": "Service",
+      "rule": "Rule",
+      "effectiveFrom": "Effective from",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "status": {
+      "scheduled": "Scheduled",
+      "inEffect": "In effect"
+    },
+    "actions": {
+      "delete": "Delete"
+    },
+    "deleteDisabledHint": "The override is already in effect and cannot be deleted",
+    "ruleSummary": {
+      "percent": "{percent}% of the service",
+      "fixed": "A fixed amount of {amount}",
+      "zero": "Nothing",
+      "followPlan": "The rule of the plan of the staff member"
+    },
+    "createTitle": "A new service override",
+    "fields": {
+      "staff": "Staff member",
+      "staffPlaceholder": "Choose a staff member",
+      "service": "Service",
+      "servicePlaceholder": "Choose a service",
+      "ruleKind": "Rule",
+      "ruleKindOptions": {
+        "percent": "A percentage",
+        "fixed": "A fixed amount"
+      },
+      "percent": "Percent",
+      "amount": "Amount",
+      "effectiveFrom": "Effective from"
+    },
+    "validation": {
+      "staffRequired": "Choose a staff member",
+      "serviceRequired": "Choose a service",
+      "percentRequired": "The percentage is required",
+      "percentRange": "The percentage must be between 0 and 100",
+      "percentPrecision": "The percentage accepts at most two decimals",
+      "amountRequired": "The amount is required",
+      "dateRequired": "The date is required"
+    },
+    "toasts": {
+      "created": "The override was created",
+      "createError": "The override could not be created",
+      "deleted": "The override was deleted",
+      "deleteError": "The override could not be deleted"
+    }
+  },
+  "errors": {
+    "planInvalid": "The rule set is not valid",
+    "planNotFound": "The commission plan does not exist",
+    "planNameExists": "A plan with this name already exists",
+    "planHasVersions": "The plan has versions and cannot be deleted",
+    "versionNotFound": "The version does not exist",
+    "versionExists": "This staff member already has a version of this plan from that date",
+    "versionConflict": "Another version of this staff member was written at the same time",
+    "staffNotFound": "The staff member is not an active staff member of this company",
+    "serviceNotFound": "The service does not exist in this company",
+    "serviceInvalid": "A commission rule can only name a service of the catalog",
+    "overrideExists": "This staff member already has an override of this service from that date",
+    "overrideInvalid": "The rule and its value do not go together",
+    "overrideNotFound": "The override does not exist",
+    "overrideInEffect": "The override is already in effect and cannot be deleted",
+    "companyScopeRequired": "The commission rules belong to the whole company",
+    "branchOutOfScope": "This screen is not available for a branch",
+    "forbidden": "You do not have the permission to manage the commission rules",
+    "unauthorized": "The session has ended, sign in again",
+    "notFound": "The page does not exist",
+    "serverError": "The server could not answer",
+    "networkError": "The server could not be reached",
+    "unknown": "The action could not be finished",
+    "reason": {
+      "INVALID_PLAN": "The rule set is not valid",
+      "INVALID_COMBINATION": "The parts of the rule set do not go together",
+      "INVALID_CALC": "The rate of a part is not valid",
+      "INVALID_THRESHOLD": "The bound of a band is not valid",
+      "MIXED_THRESHOLDS": "The bands must all be bounded by the same measure",
+      "STEPS_NOT_ASCENDING": "The bands must be in ascending order",
+      "NO_STEPS": "A banded rule needs at least one band",
+      "SALARY_MULTIPLE_UNSUPPORTED": "The salary multiplier is not available yet",
+      "PACKAGE_SALE_DISABLED": "The sale of a package is not available yet"
+    }
+  }
+}

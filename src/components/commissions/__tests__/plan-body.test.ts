@@ -1,0 +1,320 @@
+import {
+  amountText,
+  bpsToPercent,
+  buildPlanBody,
+  draftFromBody,
+  emptyDraft,
+  firstDraftError,
+  percentToBps,
+  sessionsText,
+  validatePlanDraft,
+  type PlanBodyDraft,
+  type WirePlanBody,
+} from '@/components/commissions/plan-body'
+
+describe('plan-body conversions and builder', () => {
+  describe('percent <-> bps round trip', () => {
+    it.each([
+      ['12.5', 1250, '12.5'],
+      ['0', 0, '0'],
+      ['100', 10000, '100'],
+      ['12.34', 1234, '12.34'],
+      ['12.50', 1250, '12.5'],
+      ['0.05', 5, '0.05'],
+      [' 7.5 ', 750, '7.5'],
+    ])('converts %s -> %i bps -> %s', (input, expectedBps, expectedRoundTrip) => {
+      const bps = percentToBps(input)
+      expect(bps).toBe(expectedBps)
+      expect(bpsToPercent(bps!)).toBe(expectedRoundTrip)
+    })
+
+    it.each(['', '  ', '100.01', '150', '-1', 'abc', '12.', '.5'])(
+      'rejects invalid percent %j in percentToBps',
+      (invalid) => {
+        expect(percentToBps(invalid)).toBeNull()
+      },
+    )
+  })
+
+  describe('money 3 decimals (amountText)', () => {
+    it.each([
+      ['12', '12.000'],
+      ['12.5', '12.500'],
+      ['12.34', '12.340'],
+      ['12.345', '12.345'],
+      ['0012.345', '12.345'],
+      ['0', '0.000'],
+      ['000', '0.000'],
+      [' 0.1 ', '0.100'],
+    ])('normalizes %s -> %s', (input, expected) => {
+      expect(amountText(input)).toBe(expected)
+    })
+
+    it.each(['', ' ', '-5', '12.3456', '123456789012', 'abc', '12.', '.5'])(
+      'rejects invalid money %j',
+      (invalid) => {
+        expect(amountText(invalid)).toBeNull()
+      },
+    )
+
+    it('validates whole session counts', () => {
+      expect(sessionsText('5')).toBe(5)
+      expect(sessionsText(' 0 ')).toBe(0)
+      expect(sessionsText('1.5')).toBeNull()
+      expect(sessionsText('-1')).toBeNull()
+      expect(sessionsText('')).toBeNull()
+    })
+  })
+
+  describe('buildPlanBody and draftFromBody', () => {
+    function assertNoDisallowedEngineFeatures(body: WirePlanBody) {
+      expect(body.package_sale).toEqual({ enabled: false })
+      for (const step of body.tiers.steps ?? []) {
+        expect(step.from.kind).not.toBe('SALARY_MULTIPLE')
+      }
+      expect(JSON.stringify(body)).not.toContain('SALARY_MULTIPLE')
+    }
+
+    it('builds PER_ITEM_PCT with bps and round-trips through draftFromBody', () => {
+      const draft: PlanBodyDraft = {
+        ...emptyDraft(),
+        kind: 'PER_ITEM_PCT',
+        percent: '12.5',
+      }
+      const body = buildPlanBody(draft)
+
+      expect(body).toEqual({
+        base: { enabled: true, calc: { kind: 'PCT', bps: 1250 } },
+        tiers: { enabled: false },
+        package_sale: { enabled: false },
+      })
+      assertNoDisallowedEngineFeatures(body)
+
+      const restored = draftFromBody(body)
+      expect(restored.kind).toBe('PER_ITEM_PCT')
+      expect(restored.percent).toBe('12.5')
+    })
+
+    it('builds REVENUE_PCT as WHOLE tiers starting at 0.000 and round-trips', () => {
+      const draft: PlanBodyDraft = {
+        ...emptyDraft(),
+        kind: 'REVENUE_PCT',
+        percent: '8.25',
+      }
+      const body = buildPlanBody(draft)
+
+      expect(body).toEqual({
+        base: { enabled: false },
+        tiers: {
+          enabled: true,
+          mode: 'WHOLE',
+          accumulator: 'AMOUNT',
+          steps: [{ from: { kind: 'AMOUNT', value: '0.000' }, calc: { kind: 'PCT', bps: 825 } }],
+        },
+        package_sale: { enabled: false },
+      })
+      assertNoDisallowedEngineFeatures(body)
+
+      const restored = draftFromBody(body)
+      expect(restored.kind).toBe('REVENUE_PCT')
+      expect(restored.percent).toBe('8.25')
+    })
+
+    it('builds FIXED with 3-decimal amount and round-trips', () => {
+      const draft: PlanBodyDraft = {
+        ...emptyDraft(),
+        kind: 'FIXED',
+        amount: '3.5',
+      }
+      const body = buildPlanBody(draft)
+
+      expect(body).toEqual({
+        base: { enabled: true, calc: { kind: 'FIXED', amount: '3.500' } },
+        tiers: { enabled: false },
+        package_sale: { enabled: false },
+      })
+      assertNoDisallowedEngineFeatures(body)
+
+      const restored = draftFromBody(body)
+      expect(restored.kind).toBe('FIXED')
+      expect(restored.amount).toBe('3.500')
+    })
+
+    it('builds MARGINAL TIERED bands in order for AMOUNT accumulator and preserves keptBase', () => {
+      const draft: PlanBodyDraft = {
+        kind: 'TIERED',
+        percent: '0',
+        amount: '0',
+        accumulator: 'AMOUNT',
+        bands: [
+          { from: '0', calcKind: 'PCT', value: '5' },
+          { from: '500.5', calcKind: 'PCT', value: '12.5' },
+          { from: '1000', calcKind: 'FIXED', value: '25.25' },
+        ],
+        keptBase: { enabled: true, calc: { kind: 'PCT', bps: 200 } },
+      }
+      const body = buildPlanBody(draft)
+
+      expect(body).toEqual({
+        base: { enabled: true, calc: { kind: 'PCT', bps: 200 } },
+        tiers: {
+          enabled: true,
+          mode: 'MARGINAL',
+          accumulator: 'AMOUNT',
+          steps: [
+            { from: { kind: 'AMOUNT', value: '0.000' }, calc: { kind: 'PCT', bps: 500 } },
+            { from: { kind: 'AMOUNT', value: '500.500' }, calc: { kind: 'PCT', bps: 1250 } },
+            { from: { kind: 'AMOUNT', value: '1000.000' }, calc: { kind: 'FIXED', amount: '25.250' } },
+          ],
+        },
+        package_sale: { enabled: false },
+      })
+      assertNoDisallowedEngineFeatures(body)
+
+      const restored = draftFromBody(body)
+      expect(restored.kind).toBe('TIERED')
+      expect(restored.accumulator).toBe('AMOUNT')
+      expect(restored.keptBase).toEqual({ enabled: true, calc: { kind: 'PCT', bps: 200 } })
+      expect(restored.bands).toEqual([
+        { from: '0.000', calcKind: 'PCT', value: '5' },
+        { from: '500.500', calcKind: 'PCT', value: '12.5' },
+        { from: '1000.000', calcKind: 'FIXED', value: '25.250' },
+      ])
+    })
+
+    it('builds MARGINAL TIERED bands in order for SESSIONS accumulator', () => {
+      const draft: PlanBodyDraft = {
+        kind: 'TIERED',
+        percent: '0',
+        amount: '0',
+        accumulator: 'SESSIONS',
+        bands: [
+          { from: '1', calcKind: 'PCT', value: '10' },
+          { from: '10', calcKind: 'FIXED', value: '2.5' },
+        ],
+      }
+      const body = buildPlanBody(draft)
+
+      expect(body.tiers).toEqual({
+        enabled: true,
+        mode: 'MARGINAL',
+        accumulator: 'SESSIONS',
+        steps: [
+          { from: { kind: 'SESSIONS', value: 1 }, calc: { kind: 'PCT', bps: 1000 } },
+          { from: { kind: 'SESSIONS', value: 10 }, calc: { kind: 'FIXED', amount: '2.500' } },
+        ],
+      })
+      assertNoDisallowedEngineFeatures(body)
+    })
+  })
+
+  describe('validatePlanDraft', () => {
+    it('accepts valid drafts for all rule kinds', () => {
+      expect(validatePlanDraft({ ...emptyDraft(), kind: 'PER_ITEM_PCT', percent: '12.5' })).toEqual({})
+      expect(validatePlanDraft({ ...emptyDraft(), kind: 'REVENUE_PCT', percent: '100' })).toEqual({})
+      expect(validatePlanDraft({ ...emptyDraft(), kind: 'FIXED', amount: '10.250' })).toEqual({})
+      expect(
+        validatePlanDraft({
+          ...emptyDraft(),
+          kind: 'TIERED',
+          accumulator: 'AMOUNT',
+          bands: [
+            { from: '0', calcKind: 'PCT', value: '5' },
+            { from: '100', calcKind: 'FIXED', value: '2.5' },
+          ],
+        }),
+      ).toEqual({})
+    })
+
+    it('rejects percent > 100, >2 decimals, empty, or invalid', () => {
+      expect(validatePlanDraft({ ...emptyDraft(), percent: '100.01' })).toEqual({
+        percent: 'percentRange',
+      })
+      expect(validatePlanDraft({ ...emptyDraft(), kind: 'REVENUE_PCT', percent: '120' })).toEqual({
+        percent: 'percentRange',
+      })
+      expect(validatePlanDraft({ ...emptyDraft(), percent: '12.345' })).toEqual({
+        percent: 'percentPrecision',
+      })
+      expect(validatePlanDraft({ ...emptyDraft(), percent: '  ' })).toEqual({
+        percent: 'percentRequired',
+      })
+      expect(validatePlanDraft({ ...emptyDraft(), percent: '-5' })).toEqual({
+        percent: 'percentInvalid',
+      })
+    })
+
+    it('rejects invalid fixed amounts', () => {
+      expect(validatePlanDraft({ ...emptyDraft(), kind: 'FIXED', amount: '' })).toEqual({
+        amount: 'amountRequired',
+      })
+      expect(validatePlanDraft({ ...emptyDraft(), kind: 'FIXED', amount: '1.2345' })).toEqual({
+        amount: 'amountPrecision',
+      })
+      expect(validatePlanDraft({ ...emptyDraft(), kind: 'FIXED', amount: '-1' })).toEqual({
+        amount: 'amountInvalid',
+      })
+    })
+
+    it('rejects empty tiers and non-ascending bands', () => {
+      const emptyTiers = validatePlanDraft({
+        ...emptyDraft(),
+        kind: 'TIERED',
+        bands: [],
+      })
+      expect(emptyTiers).toEqual({ bands: 'bandsRequired' })
+      expect(firstDraftError(emptyTiers)).toBe('bandsRequired')
+
+      const equalBands = validatePlanDraft({
+        ...emptyDraft(),
+        kind: 'TIERED',
+        accumulator: 'AMOUNT',
+        bands: [
+          { from: '100', calcKind: 'PCT', value: '5' },
+          { from: '100.000', calcKind: 'PCT', value: '10' },
+        ],
+      })
+      expect(equalBands).toEqual({ bands: 'bandsAscending' })
+
+      const descendingBands = validatePlanDraft({
+        ...emptyDraft(),
+        kind: 'TIERED',
+        accumulator: 'AMOUNT',
+        bands: [
+          { from: '500', calcKind: 'PCT', value: '5' },
+          { from: '200', calcKind: 'PCT', value: '10' },
+        ],
+      })
+      expect(descendingBands).toEqual({ bands: 'bandsAscending' })
+    })
+
+    it('rejects invalid band bounds and band rates', () => {
+      expect(
+        validatePlanDraft({
+          ...emptyDraft(),
+          kind: 'TIERED',
+          accumulator: 'SESSIONS',
+          bands: [{ from: '1.5', calcKind: 'PCT', value: '5' }],
+        }),
+      ).toEqual({ bands: 'bandBoundSessions' })
+
+      expect(
+        validatePlanDraft({
+          ...emptyDraft(),
+          kind: 'TIERED',
+          accumulator: 'AMOUNT',
+          bands: [{ from: '0', calcKind: 'PCT', value: '101' }],
+        }),
+      ).toEqual({ bands: 'percentRange' })
+
+      expect(
+        validatePlanDraft({
+          ...emptyDraft(),
+          kind: 'TIERED',
+          accumulator: 'AMOUNT',
+          bands: [{ from: '0', calcKind: 'FIXED', value: '1.2345' }],
+        }),
+      ).toEqual({ bands: 'amountPrecision' })
+    })
+  })
+})
