@@ -1,0 +1,76 @@
+{
+  "common": {
+    "time": {
+      "justNow": "الآن",
+      "minutesAgo": "{count, plural, zero {الآن} one {قبل دقيقة} two {قبل دقيقتين} few {قبل {countText} دقائق} many {قبل {countText} دقيقة} other {قبل {countText} دقيقة}}",
+      "hoursAgo": "{count, plural, zero {الآن} one {قبل ساعة} two {قبل ساعتين} few {قبل {countText} ساعات} many {قبل {countText} ساعة} other {قبل {countText} ساعة}}",
+      "daysAgo": "{count, plural, zero {اليوم} one {قبل يوم} two {قبل يومين} few {قبل {countText} أيام} many {قبل {countText} يوماً} other {قبل {countText} يوم}}"
+    }
+  },
+  "shell": {
+    "collapseSidebar": "طيّ القائمة الجانبية",
+    "expandSidebar": "توسيع القائمة الجانبية",
+    "openMenu": "فتح القائمة",
+    "closeMenu": "إغلاق القائمة"
+  },
+  "header": {
+    "searchPlaceholder": "ابحث في المواقع والفواتير...",
+    "profile": "الملف الشخصي",
+    "settings": "الإعدادات",
+    "signOut": "تسجيل الخروج",
+    "userFallback": "مستخدم"
+  },
+  "sidebar": {
+    "nav": {
+      "overview": "نظرة عامة",
+      "sites": "المواقع",
+      "billing": "الفوترة",
+      "payments": "المدفوعات",
+      "wallet": "المحفظة",
+      "team": "الفريق",
+      "activity": "النشاط",
+      "settings": "الإعدادات",
+      "messages": "الرسائل",
+      "notifications": "الإشعارات",
+      "support": "الدعم"
+    },
+    "supportSection": "الدعم",
+    "walletBalance": "رصيد المحفظة",
+    "view": "عرض"
+  },
+  "notifications": {
+    "title": "الإشعارات",
+    "markAllRead": "تعليم الكل كمقروء",
+    "empty": "لا توجد إشعارات بعد",
+    "viewAll": "عرض كل الإشعارات"
+  },
+  "messages": {
+    "title": "الرسائل",
+    "newMessage": "رسالة جديدة",
+    "empty": "لا توجد رسائل بعد",
+    "viewAll": "عرض كل الرسائل",
+    "conversation": {
+      "title": "رسالة جديدة",
+      "subject": "الموضوع",
+      "subjectPlaceholder": "بماذا تحتاج مساعدة؟",
+      "category": "الفئة",
+      "categories": {
+        "general": "عام",
+        "billing": "الفوترة",
+        "technical": "فني",
+        "account": "الحساب"
+      },
+      "priority": "الأولوية",
+      "priorities": {
+        "low": "منخفضة",
+        "normal": "عادية",
+        "high": "عالية",
+        "urgent": "عاجلة"
+      },
+      "message": "الرسالة",
+      "messagePlaceholder": "صف مشكلتك أو استفسارك...",
+      "send": "إرسال الرسالة",
+      "sendFailed": "تعذّر إرسال الرسالة"
+    }
+  }
+}

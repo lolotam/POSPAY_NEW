@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import NewCompanyPage from '../page'
 
@@ -38,6 +38,25 @@ beforeAll(() => {
       value: () => [],
     })
   }
+})
+
+// Flow tests: fake timers so the 400 ms slug-check debounce costs no real time, no per-key delay, and the
+// business name is pasted instead of typed key by key (jsdom renders the heavy ui-sdk fields slowly).
+function setupUser() {
+  jest.useFakeTimers()
+  return userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime })
+}
+
+async function typeName(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole('textbox', { name: /Business Name/ }))
+  await user.paste(name)
+  await act(async () => {
+    jest.advanceTimersByTime(500)
+  })
+}
+
+afterEach(() => {
+  jest.useRealTimers()
 })
 
 type Prefs = { trialUsed?: boolean; hasUsableCredit?: boolean }
@@ -110,7 +129,7 @@ describe('new company page', () => {
 
     await user.click(await screen.findByRole('radio', { name: /Retail Store/ }))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.type(await screen.findByRole('textbox', { name: /Business Name/ }), 'Corner Shop')
+    await typeName(user, 'Corner Shop')
     await user.click(screen.getByRole('combobox', { name: /Country/ }))
     await user.click(await screen.findByRole('option', { name: /^Kuwait/, hidden: true }))
 
@@ -138,7 +157,7 @@ describe('new company page', () => {
 
     await user.click(await screen.findByRole('radio', { name: /Retail Store/ }))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.type(await screen.findByRole('textbox', { name: /Business Name/ }), 'Second Shop')
+    await typeName(user, 'Second Shop')
     await user.click(screen.getByRole('combobox', { name: /Country/ }))
     await user.click(await screen.findByRole('option', { name: /^Kuwait/, hidden: true }))
 

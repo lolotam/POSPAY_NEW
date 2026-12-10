@@ -1,0 +1,76 @@
+{
+  "common": {
+    "time": {
+      "justNow": "Just now",
+      "minutesAgo": "{count, plural, one {{countText}m ago} other {{countText}m ago}}",
+      "hoursAgo": "{count, plural, one {{countText}h ago} other {{countText}h ago}}",
+      "daysAgo": "{count, plural, one {{countText}d ago} other {{countText}d ago}}"
+    }
+  },
+  "shell": {
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu"
+  },
+  "header": {
+    "searchPlaceholder": "Search sites, invoices...",
+    "profile": "Profile",
+    "settings": "Settings",
+    "signOut": "Sign out",
+    "userFallback": "User"
+  },
+  "sidebar": {
+    "nav": {
+      "overview": "Overview",
+      "sites": "Sites",
+      "billing": "Billing",
+      "payments": "Payments",
+      "wallet": "Wallet",
+      "team": "Team",
+      "activity": "Activity",
+      "settings": "Settings",
+      "messages": "Messages",
+      "notifications": "Notifications",
+      "support": "Support"
+    },
+    "supportSection": "Support",
+    "walletBalance": "Wallet Balance",
+    "view": "View"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "markAllRead": "Mark all read",
+    "empty": "No notifications yet",
+    "viewAll": "View all notifications"
+  },
+  "messages": {
+    "title": "Messages",
+    "newMessage": "New Message",
+    "empty": "No messages yet",
+    "viewAll": "View all messages",
+    "conversation": {
+      "title": "New Message",
+      "subject": "Subject",
+      "subjectPlaceholder": "What do you need help with?",
+      "category": "Category",
+      "categories": {
+        "general": "General",
+        "billing": "Billing",
+        "technical": "Technical",
+        "account": "Account"
+      },
+      "priority": "Priority",
+      "priorities": {
+        "low": "Low",
+        "normal": "Normal",
+        "high": "High",
+        "urgent": "Urgent"
+      },
+      "message": "Message",
+      "messagePlaceholder": "Describe your issue or question...",
+      "send": "Send Message",
+      "sendFailed": "Failed to send message"
+    }
+  }
+}
