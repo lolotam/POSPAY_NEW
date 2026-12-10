@@ -363,6 +363,7 @@ describe('BarcodePrintPage', () => {
       'Test Shop',
       'MAKEPROFIT',
       'KWD',
+      'Barcode Labels',
     )
   })
 

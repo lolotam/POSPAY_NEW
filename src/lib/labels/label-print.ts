@@ -76,7 +76,8 @@ export async function printLabels(
   currencySymbol: string | undefined,
   tenantName: string | undefined,
   codeWord: string | undefined,
-  currency: string
+  currency: string,
+  title: string
 ): Promise<boolean> {
   // Generate all label HTML
   const labelHtmls: string[] = []
@@ -97,7 +98,8 @@ export async function printLabels(
     shapeCss
   )
 
-  const content = `<div class="labels-grid">${labelHtmls.join('')}</div>`
+  // The label artwork keeps its own direction, like the on-screen preview.
+  const content = `<div class="labels-grid" dir="ltr">${labelHtmls.join('')}</div>`
 
-  return executePrint('Barcode Labels', styles, content)
+  return executePrint(title, styles, content)
 }

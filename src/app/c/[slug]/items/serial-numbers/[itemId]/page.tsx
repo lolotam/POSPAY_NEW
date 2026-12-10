@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
+import { useTranslations } from 'next-intl'
 
 // ============================================
 // TYPES
@@ -72,7 +73,7 @@ const STATUS_OPTIONS = [
   'lost',
 ] as const
 
-function getStatusBadge(status: string) {
+function getStatusBadge(status: string, label: string) {
   const styles: Record<string, string> = {
     available:
       'bg-pp-success-soft text-pp-success',
@@ -91,7 +92,7 @@ function getStatusBadge(status: string) {
     <span
       className={`px-2 py-0.5 text-xs font-medium rounded-full ${styles[status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}
     >
-      {status}
+      {label}
     </span>
   )
 }
@@ -159,6 +160,8 @@ export default function ItemSerialNumbersPage({
   params: Promise<{ slug: string; itemId: string }>
 }) {
   const { slug, itemId } = use(params)
+  const t = useTranslations('inventory')
+  const tCommon = useTranslations('common')
   void slug // Used by layout for tenant validation
   const router = useRouter()
 
@@ -222,9 +225,9 @@ export default function ItemSerialNumbersPage({
     fetch(`/api/items/${itemId}`)
       .then((r) => r.json())
       .then((d) => setItem(d))
-      .catch(() => toast.error('Failed to load item details'))
+      .catch(() => toast.error(t('serialNumbers.loadItemFailed')))
       .finally(() => setItemLoading(false))
-  }, [itemId])
+  }, [itemId, t])
 
   // Fetch warehouses
   useEffect(() => {
@@ -272,6 +275,24 @@ export default function ItemSerialNumbersPage({
   })
 
   // ============================================
+  // STATUS CAPTIONS
+  // ============================================
+
+  /** Known status codes get a translated caption; an unknown code keeps its raw value. */
+  function statusLabel(status: string): string {
+    const known: Record<string, string> = {
+      available: t('common.available'),
+      reserved: t('common.reserved'),
+      sold: t('serialNumbers.statusSold'),
+      returned: t('serialNumbers.statusReturned'),
+      defective: t('serialNumbers.statusDefective'),
+      scrapped: t('serialNumbers.statusScrapped'),
+      lost: t('serialNumbers.statusLost'),
+    }
+    return known[status] ?? status
+  }
+
+  // ============================================
   // ADD SERIAL NUMBERS
   // ============================================
 
@@ -301,15 +322,15 @@ export default function ItemSerialNumbersPage({
       })
       const data = await res.json()
       if (!res.ok) {
-        toast.error(data.error || 'Failed to add serial numbers')
+        toast.error(data.error || t('serialNumbers.addFailed'))
         return
       }
-      toast.success(`${data.count} serial number(s) added`)
+      toast.success(t('serialNumbers.addedToast', { count: data.count, countText: String(data.count) }))
       setShowAddModal(false)
       refresh()
       fetchStatusCounts()
     } catch {
-      toast.error('Failed to add serial numbers')
+      toast.error(t('serialNumbers.addFailed'))
     } finally {
       setAdding(false)
     }
@@ -347,15 +368,15 @@ export default function ItemSerialNumbersPage({
       })
       const data = await res.json()
       if (!res.ok) {
-        toast.error(data.error || 'Failed to update serial number')
+        toast.error(data.error || t('serialNumbers.updateFailed'))
         return
       }
-      toast.success('Serial number updated')
+      toast.success(t('serialNumbers.updatedToast'))
       setEditSerial(null)
       refresh()
       fetchStatusCounts()
     } catch {
-      toast.error('Failed to update serial number')
+      toast.error(t('serialNumbers.updateFailed'))
     } finally {
       setSaving(false)
     }
@@ -396,7 +417,7 @@ export default function ItemSerialNumbersPage({
   // ============================================
 
   if (itemLoading) {
-    return <PageLoading text="Loading item details..." />
+    return <PageLoading text={t('serialNumbers.loadingItemDetails')} />
   }
 
   // ============================================
@@ -414,20 +435,20 @@ export default function ItemSerialNumbersPage({
             size="icon"
             onClick={() => router.back()}
             className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 mt-0.5 p-1.5 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
-            aria-label="Go back"
+            aria-label={t('serialNumbers.goBack')}
           >
             <ArrowLeft size={20} className="rtl:-scale-x-100" />
           </Button>
           <div>
             <h1 className="text-xl font-bold text-pp-fg">
-              Serial Numbers
+              {t('serialNumbers.title')}
             </h1>
             {item && (
               <p className="text-sm text-pp-fg-muted mt-0.5">
                 {item.name}
                 {item.sku && (
                   <span className="ms-2 text-pp-fg-muted">
-                    SKU: <bdi dir="ltr">{item.sku}</bdi>
+                    {t('common.skuLabel')} <bdi dir="ltr">{item.sku}</bdi>
                   </span>
                 )}
               </p>
@@ -441,7 +462,7 @@ export default function ItemSerialNumbersPage({
           className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover self-start sm:self-auto"
         >
           <Plus size={16} />
-          Add Serial Numbers
+          {t('serialNumbers.addSerialNumbers')}
         </Button>
       </div>
 
@@ -471,7 +492,7 @@ export default function ItemSerialNumbersPage({
                 <div className="flex items-center gap-1.5 mb-1">
                   {getStatusIcon(status)}
                   <span className="text-xs font-medium text-pp-fg-soft capitalize">
-                    {status}
+                    {statusLabel(status)}
                   </span>
                 </div>
                 <div
@@ -497,7 +518,7 @@ export default function ItemSerialNumbersPage({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by serial number..."
+            placeholder={t('serialNumbers.searchPlaceholder')}
             className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface"
           />
         </div>
@@ -511,10 +532,10 @@ export default function ItemSerialNumbersPage({
           }}
           className="min-h-[44px] xl:min-h-0 px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
         >
-          <option value="">All Statuses</option>
+          <option value="">{t('serialNumbers.allStatuses')}</option>
           {STATUS_OPTIONS.map((s) => (
             <option key={s} value={s}>
-              {s.charAt(0).toUpperCase() + s.slice(1)}
+              {statusLabel(s)}
             </option>
           ))}
         </select>
@@ -528,7 +549,7 @@ export default function ItemSerialNumbersPage({
           }}
           className="min-h-[44px] xl:min-h-0 px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
         >
-          <option value="">All Warehouses</option>
+          <option value="">{t('common.allWarehouses')}</option>
           {warehouses.map((w) => (
             <option key={w.id} value={w.id}>
               {w.name}
@@ -546,7 +567,7 @@ export default function ItemSerialNumbersPage({
             fetchStatusCounts()
           }}
           className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
-          aria-label="Refresh"
+          aria-label={t('common.refresh')}
         >
           <RefreshCw size={18} />
         </Button>
@@ -556,11 +577,11 @@ export default function ItemSerialNumbersPage({
       {(statusFilter || warehouseFilter) && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-pp-fg-muted">
-            Filtered by:
+            {t('serialNumbers.filteredBy')}
           </span>
           {statusFilter && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pp-info-soft text-pp-primary text-xs font-medium">
-              Status: {statusFilter}
+              {t('serialNumbers.filterStatus', { status: statusLabel(statusFilter).toLowerCase() })}
               <button
                 type="button"
                 onClick={() => {
@@ -568,7 +589,7 @@ export default function ItemSerialNumbersPage({
                   setPage(1)
                 }}
                 className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] -my-2 -me-2 xl:min-h-0 xl:min-w-0 xl:my-0 xl:me-0 xl:ms-0.5 hover:text-pp-info"
-                aria-label="Clear status filter"
+                aria-label={t('serialNumbers.clearStatusFilter')}
               >
                 <XCircle size={12} />
               </button>
@@ -576,8 +597,7 @@ export default function ItemSerialNumbersPage({
           )}
           {warehouseFilter && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pp-info-soft text-pp-primary text-xs font-medium">
-              Warehouse:{' '}
-              {warehouses.find((w) => w.id === warehouseFilter)?.name || '...'}
+              {t('serialNumbers.filterWarehouse', { warehouse: warehouses.find((w) => w.id === warehouseFilter)?.name || '...' })}
               <button
                 type="button"
                 onClick={() => {
@@ -585,7 +605,7 @@ export default function ItemSerialNumbersPage({
                   setPage(1)
                 }}
                 className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] -my-2 -me-2 xl:min-h-0 xl:min-w-0 xl:my-0 xl:me-0 xl:ms-0.5 hover:text-pp-info"
-                aria-label="Clear warehouse filter"
+                aria-label={t('serialNumbers.clearWarehouseFilter')}
               >
                 <XCircle size={12} />
               </button>
@@ -600,7 +620,7 @@ export default function ItemSerialNumbersPage({
             }}
             className="min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-fg-muted hover:text-pp-fg-soft underline"
           >
-            Clear all
+            {t('serialNumbers.clearAll')}
           </button>
         </div>
       )}
@@ -610,51 +630,51 @@ export default function ItemSerialNumbersPage({
         <div>
         <table className="w-full text-xs md:text-sm">
           <caption className="sr-only">
-            Serial numbers for {item?.name || 'item'}
+            {t('serialNumbers.tableCaption', { item: item?.name || t('serialNumbers.captionFallback') })}
           </caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft"
               >
-                Serial Number
+                {t('serialNumbers.columnSerialNumber')}
               </th>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft"
               >
-                Status
+                {t('common.status')}
               </th>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft"
               >
-                Warehouse
+                {t('common.warehouse')}
               </th>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft"
               >
-                Warranty Expiry
+                {t('serialNumbers.columnWarrantyExpiry')}
               </th>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft"
               >
-                Notes
+                {t('common.notes')}
               </th>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft"
               >
-                Created
+                {t('serialNumbers.columnCreated')}
               </th>
               <th
                 scope="col"
                 className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft"
               >
-                Actions
+                {t('serialNumbers.columnActions')}
               </th>
             </tr>
           </thead>
@@ -669,7 +689,7 @@ export default function ItemSerialNumbersPage({
                     size={24}
                     className="animate-spin mx-auto mb-2 text-pp-primary"
                   />
-                  Loading serial numbers...
+                  {t('serialNumbers.loadingSerials')}
                 </td>
               </tr>
             ) : serials.length === 0 ? (
@@ -683,8 +703,8 @@ export default function ItemSerialNumbersPage({
                     className="mx-auto mb-2 text-pp-fg-muted"
                   />
                   {search || statusFilter || warehouseFilter
-                    ? 'No serial numbers match your filters'
-                    : 'No serial numbers yet. Add your first serial numbers!'}
+                    ? t('serialNumbers.noMatchFilters')
+                    : t('serialNumbers.emptyNone')}
                 </td>
               </tr>
             ) : (
@@ -705,7 +725,7 @@ export default function ItemSerialNumbersPage({
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    {getStatusBadge(serial.status)}
+                    {getStatusBadge(serial.status, statusLabel(serial.status).toLowerCase())}
                   </td>
                   <td className="px-4 py-3">
                     {serial.warehouseName ? (
@@ -724,7 +744,7 @@ export default function ItemSerialNumbersPage({
                       <div className="flex items-center gap-1.5 text-sm">
                         {isWarrantyExpired(serial.warrantyEndDate) ? (
                           <span className="text-pp-danger font-medium">
-                            Expired {formatDate(serial.warrantyEndDate)}
+                            {t('serialNumbers.expiredOn', { date: formatDate(serial.warrantyEndDate) })}
                           </span>
                         ) : isWarrantyExpiringSoon(serial.warrantyEndDate) ? (
                           <span className="text-pp-warning font-medium">
@@ -756,7 +776,7 @@ export default function ItemSerialNumbersPage({
                       variant="ghost"
                       size="icon"
                       onClick={() => openEditModal(serial)}
-                      aria-label={`Edit serial number ${serial.serialNumber}`}
+                      aria-label={t('serialNumbers.editSerial', { serial: serial.serialNumber })}
                       className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-primary hover:bg-pp-info-soft dark:hover:bg-pp-info-soft hover:text-pp-primary dark:hover:text-pp-primary"
                     >
                       <Pencil size={16} />
@@ -789,7 +809,7 @@ export default function ItemSerialNumbersPage({
         title={
           <span className="flex items-center gap-2">
             <Plus size={18} className="text-pp-primary" />
-            Add Serial Numbers
+            {t('serialNumbers.addSerialNumbers')}
           </span>
         }
         size="lg"
@@ -798,34 +818,31 @@ export default function ItemSerialNumbersPage({
           {/* Bulk input */}
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Serial Numbers <span className="text-pp-danger">*</span>
+              {t('serialNumbers.serialNumbersLabel')} <span className="text-pp-danger">*</span>
             </label>
             <textarea
               value={bulkInput}
               onChange={(e) => setBulkInput(e.target.value)}
-              placeholder={
-                'Enter serial numbers, one per line or comma-separated.\nRanges are also supported: SN-001..SN-010'
-              }
+              placeholder={t('serialNumbers.bulkPlaceholder')}
               rows={6}
               className="w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary font-mono"
             />
             <p className="mt-1 text-xs text-pp-fg-muted">
-              Supports one per line, comma-separated, or ranges (e.g.
-              SN-001..SN-010). Max 1000 at once.
+              {t('serialNumbers.bulkHelp')}
             </p>
           </div>
 
           {/* Warehouse */}
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Warehouse
+              {t('common.warehouse')}
             </label>
             <select
               value={addWarehouseId}
               onChange={(e) => setAddWarehouseId(e.target.value)}
               className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
             >
-              <option value="">-- No Warehouse --</option>
+              <option value="">{t('serialNumbers.noWarehouseOption')}</option>
               {warehouses.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
@@ -839,7 +856,7 @@ export default function ItemSerialNumbersPage({
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 <Calendar size={14} className="inline me-1" />
-                Warranty Start
+                {t('serialNumbers.warrantyStart')}
               </label>
               <Input
                 type="date"
@@ -851,7 +868,7 @@ export default function ItemSerialNumbersPage({
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 <Shield size={14} className="inline me-1" />
-                Warranty End
+                {t('serialNumbers.warrantyEnd')}
               </label>
               <Input
                 type="date"
@@ -865,13 +882,13 @@ export default function ItemSerialNumbersPage({
           {/* Notes */}
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Notes
+              {t('common.notes')}
             </label>
             <Input
               type="text"
               value={addNotes}
               onChange={(e) => setAddNotes(e.target.value)}
-              placeholder="Optional notes for all serial numbers..."
+              placeholder={t('serialNumbers.notesPlaceholder')}
               className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface"
             />
           </div>
@@ -885,7 +902,7 @@ export default function ItemSerialNumbersPage({
             onClick={() => setShowAddModal(false)}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
-            Cancel
+            {tCommon('cancel')}
           </Button>
           <Button
             type="button"
@@ -896,7 +913,7 @@ export default function ItemSerialNumbersPage({
             {adding && (
               <RefreshCw size={14} className="animate-spin" />
             )}
-            {adding ? 'Adding...' : 'Add Serial Numbers'}
+            {adding ? t('serialNumbers.adding') : t('serialNumbers.addSerialNumbers')}
           </Button>
         </div>
       </Modal>
@@ -910,7 +927,7 @@ export default function ItemSerialNumbersPage({
         title={
           <span className="flex items-center gap-2">
             <Hash size={18} className="text-pp-primary" />
-            Edit Serial Number
+            {t('serialNumbers.editSerialTitle')}
           </span>
         }
         size="lg"
@@ -921,7 +938,7 @@ export default function ItemSerialNumbersPage({
               {/* Serial Number (read-only) */}
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Serial Number
+                  {t('serialNumbers.columnSerialNumber')}
                 </label>
                 <div className="px-3 py-2 text-sm font-mono bg-pp-surface-2 border border-pp-border rounded-md text-pp-fg">
                   <bdi dir="ltr">{editSerial.serialNumber}</bdi>
@@ -931,7 +948,7 @@ export default function ItemSerialNumbersPage({
               {/* Status */}
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Status
+                  {t('common.status')}
                 </label>
                 <select
                   value={editStatus}
@@ -940,7 +957,7 @@ export default function ItemSerialNumbersPage({
                 >
                   {STATUS_OPTIONS.map((s) => (
                     <option key={s} value={s}>
-                      {s.charAt(0).toUpperCase() + s.slice(1)}
+                      {statusLabel(s)}
                     </option>
                   ))}
                 </select>
@@ -949,14 +966,14 @@ export default function ItemSerialNumbersPage({
               {/* Warehouse */}
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Warehouse
+                  {t('common.warehouse')}
                 </label>
                 <select
                   value={editWarehouseId}
                   onChange={(e) => setEditWarehouseId(e.target.value)}
                   className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
                 >
-                  <option value="">-- No Warehouse --</option>
+                  <option value="">{t('serialNumbers.noWarehouseOption')}</option>
                   {warehouses.map((w) => (
                     <option key={w.id} value={w.id}>
                       {w.name}
@@ -970,7 +987,7 @@ export default function ItemSerialNumbersPage({
                 <div>
                   <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     <Calendar size={14} className="inline me-1" />
-                    Warranty Start
+                    {t('serialNumbers.warrantyStart')}
                   </label>
                   <Input
                     type="date"
@@ -984,7 +1001,7 @@ export default function ItemSerialNumbersPage({
                 <div>
                   <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     <Shield size={14} className="inline me-1" />
-                    Warranty End
+                    {t('serialNumbers.warrantyEnd')}
                   </label>
                   <Input
                     type="date"
@@ -1000,7 +1017,7 @@ export default function ItemSerialNumbersPage({
               {/* Warranty Notes */}
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Warranty Notes
+                  {t('serialNumbers.warrantyNotes')}
                 </label>
                 <Input
                   type="text"
@@ -1008,7 +1025,7 @@ export default function ItemSerialNumbersPage({
                   onChange={(e) =>
                     setEditWarrantyNotes(e.target.value)
                   }
-                  placeholder="Warranty details or terms..."
+                  placeholder={t('serialNumbers.warrantyPlaceholder')}
                   className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface"
                 />
               </div>
@@ -1016,12 +1033,12 @@ export default function ItemSerialNumbersPage({
               {/* Notes */}
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Notes
+                  {t('common.notes')}
                 </label>
                 <textarea
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
-                  placeholder="Additional notes..."
+                  placeholder={t('serialNumbers.additionalNotes')}
                   rows={3}
                   className="w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
                 />
@@ -1036,7 +1053,7 @@ export default function ItemSerialNumbersPage({
                 onClick={() => setEditSerial(null)}
                 className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
               >
-                Cancel
+                {tCommon('cancel')}
               </Button>
               <Button
                 type="button"
@@ -1047,7 +1064,7 @@ export default function ItemSerialNumbersPage({
                 {saving && (
                   <RefreshCw size={14} className="animate-spin" />
                 )}
-                {saving ? 'Saving...' : 'Save Changes'}
+                {saving ? t('serialNumbers.saving') : t('serialNumbers.saveChanges')}
               </Button>
             </div>
           </>

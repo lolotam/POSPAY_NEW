@@ -12,6 +12,7 @@ import { printLabels } from '@/lib/labels/label-print'
 import { toast } from '@/components/ui/toast'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import type { LabelTemplate, LabelItemData, PrintLabelConfig } from '@/lib/labels/types'
+import { useTranslations } from 'next-intl'
 
 interface PrintLabelsModalProps {
   isOpen: boolean
@@ -26,6 +27,8 @@ interface ItemWithQty {
 
 export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabelsModalProps) {
   const { currency, currencySymbol } = useCurrency()
+  const t = useTranslations('inventory')
+  const tCommon = useTranslations('common')
   const [templates, setTemplates] = useState<LabelTemplate[]>([])
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('')
   const [items, setItems] = useState<ItemWithQty[]>([])
@@ -56,13 +59,13 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
         const defaultTpl = data.find(t => t.isDefault) || data[0]
         if (defaultTpl) setSelectedTemplateId(defaultTpl.id)
       })
-      .catch(() => toast.error('Failed to load templates'))
+      .catch(() => toast.error(t('labels.templatesFailed')))
 
     fetch('/api/label-settings')
       .then(r => { if (!r.ok) throw new Error('Failed'); return r.json() })
       .then(data => setCodeWord(data.codeWord || ''))
       .catch(() => {})
-  }, [isOpen])
+  }, [isOpen, t])
 
   // Fetch items and transform API shape to LabelItemData
   const fetchItems = useCallback(async () => {
@@ -96,11 +99,11 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
         })))
       }
     } catch {
-      toast.error('Failed to load items')
+      toast.error(t('labels.itemsFailed'))
     } finally {
       setLoading(false)
     }
-  }, [isOpen, selectedItemIds])
+  }, [isOpen, selectedItemIds, t])
 
   useEffect(() => { fetchItems() }, [fetchItems])
 
@@ -113,7 +116,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
 
   async function handlePrint() {
     if (!selectedTemplate) {
-      toast.error('Please select a template')
+      toast.error(t('labels.selectTemplateFirst'))
       return
     }
     try {
@@ -124,13 +127,14 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
         currencySymbol,
         company?.tenantName,
         codeWord,
-        currency
+        currency,
+        t('labels.printTitle')
       )
       if (!success) {
-        toast.error('Failed to open print dialog')
+        toast.error(t('labels.printDialogFailed'))
       }
     } catch {
-      toast.error('Failed to generate labels')
+      toast.error(t('labels.generateFailed'))
     }
   }
 
@@ -138,45 +142,45 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Print Barcode Labels"
+      title={t('labels.printBarcodeLabels')}
       size="3xl"
     >
       <div className="flex flex-col gap-4 max-h-[70dvh] overflow-y-auto">
         {/* Template selector */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-4">
           <div className="w-full sm:flex-1">
-            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Template</label>
+            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">{t('labels.template')}</label>
             <select
               value={selectedTemplateId}
               onChange={(e) => setSelectedTemplateId(e.target.value)}
               className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
-              <option value="">Select a template</option>
-              {templates.map(t => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({parseFloat(String(t.widthMm))} x {parseFloat(String(t.heightMm))} mm)
-                  {t.isDefault ? ' (Default)' : ''}
+              <option value="">{t('labels.selectTemplate')}</option>
+              {templates.map(tpl => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tpl.name} ({parseFloat(String(tpl.widthMm))} x {parseFloat(String(tpl.heightMm))} mm)
+                  {tpl.isDefault ? t('labels.defaultSuffix') : ''}
                 </option>
               ))}
             </select>
           </div>
           <div className="w-full sm:w-auto">
-            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Page Size</label>
+            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">{t('labels.pageSize')}</label>
             <select
               value={config.pageSize}
               onChange={(e) => setConfig({ ...config, pageSize: e.target.value as 'Label' | 'A4' | 'Letter' })}
               className="min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-2 border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
               <option value="Label">
-                Label{selectedTemplate ? ` (${parseFloat(String(selectedTemplate.widthMm))} x ${parseFloat(String(selectedTemplate.heightMm))} mm)` : ''}
+                {t('labels.pageSizeLabel')}{selectedTemplate ? ` (${parseFloat(String(selectedTemplate.widthMm))} x ${parseFloat(String(selectedTemplate.heightMm))} ${t('labels.sizeUnit')})` : ''}
               </option>
-              <option value="A4">A4 (Sheet)</option>
-              <option value="Letter">Letter (Sheet)</option>
+              <option value="A4">{t('labels.a4Sheet')}</option>
+              <option value="Letter">{t('labels.letterSheet')}</option>
             </select>
           </div>
           {config.pageSize !== 'Label' && (
             <div className="w-full sm:w-auto">
-              <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Gap (mm)</label>
+              <label className="text-sm font-medium text-pp-fg-soft mb-1 block">{t('labels.gap')}</label>
               <Input
                 type="number"
                 value={config.gapMm}
@@ -194,27 +198,27 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
           <table className="w-full text-xs md:text-sm">
             <thead className="bg-pp-surface-2">
               <tr>
-                <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
-                <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Barcode</th>
-                <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Price</th>
-                <th className="px-3 py-2 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-32">Quantity</th>
+                <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.item')}</th>
+                <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.barcode')}</th>
+                <th className="px-3 py-2 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.price')}</th>
+                <th className="px-3 py-2 text-center text-[11px] md:text-xs font-medium text-pp-fg-soft w-32">{t('labels.columnQuantity')}</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="px-3 py-6 text-center text-pp-fg-muted">Loading items...</td>
+                  <td colSpan={4} className="px-3 py-6 text-center text-pp-fg-muted">{t('labels.loadingItems')}</td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-3 py-6 text-center text-pp-fg-muted">No items selected</td>
+                  <td colSpan={4} className="px-3 py-6 text-center text-pp-fg-muted">{t('labels.noItemsSelected')}</td>
                 </tr>
               ) : (
                 items.map((row, idx) => (
                   <tr key={row.item.id} className="border-t">
                     <td className="px-3 py-2">
                       <div className="font-medium text-sm">{row.item.name}</div>
-                      {row.item.sku && <div className="text-xs text-pp-fg-muted">SKU: <bdi dir="ltr">{row.item.sku}</bdi></div>}
+                      {row.item.sku && <div className="text-xs text-pp-fg-muted">{t('common.skuLabel')} <bdi dir="ltr">{row.item.sku}</bdi></div>}
                     </td>
                     <td className="px-3 py-2 text-xs md:text-sm text-pp-fg-soft font-mono">
                       {row.item.barcode ? <bdi dir="ltr">{row.item.barcode}</bdi> : '-'}
@@ -231,7 +235,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                           onClick={() => updateQuantity(idx, row.quantity - 1)}
                           className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-muted dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                           disabled={row.quantity <= 1}
-                          aria-label={`Decrease quantity for ${row.item.name}`}
+                          aria-label={t('labels.decreaseQuantity', { name: row.item.name })}
                         >
                           <Minus size={12} />
                         </Button>
@@ -242,7 +246,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                           className="h-auto min-h-[44px] xl:min-h-0 w-14 px-2 py-1 text-[16px] sm:text-[16px] md:text-sm text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:border-pp-primary"
                           min={1}
                           max={999}
-                          aria-label={`Quantity for ${row.item.name}`}
+                          aria-label={t('labels.quantityFor', { name: row.item.name })}
                         />
                         <Button
                           type="button"
@@ -250,7 +254,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                           size="icon"
                           onClick={() => updateQuantity(idx, row.quantity + 1)}
                           className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-muted dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
-                          aria-label={`Increase quantity for ${row.item.name}`}
+                          aria-label={t('labels.increaseQuantity', { name: row.item.name })}
                         >
                           <Plus size={12} />
                         </Button>
@@ -266,7 +270,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
         {/* Preview */}
         {selectedTemplate && items.length > 0 && (
           <div>
-            <h4 className="text-sm font-medium text-pp-fg-soft mb-2">Preview (first item)</h4>
+            <h4 className="text-sm font-medium text-pp-fg-soft mb-2">{t('labels.previewFirstItem')}</h4>
             <LabelPreview
               template={selectedTemplate}
               item={items[0]?.item}
@@ -282,7 +286,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
       {/* Footer */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 mt-4 border-t">
         <span className="text-sm text-pp-fg-muted">
-          Total: {totalLabels} label{totalLabels !== 1 ? 's' : ''} for {items.length} item{items.length !== 1 ? 's' : ''}
+          {t('labels.totalLabels', { labels: totalLabels, labelsText: String(totalLabels), items: items.length, itemsText: String(items.length) })}
         </span>
         <div className="flex flex-wrap gap-2 justify-end">
           <Button
@@ -291,7 +295,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
             onClick={onClose}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
-            Cancel
+            {tCommon('cancel')}
           </Button>
           <Button
             type="button"
@@ -301,7 +305,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-success hover:bg-pp-success active:bg-pp-success font-medium"
           >
             <Printer size={16} />
-            Print Labels
+            {t('common.printLabels')}
           </Button>
         </div>
       </div>

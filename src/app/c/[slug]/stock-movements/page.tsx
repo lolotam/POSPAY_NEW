@@ -1,8 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { ExternalLink, Download, X } from 'lucide-react'
-import { usePaginatedData, useTerminology } from '@/hooks'
+import { usePaginatedData } from '@/hooks'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
 import { Pagination } from '@/components/ui/pagination'
@@ -12,6 +13,17 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
+
+const BUSINESS_TYPES = ['retail', 'restaurant', 'supermarket', 'auto_service', 'dealership', 'salon'] as const
+
+type BusinessType = (typeof BUSINESS_TYPES)[number]
+
+/** The terminology map falls back to retail, so the terms do the same. */
+function resolveBusinessType(value: string | null | undefined): BusinessType {
+  return (BUSINESS_TYPES as readonly string[]).includes(value ?? '')
+    ? (value as BusinessType)
+    : 'retail'
+}
 
 interface StockMovement {
   id: string
@@ -38,45 +50,47 @@ const typeColors: Record<string, string> = {
   adjustment: 'bg-pp-info-soft text-pp-primary',
 }
 
-const typeLabels: Record<string, string> = {
-  in: 'In',
-  out: 'Out',
-  adjustment: 'Adjustment',
-}
-
-const referenceTypeLabels: Record<string, string> = {
-  purchase: 'Purchase',
-  purchase_order_receive: 'PO Receive',
-  sale: 'Sale',
-  sale_void: 'Sale Void',
-  return: 'Return',
-  stock_transfer: 'Stock Transfer',
-  stock_transfer_cancelled: 'Transfer Cancelled',
-  work_order: 'Work Order',
-  manual_adjustment: 'Manual Adjustment',
-}
-
-const typeOptions: [string, string][] = [
-  ['in', 'In'],
-  ['out', 'Out'],
-  ['adjustment', 'Adjustment'],
-]
-
-const referenceTypeOptions: [string, string][] = [
-  ['purchase', 'Purchase'],
-  ['purchase_order_receive', 'PO Receive'],
-  ['sale', 'Sale'],
-  ['sale_void', 'Sale Void'],
-  ['return', 'Return'],
-  ['stock_transfer', 'Stock Transfer'],
-  ['stock_transfer_cancelled', 'Transfer Cancelled'],
-  ['work_order', 'Work Order'],
-  ['manual_adjustment', 'Manual Adjustment'],
-]
 
 export default function StockMovementsPage() {
-  const t = useTerminology()
-  const { tenantSlug } = useCompany()
+  const t = useTranslations('inventory')
+  const { tenantSlug, businessType } = useCompany()
+  const stockModuleTerm = t(`business.${resolveBusinessType(businessType)}.stockModule`)
+
+  const typeLabels: Record<string, string> = {
+    in: t('stockMovements.types.in'),
+    out: t('stockMovements.types.out'),
+    adjustment: t('stockMovements.types.adjustment'),
+  }
+
+  const referenceTypeLabels: Record<string, string> = {
+    purchase: t('stockMovements.referenceTypes.purchase'),
+    purchase_order_receive: t('stockMovements.referenceTypes.purchase_order_receive'),
+    sale: t('stockMovements.referenceTypes.sale'),
+    sale_void: t('stockMovements.referenceTypes.sale_void'),
+    return: t('stockMovements.referenceTypes.return'),
+    stock_transfer: t('stockMovements.referenceTypes.stock_transfer'),
+    stock_transfer_cancelled: t('stockMovements.referenceTypes.stock_transfer_cancelled'),
+    work_order: t('stockMovements.referenceTypes.work_order'),
+    manual_adjustment: t('stockMovements.referenceTypes.manual_adjustment'),
+  }
+
+  const typeOptions: [string, string][] = [
+    ['in', t('stockMovements.types.in')],
+    ['out', t('stockMovements.types.out')],
+    ['adjustment', t('stockMovements.types.adjustment')],
+  ]
+
+  const referenceTypeOptions: [string, string][] = [
+    ['purchase', t('stockMovements.referenceTypes.purchase')],
+    ['purchase_order_receive', t('stockMovements.referenceTypes.purchase_order_receive')],
+    ['sale', t('stockMovements.referenceTypes.sale')],
+    ['sale_void', t('stockMovements.referenceTypes.sale_void')],
+    ['return', t('stockMovements.referenceTypes.return')],
+    ['stock_transfer', t('stockMovements.referenceTypes.stock_transfer')],
+    ['stock_transfer_cancelled', t('stockMovements.referenceTypes.stock_transfer_cancelled')],
+    ['work_order', t('stockMovements.referenceTypes.work_order')],
+    ['manual_adjustment', t('stockMovements.referenceTypes.manual_adjustment')],
+  ]
   const { showExportDialog, openExport, closeExport } = useExport()
   const [typeFilter, setTypeFilter] = useState<string>('')
   const [warehouseFilter, setWarehouseFilter] = useState<string>('')
@@ -154,15 +168,15 @@ export default function StockMovementsPage() {
   }
 
   if (loading && movements.length === 0) {
-    return <PageLoading text="Loading stock movements..." />
+    return <PageLoading text={t('stockMovements.loading')} />
   }
 
   return (
     <PermissionGuard permission="manageInventory">
     <ListPageLayout
-      module={t.stockModule}
+      module={stockModuleTerm}
       moduleHref="/stock"
-      title="Stock Ledger"
+      title={t('stockMovements.title')}
       actionContent={
         <Button
           variant="outline"
@@ -170,13 +184,13 @@ export default function StockMovementsPage() {
           className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border rounded hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
         >
           <Download size={14} />
-          Export
+          {t('common.exportAction')}
         </Button>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search by item name, SKU, barcode, OEM part #..."
+      searchPlaceholder={t('stockMovements.searchPlaceholder')}
       filterContent={
         <>
           <select
@@ -184,7 +198,7 @@ export default function StockMovementsPage() {
             onChange={(e) => { setTypeFilter(e.target.value); setPage(1) }}
             className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Types</option>
+            <option value="">{t('stockMovements.allTypes')}</option>
             {typeOptions.map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
@@ -194,7 +208,7 @@ export default function StockMovementsPage() {
             onChange={(e) => { setReferenceTypeFilter(e.target.value); setPage(1) }}
             className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Sources</option>
+            <option value="">{t('stockMovements.allSources')}</option>
             {referenceTypeOptions.map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
@@ -204,7 +218,7 @@ export default function StockMovementsPage() {
             onChange={(e) => { setWarehouseFilter(e.target.value); setPage(1) }}
             className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Warehouses</option>
+            <option value="">{t('common.allWarehouses')}</option>
             {warehouseOptions.map((w) => (
               <option key={w.id} value={w.id}>{w.name}</option>
             ))}
@@ -225,7 +239,7 @@ export default function StockMovementsPage() {
             <Button
               variant="ghost"
               onClick={clearAllFilters}
-              aria-label="Clear filters"
+              aria-label={t('items.clearFilters')}
               className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger hover:bg-transparent dark:hover:bg-transparent px-2 py-1.5 dark:hover:text-pp-danger"
             >
               <X size={14} />
@@ -240,23 +254,23 @@ export default function StockMovementsPage() {
         <table className="w-full text-xs md:text-sm">
           <thead className="bg-pp-surface-2">
             <tr>
-              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Date</th>
-              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
-              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Barcode</th>
-              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">OEM Part #</th>
-              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Warehouse</th>
-              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Type</th>
-              <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Qty</th>
-              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Reference</th>
-              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Notes</th>
-              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">By</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('stockMovements.columnDate')}</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.item')}</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.barcode')}</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('stockMovements.columnOemPart')}</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.warehouse')}</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('stockMovements.columnType')}</th>
+              <th className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('stockMovements.columnQty')}</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('stockMovements.columnReference')}</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.notes')}</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('stockMovements.columnBy')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {movements.length === 0 ? (
               <tr>
                 <td colSpan={10} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {search || hasFilters ? 'No movements match your filters' : 'No stock movements yet'}
+                  {search || hasFilters ? t('stockMovements.noMatch') : t('stockMovements.empty')}
                 </td>
               </tr>
             ) : (
@@ -264,33 +278,33 @@ export default function StockMovementsPage() {
                 const refLink = getReferenceLink(movement.referenceType, movement.referenceId)
                 return (
                   <tr key={movement.id} className="hover:bg-pp-surface-2">
-                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft whitespace-nowrap">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                       {formatDate(movement.createdAt)}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       <div className="text-sm font-medium">{movement.itemName || '-'}</div>
                       {movement.itemSku && (
                         <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{movement.itemSku}</bdi></div>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                       {movement.itemBarcode ? <bdi dir="ltr">{movement.itemBarcode}</bdi> : '-'}
                     </td>
-                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                       {movement.itemOemPartNumber ? <bdi dir="ltr">{movement.itemOemPartNumber}</bdi> : '-'}
                     </td>
-                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                       {movement.warehouseName || '-'}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       <span className={`px-2 py-1 rounded text-xs font-medium ${typeColors[movement.type]}`}>
                         {typeLabels[movement.type]}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs md:text-sm text-end font-mono">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-end font-mono">
                       <bdi dir="ltr">{movement.type === 'out' ? '-' : ''}{parseFloat(movement.quantity).toLocaleString()}</bdi>
                     </td>
-                    <td className="px-4 py-3 text-xs md:text-sm">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       {refLink ? (
                         <a
                           href={refLink}
@@ -305,12 +319,13 @@ export default function StockMovementsPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft max-w-[200px] truncate" title={movement.notes || ''}>
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft max-w-[200px] truncate" title={movement.notes || ''}>
                       {movement.notes || '-'}
                     </td>
-                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                       {movement.createdByName || '-'}
                     </td>
+
                   </tr>
                 )
               })

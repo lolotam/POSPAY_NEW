@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -42,6 +43,8 @@ interface ReorderData {
 }
 
 export default function ReorderDashboardPage() {
+  const t = useTranslations('inventory')
+  const tLayout = useTranslations('layout')
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
   const [data, setData] = useState<ReorderData | null>(null)
@@ -59,14 +62,14 @@ export default function ReorderDashboardPage() {
         // Auto-expand all groups
         setExpandedGroups(new Set(result.supplierGroups.map((g: SupplierGroup) => g.supplierId)))
       } else {
-        toast.error('Failed to load reorder data')
+        toast.error(t('stock.reorderDashboard.loadFailed'))
       }
     } catch {
-      toast.error('Error loading reorder data')
+      toast.error(t('stock.reorderDashboard.loadError'))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => { fetchData() }, [fetchData])
   useRealtimeData(fetchData, { entityType: ['item', 'purchase', 'warehouse-stock'], refreshOnMount: false })
@@ -82,7 +85,7 @@ export default function ReorderDashboardPage() {
 
   async function handleCreatePO(group: SupplierGroup) {
     if (group.supplierId === 'no-supplier') {
-      toast.error('Cannot create PO for items without a supplier')
+      toast.error(t('stock.reorderDashboard.noSupplierError'))
       return
     }
 
@@ -94,7 +97,7 @@ export default function ReorderDashboardPage() {
       const firstWarehouse = (Array.isArray(warehouses) ? warehouses : warehouses.data)?.[0]
 
       if (!firstWarehouse) {
-        toast.error('No warehouse found')
+        toast.error(t('stock.reorderDashboard.noWarehouse'))
         return
       }
 
@@ -105,7 +108,7 @@ export default function ReorderDashboardPage() {
         body: JSON.stringify({
           supplierId: group.supplierId,
           warehouseId: firstWarehouse.id,
-          notes: `Auto-generated from reorder dashboard`,
+          notes: t('stock.reorderDashboard.autoNotes'),
           items: group.items.map(item => ({
             itemId: item.itemId,
             itemName: item.itemName,
@@ -117,14 +120,14 @@ export default function ReorderDashboardPage() {
 
       if (poRes.ok) {
         const po = await poRes.json()
-        toast.success(`Purchase Order ${po.orderNo} created`)
+        toast.success(t('stock.reorderDashboard.poCreated', { orderNo: po.orderNo }))
         router.push(`/c/${tenantSlug}/purchase-orders/${po.id}`)
       } else {
         const err = await poRes.json()
-        toast.error(err.error || 'Failed to create purchase order')
+        toast.error(err.error || t('stock.reorderDashboard.createFailed'))
       }
     } catch {
-      toast.error('Error creating purchase order')
+      toast.error(t('stock.reorderDashboard.createError'))
     } finally {
       setCreatingPO(null)
     }
@@ -134,11 +137,11 @@ export default function ReorderDashboardPage() {
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
       <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} aria-label="Dashboard" className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home size={14} /></Link>
+        <Link href={`/c/${tenantSlug}/dashboard`} aria-label={tLayout('listPage.dashboard')} className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home size={14} /></Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
-        <Link href={`/c/${tenantSlug}/stock`} className="hover:text-pp-primary inline-flex items-center min-h-[44px] xl:min-h-0">Stock</Link>
+        <Link href={`/c/${tenantSlug}/stock`} className="hover:text-pp-primary inline-flex items-center min-h-[44px] xl:min-h-0">{t('common.stock')}</Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
-        <span>Reorder Dashboard</span>
+        <span>{t('stock.reorderDashboard.title')}</span>
       </div>
 
       {/* Header */}
@@ -147,15 +150,15 @@ export default function ReorderDashboardPage() {
           <AlertTriangle size={20} className="text-pp-danger" />
         </div>
         <div>
-          <h1 className="text-xl font-bold text-pp-fg">Reorder Dashboard</h1>
-          <p className="text-sm text-pp-fg-muted">Items below minimum stock level that need reordering</p>
+          <h1 className="text-xl font-bold text-pp-fg">{t('stock.reorderDashboard.title')}</h1>
+          <p className="text-sm text-pp-fg-muted">{t('stock.reorderDashboard.subtitle')}</p>
         </div>
       </div>
 
       {loading ? (
         <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
           <Loader2 size={24} className="animate-spin mx-auto text-pp-fg-muted" />
-          <p className="text-sm text-pp-fg-muted mt-2">Analyzing stock levels...</p>
+          <p className="text-sm text-pp-fg-muted mt-2">{t('stock.reorderDashboard.loading')}</p>
         </div>
       ) : data && (
         <>
@@ -166,7 +169,7 @@ export default function ReorderDashboardPage() {
                 <Package size={20} className="text-pp-danger" />
                 <div>
                   <div className="text-2xl font-bold text-pp-fg">{data.summary.totalItemsBelowReorder}</div>
-                  <div className="text-xs text-pp-fg-muted">Items Below Reorder</div>
+                  <div className="text-xs text-pp-fg-muted">{t('stock.reorderDashboard.itemsBelowReorder')}</div>
                 </div>
               </div>
             </div>
@@ -175,7 +178,7 @@ export default function ReorderDashboardPage() {
                 <Truck size={20} className="text-pp-warning" />
                 <div>
                   <div className="text-2xl font-bold text-pp-fg">{data.summary.suppliersAffected}</div>
-                  <div className="text-xs text-pp-fg-muted">Suppliers Affected</div>
+                  <div className="text-xs text-pp-fg-muted">{t('stock.reorderDashboard.suppliersAffected')}</div>
                 </div>
               </div>
             </div>
@@ -184,7 +187,7 @@ export default function ReorderDashboardPage() {
                 <ShoppingCart size={20} className="text-pp-primary" />
                 <div>
                   <div className="text-2xl font-bold text-pp-fg"><bdi>{displayMoney(data.summary.estimatedReorderValue, currency, { symbol: true })}</bdi></div>
-                  <div className="text-xs text-pp-fg-muted">Estimated Reorder Value</div>
+                  <div className="text-xs text-pp-fg-muted">{t('stock.reorderDashboard.estimatedValue')}</div>
                 </div>
               </div>
             </div>
@@ -194,7 +197,7 @@ export default function ReorderDashboardPage() {
           {data.supplierGroups.length === 0 ? (
             <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
               <Package size={32} className="mx-auto text-pp-fg-muted" />
-              <p className="text-pp-fg-muted mt-2">All items are above their minimum stock levels</p>
+              <p className="text-pp-fg-muted mt-2">{t('stock.reorderDashboard.allAboveMin')}</p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -211,9 +214,9 @@ export default function ReorderDashboardPage() {
                         <Truck size={16} className="text-pp-fg-muted" />
                         <span className="font-medium text-pp-fg wrap-anywhere min-w-0">{group.supplierName}</span>
                         <span className="text-xs bg-pp-surface-2 text-pp-fg-soft px-2 py-0.5 rounded-full">
-                          {group.items.length} item{group.items.length !== 1 ? 's' : ''}
+                          {t('stock.reorderDashboard.itemCount', { count: group.items.length, countText: String(group.items.length) })}
                         </span>
-                        <span className="text-xs text-pp-fg-muted">Est: <bdi>{displayMoney(group.totalCost, currency, { symbol: true })}</bdi></span>
+                        <span className="text-xs text-pp-fg-muted">{t('stock.reorderDashboard.estLabel')} <bdi>{displayMoney(group.totalCost, currency, { symbol: true })}</bdi></span>
                       </div>
                       {expandedGroups.has(group.supplierId) ? <ChevronUp size={16} className="shrink-0 text-pp-fg-muted" /> : <ChevronDown size={16} className="shrink-0 text-pp-fg-muted" />}
                     </button>
@@ -225,7 +228,7 @@ export default function ReorderDashboardPage() {
                           className="ms-4 sm:ms-0 h-auto min-h-[44px] xl:min-h-0 px-3 py-1 bg-pp-primary text-pp-primary-fg rounded text-xs hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-1"
                         >
                           {creatingPO === group.supplierId ? <Loader2 size={12} className="animate-spin" /> : <ShoppingCart size={12} />}
-                          Create PO
+                          {t('stock.reorderDashboard.createPO')}
                         </Button>
                       )}
                   </div>
@@ -234,27 +237,28 @@ export default function ReorderDashboardPage() {
                       <table className="w-full text-xs md:text-sm">
                         <thead>
                           <tr className="bg-pp-surface-2 border-b border-pp-border">
-                            <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
-                            <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">SKU</th>
-                            <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Current</th>
-                            <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Min Level</th>
-                            <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Suggested Qty</th>
-                            <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Est. Cost</th>
+                            <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('common.item')}</th>
+                            <th className="text-start px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('common.sku')}</th>
+                            <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('stock.reorderDashboard.current')}</th>
+                            <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('stock.reorderDashboard.minLevel')}</th>
+                            <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('stock.reorderDashboard.suggestedQty')}</th>
+                            <th className="text-end px-4 py-2 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('stock.reorderDashboard.estCost')}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-pp-border">
                           {group.items.map((item) => (
                             <tr key={item.itemId} className="hover:bg-pp-surface-2">
-                              <td className="px-4 py-2 font-medium text-pp-fg">{item.itemName}</td>
-                              <td className="px-4 py-2 text-pp-fg-muted"><bdi dir="ltr">{item.itemSku}</bdi></td>
-                              <td className="px-4 py-2 text-end">
+                              <td className="px-4 py-2 text-[12px] md:text-sm whitespace-nowrap font-medium text-pp-fg">{item.itemName}</td>
+                              <td className="px-4 py-2 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-muted"><bdi dir="ltr">{item.itemSku}</bdi></td>
+                              <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                                 <span className={item.currentStock === 0 ? 'text-pp-danger font-bold' : 'text-pp-warning'}>
                                   {item.currentStock}
                                 </span>
                               </td>
-                              <td className="px-4 py-2 text-end text-pp-fg-soft">{item.minStock}</td>
-                              <td className="px-4 py-2 text-end font-medium text-pp-primary">{item.suggestedQty}</td>
-                              <td className="px-4 py-2 text-end text-pp-fg-soft"><bdi>{displayMoney(item.estimatedCost, currency, { symbol: true })}</bdi></td>
+                              <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">{item.minStock}</td>
+                              <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap font-medium text-pp-primary">{item.suggestedQty}</td>
+                              <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft"><bdi>{displayMoney(item.estimatedCost, currency, { symbol: true })}</bdi></td>
+
                             </tr>
                           ))}
                         </tbody>

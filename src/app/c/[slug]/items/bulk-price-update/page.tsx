@@ -9,6 +9,7 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useTranslations } from 'next-intl'
 
 interface PriceUpdate {
   itemId: string
@@ -30,6 +31,8 @@ interface PreviewRow {
 }
 
 export default function BulkPriceUpdatePage() {
+  const t = useTranslations('inventory')
+  const tNav = useTranslations('nav')
   const { tenantSlug, currency } = useCompany()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -73,7 +76,7 @@ export default function BulkPriceUpdatePage() {
       setUpdates(parsed)
       setPreview([])
       setResult(null)
-      toast.success(`Parsed ${parsed.length} price updates from CSV`)
+      toast.success(t('bulkPrice.parsedToast', { countText: String(parsed.length) }))
     }
     reader.readAsText(file)
     if (fileInputRef.current) fileInputRef.current.value = ''
@@ -106,7 +109,7 @@ export default function BulkPriceUpdatePage() {
       const data = await res.json()
       setPreview(data)
     } catch {
-      toast.error('Failed to generate preview')
+      toast.error(t('bulkPrice.previewFailed'))
     } finally {
       setLoading(false)
     }
@@ -114,7 +117,7 @@ export default function BulkPriceUpdatePage() {
 
   async function handleApply() {
     if (updates.length === 0) return
-    if (!confirm(`Apply price updates to ${updates.length} items?`)) return
+    if (!confirm(t('bulkPrice.applyConfirm', { countText: String(updates.length) }))) return
     setApplying(true)
     try {
       const res = await fetch('/api/items/bulk-price-update', {
@@ -125,9 +128,9 @@ export default function BulkPriceUpdatePage() {
       if (!res.ok) throw new Error('Failed')
       const data = await res.json()
       setResult(data)
-      toast.success(`Updated ${data.updated} of ${data.total} items`)
+      toast.success(t('bulkPrice.updatedOfTotal', { updated: data.updated, total: data.total }))
     } catch {
-      toast.error('Failed to apply updates')
+      toast.error(t('bulkPrice.applyFailed'))
     } finally {
       setApplying(false)
     }
@@ -137,23 +140,23 @@ export default function BulkPriceUpdatePage() {
     <div className="space-y-4">
       {/* Breadcrumb */}
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <Link href={`/c/${tenantSlug}/dashboard`} aria-label="Dashboard" className="hover:text-foreground inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home className="h-4 w-4" /></Link>
+        <Link href={`/c/${tenantSlug}/dashboard`} aria-label={tNav('labels.dashboard')} className="hover:text-foreground inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home className="h-4 w-4" /></Link>
         <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
-        <Link href={`/c/${tenantSlug}/items`} className="hover:text-foreground inline-flex items-center min-h-[44px] xl:min-h-0">Items</Link>
+        <Link href={`/c/${tenantSlug}/items`} className="hover:text-foreground inline-flex items-center min-h-[44px] xl:min-h-0">{t('bulkPrice.breadcrumbItems')}</Link>
         <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
-        <span className="text-foreground font-medium">Bulk Price Update</span>
+        <span className="text-foreground font-medium">{t('bulkPrice.title')}</span>
       </div>
 
       <div>
-        <h1 className="text-2xl font-bold text-foreground">Bulk Price Update</h1>
-        <p className="text-sm text-muted-foreground mt-1">Update cost and selling prices for multiple items at once</p>
+        <h1 className="text-2xl font-bold text-foreground">{t('bulkPrice.title')}</h1>
+        <p className="text-sm text-muted-foreground mt-1">{t('bulkPrice.subtitle')}</p>
       </div>
 
       {/* CSV Upload */}
       <div className="bg-card rounded border p-4">
-        <h3 className="text-sm font-medium text-foreground mb-2">Upload CSV</h3>
+        <h3 className="text-sm font-medium text-foreground mb-2">{t('bulkPrice.uploadCsv')}</h3>
         <p className="text-xs text-muted-foreground mb-3">
-          CSV format: item_id, cost_price, selling_price (first row is header)
+          {t('bulkPrice.csvFormat')}
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button
@@ -161,31 +164,31 @@ export default function BulkPriceUpdatePage() {
             onClick={() => fileInputRef.current?.click()}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
-            <Upload className="h-4 w-4" /> Upload CSV
+            <Upload className="h-4 w-4" /> {t('bulkPrice.uploadCsv')}
           </Button>
           <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleCSVUpload} />
-          <span className="text-sm text-muted-foreground">{updates.length} items queued</span>
+          <span className="text-sm text-muted-foreground">{t('bulkPrice.itemsQueued', { count: updates.length, countText: String(updates.length) })}</span>
         </div>
       </div>
 
       {/* Manual entry */}
       <div className="bg-card rounded border p-4">
-        <h3 className="text-sm font-medium text-foreground mb-2">Manual Entry</h3>
+        <h3 className="text-sm font-medium text-foreground mb-2">{t('bulkPrice.manualEntry')}</h3>
         <div className="flex flex-col md:flex-row md:items-end gap-3 flex-wrap">
           <div className="w-full md:w-auto">
-            <label className="text-xs text-muted-foreground">Item ID</label>
-            <Input value={manualItemId} onChange={e => setManualItemId(e.target.value)} placeholder="UUID" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-64 dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
+            <label className="text-xs text-muted-foreground">{t('bulkPrice.itemId')}</label>
+            <Input value={manualItemId} onChange={e => setManualItemId(e.target.value)} placeholder={t('bulkPrice.itemIdPlaceholder')} className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-64 dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
           </div>
           <div className="w-full md:w-auto">
-            <label className="text-xs text-muted-foreground">Cost Price</label>
+            <label className="text-xs text-muted-foreground">{t('bulkPrice.costPrice')}</label>
             <Input type="number" value={manualCost} onChange={e => setManualCost(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32 dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
           </div>
           <div className="w-full md:w-auto">
-            <label className="text-xs text-muted-foreground">Selling Price</label>
+            <label className="text-xs text-muted-foreground">{t('bulkPrice.sellingPrice')}</label>
             <Input type="number" value={manualSelling} onChange={e => setManualSelling(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32 dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
           </div>
           <Button type="button" onClick={addManualEntry} disabled={!manualItemId} className="h-auto min-h-[44px] xl:min-h-0 w-full md:w-auto px-3 py-2 text-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover">
-            Add
+            {t('bulkPrice.add')}
           </Button>
         </div>
       </div>
@@ -194,13 +197,13 @@ export default function BulkPriceUpdatePage() {
       {updates.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
           <Button type="button" variant="outline" onClick={handlePreview} disabled={loading} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3">
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />} Preview Changes
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />} {t('bulkPrice.previewChanges')}
           </Button>
           <Button type="button" variant="success" onClick={handleApply} disabled={applying} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm hover:bg-pp-success active:bg-pp-success">
-            {applying && <Loader2 className="h-4 w-4 animate-spin" />} Apply Updates
+            {applying && <Loader2 className="h-4 w-4 animate-spin" />} {t('bulkPrice.applyUpdates')}
           </Button>
           <Button type="button" variant="ghost" onClick={() => { setUpdates([]); setPreview([]); setResult(null) }} className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg">
-            Clear All
+            {t('bulkPrice.clearAll')}
           </Button>
         </div>
       )}
@@ -210,7 +213,7 @@ export default function BulkPriceUpdatePage() {
         <div className={`rounded border p-4 ${result.errors.length > 0 ? 'bg-pp-warning-soft border-pp-warning' : 'bg-pp-success-soft border-pp-success'}`}>
           <div className="flex items-center gap-2">
             <CheckCircle className="h-5 w-5 text-pp-success" />
-            <span className="font-medium text-foreground">Updated {result.updated} of {result.total} items</span>
+            <span className="font-medium text-foreground">{t('bulkPrice.updatedOfTotal', { updated: result.updated, total: result.total })}</span>
           </div>
           {result.errors.length > 0 && (
             <div className="mt-2 space-y-1">
@@ -228,17 +231,17 @@ export default function BulkPriceUpdatePage() {
       {preview.length > 0 && (
         <div className="bg-card rounded border">
           <div className="p-4 border-b">
-            <h3 className="text-sm font-medium text-foreground">Preview ({preview.length} items)</h3>
+            <h3 className="text-sm font-medium text-foreground">{t('bulkPrice.previewTitle', { count: preview.length, countText: String(preview.length) })}</h3>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs md:text-sm">
               <thead className="table-sticky-header">
                 <tr className="border-b bg-muted/50">
-                  <th className="text-start px-4 py-3 font-medium text-muted-foreground">Item</th>
-                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">Current Cost</th>
-                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">New Cost</th>
-                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">Current Selling</th>
-                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">New Selling</th>
+                  <th className="text-start px-4 py-3 text-[11px] md:text-xs font-medium text-muted-foreground">{t('common.item')}</th>
+                  <th className="text-end px-4 py-3 text-[11px] md:text-xs font-medium text-muted-foreground">{t('bulkPrice.columnCurrentCost')}</th>
+                  <th className="text-end px-4 py-3 text-[11px] md:text-xs font-medium text-muted-foreground">{t('bulkPrice.columnNewCost')}</th>
+                  <th className="text-end px-4 py-3 text-[11px] md:text-xs font-medium text-muted-foreground">{t('bulkPrice.columnCurrentSelling')}</th>
+                  <th className="text-end px-4 py-3 text-[11px] md:text-xs font-medium text-muted-foreground">{t('bulkPrice.columnNewSelling')}</th>
                 </tr>
               </thead>
               <tbody>

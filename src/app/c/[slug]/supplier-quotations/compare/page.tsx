@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -34,6 +35,7 @@ interface ComparisonItem {
 }
 
 export default function QuotationComparePage() {
+  const t = useTranslations('purchasing')
   const { tenantSlug, currency } = useCompany()
   const searchParams = useSearchParams()
   const ids = searchParams.get('ids') || ''
@@ -72,7 +74,7 @@ export default function QuotationComparePage() {
       <div className="flex flex-wrap items-center gap-2 text-sm text-pp-fg-muted">
         <Link
           href={`/c/${tenantSlug}/dashboard`}
-          aria-label="Dashboard"
+          aria-label={t('common.dashboard')}
           className="hover:text-pp-fg inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
         >
           <Home className="h-4 w-4" />
@@ -82,16 +84,16 @@ export default function QuotationComparePage() {
           href={`/c/${tenantSlug}/supplier-quotations`}
           className="hover:text-pp-fg inline-flex items-center min-h-[44px] xl:min-h-0"
         >
-          Supplier Quotations
+          {t('quotations.list.title')}
         </Link>
         <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
-        <span className="text-pp-fg font-medium">Compare</span>
+        <span className="text-pp-fg font-medium">{t('quotations.compare.compare')}</span>
       </div>
 
       <div>
-        <h1 className="text-2xl font-bold text-pp-fg">Compare Quotations</h1>
+        <h1 className="text-2xl font-bold text-pp-fg">{t('quotations.compare.title')}</h1>
         <p className="text-sm text-pp-fg-muted mt-1">
-          Side-by-side comparison of {quotations.length} quotation{quotations.length !== 1 ? 's' : ''}
+          {t('quotations.compare.summary', { count: quotations.length, countText: String(quotations.length) })}
         </p>
       </div>
 
@@ -101,24 +103,24 @@ export default function QuotationComparePage() {
         </div>
       ) : quotations.length === 0 ? (
         <div className="text-center py-20 text-pp-fg-muted">
-          <p>No quotations to compare. Add quotation IDs to the URL.</p>
+          <p>{t('quotations.compare.empty')}</p>
         </div>
       ) : (
         <>
           {/* Quotation headers */}
           <div className="bg-pp-surface rounded border border-pp-border overflow-auto max-h-[70dvh]">
-            <table className="w-full text-xs md:text-sm">
+            <table className="w-full text-[12px] md:text-sm">
               <thead className="sticky top-0 z-10 bg-pp-surface-2">
                 <tr className="border-b border-pp-border bg-pp-surface-2">
-                  <th className="text-start px-4 py-3 font-medium text-pp-fg-muted min-w-[200px]">Item</th>
+                  <th className="text-start px-4 py-3 font-medium text-pp-fg-muted min-w-[200px] text-[11px] md:text-xs whitespace-nowrap">{t('quotations.compare.columnItem')}</th>
                   {quotations.map(q => (
-                    <th key={q.id} className="text-center px-4 py-3 font-medium text-pp-fg-muted min-w-[160px]">
+                    <th key={q.id} className="text-center px-4 py-3 font-medium text-pp-fg-muted min-w-[160px] text-[11px] md:text-xs whitespace-nowrap">
                       <Link href={`/c/${tenantSlug}/supplier-quotations/${q.id}`} className="text-pp-primary hover:underline">
                         <bdi dir="ltr">{q.quotationNo}</bdi>
                       </Link>
                       <div className="text-xs font-normal mt-1">{q.supplierName}</div>
                       {q.deliveryDays && (
-                        <div className="text-xs font-normal text-pp-fg-muted">{q.deliveryDays} days</div>
+                        <div className="text-xs font-normal text-pp-fg-muted">{t('common.daysCount', { count: q.deliveryDays, countText: String(q.deliveryDays) })}</div>
                       )}
                     </th>
                   ))}
@@ -127,14 +129,14 @@ export default function QuotationComparePage() {
               <tbody>
                 {comparison.map((item, idx) => (
                   <tr key={idx} className="border-b border-pp-border">
-                    <td className="px-4 py-3 font-medium text-pp-fg">{item.itemName}</td>
+                    <td className="px-4 py-3 font-medium text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{item.itemName}</td>
                     {quotations.map(q => {
                       const data = item.quotations[q.id]
-                      if (!data) return <td key={q.id} className="px-4 py-3 text-center text-pp-fg-muted">-</td>
+                      if (!data) return <td key={q.id} className="px-4 py-3 text-center text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">-</td>
 
                       const isBest = data.unitPrice === item.bestPrice
                       return (
-                        <td key={q.id} className="px-4 py-3 text-center">
+                        <td key={q.id} className="px-4 py-3 text-center text-[12px] md:text-sm whitespace-nowrap">
                           <span className={`font-medium ${isBest ? 'text-pp-success' : 'text-pp-fg'}`}>
                             {displayMoney(parseFloat(data.unitPrice), currency, { symbol: true })}
                           </span>
@@ -143,7 +145,7 @@ export default function QuotationComparePage() {
                           </div>
                           {isBest && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-pp-success-soft text-pp-success mt-1">
-                              Best Price
+                              {t('quotations.compare.bestPrice')}
                             </span>
                           )}
                         </td>
@@ -154,18 +156,18 @@ export default function QuotationComparePage() {
               </tbody>
               <tfoot>
                 <tr className="bg-pp-surface-2 border-t-2 border-pp-border">
-                  <td className="px-4 py-3 font-medium text-pp-fg">Total</td>
+                  <td className="px-4 py-3 font-medium text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{t('quotations.compare.total')}</td>
                   {quotations.map(q => {
                     const totals = quotations.map(qq => parseFloat(qq.total))
                     const minTotal = Math.min(...totals)
                     const isBestTotal = parseFloat(q.total) === minTotal
                     return (
-                      <td key={q.id} className="px-4 py-3 text-center">
+                      <td key={q.id} className="px-4 py-3 text-center text-[12px] md:text-sm whitespace-nowrap">
                         <span className={`text-lg font-bold ${isBestTotal ? 'text-pp-success' : 'text-pp-fg'}`}>
                           {displayMoney(parseFloat(q.total), currency, { symbol: true })}
                         </span>
                         {isBestTotal && quotations.length > 1 && (
-                          <div className="text-xs text-pp-success mt-1">Lowest Total</div>
+                          <div className="text-xs text-pp-success mt-1">{t('quotations.compare.lowestTotal')}</div>
                         )}
                       </td>
                     )

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -50,38 +51,6 @@ interface Warehouse {
   name: string
 }
 
-// ERPNext-style status configuration
-const statusConfig: Record<string, { label: string; color: string; bgColor: string; borderColor: string; dotColor: string }> = {
-  pending: {
-    label: 'Unpaid',
-    color: 'text-pp-danger',
-    bgColor: 'bg-pp-danger-soft',
-    borderColor: 'border-s-pp-danger',
-    dotColor: 'bg-pp-danger',
-  },
-  partial: {
-    label: 'Partly Paid',
-    color: 'text-pp-warning',
-    bgColor: 'bg-pp-warning-soft',
-    borderColor: 'border-s-pp-warning',
-    dotColor: 'bg-pp-warning',
-  },
-  paid: {
-    label: 'Paid',
-    color: 'text-pp-success',
-    bgColor: 'bg-pp-success-soft',
-    borderColor: 'border-s-pp-success',
-    dotColor: 'bg-pp-success',
-  },
-  cancelled: {
-    label: 'Cancelled',
-    color: 'text-pp-fg-muted',
-    bgColor: 'bg-pp-surface-3',
-    borderColor: 'border-s-pp-border-strong',
-    dotColor: 'bg-pp-fg-muted',
-  },
-}
-
 function SortIcon({ field, sortField, sortOrder }: { field: string; sortField: string; sortOrder: string }) {
   if (sortField !== field) {
     return <ArrowUpDown size={14} className="text-pp-fg-muted" />
@@ -92,6 +61,41 @@ function SortIcon({ field, sortField, sortOrder }: { field: string; sortField: s
 }
 
 export default function PurchasesPage() {
+  const t = useTranslations('purchasing')
+  const tUi = useTranslations('ui')
+  const tCommon = useTranslations('common')
+
+// ERPNext-style status configuration
+const statusConfig: Record<string, { label: string; color: string; bgColor: string; borderColor: string; dotColor: string }> = {
+  pending: {
+    label: tUi('status.unpaid'),
+    color: 'text-pp-danger',
+    bgColor: 'bg-pp-danger-soft',
+    borderColor: 'border-s-pp-danger',
+    dotColor: 'bg-pp-danger',
+  },
+  partial: {
+    label: t('purchases.statuses.partlyPaid'),
+    color: 'text-pp-warning',
+    bgColor: 'bg-pp-warning-soft',
+    borderColor: 'border-s-pp-warning',
+    dotColor: 'bg-pp-warning',
+  },
+  paid: {
+    label: tUi('status.paid'),
+    color: 'text-pp-success',
+    bgColor: 'bg-pp-success-soft',
+    borderColor: 'border-s-pp-success',
+    dotColor: 'bg-pp-success',
+  },
+  cancelled: {
+    label: tUi('status.cancelled'),
+    color: 'text-pp-fg-muted',
+    bgColor: 'bg-pp-surface-3',
+    borderColor: 'border-s-pp-border-strong',
+    dotColor: 'bg-pp-fg-muted',
+  },
+}
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
   const { showExportDialog, openExport, closeExport } = useExport()
@@ -228,7 +232,7 @@ export default function PurchasesPage() {
   const hasSelection = selectedIds.size > 0
 
   if (loading && purchaseList.length === 0) {
-    return <PageLoading text="Loading purchase invoices..." />
+    return <PageLoading text={t('purchases.list.loading')} />
   }
 
   return (
@@ -239,29 +243,29 @@ export default function PurchasesPage() {
         <div className="flex items-center gap-2 text-pp-fg-muted">
           <Link
             href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'}
-            aria-label="Dashboard"
+            aria-label={t('common.dashboard')}
             className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary"
           >
             <Home size={14} />
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" />
-          <span className="text-pp-fg-muted">Buying</span>
+          <span className="text-pp-fg-muted">{t('common.buying')}</span>
           <ChevronRight size={14} className="rtl:-scale-x-100" />
-          <span className="text-pp-fg font-medium">Purchase Invoice</span>
+          <span className="text-pp-fg font-medium">{t('purchases.list.breadcrumb')}</span>
         </div>
       </div>
 
       {/* Title Bar */}
       <div className="px-4 py-3 bg-pp-surface border-b border-pp-border">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold text-pp-fg">Purchase Invoice</h1>
+          <h1 className="text-xl font-semibold text-pp-fg">{t('purchases.list.title')}</h1>
           <Button
             type="button"
             onClick={() => router.push(tenantSlug ? `/c/${tenantSlug}/purchases/new` : '/purchases/new')}
             className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             <Plus size={16} />
-            Add Purchase Invoice
+            {t('purchases.list.addInvoice')}
           </Button>
         </div>
       </div>
@@ -270,7 +274,7 @@ export default function PurchasesPage() {
       {hasSelection && (
         <div className="px-4 py-2 bg-pp-primary text-pp-primary-fg flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-4">
-            <span className="font-medium">{selectedIds.size} item{selectedIds.size > 1 ? 's' : ''} selected</span>
+            <span className="font-medium">{t('purchases.list.itemsSelected', { count: selectedIds.size, countText: String(selectedIds.size) })}</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="relative">
@@ -280,27 +284,27 @@ export default function PurchasesPage() {
                 onClick={() => setShowActionsMenu(!showActionsMenu)}
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
               >
-                Actions
+                {t('common.actions')}
                 <ChevronDown size={14} />
               </Button>
               {showActionsMenu && (
                 <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface rounded shadow-pp-lg border border-pp-border py-1 z-50">
                   <button type="button" className="w-full min-h-[44px] xl:min-h-0 px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Edit3 size={14} />
-                    Edit
+                    {tCommon('edit')}
                   </button>
                   <button type="button" className="w-full min-h-[44px] xl:min-h-0 px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Printer size={14} />
-                    Print
+                    {t('common.print')}
                   </button>
                   <button type="button" className="w-full min-h-[44px] xl:min-h-0 px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Download size={14} />
-                    Export
+                    {t('common.exportAction')}
                   </button>
                   <hr className="my-1 border-pp-border" />
                   <button type="button" className="w-full min-h-[44px] xl:min-h-0 px-4 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2">
                     <Trash2 size={14} />
-                    Delete
+                    {tCommon('delete')}
                   </button>
                 </div>
               )}
@@ -310,7 +314,7 @@ export default function PurchasesPage() {
               variant="ghost"
               size="icon"
               onClick={clearSelection}
-              aria-label="Clear selection"
+              aria-label={t('common.clearSelection')}
               className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-primary-fg hover:bg-pp-primary-hover hover:text-pp-primary-fg dark:hover:bg-pp-primary-hover dark:hover:text-pp-primary-fg"
             >
               <X size={18} />
@@ -331,7 +335,7 @@ export default function PurchasesPage() {
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg active:bg-pp-surface-3 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
             >
               <RefreshCw size={14} />
-              Refresh
+              {t('common.refresh')}
             </Button>
             <Button
               type="button"
@@ -340,7 +344,7 @@ export default function PurchasesPage() {
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
             >
               <Download size={14} />
-              Export
+              {t('common.exportAction')}
             </Button>
           </div>
 
@@ -349,7 +353,7 @@ export default function PurchasesPage() {
             <Search className="absolute start-3 top-1/2 transform -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={16} />
             <Input
               type="text"
-              placeholder="Invoice No, Supplier..."
+              placeholder={t('purchases.list.searchPlaceholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-full ps-9 pe-4 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
@@ -366,7 +370,7 @@ export default function PurchasesPage() {
             onChange={(e) => setStatusFilter(e.target.value)}
             className="w-full sm:w-auto max-w-full min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Statuses</option>
+            <option value="">{t('common.allStatuses')}</option>
             {Object.entries(statusConfig).map(([status, config]) => (
               <option key={status} value={status}>{config.label}</option>
             ))}
@@ -376,7 +380,7 @@ export default function PurchasesPage() {
             onChange={(e) => setSupplierFilter(e.target.value)}
             className="w-full sm:w-auto max-w-full min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Suppliers</option>
+            <option value="">{t('common.allSuppliers')}</option>
             {suppliers.map((supplier) => (
               <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
             ))}
@@ -386,7 +390,7 @@ export default function PurchasesPage() {
             onChange={(e) => setWarehouseFilter(e.target.value)}
             className="w-full sm:w-auto max-w-full min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Warehouses</option>
+            <option value="">{t('common.allWarehouses')}</option>
             {warehouses.map((warehouse) => (
               <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
             ))}
@@ -397,7 +401,7 @@ export default function PurchasesPage() {
               variant="ghost"
               size="icon"
               onClick={clearFilters}
-              aria-label="Clear filters"
+              aria-label={t('common.clearFilters')}
               className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger active:bg-pp-surface-3 dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger"
             >
               <X size={14} />
@@ -412,12 +416,12 @@ export default function PurchasesPage() {
           <div className="min-w-[680px] flex-1 flex flex-col overflow-hidden">
           {/* Table Header */}
           <div className="bg-pp-surface border-b border-pp-border">
-            <div className="flex items-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
+            <div className="flex items-center text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
               <div className="w-12 min-w-[44px] xl:min-w-0 px-0 py-0 xl:px-4 xl:py-3 flex items-center justify-center">
                 <label className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0">
                   <input
                     type="checkbox"
-                    aria-label="Select all purchase invoices"
+                    aria-label={t('purchases.list.selectAll')}
                     checked={purchaseList.length > 0 && selectedIds.size === purchaseList.length}
                     onChange={toggleSelectAll}
                     className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
@@ -429,7 +433,7 @@ export default function PurchasesPage() {
                 onClick={() => handleSort('purchaseNo')}
                 className="flex-1 min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
               >
-                Name
+                {t('purchases.list.columnName')}
                 <SortIcon field="purchaseNo" sortField={sortField} sortOrder={sortOrder} />
               </button>
               <button
@@ -437,7 +441,7 @@ export default function PurchasesPage() {
                 onClick={() => handleSort('status')}
                 className="w-32 min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
               >
-                Status
+                {t('purchases.list.columnStatus')}
                 <SortIcon field="status" sortField={sortField} sortOrder={sortOrder} />
               </button>
               <button
@@ -445,7 +449,7 @@ export default function PurchasesPage() {
                 onClick={() => handleSort('supplierName')}
                 className="w-48 min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
               >
-                Supplier
+                {t('purchases.list.columnSupplier')}
                 <SortIcon field="supplierName" sortField={sortField} sortOrder={sortOrder} />
               </button>
               <button
@@ -453,11 +457,11 @@ export default function PurchasesPage() {
                 onClick={() => handleSort('total')}
                 className="w-32 min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center gap-1 justify-end hover:bg-pp-surface-2 transition-colors text-end"
               >
-                Grand Total
+                {t('purchases.list.columnGrandTotal')}
                 <SortIcon field="total" sortField={sortField} sortOrder={sortOrder} />
               </button>
               <div className="w-32 px-4 py-3 text-end">
-                Outstanding
+                {t('purchases.list.columnOutstanding')}
               </div>
             </div>
           </div>
@@ -471,9 +475,9 @@ export default function PurchasesPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
                 </div>
-                <h3 className="text-lg font-medium text-pp-fg mb-1">No Purchase Invoices</h3>
+                <h3 className="text-lg font-medium text-pp-fg mb-1">{t('purchases.list.emptyTitle')}</h3>
                 <p className="text-sm text-pp-fg-muted mb-4">
-                  {search || hasFilters ? 'No invoices match your search criteria' : 'Get started by creating your first purchase invoice'}
+                  {search || hasFilters ? t('purchases.list.emptySearch') : t('purchases.list.emptyHint')}
                 </p>
                 {!search && !hasFilters && (
                   <Button
@@ -482,14 +486,14 @@ export default function PurchasesPage() {
                     className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                   >
                     <Plus size={18} />
-                    Create Purchase Invoice
+                    {t('purchases.list.createInvoice')}
                   </Button>
                 )}
               </div>
             ) : (
               purchaseList.map((purchase) => {
                 const status = statusConfig[purchase.status] || {
-                  label: purchase.status || 'Unknown',
+                  label: purchase.status || t('common.unknown'),
                   color: 'text-pp-fg-soft',
                   bgColor: 'bg-pp-surface-2',
                   borderColor: 'border-s-pp-border-strong',
@@ -511,7 +515,7 @@ export default function PurchasesPage() {
                       <label className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0">
                         <input
                           type="checkbox"
-                          aria-label={`Select ${purchase.purchaseNo}`}
+                          aria-label={t('purchases.list.select', { purchaseNo: purchase.purchaseNo })}
                           checked={isSelected}
                           onChange={() => toggleSelect(purchase.id)}
                           className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
@@ -525,7 +529,7 @@ export default function PurchasesPage() {
                           variant="ghost"
                           size="icon"
                           onClick={(e) => toggleLike(purchase.id, e)}
-                          aria-label={isLiked ? `Unlike ${purchase.purchaseNo}` : `Like ${purchase.purchaseNo}`}
+                          aria-label={isLiked ? t('purchases.list.unlike', { purchaseNo: purchase.purchaseNo }) : t('purchases.list.like', { purchaseNo: purchase.purchaseNo })}
                           className={`h-auto w-auto min-h-[44px] min-w-[44px] xl:h-6 xl:w-6 xl:min-h-0 xl:min-w-0 p-0 flex-shrink-0 hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger ${
                             isLiked ? 'text-pp-danger' : 'text-pp-fg-muted'
                           }`}
@@ -533,38 +537,38 @@ export default function PurchasesPage() {
                           <Heart size={14} fill={isLiked ? 'currentColor' : 'none'} />
                         </Button>
                         <div>
-                          <span className="text-xs md:text-sm font-medium text-pp-primary hover:underline">
+                          <span className="text-[12px] md:text-sm font-medium text-pp-primary hover:underline">
                             <bdi dir="ltr">{purchase.purchaseNo}</bdi>
                           </span>
                           {purchase.purchaseOrderNo && (
                             <span className="ms-2 text-xs text-pp-fg-muted">
-                              from <bdi dir="ltr">{purchase.purchaseOrderNo}</bdi>
+                              {t('purchases.list.fromOrder', { orderNo: purchase.purchaseOrderNo })}
                             </span>
                           )}
-                          <div className="text-xs text-pp-fg-muted">
+                          <div className="text-[12px] md:text-sm text-pp-fg-muted">
                             {formatDate(purchase.createdAt)}
                           </div>
                         </div>
                       </div>
                     </div>
                     <div className="w-32 px-4 py-3">
-                      <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${status.color}`}>
+                      <span className={`inline-flex items-center gap-1.5 text-[12px] md:text-sm font-medium ${status.color}`}>
                         <span className={`w-2 h-2 rounded-full ${status.dotColor}`} />
                         {status.label}
                       </span>
                     </div>
                     <div className="w-48 px-4 py-3">
-                      <span className="text-xs md:text-sm text-pp-fg truncate block">
-                        {purchase.supplierName || 'Unknown'}
+                      <span className="text-[12px] md:text-sm text-pp-fg truncate block">
+                        {purchase.supplierName || t('common.unknown')}
                       </span>
                     </div>
                     <div className="w-32 px-4 py-3 text-end">
-                      <span className="text-xs md:text-sm font-medium text-pp-fg">
+                      <span className="text-[12px] md:text-sm font-medium text-pp-fg">
                         {displayMoney(parseFloat(purchase.total), currency, { symbol: true })}
                       </span>
                     </div>
                     <div className="w-32 px-4 py-3 text-end">
-                      <span className={`text-xs md:text-sm font-medium ${outstanding > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
+                      <span className={`text-[12px] md:text-sm font-medium ${outstanding > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
                         {displayMoney(outstanding, currency, { symbol: true })}
                       </span>
                     </div>
@@ -580,13 +584,13 @@ export default function PurchasesPage() {
           {purchaseList.length > 0 && (
             <div className="bg-pp-surface border-t border-pp-border px-4 py-2 flex flex-wrap items-center justify-between gap-2">
               <div className="text-sm text-pp-fg-muted">
-                Showing {((pagination.page - 1) * pagination.pageSize) + 1} - {Math.min(pagination.page * pagination.pageSize, pagination.total)} of {pagination.total}
+                {t('common.showing', { from: ((pagination.page - 1) * pagination.pageSize) + 1, to: Math.min(pagination.page * pagination.pageSize, pagination.total), total: pagination.total })}
               </div>
               <div className="flex flex-wrap items-center gap-3 md:gap-4">
                 <select
                   value={pagination.pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value))}
-                  aria-label="Items per page"
+                  aria-label={t('common.itemsPerPage')}
                   className="min-h-[44px] xl:min-h-0 px-2 py-1 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
                 >
                   <option value="20">20</option>
@@ -599,7 +603,7 @@ export default function PurchasesPage() {
                     variant="outline"
                     onClick={() => setPage(pagination.page - 1)}
                     disabled={pagination.page <= 1}
-                    aria-label="Previous page"
+                    aria-label={tUi('pagination.previousPage')}
                     className="h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:min-h-0 xl:min-w-0 px-3 py-1 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                   >
                     <span className="inline-block rtl:-scale-x-100">←</span>
@@ -628,7 +632,7 @@ export default function PurchasesPage() {
                     variant="outline"
                     onClick={() => setPage(pagination.page + 1)}
                     disabled={pagination.page >= pagination.totalPages}
-                    aria-label="Next page"
+                    aria-label={tUi('pagination.nextPage')}
                     className="h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:min-h-0 xl:min-w-0 px-3 py-1 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                   >
                     <span className="inline-block rtl:-scale-x-100">→</span>

@@ -1,12 +1,24 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { Folder, FolderTree, AlertTriangle } from 'lucide-react'
-import { useTerminology } from '@/hooks'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+
+const BUSINESS_TYPES = ['retail', 'restaurant', 'supermarket', 'auto_service', 'dealership', 'salon'] as const
+
+type BusinessType = (typeof BUSINESS_TYPES)[number]
+
+/** The terminology map falls back to retail, so the terms do the same. */
+function resolveBusinessType(value: string | null | undefined): BusinessType {
+  return (BUSINESS_TYPES as readonly string[]).includes(value ?? '')
+    ? (value as BusinessType)
+    : 'retail'
+}
 
 interface Category {
   id: string
@@ -33,7 +45,15 @@ export function CategoryFormModal({
   initialName = '',
   initialParentId = '',
 }: CategoryFormModalProps) {
-  const t = useTerminology()
+  const t = useTranslations('inventory')
+  const tCommon = useTranslations('common')
+  const tUi = useTranslations('ui')
+  const company = useCompanyOptional()
+  const businessType = resolveBusinessType(company?.businessType)
+  const categoryTerm = t(`business.${businessType}.category`)
+  const categoriesTerm = t(`business.${businessType}.categories`)
+  const newCategoryTerm = t(`business.${businessType}.newCategory`)
+  const parentCategoryTerm = t(`business.${businessType}.parentCategory`)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [categories, setCategories] = useState<Category[]>([])
@@ -124,7 +144,7 @@ export function CategoryFormModal({
     e.preventDefault()
 
     if (!formData.name.trim()) {
-      setError(`${t.category} name is required`)
+      setError(t('categories.nameRequired', { category: categoryTerm }))
       return
     }
 
@@ -147,16 +167,22 @@ export function CategoryFormModal({
 
       if (res.ok) {
         const category = await res.json()
-        toast.success(editCategory ? `${t.category} updated successfully` : `${t.category} created successfully`)
+        toast.success(editCategory
+          ? t('categories.updatedSuccess', { category: categoryTerm })
+          : t('categories.createdSuccess', { category: categoryTerm }))
         onSaved(category)
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || `Failed to ${editCategory ? 'update' : 'create'} ${t.category.toLowerCase()}`)
+        setError(data.error || (editCategory
+          ? t('categories.updateFailed', { category: categoryTerm.toLowerCase() })
+          : t('categories.createFailed', { category: categoryTerm.toLowerCase() })))
       }
     } catch (err) {
       console.error('Error saving category:', err)
-      setError(`Failed to ${editCategory ? 'update' : 'create'} ${t.category.toLowerCase()}`)
+      setError(editCategory
+        ? t('categories.updateFailed', { category: categoryTerm.toLowerCase() })
+        : t('categories.createFailed', { category: categoryTerm.toLowerCase() }))
     } finally {
       setSaving(false)
     }
@@ -179,7 +205,7 @@ export function CategoryFormModal({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={editCategory ? `Edit ${t.category}` : `New ${t.category}`}
+      title={editCategory ? t('categories.editTitle', { category: categoryTerm }) : newCategoryTerm}
       size="md"
     >
       <form onSubmit={handleSubmit} className="space-y-6">
@@ -194,14 +220,14 @@ export function CategoryFormModal({
         <div>
           <label className="block text-sm font-medium mb-1">
             <Folder size={14} className="inline me-1" />
-            {t.category} Name <span className="text-pp-danger">*</span>
+            {t('categories.nameLabel', { category: categoryTerm })} <span className="text-pp-danger">*</span>
           </label>
           <Input
             type="text"
             value={formData.name}
             onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
             className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:border-pp-primary"
-            placeholder="e.g., Engine Parts, Brake Parts, Accessories"
+            placeholder={t('categories.namePlaceholder')}
             autoFocus
           />
         </div>
@@ -210,14 +236,14 @@ export function CategoryFormModal({
         <div>
           <label className="block text-sm font-medium mb-1">
             <FolderTree size={14} className="inline me-1" />
-            Parent {t.category}
+            {parentCategoryTerm}
           </label>
           <select
             value={formData.parentId}
             onChange={(e) => setFormData(prev => ({ ...prev, parentId: e.target.value }))}
             className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
           >
-            <option value="">-- No Parent (Top Level) --</option>
+            <option value="">{t('categories.noParentOption')}</option>
             {categoryTree.map(({ category, level }) => (
               <option key={category.id} value={category.id}>
                 {'—'.repeat(level)} {category.name}
@@ -226,7 +252,7 @@ export function CategoryFormModal({
           </select>
           {selectedParent && (
             <p className="text-xs text-pp-fg-muted mt-1">
-              This will be a sub-category of &quot;{selectedParent.name}&quot;
+              {t('categories.subCategoryHint', { name: selectedParent.name })}
             </p>
           )}
         </div>
@@ -235,9 +261,9 @@ export function CategoryFormModal({
         {editCategory && (
           <div className="flex items-center justify-between p-4 border rounded">
             <div>
-              <label className="block text-sm font-medium">{t.category} Status</label>
+              <label className="block text-sm font-medium">{t('categories.statusLabel', { category: categoryTerm })}</label>
               <p className="text-xs text-pp-fg-muted">
-                Inactive {t.categories.toLowerCase()} will not appear in dropdowns
+                {t('categories.inactiveHint', { categories: categoriesTerm.toLowerCase() })}
               </p>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
@@ -247,9 +273,9 @@ export function CategoryFormModal({
                 onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
                 className="sr-only peer"
               />
-              <div className="w-11 h-6 bg-pp-surface-3 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-pp-ring rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-pp-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-pp-surface after:border-pp-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pp-primary"></div>
+              <div className="w-11 h-6 bg-pp-surface-3 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-pp-ring rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-pp-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-pp-surface after:border-pp-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pp-primary"></div>
               <span className="ms-3 text-sm font-medium text-pp-fg-soft">
-                {formData.isActive ? 'Active' : 'Inactive'}
+                {formData.isActive ? tUi('status.active') : tUi('status.inactive')}
               </span>
             </label>
           </div>
@@ -258,9 +284,9 @@ export function CategoryFormModal({
         {/* Hierarchy Preview */}
         {formData.parentId && (
           <div className="p-3 bg-pp-info-soft rounded">
-            <p className="text-sm text-pp-primary font-medium">{t.category} Hierarchy</p>
+            <p className="text-sm text-pp-primary font-medium">{t('categories.hierarchyLabel', { category: categoryTerm })}</p>
             <p className="text-xs text-pp-primary mt-1">
-              {selectedParent?.name} → {formData.name || '(new category)'}
+              {selectedParent?.name} → {formData.name || t('categories.newCategoryLabel')}
             </p>
           </div>
         )}
@@ -274,14 +300,18 @@ export function CategoryFormModal({
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
-            Cancel
+            {tCommon('cancel')}
           </Button>
           <Button
             type="submit"
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
-            {saving ? 'Saving...' : editCategory ? `Update ${t.category}` : `Create ${t.category}`}
+            {saving
+              ? t('categories.saving')
+              : editCategory
+                ? t('categories.updateTitle', { category: categoryTerm })
+                : t('categories.createTitle', { category: categoryTerm })}
           </Button>
         </div>
       </form>

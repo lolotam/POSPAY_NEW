@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
@@ -56,15 +57,12 @@ interface StockTakeDetail {
   items: StockTakeItem[]
 }
 
-const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft', color: 'text-pp-danger', bg: 'bg-pp-danger-soft border-pp-danger' },
-  in_progress: { label: 'In Progress', color: 'text-pp-primary', bg: 'bg-pp-info-soft border-pp-primary' },
-  pending_review: { label: 'Pending Review', color: 'text-pp-warning', bg: 'bg-pp-warning-soft border-pp-warning' },
-  completed: { label: 'Completed', color: 'text-pp-success', bg: 'bg-pp-success-soft border-pp-success' },
-  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2 border-pp-border' },
-}
 
 export default function StockTakeDetailPage() {
+  const t = useTranslations('inventory')
+  const tUi = useTranslations('ui')
+  const tCommon = useTranslations('common')
+  const tLayout = useTranslations('layout')
   const params = useParams()
   const id = params.id as string
   const router = useRouter()
@@ -76,6 +74,14 @@ export default function StockTakeDetailPage() {
   const [counts, setCounts] = useState<Record<string, string>>({})
   const [hasChanges, setHasChanges] = useState(false)
   const [showCancelModal, setShowCancelModal] = useState(false)
+
+  const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
+    draft: { label: tUi('status.draft'), color: 'text-pp-danger', bg: 'bg-pp-danger-soft border-pp-danger' },
+    in_progress: { label: tUi('status.inProgress'), color: 'text-pp-primary', bg: 'bg-pp-info-soft border-pp-primary' },
+    pending_review: { label: t('common.statuses.pendingReview'), color: 'text-pp-warning', bg: 'bg-pp-warning-soft border-pp-warning' },
+    completed: { label: tUi('status.completed'), color: 'text-pp-success', bg: 'bg-pp-success-soft border-pp-success' },
+    cancelled: { label: tUi('status.cancelled'), color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2 border-pp-border' },
+  }
 
   const fetchStockTake = useCallback(async () => {
     try {
@@ -92,15 +98,15 @@ export default function StockTakeDetailPage() {
         }
         setCounts(initial)
       } else {
-        toast.error('Stock take not found')
+        toast.error(t('stockTakes.detail.notFound'))
         router.push(`/c/${tenantSlug}/stock-takes`)
       }
     } catch {
-      toast.error('Error loading stock take')
+      toast.error(t('stockTakes.detail.loadError'))
     } finally {
       setLoading(false)
     }
-  }, [id, router, tenantSlug])
+  }, [id, router, tenantSlug, t])
 
   useEffect(() => { fetchStockTake() }, [fetchStockTake])
   useRealtimeData(fetchStockTake, { entityType: 'stock-take' })
@@ -119,7 +125,7 @@ export default function StockTakeDetailPage() {
       }))
 
     if (updates.length === 0) {
-      toast.error('No counts to save')
+      toast.error(t('stockTakes.detail.noCounts'))
       return
     }
 
@@ -131,15 +137,15 @@ export default function StockTakeDetailPage() {
         body: JSON.stringify({ items: updates }),
       })
       if (res.ok) {
-        toast.success('Counts saved')
+        toast.success(t('stockTakes.detail.countsSaved'))
         setHasChanges(false)
         fetchStockTake()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to save counts')
+        toast.error(err.error || t('stockTakes.detail.saveFailed'))
       }
     } catch {
-      toast.error('Error saving counts')
+      toast.error(t('stockTakes.detail.saveError'))
     } finally {
       setSaving(false)
     }
@@ -154,14 +160,14 @@ export default function StockTakeDetailPage() {
         body: JSON.stringify({ status: newStatus }),
       })
       if (res.ok) {
-        toast.success(`Status updated to ${statusConfig[newStatus]?.label || newStatus}`)
+        toast.success(t('stockTakes.detail.statusUpdated', { status: statusConfig[newStatus]?.label || newStatus }))
         fetchStockTake()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to update status')
+        toast.error(err.error || t('stockTakes.detail.updateStatusFailed'))
       }
     } catch {
-      toast.error('Error updating status')
+      toast.error(t('stockTakes.detail.updateStatusError'))
     } finally {
       setSaving(false)
     }
@@ -177,7 +183,7 @@ export default function StockTakeDetailPage() {
       fetchStockTake()
     } else {
       const err = await res.json()
-      toast.error(err.error || 'Failed to complete stock take')
+      toast.error(err.error || t('stockTakes.detail.completeFailed'))
     }
   }
 
@@ -190,15 +196,15 @@ export default function StockTakeDetailPage() {
         body: JSON.stringify({ status: 'cancelled', cancellationReason: reason }),
       })
       if (res.ok) {
-        toast.success('Stock take cancelled')
+        toast.success(t('stockTakes.detail.cancelled'))
         setShowCancelModal(false)
         fetchStockTake()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to cancel')
+        toast.error(err.error || t('stockTakes.detail.cancelFailed'))
       }
     } catch {
-      toast.error('Error cancelling stock take')
+      toast.error(t('stockTakes.detail.cancelError'))
     } finally {
       setSaving(false)
     }
@@ -215,9 +221,9 @@ export default function StockTakeDetailPage() {
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
       <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} aria-label="Dashboard" className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home size={14} /></Link>
+        <Link href={`/c/${tenantSlug}/dashboard`} aria-label={tLayout('listPage.dashboard')} className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home size={14} /></Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
-        <Link href={`/c/${tenantSlug}/stock-takes`} className="hover:text-pp-primary inline-flex items-center min-h-[44px] xl:min-h-0">Stock Takes</Link>
+        <Link href={`/c/${tenantSlug}/stock-takes`} className="hover:text-pp-primary inline-flex items-center min-h-[44px] xl:min-h-0">{t('stockTakes.list.title')}</Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
         <span><bdi dir="ltr">{stockTake.countNo}</bdi></span>
       </div>
@@ -228,7 +234,7 @@ export default function StockTakeDetailPage() {
           <Button
             variant="ghost"
             onClick={() => router.push(`/c/${tenantSlug}/stock-takes`)}
-            aria-label="Back to stock takes"
+            aria-label={t('stockTakes.detail.backLabel')}
             className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 rounded hover:text-pp-fg dark:hover:text-pp-fg"
           >
             <ArrowLeft size={18} className="text-pp-fg-muted rtl:-scale-x-100" />
@@ -241,7 +247,7 @@ export default function StockTakeDetailPage() {
               <h1 className="text-xl font-bold text-pp-fg"><bdi dir="ltr">{stockTake.countNo}</bdi></h1>
               <span className={`text-xs px-2 py-0.5 rounded-full border ${status.bg} ${status.color}`}>{status.label}</span>
             </div>
-            <p className="text-sm text-pp-fg-muted">{stockTake.warehouseName} &bull; {stockTake.countType} count</p>
+            <p className="text-sm text-pp-fg-muted">{stockTake.warehouseName} &bull; {stockTake.countType} {t('stockTakes.detail.countWord')}</p>
           </div>
         </div>
         <div className="flex items-center gap-2" />
@@ -251,8 +257,8 @@ export default function StockTakeDetailPage() {
       {/* Progress Bar */}
       <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-sm font-medium text-pp-fg-soft">Counting Progress</span>
-          <span className="text-sm text-pp-fg-muted">{stockTake.itemsCounted} / {stockTake.totalItems} items ({progress}%)</span>
+          <span className="text-sm font-medium text-pp-fg-soft">{t('stockTakes.detail.countingProgress')}</span>
+          <span className="text-sm text-pp-fg-muted">{t('stockTakes.detail.progressItems', { counted: stockTake.itemsCounted, total: stockTake.totalItems, progress })}</span>
         </div>
         <div className="w-full bg-pp-surface-3 rounded-full h-2">
           <div className="bg-pp-info h-2 rounded-full transition-all" style={{ width: `${progress}%` }} />
@@ -260,11 +266,11 @@ export default function StockTakeDetailPage() {
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1 mt-3 text-xs text-pp-fg-muted">
           {stockTake.varianceCount > 0 && (
             <span className="text-pp-warning">
-              {stockTake.varianceCount} variance(s) &bull; <bdi>{displayMoney(parseFloat(stockTake.totalVarianceValue), currency, { symbol: true })}</bdi> value
+              {t('stockTakes.detail.varianceSummary', { count: stockTake.varianceCount, countText: String(stockTake.varianceCount) })} &bull; <bdi>{displayMoney(parseFloat(stockTake.totalVarianceValue), currency, { symbol: true })}</bdi> {t('stockTakes.detail.varianceValue')}
             </span>
           )}
-          {stockTake.startedAt && <span>Started: {formatDate(stockTake.startedAt)}</span>}
-          {stockTake.completedAt && <span>Completed: {formatDate(stockTake.completedAt)}</span>}
+          {stockTake.startedAt && <span>{t('stockTakes.detail.started')} {formatDate(stockTake.startedAt)}</span>}
+          {stockTake.completedAt && <span>{t('stockTakes.detail.completed')} {formatDate(stockTake.completedAt)}</span>}
         </div>
       </div>
 
@@ -274,14 +280,14 @@ export default function StockTakeDetailPage() {
           <table className="w-full text-xs md:text-sm">
             <thead className="table-sticky-header bg-pp-surface-2">
               <tr className="border-b border-pp-border">
-                <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
-                <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">SKU</th>
-                <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Bin</th>
-                <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Expected</th>
-                <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase w-32">Counted</th>
-                <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Variance</th>
-                <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Cost Price</th>
-                <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Value</th>
+                <th className="text-start px-4 py-3 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('common.item')}</th>
+                <th className="text-start px-4 py-3 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('common.sku')}</th>
+                <th className="text-start px-4 py-3 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('stockTakes.detail.columnBin')}</th>
+                <th className="text-end px-4 py-3 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('common.expected')}</th>
+                <th className="text-end px-4 py-3 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase w-32">{t('stockTakes.detail.columnCounted')}</th>
+                <th className="text-end px-4 py-3 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('common.variance')}</th>
+                <th className="text-end px-4 py-3 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('stockTakes.detail.columnCostPrice')}</th>
+                <th className="text-end px-4 py-3 text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase">{t('common.value')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-pp-border">
@@ -295,11 +301,11 @@ export default function StockTakeDetailPage() {
 
                 return (
                   <tr key={item.id} className={`${variance !== null && variance !== 0 ? 'bg-pp-warning-soft/50' : ''}`}>
-                    <td className="px-4 py-2 font-medium text-pp-fg">{item.itemName}</td>
-                    <td className="px-4 py-2 text-pp-fg-muted">{item.itemSku ? <bdi dir="ltr">{item.itemSku}</bdi> : '-'}</td>
-                    <td className="px-4 py-2 text-pp-fg-muted">{item.binLocation ? <bdi dir="ltr">{item.binLocation}</bdi> : '-'}</td>
-                    <td className="px-4 py-2 text-end text-pp-fg-soft">{expectedQty}</td>
-                    <td className="px-4 py-2 text-end">
+                    <td className="px-4 py-2 text-[12px] md:text-sm whitespace-nowrap font-medium text-pp-fg">{item.itemName}</td>
+                    <td className="px-4 py-2 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-muted">{item.itemSku ? <bdi dir="ltr">{item.itemSku}</bdi> : '-'}</td>
+                    <td className="px-4 py-2 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-muted">{item.binLocation ? <bdi dir="ltr">{item.binLocation}</bdi> : '-'}</td>
+                    <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">{expectedQty}</td>
+                    <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                       {isEditable ? (
                         <Input
                           type="number"
@@ -307,7 +313,7 @@ export default function StockTakeDetailPage() {
                           step="1"
                           value={countVal}
                           onChange={(e) => handleCountChange(item.id, e.target.value)}
-                          aria-label={`Counted quantity for ${item.itemName}`}
+                          aria-label={t('stockTakes.detail.countedQtyLabel', { name: item.itemName })}
                           className="h-auto min-h-[44px] xl:min-h-0 w-24 text-end border-pp-border rounded px-2 py-1 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted"
                           placeholder="--"
                         />
@@ -315,7 +321,7 @@ export default function StockTakeDetailPage() {
                         <span className="text-pp-fg">{item.countedQuantity !== null ? parseFloat(item.countedQuantity) : '--'}</span>
                       )}
                     </td>
-                    <td className="px-4 py-2 text-end">
+                    <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                       {variance !== null ? (
                         <span className={variance > 0 ? 'text-pp-success' : variance < 0 ? 'text-pp-danger' : 'text-pp-fg-muted'}>
                           {variance > 0 ? '+' : ''}{variance}
@@ -324,10 +330,10 @@ export default function StockTakeDetailPage() {
                         <span className="text-pp-fg-muted">--</span>
                       )}
                     </td>
-                    <td className="px-4 py-2 text-end text-pp-fg-soft">
+                    <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                       {costPrice > 0 ? displayMoney(costPrice, currency, { symbol: true }) : <span className="text-pp-fg-muted">--</span>}
                     </td>
-                    <td className="px-4 py-2 text-end">
+                    <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                       {varianceValue !== null ? (
                         <span className={varianceValue > 0 ? 'text-pp-success' : varianceValue < 0 ? 'text-pp-danger' : 'text-pp-fg-muted'}>
                           {displayMoney(varianceValue, currency, { symbol: true })}
@@ -347,7 +353,7 @@ export default function StockTakeDetailPage() {
       {/* Cancellation Reason */}
       {stockTake.status === 'cancelled' && stockTake.cancellationReason && (
         <div className="bg-pp-danger-soft border border-pp-danger rounded p-4">
-          <h3 className="text-sm font-semibold text-pp-danger mb-1">Cancellation Reason</h3>
+          <h3 className="text-sm font-semibold text-pp-danger mb-1">{t('stockTakes.detail.cancellationReason')}</h3>
           <p className="text-sm text-pp-danger">{stockTake.cancellationReason}</p>
         </div>
       )}
@@ -364,7 +370,7 @@ export default function StockTakeDetailPage() {
         if (isEditable && hasChanges) {
           a.push({
             key: 'save',
-            label: 'Save Counts',
+            label: t('stockTakes.detail.saveCounts'),
             icon: <Save size={14} />,
             variant: 'primary',
             loading: saving,
@@ -374,7 +380,7 @@ export default function StockTakeDetailPage() {
         if (stockTake.status === 'draft') {
           a.push({
             key: 'start',
-            label: 'Start Counting',
+            label: t('stockTakes.detail.startCounting'),
             icon: <Play size={14} />,
             variant: 'primary',
             loading: saving,
@@ -384,13 +390,13 @@ export default function StockTakeDetailPage() {
         if (stockTake.status === 'in_progress') {
           a.push({
             key: 'submit',
-            label: 'Submit for Review',
+            label: t('stockTakes.detail.submitForReview'),
             icon: <Send size={14} />,
             variant: 'warning',
             onClick: () => handleStatusChange('pending_review'),
             confirmation: {
-              title: 'Submit for Review',
-              message: 'Submit this stock take for review? Make sure all counts have been recorded.',
+              title: t('stockTakes.detail.confirmSubmitTitle'),
+              message: t('stockTakes.detail.confirmSubmitMessage'),
               variant: 'warning',
             },
           })
@@ -398,7 +404,7 @@ export default function StockTakeDetailPage() {
         if (['draft', 'in_progress'].includes(stockTake.status)) {
           a.push({
             key: 'cancel',
-            label: 'Cancel',
+            label: tCommon('cancel'),
             icon: <Ban size={14} />,
             variant: 'danger',
             onClick: () => setShowCancelModal(true),
@@ -407,13 +413,13 @@ export default function StockTakeDetailPage() {
         if (stockTake.status === 'pending_review') {
           a.push({
             key: 'complete',
-            label: 'Approve & Reconcile',
+            label: t('stockTakes.detail.approveReconcile'),
             icon: <CheckCircle size={14} />,
             variant: 'success',
             onClick: handleComplete,
             confirmation: {
-              title: 'Approve & Reconcile Stock',
-              message: 'This will adjust stock levels for all items with variance. This action cannot be undone.',
+              title: t('stockTakes.detail.confirmApproveTitle'),
+              message: t('stockTakes.detail.confirmApproveMessage'),
               variant: 'success',
             },
           })
@@ -425,8 +431,9 @@ export default function StockTakeDetailPage() {
         isOpen={showCancelModal}
         onClose={() => setShowCancelModal(false)}
         onConfirm={handleCancel}
-        title="Cancel Stock Take"
-        itemName={`Stock Take ${stockTake.countNo}`}
+        title={t('stockTakes.detail.cancelTitle')}
+        itemName={t('stockTakes.detail.cancelItemName', { countNo: stockTake.countNo })}
+
         processing={saving}
       />
     </div>

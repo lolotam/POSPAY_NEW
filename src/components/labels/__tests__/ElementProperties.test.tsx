@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
+import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { ElementProperties } from '@/components/labels/ElementProperties'
 import type { BarcodeElement, ImageElement, ShapeElement, TextElement } from '@/lib/labels/types'

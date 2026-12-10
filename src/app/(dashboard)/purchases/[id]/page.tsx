@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
@@ -126,29 +127,32 @@ interface EditableItem {
   isNew?: boolean
 }
 
-const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
-  draft: { label: 'Draft', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-fg-soft' },
-  pending: { label: 'Unpaid', color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft border-pp-danger', dotColor: 'bg-pp-danger' },
-  partial: { label: 'Partly Paid', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
-  paid: { label: 'Paid', color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
-  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bgColor: 'bg-pp-surface-3 border-pp-border-strong', dotColor: 'bg-pp-fg-muted' },
-}
-
-const paymentMethodLabels: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  bank_transfer: 'Bank Transfer',
-  credit: 'Credit',
-  gift_card: 'Gift Card',
-  knet: 'KNET',
-}
-
 export default function PurchaseDetailPage() {
+  const t = useTranslations('purchasing')
+  const tUi = useTranslations('ui')
+  const tCommon = useTranslations('common')
+  const tSales = useTranslations('sales')
   const params = useParams()
   const id = params.id as string
   const router = useRouter()
   const { tenantSlug, businessType, tenantName, currency } = useCompany()
   const isCreateMode = id === 'new'
+
+  const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
+    draft: { label: tUi('status.draft'), color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-fg-soft' },
+    pending: { label: tUi('status.unpaid'), color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft border-pp-danger', dotColor: 'bg-pp-danger' },
+    partial: { label: t('purchases.statuses.partlyPaid'), color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
+    paid: { label: tUi('status.paid'), color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
+    cancelled: { label: tUi('status.cancelled'), color: 'text-pp-fg-muted', bgColor: 'bg-pp-surface-3 border-pp-border-strong', dotColor: 'bg-pp-fg-muted' },
+  }
+
+  const paymentMethodLabels: Record<string, string> = {
+    cash: tSales('paymentMethods.cash'),
+    card: tSales('paymentMethods.card'),
+    bank_transfer: tSales('paymentMethods.bankTransfer'),
+    credit: tSales('paymentMethods.credit'),
+    gift_card: tSales('paymentMethods.giftCard'),
+  }
 
   const [purchase, setPurchase] = useState<Purchase | null>(null)
   const [loading, setLoading] = useState(!isCreateMode)
@@ -267,16 +271,16 @@ export default function PurchaseDetailPage() {
         setHasUnsavedChanges(false)
         try { setTags(data.tags ? JSON.parse(data.tags) : []) } catch { setTags([]) }
       } else {
-        toast.error('Failed to load purchase invoice')
+        toast.error(t('purchases.detail.loadFailed'))
         router.push(tenantSlug ? `/c/${tenantSlug}/purchases` : '/purchases')
       }
     } catch (error) {
       console.error('Error fetching purchase:', error)
-      toast.error('Failed to load purchase invoice')
+      toast.error(t('purchases.detail.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [id, router, tenantSlug])
+  }, [id, router, tenantSlug, t])
 
   useEffect(() => {
     async function fetchData() {
@@ -335,15 +339,15 @@ export default function PurchaseDetailPage() {
   // Create purchase
   async function handleCreate() {
     if (!createFormData.supplierId) {
-      toast.error('Please select a supplier')
+      toast.error(t('purchases.detail.selectSupplierError'))
       return
     }
     if (!createFormData.warehouseId) {
-      toast.error('Please select a warehouse')
+      toast.error(t('purchases.detail.selectWarehouseError'))
       return
     }
     if (costCenters.length > 0 && !createFormData.costCenterId) {
-      toast.error('Please select a cost center')
+      toast.error(t('purchases.detail.selectCostCenterError'))
       return
     }
 
@@ -366,15 +370,15 @@ export default function PurchaseDetailPage() {
 
       if (res.ok) {
         const savedPurchase = await res.json()
-        toast.success(`Purchase Invoice ${savedPurchase.purchaseNo} created`)
+        toast.success(t('purchases.detail.created', { purchaseNo: savedPurchase.purchaseNo }))
         router.replace(tenantSlug ? `/c/${tenantSlug}/purchases/${savedPurchase.id}` : `/purchases/${savedPurchase.id}`)
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to create purchase invoice')
+        toast.error(data.error || t('purchases.detail.createFailed'))
       }
     } catch (err) {
       console.error('Error creating:', err)
-      toast.error('Failed to create purchase invoice')
+      toast.error(t('purchases.detail.createFailed'))
     } finally {
       setSaving(false)
     }
@@ -385,7 +389,7 @@ export default function PurchaseDetailPage() {
     if (!purchase) return
 
     if (costCenters.length > 0 && !headerForm.costCenterId) {
-      toast.error('Please select a cost center')
+      toast.error(t('purchases.detail.selectCostCenterError'))
       return
     }
 
@@ -454,11 +458,11 @@ export default function PurchaseDetailPage() {
       if (!headerRes.ok) {
         const data = await headerRes.json()
         if (data.code === 'CONFLICT') {
-          toast.error('Modified by another user. Refreshing...')
+          toast.error(t('purchases.detail.conflict'))
           fetchPurchase()
           return
         }
-        toast.error(data.error || 'Failed to save')
+        toast.error(data.error || t('purchases.detail.saveFailed'))
         return
       }
 
@@ -479,7 +483,7 @@ export default function PurchaseDetailPage() {
           })
           if (!res.ok) {
             const data = await res.json().catch(() => ({}))
-            toast.error(data.error || 'Failed to save item')
+            toast.error(data.error || t('purchases.detail.saveItemFailed'))
             itemError = true
             break
           }
@@ -495,7 +499,7 @@ export default function PurchaseDetailPage() {
           })
           if (!res.ok) {
             const data = await res.json().catch(() => ({}))
-            toast.error(data.error || 'Failed to update item')
+            toast.error(data.error || t('purchases.detail.updateItemFailed'))
             itemError = true
             break
           }
@@ -503,14 +507,14 @@ export default function PurchaseDetailPage() {
       }
 
       if (!itemError) {
-        toast.success('Saved')
+        toast.success(t('purchases.detail.saved'))
       }
       setHasUnsavedChanges(false)
       setDeletedItemNames([])
       fetchPurchase()
     } catch (error) {
       console.error('Error saving:', error)
-      toast.error('Failed to save')
+      toast.error(t('purchases.detail.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -523,14 +527,14 @@ export default function PurchaseDetailPage() {
     try {
       const res = await fetch(`/api/purchases/${id}`, { method: 'DELETE' })
       if (res.ok) {
-        toast.success('Purchase invoice deleted')
+        toast.success(t('purchases.detail.deleted'))
         router.push(tenantSlug ? `/c/${tenantSlug}/purchases` : '/purchases')
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete')
+        toast.error(data.error || t('purchases.detail.deleteFailed'))
       }
     } catch {
-      toast.error('Failed to delete')
+      toast.error(t('purchases.detail.deleteFailed'))
     } finally {
       setSaving(false)
     }
@@ -562,14 +566,14 @@ export default function PurchaseDetailPage() {
         })
         if (!res.ok) {
           const data = await res.json()
-          toast.error(data.error || `Failed to upload ${file.name}`)
+          toast.error(data.error || t('purchases.detail.uploadFailed', { fileName: file.name }))
         }
       }
-      toast.success('File(s) uploaded')
+      toast.success(t('purchases.detail.filesUploaded'))
       await fetchAttachments()
     } catch (error) {
       console.error('Error uploading attachments:', error)
-      toast.error('Failed to upload file')
+      toast.error(t('purchases.detail.uploadFileFailed'))
     } finally {
       setUploadingAttachment(false)
       e.target.value = ''
@@ -583,30 +587,30 @@ export default function PurchaseDetailPage() {
       })
       if (res.ok) {
         setAttachments(attachments.filter(a => a.id !== attachmentId))
-        toast.success('Attachment deleted')
+        toast.success(t('purchases.detail.attachmentDeleted'))
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete attachment')
+        toast.error(data.error || t('purchases.detail.deleteAttachmentFailed'))
       }
     } catch (error) {
       console.error('Error deleting attachment:', error)
-      toast.error('Failed to delete attachment')
+      toast.error(t('purchases.detail.deleteAttachmentFailed'))
     }
   }
 
   async function handleSubmit() {
     if (!purchase) return
     if (editingItems.length === 0) {
-      toast.error('Please add at least one item before submitting')
+      toast.error(t('purchases.detail.noItemsError'))
       return
     }
     const hasEmptyItems = editingItems.some(item => !item.itemId)
     if (hasEmptyItems) {
-      toast.error('Please fill in all item rows before submitting')
+      toast.error(t('purchases.detail.emptyItemsError'))
       return
     }
     if (costCenters.length > 0 && !headerForm.costCenterId) {
-      toast.error('Please select a cost center before submitting')
+      toast.error(t('purchases.detail.costCenterBeforeSubmit'))
       return
     }
 
@@ -622,20 +626,20 @@ export default function PurchaseDetailPage() {
       })
 
       if (res.ok) {
-        toast.success('Purchase invoice submitted')
+        toast.success(t('purchases.detail.submitted'))
         fetchPurchase()
       } else {
         const data = await res.json()
         if (data.code === 'CONFLICT') {
-          toast.error('Modified by another user. Refreshing...')
+          toast.error(t('purchases.detail.conflict'))
           fetchPurchase()
           return
         }
-        toast.error(data.error || 'Failed to submit')
+        toast.error(data.error || t('purchases.detail.submitFailed'))
       }
     } catch (error) {
       console.error('Error submitting:', error)
-      toast.error('Failed to submit')
+      toast.error(t('purchases.detail.submitFailed'))
     } finally {
       setSaving(false)
     }
@@ -658,15 +662,15 @@ export default function PurchaseDetailPage() {
       })
 
       if (res.ok) {
-        toast.success('Purchase invoice cancelled')
+        toast.success(t('purchases.detail.cancelled'))
         fetchPurchase()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to cancel')
+        toast.error(data.error || t('purchases.detail.cancelFailed'))
       }
     } catch (error) {
       console.error('Error:', error)
-      toast.error('Failed to cancel')
+      toast.error(t('purchases.detail.cancelFailed'))
     } finally {
       setSaving(false)
       setShowCancelModal(false)
@@ -783,7 +787,7 @@ export default function PurchaseDetailPage() {
       try {
         const res = await fetch(`/api/purchases/${id}/items/${item.id}`, { method: 'DELETE' })
         if (!res.ok) {
-          toast.error('Failed to delete item')
+          toast.error(t('purchases.detail.deleteRowFailed'))
           return
         }
         if (item.itemName) {
@@ -791,7 +795,7 @@ export default function PurchaseDetailPage() {
         }
       } catch (err) {
         console.error('Error deleting:', err)
-        toast.error('Failed to delete item')
+        toast.error(t('purchases.detail.deleteRowFailed'))
         return
       }
     }
@@ -818,7 +822,7 @@ export default function PurchaseDetailPage() {
     }
     setShowItemModal(false)
     setPendingItemRowIndex(null)
-    toast.success(`Item "${item.name}" created`)
+    toast.success(t('purchases.detail.itemCreated', { name: item.name }))
   }
 
   function handleSupplierCreated(supplier: Supplier) {
@@ -859,7 +863,7 @@ export default function PurchaseDetailPage() {
   const totalAmount = editingItems.reduce((sum, item) => sum + item.total, 0)
 
   if (loading) {
-    return <PageLoading text="Loading purchase invoice..." />
+    return <PageLoading text={t('purchases.detail.loading')} />
   }
 
   // ==================== CREATE MODE ====================
@@ -871,25 +875,25 @@ export default function PurchaseDetailPage() {
           <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
             <Link
               href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'}
-              aria-label="Dashboard"
+              aria-label={t('common.dashboard')}
               className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             </Link>
             <ChevronRight size={14} className="rtl:-scale-x-100" />
-            <span className="text-pp-fg-muted">Buying</span>
+            <span className="text-pp-fg-muted">{t('common.buying')}</span>
             <ChevronRight size={14} className="rtl:-scale-x-100" />
             <Link href={tenantSlug ? `/c/${tenantSlug}/purchases` : '/purchases'} className="hover:text-pp-primary">
-              Purchase Invoice
+              {t('purchases.list.breadcrumb')}
             </Link>
             <ChevronRight size={14} className="rtl:-scale-x-100" />
-            <span className="text-pp-fg font-medium">New</span>
+            <span className="text-pp-fg font-medium">{t('purchases.detail.new')}</span>
           </div>
         </div>
 
         {/* Header */}
         <div className="bg-pp-surface border-b border-pp-border px-4 md:px-6 py-4">
-          <h1 className="text-xl font-semibold text-pp-fg">New Purchase Invoice</h1>
+          <h1 className="text-xl font-semibold text-pp-fg">{t('purchases.detail.title')}</h1>
         </div>
 
         {/* Form */}
@@ -897,66 +901,66 @@ export default function PurchaseDetailPage() {
           {/* Supplier Section */}
           <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <div className="px-4 py-3 font-medium text-pp-fg border-b border-pp-border">
-              Supplier and Warehouse
+              {t('purchases.detail.supplierAndWarehouse')}
             </div>
             <div className="px-4 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Supplier <span className="text-pp-danger">*</span>
+                  {t('purchases.detail.supplier')} <span className="text-pp-danger">*</span>
                 </label>
                 <LinkField
                   fetchOptions={searchSuppliers}
                   value={createFormData.supplierId}
                   onChange={(value, option) => setCreateFormData({ ...createFormData, supplierId: value, supplierName: option?.label || '' })}
                   onCreateNew={(name) => { setPendingSupplierName(name); setShowCreateSupplierModal(true) }}
-                  placeholder="Select Supplier"
-                  createLabel="Create new Supplier"
+                  placeholder={t('purchases.detail.selectSupplier')}
+                  createLabel={t('purchases.detail.createNewSupplier')}
                   displayValue={createFormData.supplierName}
                 />
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Target Warehouse <span className="text-pp-danger">*</span>
+                  {t('purchases.detail.targetWarehouse')} <span className="text-pp-danger">*</span>
                 </label>
                 <select
                   value={createFormData.warehouseId}
                   onChange={(e) => setCreateFormData({ ...createFormData, warehouseId: e.target.value })}
                   className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-[16px] md:text-sm"
                 >
-                  <option value="">Select Warehouse</option>
+                  <option value="">{t('purchases.detail.selectWarehouse')}</option>
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
               </div>
               {costCenters.length > 0 && (
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Cost Center <span className="text-pp-danger">*</span>
+                  {t('purchases.detail.costCenter')} <span className="text-pp-danger">*</span>
                 </label>
                 <select
                   value={createFormData.costCenterId}
                   onChange={(e) => setCreateFormData({ ...createFormData, costCenterId: e.target.value })}
                   className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-[16px] md:text-sm"
                 >
-                  <option value="">Select Cost Center</option>
+                  <option value="">{t('purchases.detail.selectCostCenter')}</option>
                   {costCenters.map((cc) => <option key={cc.id} value={cc.id}>{cc.name}</option>)}
                 </select>
               </div>
               )}
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Supplier Invoice No.
+                  {t('purchases.detail.supplierInvoiceNo')}
                 </label>
                 <Input
                   type="text"
                   value={createFormData.supplierInvoiceNo}
                   onChange={(e) => setCreateFormData({ ...createFormData, supplierInvoiceNo: e.target.value })}
-                  placeholder="Supplier's invoice number"
+                  placeholder={t('purchases.detail.supplierInvoicePlaceholder')}
                   className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 rounded-md text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Bill Date
+                  {t('purchases.detail.billDate')}
                 </label>
                 <Input
                   type="date"
@@ -976,13 +980,13 @@ export default function PurchaseDetailPage() {
               disabled={saving}
               className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              {saving ? 'Creating...' : 'Create'}
+              {saving ? t('purchases.detail.creating') : t('purchases.detail.create')}
             </Button>
             <Link
               href={tenantSlug ? `/c/${tenantSlug}/purchases` : '/purchases'}
               className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 transition-colors"
             >
-              Cancel
+              {tCommon('cancel')}
             </Link>
           </div>
         </div>
@@ -1000,7 +1004,7 @@ export default function PurchaseDetailPage() {
 
   // ==================== VIEW/EDIT MODE ====================
   if (!purchase) {
-    return <div className="text-center py-8 text-pp-fg-muted">Purchase invoice not found</div>
+    return <div className="text-center py-8 text-pp-fg-muted">{t('purchases.detail.notFound')}</div>
   }
 
   const isDraft = purchase.status === 'draft'
@@ -1035,16 +1039,16 @@ export default function PurchaseDetailPage() {
         <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
           <Link
             href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'}
-            aria-label="Dashboard"
+            aria-label={t('common.dashboard')}
             className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" />
-          <span className="text-pp-fg-muted">Buying</span>
+          <span className="text-pp-fg-muted">{t('common.buying')}</span>
           <ChevronRight size={14} className="rtl:-scale-x-100" />
           <Link href={tenantSlug ? `/c/${tenantSlug}/purchases` : '/purchases'} className="hover:text-pp-primary">
-            Purchase Invoice
+            {t('purchases.list.breadcrumb')}
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" />
           <span className="text-pp-fg font-medium"><bdi dir="ltr">{purchase.purchaseNo}</bdi></span>
@@ -1061,7 +1065,7 @@ export default function PurchaseDetailPage() {
               {status.label}
             </span>
             {hasUnsavedChanges && (
-              <span className="text-xs text-pp-warning font-medium">Not Saved</span>
+              <span className="text-xs text-pp-warning font-medium">{t('purchases.detail.notSaved')}</span>
             )}
           </div>
 
@@ -1071,7 +1075,7 @@ export default function PurchaseDetailPage() {
               variant="ghost"
               size="icon"
               onClick={() => setLiked(!liked)}
-              aria-label={liked ? 'Unlike purchase invoice' : 'Like purchase invoice'}
+              aria-label={liked ? t('purchases.detail.unlikeAria') : t('purchases.detail.likeAria')}
               className={`h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 ${liked ? 'text-pp-danger hover:text-pp-danger dark:hover:text-pp-danger' : 'text-pp-fg-muted hover:text-pp-fg-soft dark:hover:text-pp-fg-soft'}`}
             >
               <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
@@ -1084,7 +1088,7 @@ export default function PurchaseDetailPage() {
                 onClick={() => setShowMenuDropdown(!showMenuDropdown)}
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg active:bg-pp-surface-3 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
               >
-                Menu <ChevronDown size={14} />
+                {t('purchases.detail.menu')} <ChevronDown size={14} />
               </Button>
               {showMenuDropdown && (
                 <>
@@ -1095,7 +1099,7 @@ export default function PurchaseDetailPage() {
                       onClick={() => { setShowMenuDropdown(false); setShowPrintPreview(true) }}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2"
                     >
-                      <Printer size={14} /> Print
+                      <Printer size={14} /> {t('purchases.detail.print')}
                     </button>
                   </div>
                 </>
@@ -1107,7 +1111,7 @@ export default function PurchaseDetailPage() {
               variant="ghost"
               size="icon"
               onClick={() => fetchPurchase()}
-              aria-label="Refresh purchase invoice"
+              aria-label={t('purchases.detail.refreshAria')}
               className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
             >
               <RotateCw size={16} />
@@ -1119,7 +1123,7 @@ export default function PurchaseDetailPage() {
                 variant="ghost"
                 size="icon"
                 onClick={() => setShowMoreDropdown(!showMoreDropdown)}
-                aria-label="More options"
+                aria-label={t('purchases.detail.moreOptionsAria')}
                 className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
               >
                 <MoreHorizontal size={16} />
@@ -1134,7 +1138,7 @@ export default function PurchaseDetailPage() {
                         onClick={() => { setShowMoreDropdown(false); setShowDeleteConfirm(true) }}
                         className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2"
                       >
-                        <Trash2 size={14} /> Delete
+                        <Trash2 size={14} /> {t('purchases.detail.delete')}
                       </button>
                     )}
                   </div>
@@ -1157,7 +1161,7 @@ export default function PurchaseDetailPage() {
               }}
               onCancel={() => purchaseWarnings.clearWarnings()}
               processing={saving}
-              proceedText="Save Anyway"
+              proceedText={t('purchases.detail.saveAnyway')}
             />
           </div>
         )}
@@ -1174,7 +1178,7 @@ export default function PurchaseDetailPage() {
                   disabled={saving}
                   className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                 >
-                  {saving ? 'Saving...' : 'Save'}
+                  {saving ? t('purchases.detail.saving') : t('purchases.detail.save')}
                 </Button>
               ) : (
                 <>
@@ -1185,7 +1189,7 @@ export default function PurchaseDetailPage() {
                     className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                   >
                     <CheckCircle size={14} />
-                    {saving ? 'Submitting...' : 'Submit'}
+                    {saving ? t('purchases.detail.submitting') : t('purchases.detail.submit')}
                   </Button>
                 </>
               )}
@@ -1197,7 +1201,7 @@ export default function PurchaseDetailPage() {
                   disabled={saving}
                   className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                 >
-                  Cancel
+                  {tCommon('cancel')}
                 </Button>
               )}
             </>
@@ -1214,7 +1218,7 @@ export default function PurchaseDetailPage() {
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <CreditCard size={14} />
-                Record Payment
+                {t('purchases.detail.recordPayment')}
               </Button>
               {canCancel && (
                 <Button
@@ -1224,7 +1228,7 @@ export default function PurchaseDetailPage() {
                   disabled={saving}
                   className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                 >
-                  Cancel
+                  {tCommon('cancel')}
                 </Button>
               )}
             </>
@@ -1241,7 +1245,7 @@ export default function PurchaseDetailPage() {
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <CreditCard size={14} />
-                Record Payment
+                {t('purchases.detail.recordPayment')}
               </Button>
               {canCancel && (
                 <Button
@@ -1251,7 +1255,7 @@ export default function PurchaseDetailPage() {
                   disabled={saving}
                   className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                 >
-                  Cancel
+                  {tCommon('cancel')}
                 </Button>
               )}
             </>
@@ -1266,7 +1270,7 @@ export default function PurchaseDetailPage() {
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
             >
               <Printer size={14} />
-              Print
+              {t('purchases.detail.print')}
             </Button>
           )}
 
@@ -1276,7 +1280,7 @@ export default function PurchaseDetailPage() {
               type="button"
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              Amend
+              {t('purchases.detail.amend')}
             </Button>
           )}
         </div>
@@ -1287,8 +1291,8 @@ export default function PurchaseDetailPage() {
         <div className="bg-pp-danger-soft border-b border-pp-danger px-4 md:px-6 py-3">
           <div className="flex items-center gap-2 text-pp-danger">
             <X size={16} />
-            <span className="font-medium">This document is cancelled.</span>
-            {purchase.cancellationReason && <span>Reason: {purchase.cancellationReason}</span>}
+            <span className="font-medium">{t('purchases.detail.documentCancelled')}</span>
+            {purchase.cancellationReason && <span>{t('purchases.detail.reason', { reason: purchase.cancellationReason })}</span>}
           </div>
         </div>
       )}
@@ -1299,31 +1303,31 @@ export default function PurchaseDetailPage() {
         <div className="w-full lg:w-64 flex-shrink-0 bg-pp-surface border-b lg:border-b-0 lg:border-e border-pp-border p-4 space-y-6 lg:min-h-[calc(100dvh-128px)]">
           {/* Document Info */}
           <div>
-            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Document Info</h3>
+            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">{t('purchases.detail.documentInfo')}</h3>
             <div className="space-y-3">
               <div>
-                <div className="text-xs text-pp-fg-muted">ID</div>
+                <div className="text-xs text-pp-fg-muted">{t('purchases.detail.id')}</div>
                 <div className="text-sm font-medium text-pp-fg"><bdi dir="ltr">{purchase.purchaseNo}</bdi></div>
               </div>
               <div>
-                <div className="text-xs text-pp-fg-muted">Owner</div>
+                <div className="text-xs text-pp-fg-muted">{t('purchases.detail.owner')}</div>
                 <div className="flex items-center gap-2 mt-1">
                   <div className="w-6 h-6 bg-pp-info-soft rounded-full flex items-center justify-center">
                     <User size={12} className="text-pp-primary" />
                   </div>
-                  <span className="text-sm text-pp-fg">{purchase.createdByName || 'Unknown'}</span>
+                  <span className="text-sm text-pp-fg">{purchase.createdByName || t('purchases.detail.unknown')}</span>
                 </div>
               </div>
               <div>
-                <div className="text-xs text-pp-fg-muted">Created</div>
+                <div className="text-xs text-pp-fg-muted">{t('common.created')}</div>
                 <div className="text-sm text-pp-fg">{formatDate(purchase.createdAt)}</div>
               </div>
               <div>
-                <div className="text-xs text-pp-fg-muted">Modified</div>
+                <div className="text-xs text-pp-fg-muted">{t('common.modified')}</div>
                 <div className="text-sm text-pp-fg">{formatDate(purchase.updatedAt)}</div>
               </div>
               <div>
-                <div className="text-xs text-pp-fg-muted">Outstanding</div>
+                <div className="text-xs text-pp-fg-muted">{t('common.outstanding')}</div>
                 <div className={`text-sm font-bold ${balance > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
                   <bdi>{displayMoney(balance, currency)}</bdi>
                 </div>
@@ -1333,7 +1337,7 @@ export default function PurchaseDetailPage() {
 
           {/* Tags */}
           <div>
-            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Tags</h3>
+            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">{t('common.tags')}</h3>
             <div className="flex flex-wrap gap-2">
               {tags.map(tag => (
                 <span key={tag} className="inline-flex items-center gap-1 px-2 py-1 bg-pp-surface-2 text-xs text-pp-fg-soft rounded">
@@ -1343,7 +1347,7 @@ export default function PurchaseDetailPage() {
                     variant="ghost"
                     size="icon"
                     onClick={() => handleRemoveTag(tag)}
-                    aria-label={`Remove tag ${tag}`}
+                    aria-label={t('purchases.detail.removeTagAria', { tag })}
                     className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-5 xl:w-5 xl:min-h-0 xl:min-w-0 p-0 text-pp-fg-soft hover:bg-pp-surface-3 hover:text-pp-danger dark:hover:bg-pp-surface-3 dark:hover:text-pp-danger"
                   >
                     <X size={12} />
@@ -1358,7 +1362,7 @@ export default function PurchaseDetailPage() {
                     onChange={(e) => setNewTag(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleAddTag()}
                     className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 w-24 px-2 py-1 text-[16px] sm:text-[16px] md:text-xs bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-                    placeholder="Tag..."
+                    placeholder={t('purchases.detail.tagPlaceholder')}
                     autoFocus
                   />
                   <Button
@@ -1366,7 +1370,7 @@ export default function PurchaseDetailPage() {
                     variant="ghost"
                     size="icon"
                     onClick={handleAddTag}
-                    aria-label="Save tag"
+                    aria-label={t('purchases.detail.saveTagAria')}
                     className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 p-0 text-pp-primary hover:bg-pp-surface-2 hover:text-pp-primary dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary"
                   >
                     <Plus size={14} />
@@ -1376,7 +1380,7 @@ export default function PurchaseDetailPage() {
                     variant="ghost"
                     size="icon"
                     onClick={() => { setShowTagInput(false); setNewTag('') }}
-                    aria-label="Cancel adding tag"
+                    aria-label={t('purchases.detail.cancelTagAria')}
                     className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 p-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
                   >
                     <X size={14} />
@@ -1389,7 +1393,7 @@ export default function PurchaseDetailPage() {
                   onClick={() => setShowTagInput(true)}
                   className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 px-2 py-1 text-xs text-pp-primary hover:bg-pp-info-soft hover:text-pp-primary dark:hover:bg-pp-info-soft dark:hover:text-pp-primary"
                 >
-                  <Tag size={12} /> Add Tag
+                  <Tag size={12} /> {t('purchases.detail.addTag')}
                 </Button>
               )}
             </div>
@@ -1397,7 +1401,7 @@ export default function PurchaseDetailPage() {
 
           {/* Attachments */}
           <div>
-            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Attachments</h3>
+            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">{t('common.attachments')}</h3>
             <div className="space-y-2">
               {attachments.map((attachment) => (
                 <div key={attachment.id} className="flex items-center justify-between text-sm group">
@@ -1415,7 +1419,7 @@ export default function PurchaseDetailPage() {
                     variant="ghost"
                     size="icon"
                     onClick={() => handleDeleteAttachment(attachment.id)}
-                    aria-label={`Delete ${attachment.fileName}`}
+                    aria-label={t('purchases.detail.deleteAttachmentAria', { fileName: attachment.fileName })}
                     className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger opacity-100 pointer-fine:xl:opacity-0 pointer-fine:xl:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity p-1"
                   >
                     <Trash2 size={12} />
@@ -1425,17 +1429,17 @@ export default function PurchaseDetailPage() {
             </div>
             <label className={`inline-flex items-center gap-1 min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-primary hover:bg-pp-info-soft rounded cursor-pointer mt-2 ${uploadingAttachment ? 'opacity-50 cursor-not-allowed' : ''}`}>
               <input type="file" multiple className="hidden" onChange={handleAttachmentUpload} disabled={uploadingAttachment} />
-              <Paperclip size={12} /> {uploadingAttachment ? 'Uploading...' : 'Attach File'}
+              <Paperclip size={12} /> {uploadingAttachment ? t('purchases.detail.uploading') : t('purchases.detail.attachFile')}
             </label>
           </div>
 
           {/* Linked Documents */}
           <div>
-            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Linked Documents</h3>
+            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">{t('common.linkedDocuments')}</h3>
             <div className="space-y-2 text-sm">
               {purchase.purchaseOrderId ? (
                 <div>
-                  <span className="text-pp-fg-soft">Purchase Order</span>
+                  <span className="text-pp-fg-soft">{t('common.purchaseOrder')}</span>
                   <div className="mt-1">
                     <Link
                       href={tenantSlug ? `/c/${tenantSlug}/purchase-orders/${purchase.purchaseOrderId}` : `/purchase-orders/${purchase.purchaseOrderId}`}
@@ -1447,12 +1451,12 @@ export default function PurchaseDetailPage() {
                 </div>
               ) : (
                 <div className="flex items-center justify-between">
-                  <span className="text-pp-fg-soft">Purchase Order</span>
-                  <span className="text-pp-fg-muted">None</span>
+                  <span className="text-pp-fg-soft">{t('common.purchaseOrder')}</span>
+                  <span className="text-pp-fg-muted">{t('common.none')}</span>
                 </div>
               )}
               <div className="flex items-center justify-between">
-                <span className="text-pp-fg-soft">Payments</span>
+                <span className="text-pp-fg-soft">{t('common.payments')}</span>
                 <span className="text-pp-fg">{(purchase.payments?.length || 0) + paymentEntriesData.length + jeAllocationsData.length}</span>
               </div>
               {(paymentEntriesData.length > 0 || jeAllocationsData.length > 0) && (
@@ -1491,46 +1495,46 @@ export default function PurchaseDetailPage() {
               onClick={() => toggleSection('supplier')}
               className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
-              <span className="font-medium text-pp-fg">Supplier and Warehouse</span>
+              <span className="font-medium text-pp-fg">{t('purchases.detail.supplierAndWarehouse')}</span>
               {sectionsOpen.supplier ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
             </button>
             {sectionsOpen.supplier && (
               <div className="px-4 pb-4 grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-pp-border pt-4">
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Supplier</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">{t('purchases.detail.supplier')}</label>
                   <div className="flex items-center gap-2 px-3 py-2 bg-pp-surface-2 rounded">
                     <Building2 size={14} className="text-pp-fg-muted" />
-                    <Link href="#" className="text-sm text-pp-primary hover:underline">{purchase.supplierName || 'Not set'}</Link>
+                    <Link href="#" className="text-sm text-pp-primary hover:underline">{purchase.supplierName || t('purchases.detail.notSet')}</Link>
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Target Warehouse</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">{t('purchases.detail.targetWarehouse')}</label>
                   {canEdit ? (
                     <select
                       value={headerForm.warehouseId}
                       onChange={(e) => { setHeaderForm({ ...headerForm, warehouseId: e.target.value }); setHasUnsavedChanges(true) }}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-[16px] md:text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     >
-                      <option value="">Select Warehouse</option>
+                      <option value="">{t('purchases.detail.selectWarehouse')}</option>
                       {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                     </select>
                   ) : (
                     <div className="flex items-center gap-2 px-3 py-2 bg-pp-surface-2 rounded">
                       <Warehouse size={14} className="text-pp-fg-muted" />
-                      <Link href="#" className="text-sm text-pp-primary hover:underline">{purchase.warehouseName || 'Not set'}</Link>
+                      <Link href="#" className="text-sm text-pp-primary hover:underline">{purchase.warehouseName || t('purchases.detail.notSet')}</Link>
                     </div>
                   )}
                 </div>
                 {costCenters.length > 0 && (
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Cost Center {canEdit && <span className="text-pp-danger">*</span>}</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">{t('purchases.detail.costCenter')} {canEdit && <span className="text-pp-danger">*</span>}</label>
                   {canEdit ? (
                     <select
                       value={headerForm.costCenterId}
                       onChange={(e) => { setHeaderForm({ ...headerForm, costCenterId: e.target.value }); setHasUnsavedChanges(true) }}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-[16px] md:text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     >
-                      <option value="">Select Cost Center</option>
+                      <option value="">{t('purchases.detail.selectCostCenter')}</option>
                       {costCenters.map((cc) => <option key={cc.id} value={cc.id}>{cc.name}</option>)}
                     </select>
                   ) : (
@@ -1541,7 +1545,7 @@ export default function PurchaseDetailPage() {
                 </div>
                 )}
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Supplier Invoice No.</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">{t('purchases.detail.supplierInvoiceNo')}</label>
                   {canEdit ? (
                     <Input
                       type="text"
@@ -1556,7 +1560,7 @@ export default function PurchaseDetailPage() {
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Bill Date</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">{t('purchases.detail.billDate')}</label>
                   {canEdit ? (
                     <Input
                       type="date"
@@ -1567,7 +1571,7 @@ export default function PurchaseDetailPage() {
                   ) : (
                     <div className="flex items-center gap-2 px-3 py-2 bg-pp-surface-2 rounded">
                       <Calendar size={14} className="text-pp-fg-muted" />
-                      <span className="text-sm">{purchase.supplierBillDate ? formatDate(purchase.supplierBillDate) : 'Not set'}</span>
+                      <span className="text-sm">{purchase.supplierBillDate ? formatDate(purchase.supplierBillDate) : t('purchases.detail.notSet')}</span>
                     </div>
                   )}
                 </div>
@@ -1582,21 +1586,21 @@ export default function PurchaseDetailPage() {
               onClick={() => toggleSection('items')}
               className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
-              <span className="font-medium text-pp-fg">Items</span>
+              <span className="font-medium text-pp-fg">{t('common.items')}</span>
               {sectionsOpen.items ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
             </button>
             {sectionsOpen.items && (
               <div className="border-t border-pp-border">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-xs md:text-sm">
+                  <table className="w-full text-[12px] md:text-sm">
                     <thead className="bg-pp-surface-2">
                       <tr>
-                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase w-10">No.</th>
-                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Item</th>
-                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase w-20">Qty</th>
-                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase w-28">Rate</th>
-                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase w-28">Amount</th>
-                        {canEdit && <th className="px-3 py-2 w-10"></th>}
+                        <th className="px-3 py-2 text-start font-medium text-pp-fg-muted uppercase w-10 text-[11px] md:text-xs whitespace-nowrap">{t('common.rowNo')}</th>
+                        <th className="px-3 py-2 text-start font-medium text-pp-fg-muted uppercase text-[11px] md:text-xs whitespace-nowrap">{t('common.item')}</th>
+                        <th className="px-3 py-2 text-end font-medium text-pp-fg-muted uppercase w-20 text-[11px] md:text-xs whitespace-nowrap">{t('common.qty')}</th>
+                        <th className="px-3 py-2 text-end font-medium text-pp-fg-muted uppercase w-28 text-[11px] md:text-xs whitespace-nowrap">{t('common.rate')}</th>
+                        <th className="px-3 py-2 text-end font-medium text-pp-fg-muted uppercase w-28 text-[11px] md:text-xs whitespace-nowrap">{t('common.amount')}</th>
+                        {canEdit && <th className="px-3 py-2 w-10 text-[11px] md:text-xs whitespace-nowrap"></th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-pp-border">
@@ -1604,22 +1608,22 @@ export default function PurchaseDetailPage() {
                         <tr>
                           <td colSpan={canEdit ? 6 : 5} className="px-3 py-8 text-center text-pp-fg-muted">
                             <Package size={24} className="mx-auto mb-2 text-pp-fg-muted" />
-                            <p className="text-xs md:text-sm">No items</p>
+                            <p className="text-xs md:text-sm">{t('purchases.detail.noItems')}</p>
                           </td>
                         </tr>
                       ) : (
                         editingItems.map((item, index) => (
                           <tr key={item.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-xs md:text-sm text-pp-fg-muted">{index + 1}</td>
-                            <td className="px-3 py-2">
+                            <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{index + 1}</td>
+                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                               {canEdit ? (
                                 <LinkField
                                   fetchOptions={searchItems}
                                   value={item.itemId}
                                   onChange={(value, option) => handleItemChange(index, 'itemId', value, option)}
                                   onCreateNew={(name) => { setItemInitialName(name); setPendingItemRowIndex(index); setShowItemModal(true) }}
-                                  placeholder="Select Item"
-                                  createLabel="Create Item"
+                                  placeholder={t('purchases.detail.selectItem')}
+                                  createLabel={t('purchases.detail.createItem')}
                                   displayValue={formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemPartNumber }, businessType)}
                                 />
                               ) : (
@@ -1630,7 +1634,7 @@ export default function PurchaseDetailPage() {
                                 </div>
                               )}
                             </td>
-                            <td className="px-3 py-2 text-end">
+                            <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                               {canEdit ? (
                                 <Input
                                   type="number"
@@ -1642,7 +1646,7 @@ export default function PurchaseDetailPage() {
                                 <span className="text-xs md:text-sm">{item.quantity}</span>
                               )}
                             </td>
-                            <td className="px-3 py-2 text-end">
+                            <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                               {canEdit ? (
                                 <Input
                                   type="number"
@@ -1654,17 +1658,17 @@ export default function PurchaseDetailPage() {
                                 <span className="text-xs md:text-sm"><bdi>{displayMoney(item.unitPrice, currency)}</bdi></span>
                               )}
                             </td>
-                            <td className="px-3 py-2 text-end">
+                            <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                               <span className="text-xs md:text-sm font-medium"><bdi>{displayMoney(item.total, currency)}</bdi></span>
                             </td>
                             {canEdit && (
-                              <td className="px-3 py-2">
+                              <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                                 <Button
                                   type="button"
                                   variant="ghost"
                                   size="icon"
                                   onClick={() => handleDeleteRow(index)}
-                                  aria-label="Remove item row"
+                                  aria-label={t('purchases.detail.removeRowAria')}
                                   className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger"
                                 >
                                   <Trash2 size={14} />
@@ -1685,7 +1689,7 @@ export default function PurchaseDetailPage() {
                       onClick={handleAddRow}
                       className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 text-sm text-pp-primary hover:bg-pp-surface-2 hover:text-pp-primary dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary"
                     >
-                      <Plus size={14} /> Add Row
+                      <Plus size={14} /> {tUi('grid.addRow')}
                     </Button>
                   </div>
                 )}
@@ -1700,32 +1704,32 @@ export default function PurchaseDetailPage() {
               onClick={() => toggleSection('totals')}
               className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
-              <span className="font-medium text-pp-fg">Totals</span>
+              <span className="font-medium text-pp-fg">{t('common.totals')}</span>
               {sectionsOpen.totals ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
             </button>
             {sectionsOpen.totals && (
               <div className="px-4 pb-4 border-t border-pp-border pt-4">
                 <div className="max-w-xs ms-auto space-y-2">
                   <div className="flex justify-between text-sm">
-                    <span className="text-pp-fg-muted">Total Quantity</span>
+                    <span className="text-pp-fg-muted">{t('common.totalQuantity')}</span>
                     <span className="font-medium">{totalQty}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-pp-fg-muted">Subtotal</span>
+                    <span className="text-pp-fg-muted">{t('common.subtotal')}</span>
                     <span className="font-medium"><bdi>{displayMoney(totalAmount, currency)}</bdi></span>
                   </div>
                   <hr className="border-pp-border" />
                   <div className="flex justify-between">
-                    <span className="font-semibold">Grand Total</span>
+                    <span className="font-semibold">{t('common.grandTotal')}</span>
                     <span className="font-bold text-lg"><bdi>{displayMoney(parseFloat(purchase.total), currency)}</bdi></span>
                   </div>
                   <hr className="border-pp-border" />
                   <div className="flex justify-between text-sm">
-                    <span className="text-pp-fg-muted">Total Paid</span>
+                    <span className="text-pp-fg-muted">{t('common.totalPaid')}</span>
                     <span className="font-medium text-pp-success"><bdi>{displayMoney(computedTotalPaid, currency)}</bdi></span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="font-semibold">Outstanding</span>
+                    <span className="font-semibold">{t('common.outstanding')}</span>
                     <span className={`font-bold text-lg ${balance > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
                       <bdi>{displayMoney(balance, currency)}</bdi>
                     </span>
@@ -1743,43 +1747,43 @@ export default function PurchaseDetailPage() {
                 onClick={() => toggleSection('payments')}
                 className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
               >
-                <span className="font-medium text-pp-fg">Payment History</span>
+                <span className="font-medium text-pp-fg">{t('common.paymentHistory')}</span>
                 {sectionsOpen.payments ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
               </button>
               {sectionsOpen.payments && (
                 <div className="border-t border-pp-border">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-xs md:text-sm">
+                    <table className="w-full text-[12px] md:text-sm">
                       <thead className="bg-pp-surface-2">
                         <tr>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Date</th>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Method</th>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Reference</th>
-                          <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase">Amount</th>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">By</th>
+                          <th className="px-3 py-2 text-start font-medium text-pp-fg-muted uppercase text-[11px] md:text-xs whitespace-nowrap">{t('common.date')}</th>
+                          <th className="px-3 py-2 text-start font-medium text-pp-fg-muted uppercase text-[11px] md:text-xs whitespace-nowrap">{t('common.method')}</th>
+                          <th className="px-3 py-2 text-start font-medium text-pp-fg-muted uppercase text-[11px] md:text-xs whitespace-nowrap">{t('common.reference')}</th>
+                          <th className="px-3 py-2 text-end font-medium text-pp-fg-muted uppercase text-[11px] md:text-xs whitespace-nowrap">{t('common.amount')}</th>
+                          <th className="px-3 py-2 text-start font-medium text-pp-fg-muted uppercase text-[11px] md:text-xs whitespace-nowrap">{t('common.by')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-pp-border">
                         {purchase.payments?.map((payment) => (
                           <tr key={payment.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-xs md:text-sm">{formatDateTime(payment.paidAt)}</td>
-                            <td className="px-3 py-2 text-xs md:text-sm">{paymentMethodLabels[payment.paymentMethod] || payment.paymentMethod}</td>
-                            <td className="px-3 py-2 text-xs md:text-sm text-pp-fg-muted">
+                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">{formatDateTime(payment.paidAt)}</td>
+                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">{paymentMethodLabels[payment.paymentMethod] || payment.paymentMethod}</td>
+                            <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">
                               {payment.paymentReference ? <bdi dir="ltr">{payment.paymentReference}</bdi> : '-'}
                             </td>
-                            <td className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-success"><bdi>{displayMoney(parseFloat(payment.amount), currency)}</bdi></td>
-                            <td className="px-3 py-2 text-xs md:text-sm text-pp-fg-muted">{payment.createdByName || '-'}</td>
+                            <td className="px-3 py-2 text-end font-medium text-pp-success text-[12px] md:text-sm whitespace-nowrap"><bdi>{displayMoney(parseFloat(payment.amount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{payment.createdByName || '-'}</td>
                           </tr>
                         ))}
                         {paymentEntriesData.map((pe) => (
                           <tr key={pe.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-xs md:text-sm">{formatDate(pe.postingDate)}</td>
-                            <td className="px-3 py-2 text-xs md:text-sm">
+                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">{formatDate(pe.postingDate)}</td>
+                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                               <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-info-soft text-pp-primary">
-                                Payment Entry
+                                {t('common.paymentEntry')}
                               </span>
                             </td>
-                            <td className="px-3 py-2 text-xs md:text-sm">
+                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                               <Link
                                 href={`/c/${tenantSlug}/accounting/payment-entries/${pe.paymentEntryId}`}
                                 className="text-pp-primary hover:underline"
@@ -1787,23 +1791,23 @@ export default function PurchaseDetailPage() {
                                 <bdi dir="ltr">{pe.entryNumber}</bdi>
                               </Link>
                             </td>
-                            <td className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-success"><bdi>{displayMoney(parseFloat(pe.allocatedAmount), currency)}</bdi></td>
-                            <td className="px-3 py-2 text-xs md:text-sm text-pp-fg-muted">-</td>
+                            <td className="px-3 py-2 text-end font-medium text-pp-success text-[12px] md:text-sm whitespace-nowrap"><bdi>{displayMoney(parseFloat(pe.allocatedAmount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">-</td>
                           </tr>
                         ))}
                         {jeAllocationsData.map((je) => (
                           <tr key={je.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-xs md:text-sm">{formatDate(je.postingDate)}</td>
-                            <td className="px-3 py-2 text-xs md:text-sm">
+                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">{formatDate(je.postingDate)}</td>
+                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                               <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-accent-soft text-pp-accent-soft-fg">
-                                Journal Entry
+                                {t('common.journalEntry')}
                               </span>
                             </td>
-                            <td className="px-3 py-2 text-xs md:text-sm text-pp-accent">
+                            <td className="px-3 py-2 text-pp-accent text-[12px] md:text-sm whitespace-nowrap">
                               <bdi dir="ltr">{je.entryNumber}</bdi>
                             </td>
-                            <td className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-success"><bdi>{displayMoney(parseFloat(je.allocatedAmount), currency)}</bdi></td>
-                            <td className="px-3 py-2 text-xs md:text-sm text-pp-fg-muted">-</td>
+                            <td className="px-3 py-2 text-end font-medium text-pp-success text-[12px] md:text-sm whitespace-nowrap"><bdi>{displayMoney(parseFloat(je.allocatedAmount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">-</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1821,24 +1825,24 @@ export default function PurchaseDetailPage() {
               onClick={() => toggleSection('moreInfo')}
               className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
-              <span className="font-medium text-pp-fg">More Information</span>
+              <span className="font-medium text-pp-fg">{t('common.moreInformation')}</span>
               {sectionsOpen.moreInfo ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
             </button>
             {sectionsOpen.moreInfo && (
               <div className="px-4 pb-4 border-t border-pp-border pt-4">
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Notes</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">{t('common.notes')}</label>
                   {canEdit ? (
                     <textarea
                       value={headerForm.notes}
                       onChange={(e) => { setHeaderForm({ ...headerForm, notes: e.target.value }); setHasUnsavedChanges(true) }}
                       rows={3}
                       className="w-full px-3 py-2 border border-pp-border rounded text-[16px] md:text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring resize-none"
-                      placeholder="Add notes..."
+                      placeholder={t('purchases.detail.notesPlaceholder')}
                     />
                   ) : (
                     <div className="px-3 py-2 bg-pp-surface-2 rounded min-h-[60px] text-sm">
-                      {purchase.notes || 'No notes'}
+                      {purchase.notes || t('purchases.detail.noNotes')}
                     </div>
                   )}
                 </div>
@@ -1860,9 +1864,9 @@ export default function PurchaseDetailPage() {
         isOpen={showSubmitConfirm}
         onClose={() => setShowSubmitConfirm(false)}
         onConfirm={() => { setShowSubmitConfirm(false); handleSubmit() }}
-        title="Submit Purchase Invoice"
-        message={`Are you sure you want to submit Purchase Invoice ${purchase.purchaseNo}? Once submitted, items can no longer be edited.`}
-        confirmText="Submit"
+        title={t('purchases.detail.confirmSubmitTitle')}
+        message={t('purchases.detail.confirmSubmitMessage', { purchaseNo: purchase.purchaseNo })}
+        confirmText={t('purchases.detail.confirmSubmitAction')}
         variant="info"
         processing={saving}
       />
@@ -1871,8 +1875,8 @@ export default function PurchaseDetailPage() {
         isOpen={showCancelModal}
         onClose={() => setShowCancelModal(false)}
         onConfirm={handleCancel}
-        title="Cancel Purchase Invoice"
-        itemName={`Purchase Invoice ${purchase.purchaseNo}`}
+        title={t('purchases.detail.cancelTitle')}
+        itemName={t('purchases.detail.cancelItemName', { purchaseNo: purchase.purchaseNo })}
         processing={saving}
         documentType="purchase_invoice"
       />
@@ -1889,9 +1893,9 @@ export default function PurchaseDetailPage() {
         isOpen={showDeleteConfirm}
         onClose={() => setShowDeleteConfirm(false)}
         onConfirm={() => { setShowDeleteConfirm(false); handleDelete() }}
-        title="Delete Purchase Invoice"
-        message={`Are you sure you want to delete Purchase Invoice ${purchase.purchaseNo}? This action cannot be undone.`}
-        confirmText="Delete"
+        title={t('purchases.detail.confirmDeleteTitle')}
+        message={t('purchases.detail.confirmDeleteMessage', { purchaseNo: purchase.purchaseNo })}
+        confirmText={t('purchases.detail.confirmDeleteAction')}
         variant="danger"
         processing={saving}
       />
@@ -1901,7 +1905,7 @@ export default function PurchaseDetailPage() {
         isOpen={showPrintPreview}
         onClose={() => setShowPrintPreview(false)}
         documentType="purchase_invoice"
-        title={`Purchase Invoice ${purchase.purchaseNo}`}
+        title={t('purchases.detail.printTitle', { purchaseNo: purchase.purchaseNo })}
       >
         <PurchaseInvoiceTemplate
           purchase={{

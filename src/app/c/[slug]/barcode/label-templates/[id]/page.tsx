@@ -1,11 +1,13 @@
 'use client'
 
 import { use, useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { LabelDesigner } from '@/components/labels/LabelDesigner'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import type { LabelTemplate } from '@/lib/labels/types'
 
 export default function EditBarcodeLabelTemplatePage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const t = useTranslations('inventory')
   const { slug, id } = use(params)
   const [template, setTemplate] = useState<LabelTemplate | null>(null)
   const [loading, setLoading] = useState(true)
@@ -19,23 +21,23 @@ export default function EditBarcodeLabelTemplatePage({ params }: { params: Promi
           const data = await res.json()
           setTemplate(data)
         } else {
-          setError('Template not found')
+          setError(t('labelTemplates.notFound'))
         }
       } catch {
-        setError('Failed to load template')
+        setError(t('labelTemplates.loadFailed'))
       } finally {
         setLoading(false)
       }
     }
     load()
-  }, [id])
+  }, [id, t])
 
-  if (loading) return <PageLoading text="Loading template..." />
+  if (loading) return <PageLoading text={t('labelTemplates.loadingTemplate')} />
 
   if (error || !template) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-pp-fg-muted">{error || 'Template not found'}</p>
+        <p className="text-pp-fg-muted">{error || t('labelTemplates.notFound')}</p>
       </div>
     )
   }

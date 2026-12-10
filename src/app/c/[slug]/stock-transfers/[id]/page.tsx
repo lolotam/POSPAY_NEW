@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowRightLeft, ChevronLeft, Warehouse, ArrowRight, Loader2, Check, X, Truck, Package } from 'lucide-react'
@@ -61,16 +62,11 @@ const statusColors: Record<string, string> = {
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
-const statusLabels: Record<string, string> = {
-  draft: 'Draft',
-  pending_approval: 'Pending Approval',
-  approved: 'Approved',
-  in_transit: 'In Transit',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-}
 
 export default function StockTransferDetailPage() {
+  const t = useTranslations('inventory')
+  const tUi = useTranslations('ui')
+  const tCommon = useTranslations('common')
   const params = useParams()
   const router = useRouter()
   const { tenantSlug, businessType } = useCompany()
@@ -85,6 +81,24 @@ export default function StockTransferDetailPage() {
   const [showReceiveModal, setShowReceiveModal] = useState(false)
   const [receivedQuantities, setReceivedQuantities] = useState<Record<string, string>>({})
 
+  const statusLabels: Record<string, string> = {
+    draft: tUi('status.draft'),
+    pending_approval: t('common.statuses.pendingApproval'),
+    approved: tUi('status.approved'),
+    in_transit: t('common.statuses.inTransit'),
+    completed: tUi('status.completed'),
+    cancelled: tUi('status.cancelled'),
+  }
+
+  const actionMessages: Record<string, string> = {
+    submit_for_approval: t('stockTransfers.detail.actionSubmitted'),
+    approve: t('stockTransfers.detail.actionApproved'),
+    reject: t('stockTransfers.detail.actionRejected'),
+    ship: t('stockTransfers.detail.actionShipped'),
+    receive: t('stockTransfers.detail.actionReceived'),
+    cancel: t('stockTransfers.detail.actionCancelled'),
+  }
+
   const fetchTransfer = useCallback(async () => {
     try {
       const res = await fetch(`/api/stock-transfers/${id}`)
@@ -98,16 +112,16 @@ export default function StockTransferDetailPage() {
         })
         setReceivedQuantities(quantities)
       } else if (res.status === 404) {
-        toast.error('Transfer not found')
+        toast.error(t('stockTransfers.detail.notFound'))
         router.push(`/c/${tenantSlug}/stock-transfers`)
       }
     } catch (error) {
       console.error('Error fetching transfer:', error)
-      toast.error('Failed to load transfer')
+      toast.error(t('stockTransfers.detail.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [id, router, tenantSlug])
+  }, [id, router, tenantSlug, t])
 
   useRealtimeDocument('stock-transfer', id, fetchTransfer)
 
@@ -123,19 +137,11 @@ export default function StockTransferDetailPage() {
     })
 
     if (res.ok) {
-      const actionMessages: Record<string, string> = {
-        submit_for_approval: 'Submitted for approval',
-        approve: 'Transfer approved',
-        reject: 'Transfer rejected',
-        ship: 'Transfer shipped',
-        receive: 'Transfer received',
-        cancel: 'Transfer cancelled',
-      }
-      toast.success(actionMessages[action] || 'Action completed')
+      toast.success(actionMessages[action] || t('stockTransfers.detail.actionCompleted'))
       fetchTransfer()
     } else {
       const error = await res.json()
-      toast.error(error.error || 'Action failed')
+      toast.error(error.error || t('stockTransfers.detail.actionFailed'))
     }
   }
 
@@ -161,7 +167,7 @@ export default function StockTransferDetailPage() {
   }
 
   if (loading) {
-    return <PageLoading text="Loading transfer..." />
+    return <PageLoading text={t('stockTransfers.detail.loading')} />
   }
 
   if (!transfer) {
@@ -179,7 +185,7 @@ export default function StockTransferDetailPage() {
       <div className="flex items-center gap-4 mb-6">
         <Link
           href={`/c/${tenantSlug}/stock-transfers`}
-          aria-label="Back to stock transfers"
+          aria-label={t('stockTransfers.new.backLabel')}
           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 hover:bg-pp-surface-2 rounded"
         >
           <ChevronLeft size={20} className="rtl:-scale-x-100" />
@@ -194,7 +200,7 @@ export default function StockTransferDetailPage() {
               {statusLabels[transfer.status]}
             </span>
             <span className="text-sm text-pp-fg-muted">
-              Created {formatDate(transfer.createdAt)}
+              {t('stockTransfers.detail.createdLabel')} {formatDate(transfer.createdAt)}
             </span>
           </div>
         </div>
@@ -206,7 +212,7 @@ export default function StockTransferDetailPage() {
           {/* Warehouses */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 bg-pp-surface-2 rounded">
             <div className="flex-1">
-              <div className="text-xs text-pp-fg-muted mb-1">From</div>
+              <div className="text-xs text-pp-fg-muted mb-1">{t('stockTransfers.detail.from')}</div>
               <div className="flex items-center gap-2">
                 <Warehouse size={18} className="text-pp-fg-muted" />
                 <div>
@@ -217,7 +223,7 @@ export default function StockTransferDetailPage() {
             </div>
             <ArrowRight size={24} className="text-pp-fg-muted rtl:-scale-x-100 shrink-0" />
             <div className="flex-1">
-              <div className="text-xs text-pp-fg-muted mb-1">To</div>
+              <div className="text-xs text-pp-fg-muted mb-1">{t('stockTransfers.detail.to')}</div>
               <div className="flex items-center gap-2">
                 <Warehouse size={18} className="text-pp-fg-muted" />
                 <div>
@@ -232,25 +238,25 @@ export default function StockTransferDetailPage() {
           <div className="space-y-2 text-sm">
             {transfer.requestedBy && (
               <div className="flex justify-between">
-                <span className="text-pp-fg-muted">Requested by:</span>
+                <span className="text-pp-fg-muted">{t('stockTransfers.detail.requestedBy')}</span>
                 <span>{transfer.requestedBy.fullName}</span>
               </div>
             )}
             {transfer.approvedBy && (
               <div className="flex justify-between">
-                <span className="text-pp-fg-muted">Approved by:</span>
+                <span className="text-pp-fg-muted">{t('stockTransfers.detail.approvedBy')}</span>
                 <span>{transfer.approvedBy.fullName} ({formatDate(transfer.approvedAt)})</span>
               </div>
             )}
             {transfer.shippedAt && (
               <div className="flex justify-between">
-                <span className="text-pp-fg-muted">Shipped:</span>
+                <span className="text-pp-fg-muted">{t('stockTransfers.detail.shippedAt')}</span>
                 <span>{formatDate(transfer.shippedAt)}</span>
               </div>
             )}
             {transfer.receivedBy && (
               <div className="flex justify-between">
-                <span className="text-pp-fg-muted">Received by:</span>
+                <span className="text-pp-fg-muted">{t('stockTransfers.detail.receivedBy')}</span>
                 <span>{transfer.receivedBy.fullName} ({formatDate(transfer.receivedAt)})</span>
               </div>
             )}
@@ -260,7 +266,7 @@ export default function StockTransferDetailPage() {
         {/* Notes */}
         {transfer.notes && (
           <div className="mt-4 p-3 bg-pp-surface-2 rounded">
-            <div className="text-xs text-pp-fg-muted mb-1">Notes</div>
+            <div className="text-xs text-pp-fg-muted mb-1">{t('common.notes')}</div>
             <div className="text-sm">{transfer.notes}</div>
           </div>
         )}
@@ -268,7 +274,7 @@ export default function StockTransferDetailPage() {
         {/* Cancellation Reason */}
         {transfer.cancellationReason && (
           <div className="mt-4 p-3 bg-pp-danger-soft rounded border border-pp-danger">
-            <div className="text-xs text-pp-danger mb-1">Cancellation Reason</div>
+            <div className="text-xs text-pp-danger mb-1">{t('stockTransfers.detail.cancellationReason')}</div>
             <div className="text-sm text-pp-danger">{transfer.cancellationReason}</div>
           </div>
         )}
@@ -278,30 +284,30 @@ export default function StockTransferDetailPage() {
       <div className="bg-pp-surface rounded-md border overflow-hidden mb-6">
         <div className="px-4 py-3 bg-pp-surface-2 border-b font-medium flex items-center gap-2">
           <Package size={18} />
-          Transfer Items ({transfer.items?.length || 0})
+          {t('stockTransfers.detail.transferItems', { countText: String(transfer.items?.length || 0) })}
         </div>
         <div className="overflow-x-auto">
         <table className="w-full text-xs md:text-sm">
           <thead className="bg-pp-surface-2">
             <tr>
-              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
-              <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Quantity</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.item')}</th>
+              <th className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.quantity')}</th>
               {transfer.status === 'completed' && (
-                <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Received</th>
+                <th className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('stockTransfers.detail.columnReceived')}</th>
               )}
             </tr>
           </thead>
           <tbody className="divide-y">
             {transfer.items?.map((item) => (
               <tr key={item.id}>
-                <td className="px-4 py-3">
-                  <div className="font-medium">{item.item ? formatItemLabel(item.item, businessType) : 'Unknown Item'}</div>
+                <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
+                  <div className="font-medium">{item.item ? formatItemLabel(item.item, businessType) : t('stockTransfers.detail.unknownItem')}</div>
                 </td>
-                <td className="px-4 py-3 text-end font-medium">
+                <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap font-medium">
                   {parseFloat(item.quantity).toFixed(0)}
                 </td>
                 {transfer.status === 'completed' && (
-                  <td className="px-4 py-3 text-end">
+                  <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">
                     <span className={parseFloat(item.receivedQuantity || '0') < parseFloat(item.quantity) ? 'text-pp-warning' : 'text-pp-success'}>
                       {parseFloat(item.receivedQuantity || '0').toFixed(0)}
                     </span>
@@ -319,7 +325,7 @@ export default function StockTransferDetailPage() {
         if (canCancel) {
           a.push({
             key: 'cancel',
-            label: 'Cancel Transfer',
+            label: t('stockTransfers.detail.cancelTransfer'),
             icon: <X className="w-4 h-4" />,
             variant: 'danger',
             position: 'left',
@@ -329,65 +335,65 @@ export default function StockTransferDetailPage() {
         if (canSubmitForApproval) {
           a.push({
             key: 'submit',
-            label: 'Submit for Approval',
+            label: t('stockTransfers.detail.submitForApproval'),
             variant: 'primary',
             onClick: () => performAction('submit_for_approval'),
             confirmation: {
-              title: 'Submit for Approval',
-              message: 'This will submit the transfer for manager/owner approval.',
+              title: t('stockTransfers.detail.submitForApproval'),
+              message: t('stockTransfers.detail.submitConfirmMessage'),
               variant: 'default',
-              confirmText: 'Submit',
+              confirmText: t('stockTransfers.detail.confirmSubmit'),
             },
           })
         }
         if (canApprove) {
           a.push({
             key: 'reject',
-            label: 'Reject',
+            label: t('stockTransfers.detail.reject'),
             icon: <X className="w-4 h-4" />,
             variant: 'danger',
             position: 'left',
             onClick: () => performAction('reject'),
             confirmation: {
-              title: 'Reject Transfer',
-              message: 'Are you sure you want to reject this transfer request?',
+              title: t('stockTransfers.detail.rejectTitle'),
+              message: t('stockTransfers.detail.rejectMessage'),
               variant: 'danger',
-              confirmText: 'Reject',
+              confirmText: t('stockTransfers.detail.reject'),
             },
           })
           a.push({
             key: 'approve',
-            label: 'Approve',
+            label: t('stockTransfers.detail.approve'),
             icon: <Check className="w-4 h-4" />,
             variant: 'success',
             onClick: () => performAction('approve'),
             confirmation: {
-              title: 'Approve Transfer',
-              message: 'Approve this transfer request? It can then be shipped.',
+              title: t('stockTransfers.detail.approveTitle'),
+              message: t('stockTransfers.detail.approveMessage'),
               variant: 'success',
-              confirmText: 'Approve',
+              confirmText: t('stockTransfers.detail.approve'),
             },
           })
         }
         if (canShip) {
           a.push({
             key: 'ship',
-            label: 'Ship',
+            label: t('stockTransfers.detail.ship'),
             icon: <Truck className="w-4 h-4" />,
             variant: 'primary',
             onClick: () => performAction('ship'),
             confirmation: {
-              title: 'Ship Transfer',
-              message: 'Mark this transfer as shipped? Stock will be deducted from the source warehouse.',
+              title: t('stockTransfers.detail.shipTitle'),
+              message: t('stockTransfers.detail.shipMessage'),
               variant: 'warning',
-              confirmText: 'Ship',
+              confirmText: t('stockTransfers.detail.ship'),
             },
           })
         }
         if (canReceive) {
           a.push({
             key: 'receive',
-            label: 'Receive',
+            label: t('stockTransfers.detail.receive'),
             icon: <Package className="w-4 h-4" />,
             variant: 'success',
             onClick: () => setShowReceiveModal(true),
@@ -409,8 +415,8 @@ export default function StockTransferDetailPage() {
           performAction('cancel', { cancellationReason: reason })
           setShowCancelModal(false)
         }}
-        title="Cancel Transfer"
-        itemName={`Transfer ${transfer.transferNo}`}
+        title={t('stockTransfers.detail.cancelTransfer')}
+        itemName={t('stockTransfers.detail.cancelItemName', { transferNo: transfer.transferNo })}
         processing={processing}
         documentType="purchase_order"
       />
@@ -419,7 +425,7 @@ export default function StockTransferDetailPage() {
       <Modal
         isOpen={showReceiveModal}
         onClose={() => setShowReceiveModal(false)}
-        title="Receive Transfer"
+        title={t('stockTransfers.detail.receiveTitle')}
         size="md"
         footer={
           <div className="flex flex-wrap justify-end gap-3">
@@ -429,7 +435,7 @@ export default function StockTransferDetailPage() {
               onClick={() => setShowReceiveModal(false)}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
-              Cancel
+              {tCommon('cancel')}
             </Button>
             <Button
               type="button"
@@ -438,31 +444,32 @@ export default function StockTransferDetailPage() {
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50 flex items-center gap-2"
             >
               {processing && <Loader2 size={16} className="animate-spin" />}
-              Confirm Receipt
+              {t('stockTransfers.detail.confirmReceipt')}
             </Button>
           </div>
         }
       >
-        <p className="text-sm text-pp-fg-muted mb-4">Confirm the quantities received</p>
+        <p className="text-sm text-pp-fg-muted mb-4">{t('stockTransfers.detail.receiveHint')}</p>
         <div className="overflow-x-auto overflow-y-auto max-h-[50dvh]">
           <table className="w-full text-xs md:text-sm">
             <thead className="bg-pp-surface-2">
               <tr>
-                <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
-                <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Expected</th>
-                <th className="px-3 py-2 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-32">Received</th>
+                <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.item')}</th>
+                <th className="px-3 py-2 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.expected')}</th>
+                <th className="px-3 py-2 text-center text-[11px] md:text-xs font-medium text-pp-fg-soft w-32">{t('stockTransfers.detail.columnReceived')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {transfer.items?.map((item) => (
                 <tr key={item.id}>
-                  <td className="px-3 py-2">
-                    <div id={`receive-item-${item.id}`} className="font-medium">{item.item ? formatItemLabel(item.item, businessType) : 'Unknown Item'}</div>
+                  <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
+                    <div id={`receive-item-${item.id}`} className="font-medium">{item.item ? formatItemLabel(item.item, businessType) : t('stockTransfers.detail.unknownItem')}</div>
                   </td>
-                  <td className="px-3 py-2 text-end">
+                  <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                     {parseFloat(item.quantity).toFixed(0)}
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
+
                     <Input
                       type="number"
                       value={receivedQuantities[item.id] || ''}

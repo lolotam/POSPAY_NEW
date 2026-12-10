@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { Save, ZoomIn, ZoomOut, Grid3x3, Eye, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -32,8 +33,10 @@ interface LabelDesignerProps {
 const ZOOM_LEVELS = [0.5, 0.75, 1, 1.5, 2, 3]
 
 export function LabelDesigner({ templateId, initialData, presetData, tenantSlug }: LabelDesignerProps) {
+  const t = useTranslations('inventory')
+  const tCommon = useTranslations('common')
   const src = presetData || initialData
-  const [name, setName] = useState(src?.name || 'New Label Template')
+  const [name, setName] = useState(src?.name || t('labels.designer.defaultName'))
   const [description, setDescription] = useState(src?.description || '')
   const [widthMm, setWidthMm] = useState(src ? Number(src.widthMm) : 50)
   const [heightMm, setHeightMm] = useState(src ? Number(src.heightMm) : 25)
@@ -165,7 +168,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
 
       if (res.ok) {
         const data = await res.json()
-        toast.success('Template saved successfully')
+        toast.success(t('labels.designer.savedToast'))
         setIsDirty(false)
 
         // If creating new, redirect to edit page
@@ -174,10 +177,10 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
         }
       } else {
         const err = await res.json().catch(() => null)
-        toast.error(err?.error || 'Failed to save template')
+        toast.error(err?.error || t('labels.designer.saveFailed'))
       }
     } catch {
-      toast.error('Failed to save template')
+      toast.error(t('labels.designer.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -195,16 +198,16 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
             value={name}
             onChange={(e) => { setName(e.target.value); setIsDirty(true) }}
             className="h-auto min-h-[44px] xl:min-h-0 text-[16px] sm:text-[16px] md:text-lg font-semibold border-none shadow-none focus-visible:ring-2 focus-visible:ring-pp-ring bg-transparent dark:bg-transparent text-pp-fg placeholder:text-pp-fg-muted w-full sm:w-64 px-1"
-            placeholder="Template name"
-            aria-label="Template name"
+            placeholder={t('labels.designer.templateNamePlaceholder')}
+            aria-label={t('labels.designer.templateNamePlaceholder')}
           />
           <Input
             type="text"
             value={description}
             onChange={(e) => { setDescription(e.target.value); setIsDirty(true) }}
             className="h-auto min-h-[44px] xl:min-h-0 text-[16px] sm:text-[16px] md:text-sm text-pp-fg-muted border-none shadow-none focus-visible:ring-2 focus-visible:ring-pp-ring bg-transparent dark:bg-transparent placeholder:text-pp-fg-muted w-full sm:w-48 px-1"
-            placeholder="Description (optional)"
-            aria-label="Description (optional)"
+            placeholder={t('labels.designer.descriptionPlaceholder')}
+            aria-label={t('labels.designer.descriptionPlaceholder')}
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -215,10 +218,10 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
             onClick={undo}
             disabled={history.length === 0}
             className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft disabled:opacity-30 rounded"
-            title="Undo (Ctrl+Z)"
-            aria-label="Undo (Ctrl+Z)"
+            title={t('labels.designer.undo')}
+            aria-label={t('labels.designer.undo')}
           >
-            <Undo2 size={16} />
+            <Undo2 size={16} className="rtl:-scale-x-100" />
           </Button>
           <div className="flex items-center gap-1 border border-pp-border rounded px-1">
             <Button
@@ -228,7 +231,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
               onClick={() => { if (zoomIndex > 0) setZoom(ZOOM_LEVELS[zoomIndex - 1]) }}
               disabled={zoomIndex <= 0}
               className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft disabled:opacity-30"
-              aria-label="Zoom out"
+              aria-label={t('labels.designer.zoomOut')}
             >
               <ZoomOut size={14} />
             </Button>
@@ -240,7 +243,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
               onClick={() => { if (zoomIndex < ZOOM_LEVELS.length - 1) setZoom(ZOOM_LEVELS[zoomIndex + 1]) }}
               disabled={zoomIndex >= ZOOM_LEVELS.length - 1}
               className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft disabled:opacity-30"
-              aria-label="Zoom in"
+              aria-label={t('labels.designer.zoomIn')}
             >
               <ZoomIn size={14} />
             </Button>
@@ -250,8 +253,8 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
             onClick={() => setShowGrid(!showGrid)}
             aria-pressed={showGrid}
             className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 rounded ${showGrid ? 'bg-pp-accent-soft text-pp-accent-soft-fg ring-1 ring-pp-accent' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
-            title="Toggle grid"
-            aria-label="Toggle grid"
+            title={t('labels.designer.toggleGrid')}
+            aria-label={t('labels.designer.toggleGrid')}
           >
             <Grid3x3 size={16} />
           </button>
@@ -260,8 +263,8 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
             onClick={() => setShowPreview(!showPreview)}
             aria-pressed={showPreview}
             className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 rounded ${showPreview ? 'bg-pp-accent-soft text-pp-accent-soft-fg ring-1 ring-pp-accent' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
-            title="Toggle preview"
-            aria-label="Toggle preview"
+            title={t('labels.designer.togglePreview')}
+            aria-label={t('labels.designer.togglePreview')}
           >
             <Eye size={16} />
           </button>
@@ -272,7 +275,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 transition-colors"
           >
             <Save size={14} />
-            {saving ? 'Saving...' : 'Save'}
+            {saving ? t('common.saving') : tCommon('save')}
           </Button>
         </div>
       </div>
@@ -311,7 +314,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
           {/* Preview panel */}
           {showPreview && (
             <div className="border-t border-pp-border p-4 bg-pp-surface-2 overflow-x-auto">
-              <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">Preview (sample data)</h4>
+              <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">{t('labels.designer.previewSample')}</h4>
               <LabelPreview
                 template={{ widthMm, heightMm, elements, labelShape, cornerRadius }}
                 codeWord={codeWord}

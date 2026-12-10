@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -63,21 +64,24 @@ interface Warehouse {
   name: string
 }
 
-const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft', color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
-  submitted: { label: 'Submitted', color: 'text-pp-info', bg: 'bg-pp-info-soft' },
-  received: { label: 'Received', color: 'text-pp-success', bg: 'bg-pp-success-soft' },
-  awarded: { label: 'Awarded', color: 'text-pp-accent-soft-fg', bg: 'bg-pp-accent-soft' },
-  rejected: { label: 'Rejected', color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
-  expired: { label: 'Expired', color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
-  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-3' },
-}
-
 export default function SupplierQuotationDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { id } = use(params)
+  const t = useTranslations('purchasing')
+  const tUi = useTranslations('ui')
+  const tCommon = useTranslations('common')
   const router = useRouter()
   const { tenantSlug, businessType, currency } = useCompany()
   const canManage = usePermission('managePurchases')
+
+  const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
+    draft: { label: tUi('status.draft'), color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
+    submitted: { label: tUi('status.submitted'), color: 'text-pp-info', bg: 'bg-pp-info-soft' },
+    received: { label: t('common.statuses.received'), color: 'text-pp-success', bg: 'bg-pp-success-soft' },
+    awarded: { label: t('quotations.statuses.awarded'), color: 'text-pp-accent-soft-fg', bg: 'bg-pp-accent-soft' },
+    rejected: { label: t('common.statuses.rejected'), color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+    expired: { label: t('quotations.statuses.expired'), color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+    cancelled: { label: tUi('status.cancelled'), color: 'text-pp-fg-muted', bg: 'bg-pp-surface-3' },
+  }
 
   const [quotation, setQuotation] = useState<QuotationDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -106,11 +110,11 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
       const data = await res.json()
       setQuotation(data)
     } catch {
-      toast.error('Failed to load quotation')
+      toast.error(t('quotations.detail.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [id])
+  }, [id, t])
 
   useRealtimeData(fetchData, { entityType: 'supplier-quotation' })
 
@@ -130,12 +134,12 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
       })
       if (!res.ok) {
         const err = await res.json()
-        throw new Error(err.error || 'Failed')
+        throw new Error(err.error || t('quotations.detail.failed'))
       }
-      toast.success(`Status updated to ${newStatus}`)
+      toast.success(t('quotations.detail.statusUpdated', { status: statusConfig[newStatus]?.label || newStatus }))
       fetchData()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to update')
+      toast.error(e instanceof Error ? e.message : t('quotations.detail.updateFailed'))
     } finally {
       setProcessing(false)
     }
@@ -156,7 +160,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
         }),
       })
       if (!res.ok) throw new Error('Failed')
-      toast.success('Item added')
+      toast.success(t('quotations.detail.itemAdded'))
       setNewItemName('')
       setNewItemQty('1')
       setNewItemPrice('0')
@@ -164,7 +168,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
       setShowAddItem(false)
       fetchData()
     } catch {
-      toast.error('Failed to add item')
+      toast.error(t('quotations.detail.addItemFailed'))
     } finally {
       setAddingItem(false)
     }
@@ -181,14 +185,14 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
       })
       if (!res.ok) {
         const err = await res.json()
-        throw new Error(err.error || 'Failed')
+        throw new Error(err.error || t('quotations.detail.failed'))
       }
       const data = await res.json()
-      toast.success(`Purchase Order ${data.orderNo} created`)
+      toast.success(t('quotations.detail.poCreated', { orderNo: data.orderNo }))
       setShowConvertModal(false)
       router.push(`/c/${tenantSlug}/purchase-orders/${data.purchaseOrderId}`)
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed')
+      toast.error(e instanceof Error ? e.message : t('quotations.detail.failed'))
     } finally {
       setProcessing(false)
     }
@@ -197,10 +201,10 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
   async function handleDelete() {
     const res = await fetch(`/api/supplier-quotations/${id}`, { method: 'DELETE' })
     if (res.ok) {
-      toast.success('Deleted')
+      toast.success(t('quotations.detail.deleted'))
       router.push(`/c/${tenantSlug}/supplier-quotations`)
     } else {
-      toast.error('Failed to delete')
+      toast.error(t('quotations.detail.deleteFailed'))
     }
   }
 
@@ -226,12 +230,12 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
   if (!quotation) {
     return (
       <div className="text-center py-20 text-pp-fg-muted">
-        <p>Quotation not found</p>
+        <p>{t('quotations.detail.notFound')}</p>
         <Link
           href={`/c/${tenantSlug}/supplier-quotations`}
           className="text-pp-primary hover:underline mt-2 inline-flex items-center min-h-[44px] xl:min-h-0"
         >
-          Back to list
+          {tUi('pageHeader.backToList')}
         </Link>
       </div>
     )
@@ -249,7 +253,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
       <div className="flex flex-wrap items-center gap-2 text-sm text-pp-fg-muted">
         <Link
           href={`/c/${tenantSlug}/dashboard`}
-          aria-label="Dashboard"
+          aria-label={t('common.dashboard')}
           className="hover:text-pp-fg inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
         >
           <Home className="h-4 w-4" />
@@ -259,7 +263,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
           href={`/c/${tenantSlug}/supplier-quotations`}
           className="hover:text-pp-fg inline-flex items-center min-h-[44px] xl:min-h-0"
         >
-          Supplier Quotations
+          {t('quotations.detail.breadcrumb')}
         </Link>
         <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
         <span className="text-pp-fg font-medium"><bdi dir="ltr">{quotation.quotationNo}</bdi></span>
@@ -273,7 +277,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
             variant="ghost"
             size="icon"
             onClick={() => router.push(`/c/${tenantSlug}/supplier-quotations`)}
-            aria-label="Back to supplier quotations"
+            aria-label={t('quotations.detail.backAria')}
             className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
           >
             <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" />
@@ -295,21 +299,21 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
       {/* Details */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-pp-surface rounded border border-pp-border p-4">
-          <h3 className="text-xs text-pp-fg-muted mb-1">Supplier</h3>
+          <h3 className="text-xs text-pp-fg-muted mb-1">{t('common.supplier')}</h3>
           <p className="text-sm font-medium text-pp-fg">{quotation.supplierName}</p>
           {quotation.supplierReference && (
-            <p className="text-xs text-pp-fg-muted mt-1">Ref: <bdi dir="ltr">{quotation.supplierReference}</bdi></p>
+            <p className="text-xs text-pp-fg-muted mt-1">{t('quotations.detail.refPrefix')} <bdi dir="ltr">{quotation.supplierReference}</bdi></p>
           )}
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-4">
-          <h3 className="text-xs text-pp-fg-muted mb-1">Valid Until</h3>
+          <h3 className="text-xs text-pp-fg-muted mb-1">{t('quotations.detail.validUntil')}</h3>
           <p className="text-sm font-medium text-pp-fg">{quotation.validUntil ? formatDate(quotation.validUntil) : '-'}</p>
           {quotation.deliveryDays && (
-            <p className="text-xs text-pp-fg-muted mt-1">Delivery: {quotation.deliveryDays} days</p>
+            <p className="text-xs text-pp-fg-muted mt-1">{t('quotations.detail.delivery', { count: quotation.deliveryDays, countText: String(quotation.deliveryDays) })}</p>
           )}
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-4">
-          <h3 className="text-xs text-pp-fg-muted mb-1">Total</h3>
+          <h3 className="text-xs text-pp-fg-muted mb-1">{t('quotations.detail.total')}</h3>
           <p className="text-lg font-bold text-pp-fg">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</p>
           {quotation.paymentTerms && (
             <p className="text-xs text-pp-fg-muted mt-1">{quotation.paymentTerms}</p>
@@ -320,7 +324,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
       {/* Items */}
       <div className="bg-pp-surface rounded border border-pp-border">
         <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-pp-border">
-          <h3 className="text-sm font-medium text-pp-fg">Items ({quotation.items.length})</h3>
+          <h3 className="text-sm font-medium text-pp-fg">{t('quotations.detail.itemsTitle', { count: quotation.items.length, countText: String(quotation.items.length) })}</h3>
           {canAddItems && canManage && (
             <Button
               type="button"
@@ -328,7 +332,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
               onClick={() => setShowAddItem(!showAddItem)}
               className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              <Plus className="h-3.5 w-3.5" /> Add Item
+              <Plus className="h-3.5 w-3.5" /> {t('quotations.detail.addItem')}
             </Button>
           )}
         </div>
@@ -337,7 +341,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
           <div className="p-4 bg-pp-surface-2 border-b border-pp-border space-y-3">
             <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
               <div className="md:col-span-2">
-                <label className="text-xs text-pp-fg-muted">Item</label>
+                <label className="text-xs text-pp-fg-muted">{t('quotations.detail.item')}</label>
                 <AsyncCreatableSelect
                   fetchOptions={searchItems}
                   cacheKey="supplier-quotation-items"
@@ -349,13 +353,13 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                     }
                   }}
                   onCreateNew={(name) => setNewItemName(name)}
-                  placeholder="Search items..."
-                  createLabel="Use custom name"
+                  placeholder={t('quotations.detail.searchItems')}
+                  createLabel={t('quotations.detail.useCustomName')}
                 />
-                {newItemName && <p className="text-xs text-pp-fg-muted mt-1">Selected: {newItemName}</p>}
+                {newItemName && <p className="text-xs text-pp-fg-muted mt-1">{t('quotations.detail.selected', { name: newItemName })}</p>}
               </div>
               <div>
-                <label className="text-xs text-pp-fg-muted">Quantity</label>
+                <label className="text-xs text-pp-fg-muted">{t('quotations.detail.quantity')}</label>
                 <Input
                   type="number"
                   value={newItemQty}
@@ -366,7 +370,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                 />
               </div>
               <div>
-                <label className="text-xs text-pp-fg-muted">Unit Price</label>
+                <label className="text-xs text-pp-fg-muted">{t('quotations.detail.unitPrice')}</label>
                 <Input
                   type="number"
                   value={newItemPrice}
@@ -377,7 +381,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                 />
               </div>
               <div>
-                <label className="text-xs text-pp-fg-muted">Tax</label>
+                <label className="text-xs text-pp-fg-muted">{t('quotations.detail.tax')}</label>
                 <Input
                   type="number"
                   value={newItemTax}
@@ -396,7 +400,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                 onClick={() => setShowAddItem(false)}
                 className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
               >
-                Cancel
+                {tCommon('cancel')}
               </Button>
               <Button
                 type="button"
@@ -405,34 +409,34 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                 disabled={!newItemName.trim() || addingItem}
                 className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
               >
-                {addingItem && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Add
+                {addingItem && <Loader2 className="h-3.5 w-3.5 animate-spin" />} {t('quotations.detail.add')}
               </Button>
             </div>
           </div>
         )}
 
         <div className="overflow-auto max-h-[70dvh]">
-          <table className="w-full text-xs md:text-sm">
+          <table className="w-full text-[12px] md:text-sm">
             <thead className="sticky top-0 z-10 bg-pp-surface-2">
               <tr className="border-b border-pp-border bg-pp-surface-2">
-                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Item</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Qty</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Unit Price</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Tax</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Total</th>
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted text-[11px] md:text-xs whitespace-nowrap">{t('quotations.detail.columnItem')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted text-[11px] md:text-xs whitespace-nowrap">{t('quotations.detail.columnQty')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted text-[11px] md:text-xs whitespace-nowrap">{t('quotations.detail.columnUnitPrice')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted text-[11px] md:text-xs whitespace-nowrap">{t('quotations.detail.columnTax')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted text-[11px] md:text-xs whitespace-nowrap">{t('quotations.detail.columnTotal')}</th>
               </tr>
             </thead>
             <tbody>
               {quotation.items.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-pp-fg-muted">No items</td></tr>
+                <tr><td colSpan={5} className="px-4 py-8 text-center text-pp-fg-muted">{t('quotations.detail.noItems')}</td></tr>
               ) : (
                 quotation.items.map(item => (
                   <tr key={item.id} className="border-b border-pp-border">
-                    <td className="px-4 py-3 font-medium text-pp-fg">{item.itemName}</td>
-                    <td className="px-4 py-3 text-end">{parseFloat(item.quantity)}</td>
-                    <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.unitPrice), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.tax), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(item.total), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 font-medium text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{item.itemName}</td>
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{parseFloat(item.quantity)}</td>
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.unitPrice), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.tax), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.total), currency, { symbol: true })}</td>
                   </tr>
                 ))
               )}
@@ -441,18 +445,18 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
               <tfoot>
                 <tr className="bg-pp-surface-2">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-end text-xs md:text-sm text-pp-fg-muted">Subtotal</td>
-                  <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(quotation.subtotal), currency, { symbol: true })}</td>
+                  <td className="px-4 py-2 text-end text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{t('quotations.detail.subtotal')}</td>
+                  <td className="px-4 py-2 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(quotation.subtotal), currency, { symbol: true })}</td>
                 </tr>
                 <tr className="bg-pp-surface-2">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-end text-xs md:text-sm text-pp-fg-muted">Tax</td>
-                  <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(quotation.taxAmount), currency, { symbol: true })}</td>
+                  <td className="px-4 py-2 text-end text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{t('quotations.detail.taxTotal')}</td>
+                  <td className="px-4 py-2 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(quotation.taxAmount), currency, { symbol: true })}</td>
                 </tr>
                 <tr className="bg-pp-surface-2">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-end text-xs md:text-sm font-medium text-pp-fg">Total</td>
-                  <td className="px-4 py-2 text-end font-bold text-pp-fg">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</td>
+                  <td className="px-4 py-2 text-end font-medium text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{t('quotations.detail.totalTotal')}</td>
+                  <td className="px-4 py-2 text-end font-bold text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</td>
                 </tr>
               </tfoot>
             )}
@@ -462,7 +466,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
 
       {quotation.notes && (
         <div className="bg-pp-surface rounded border border-pp-border p-4">
-          <h3 className="text-xs text-pp-fg-muted mb-1">Notes</h3>
+          <h3 className="text-xs text-pp-fg-muted mb-1">{t('quotations.detail.notes')}</h3>
           <p className="text-sm text-pp-fg">{quotation.notes}</p>
         </div>
       )}
@@ -471,7 +475,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
       <Modal
         isOpen={showConvertModal}
         onClose={() => { if (!processing) setShowConvertModal(false) }}
-        title="Award & Create Purchase Order"
+        title={t('quotations.detail.awardTitle')}
         size="sm"
         footer={
           <div className="flex flex-wrap justify-end gap-2">
@@ -482,7 +486,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
               onClick={() => setShowConvertModal(false)}
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
             >
-              Cancel
+              {tCommon('cancel')}
             </Button>
             <Button
               type="button"
@@ -490,19 +494,19 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
               disabled={!convertWarehouseId || processing || !showConvertModal}
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              {processing && <Loader2 className="h-4 w-4 animate-spin" />} Create PO
+              {processing && <Loader2 className="h-4 w-4 animate-spin" />} {t('quotations.detail.createPoButton')}
             </Button>
           </div>
         }
       >
         <div>
-          <label className="text-xs text-pp-fg-muted">Warehouse *</label>
+          <label className="text-xs text-pp-fg-muted">{t('quotations.detail.warehouseRequired')}</label>
           <select
             value={convertWarehouseId}
             onChange={e => setConvertWarehouseId(e.target.value)}
             className="w-full mt-1 px-3 py-2 min-h-[44px] xl:min-h-0 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg"
           >
-            <option value="">Select warehouse...</option>
+            <option value="">{t('quotations.detail.selectWarehouse')}</option>
             {warehouses.map(w => (
               <option key={w.id} value={w.id}>{w.name}</option>
             ))}
@@ -516,7 +520,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
         if (canCancel) {
           a.push({
             key: 'cancel',
-            label: 'Cancel',
+            label: t('quotations.detail.actionCancel'),
             variant: 'danger',
             position: 'left',
             onClick: () => setShowCancelModal(true),
@@ -525,64 +529,64 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
         if (isDraft && canManage) {
           a.push({
             key: 'delete',
-            label: 'Delete',
+            label: t('quotations.detail.actionDelete'),
             icon: <Trash2 className="h-4 w-4" />,
             variant: 'danger',
             position: 'left',
             onClick: handleDelete,
             confirmation: {
-              title: 'Delete Quotation',
-              message: `Delete draft quotation ${quotation.quotationNo}? This cannot be undone.`,
+              title: t('quotations.detail.confirmDeleteTitle'),
+              message: t('quotations.detail.confirmDeleteMessage', { quotationNo: quotation.quotationNo }),
               variant: 'danger',
-              confirmText: 'Delete',
+              confirmText: t('quotations.detail.actionDelete'),
             },
           })
           a.push({
             key: 'submit',
-            label: 'Submit to Supplier',
+            label: t('quotations.detail.actionSubmit'),
             icon: <Send className="h-4 w-4" />,
             variant: 'primary',
             onClick: () => updateStatus('submitted'),
             confirmation: {
-              title: 'Submit Quotation',
-              message: `Submit ${quotation.quotationNo} to supplier?`,
+              title: t('quotations.detail.confirmSubmitTitle'),
+              message: t('quotations.detail.confirmSubmitMessage', { quotationNo: quotation.quotationNo }),
               variant: 'default',
-              confirmText: 'Submit',
+              confirmText: t('quotations.detail.actionSubmit'),
             },
           })
         }
         if (isSubmitted && canManage) {
           a.push({
             key: 'received',
-            label: 'Mark Received',
+            label: t('quotations.detail.actionMarkReceived'),
             icon: <Award className="h-4 w-4" />,
             variant: 'success',
             onClick: () => updateStatus('received'),
             confirmation: {
-              title: 'Mark as Received',
-              message: `Mark ${quotation.quotationNo} as received from supplier?`,
+              title: t('quotations.detail.confirmReceivedTitle'),
+              message: t('quotations.detail.confirmReceivedMessage', { quotationNo: quotation.quotationNo }),
               variant: 'success',
-              confirmText: 'Mark Received',
+              confirmText: t('quotations.detail.actionMarkReceived'),
             },
           })
         }
         if (isReceived && canManage) {
           a.push({
             key: 'reject',
-            label: 'Reject',
+            label: t('quotations.detail.actionReject'),
             variant: 'outline',
             position: 'left',
             onClick: () => updateStatus('rejected'),
             confirmation: {
-              title: 'Reject Quotation',
-              message: `Reject ${quotation.quotationNo}?`,
+              title: t('quotations.detail.confirmRejectTitle'),
+              message: t('quotations.detail.confirmRejectMessage', { quotationNo: quotation.quotationNo }),
               variant: 'danger',
-              confirmText: 'Reject',
+              confirmText: t('quotations.detail.actionReject'),
             },
           })
           a.push({
             key: 'award',
-            label: 'Award & Create PO',
+            label: t('quotations.detail.actionAward'),
             icon: <ShoppingCart className="h-4 w-4" />,
             variant: 'primary',
             onClick: () => setShowConvertModal(true),
@@ -604,7 +608,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
           updateStatus('cancelled', { cancellationReason: reason })
           setShowCancelModal(false)
         }}
-        title="Cancel Quotation"
+        title={t('quotations.detail.cancelTitle')}
         itemName={quotation.quotationNo}
         processing={processing}
       />
