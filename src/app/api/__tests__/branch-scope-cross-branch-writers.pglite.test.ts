@@ -555,7 +555,11 @@ describe('Station 1.9b.iii (B28): cross-branch writer authorization under operat
     expect(allowedCancel.status).toBe(200)
   })
 
-  it('voiding a Branch A sale succeeds via withScopeElevated even when a return exists in Branch B', async () => {
+  // Station 3.4, owner decision D5 (2026-12-10): a sale with any active
+  // return can never be voided. The void path reads the returns across
+  // branches (withScopeElevated), so the return posted in Branch B is found
+  // and the void of the Branch A sale is refused with nothing written.
+  it('refuses voiding a Branch A sale when a return exists in Branch B (cross-branch read, D5)', async () => {
     actAs(USER_A, 'manager')
     const res = await voidSale(
       makeReq(`http://localhost/api/sales/${SALE_A}`, 'PUT', {
@@ -564,11 +568,12 @@ describe('Station 1.9b.iii (B28): cross-branch writer authorization under operat
       }),
       { params: Promise.resolve({ id: SALE_A }) }
     )
-    expect(res.status).toBe(200)
+    expect(res.status).toBe(409)
+    expect((await res.json()).code).toBe('SALE_HAS_ACTIVE_RETURN')
 
-    const [voided] = await withoutTenant((tx) =>
+    const [kept] = await withoutTenant((tx) =>
       tx.select({ status: schema.sales.status }).from(schema.sales).where(eq(schema.sales.id, SALE_A))
     )
-    expect(voided.status).toBe('void')
+    expect(kept.status).not.toBe('void')
   })
 })
