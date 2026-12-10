@@ -48,6 +48,8 @@ Checked against the code, not only the gap analysis (some of its rows are older 
 ### 4.3 Served by (≈1200 lines) — needs 1.9 for branch checks
 `sale_items.served_by_user_id` (composite FK to users in the tenant), picked per line on the POS; shown on the invoice and in a staff sales report. Without 1.9 the check is "active staff of the company"; with 1.9 "may work in the sale's branch".
 
+**Fixed once the sale is saved.** The people of a line, and their shares, are fixed when the sale is saved: the sale keeps them, and nothing changes them afterwards. A mistake (the wrong person, or the wrong share) is corrected with a return, the same way a wrong price or a wrong quantity is: the return carries the people of the original line, and the corrected sale is a new sale. This is decision D5 of station 3.4 (`docs/pospay/specs/station-3.4-split-payment.md`): a sale with an active return can never be voided, a mistake is fixed with another return.
+
 ### 4.4 Commission rules (≈1400 lines) — money
 Rule types PER_ITEM_PCT (on the service), REVENUE_PCT (of the staff member's revenue), TIERED (bands by period sales). Extends or replaces `commission_rates` (choice S4). Rules only; no computation here.
 

@@ -401,6 +401,12 @@
     "taxLabel": "الضريبة:",
     "taxInclusiveLabel": "الضريبة (شاملة):",
     "totalLabel": "الإجمالي:",
-    "servedBy": "مُنفِّذ الخدمة"
+    "servedBy": "المنفّذ:"
+  },
+  "performers": {
+    "sharesInvalid": "مجموع النسب لازم يكون 100%",
+    "notAllowed": "الموظف غير مسموح له في هذا الفرع",
+    "duplicate": "نفس الموظف مكرر في هذا السطر",
+    "line": "السطر {line}"
   }
 }

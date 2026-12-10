@@ -12,7 +12,7 @@ import {
 import { Check, ChevronDown, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { FormInput } from '@/components/ui/form-elements'
-import { MAX_PERFORMERS_PER_LINE, PERFORMER_SHARE_TOTAL_BPS, splitPerformersEvenly } from '@/lib/sales/performers'
+import { MAX_PERFORMERS_PER_LINE, PERFORMER_SHARE_TOTAL_BPS, sortPerformersForDisplay, splitPerformersEvenly } from '@/lib/sales/performers'
 import type { PerformerShare, StaffOption } from './types'
 
 /** The smallest share of a line: 0.01%. */
@@ -52,6 +52,17 @@ export function PerformerPicker({
   const total = performers.reduce((sum, performer) => sum + performer.shareBps, 0)
   const complete = total === PERFORMER_SHARE_TOTAL_BPS
   const available = staff.filter((member) => !performers.some((p) => p.userId === member.id))
+
+  // Station 4.3: the people of the line are shown with the biggest share
+  // first, and two people with the same share by their name. The order of the
+  // screen is only the order of the screen: the shares of the line and the
+  // split of the amount are not touched.
+  const displayed = sortPerformersForDisplay(
+    performers.map((performer) => ({
+      ...performer,
+      fullName: staff.find((member) => member.id === performer.userId)?.fullName ?? performer.fullName,
+    })),
+  )
 
   function addPerformer(userId: string) {
     if (readOnly) return
@@ -106,7 +117,7 @@ export function PerformerPicker({
 
       {performers.length > 0 && (
         <ul className="mt-2 space-y-1">
-          {performers.map((performer) => {
+          {displayed.map((performer) => {
             const member = staff.find((s) => s.id === performer.userId)
             return (
               <li key={performer.userId} className="flex items-center gap-2">

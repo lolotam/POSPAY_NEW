@@ -18,6 +18,8 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { formatDate } from '@/lib/utils/date-format'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { formatItemLabel, buildItemSearchOption, type SearchableItem } from '@/lib/utils/item-display'
+import { sortPerformersForDisplay } from '@/lib/sales/performers'
+import { labelWithValue } from '@/lib/utils/label'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 
@@ -940,33 +942,38 @@ export default function SalesInvoiceDetailPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-pp-border">
-                    {sale.items.map((item, index) => (
-                      <tr key={item.id} className="hover:bg-pp-surface-2">
-                        <td className="px-4 py-2 text-pp-fg-muted">{index + 1}</td>
-                        <td className="px-4 py-2">
-                          <span className="font-medium text-pp-fg">
-                            {item.item ? formatItemLabel(item.item, businessType) : item.itemName}
-                          </span>
-                          {/* Station 4.3: the people who served the line, with
-                              their share when the line was served by more than
-                              one person. */}
-                          {item.performers && item.performers.length > 0 && (
-                            <span className="block text-xs text-pp-fg-muted">
-                              {t('salesInvoice.servedBy')}: {item.performers.map((performer) => {
-                                const name = performer.user?.fullName ?? ''
-                                const share = item.performers && item.performers.length > 1
-                                  ? ` (${(performer.shareBps / 100).toFixed(2)}%)`
-                                  : ''
-                                return `${name}${share}`
-                              }).join(', ')}
+                    {sale.items.map((item, index) => {
+                      // Station 4.3: the people who served the line, with
+                      // their share when the line was served by more than
+                      // one person. They are shown with the biggest share
+                      // first, and two people with the same share by their
+                      // name.
+                      const performers = sortPerformersForDisplay(item.performers ?? [])
+                      return (
+                        <tr key={item.id} className="hover:bg-pp-surface-2">
+                          <td className="px-4 py-2 text-pp-fg-muted">{index + 1}</td>
+                          <td className="px-4 py-2">
+                            <span className="font-medium text-pp-fg">
+                              {item.item ? formatItemLabel(item.item, businessType) : item.itemName}
                             </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-2 text-end">{parseFloat(item.quantity)}</td>
-                        <td className="px-4 py-2 text-end">{displayMoney(parseFloat(item.unitPrice), currency)}</td>
-                        <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(item.total), currency)}</td>
-                      </tr>
-                    ))}
+                            {performers.length > 0 && (
+                              <span className="block text-xs text-pp-fg-muted">
+                                {labelWithValue(t('salesInvoice.servedBy'), performers.map((performer) => {
+                                  const name = performer.user?.fullName ?? ''
+                                  const share = performers.length > 1
+                                    ? ` (${(performer.shareBps / 100).toFixed(2)}%)`
+                                    : ''
+                                  return `${name}${share}`
+                                }).join(', '))}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2 text-end">{parseFloat(item.quantity)}</td>
+                          <td className="px-4 py-2 text-end">{displayMoney(parseFloat(item.unitPrice), currency)}</td>
+                          <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(item.total), currency)}</td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
 

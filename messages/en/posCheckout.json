@@ -402,5 +402,11 @@
     "taxInclusiveLabel": "Tax (incl.):",
     "totalLabel": "TOTAL:",
     "servedBy": "Served by"
+  },
+  "performers": {
+    "sharesInvalid": "Shares must add up to 100%",
+    "notAllowed": "This staff member is not allowed in this branch",
+    "duplicate": "The same staff member is listed twice on this line",
+    "line": "Line {line}"
   }
 }

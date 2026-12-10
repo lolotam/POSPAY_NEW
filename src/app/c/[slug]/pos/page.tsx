@@ -85,7 +85,9 @@ import {
   type CurrentCheckout,
 } from '@/lib/pos/checkout-intent'
 import { formatItemLabel } from '@/lib/utils/item-display'
-import { PERFORMER_SHARE_TOTAL_BPS, performersSignature, validatePerformerShares } from '@/lib/sales/performers'
+import { PERFORMER_SHARE_TOTAL_BPS, performersSignature, sortPerformersForDisplay, validatePerformerShares } from '@/lib/sales/performers'
+import { describePerformerError } from '@/lib/sales/performer-error'
+import { labelWithValue } from '@/lib/utils/label'
 import { recalledHoldAddBack } from '@/lib/pos/hold-stock'
 import { useLocale, useTranslations } from 'next-intl'
 
@@ -1554,10 +1556,15 @@ export default function POSPage() {
         // Station 1.8: a rule conflict of the server carries a stable reason and
         // its own message (a shift that does not fit this hold, a branch that does
         // not fit this cart): that message is the one the cashier has to read.
+        // Station 4.3: a refused line of performers has a message of its own, in
+        // the language of the cashier and in percent.
+        const performersError = performersErrorMessage(error)
         toast.error(
-          res.status === 409 && !error.reason
-            ? t('posPage.holdChangedByAnotherCashier')
-            : error.error || t('posPage.failedToHoldSale')
+          performersError
+            ? performersError
+            : res.status === 409 && !error.reason
+              ? t('posPage.holdChangedByAnotherCashier')
+              : error.error || t('posPage.failedToHoldSale')
         )
       }
     } catch (error) {
@@ -2326,6 +2333,34 @@ export default function POSPage() {
     return cart.every((item) => validatePerformerShares(item.performers).ok)
   }
 
+  /**
+   * The message of a line of performers the server refused (station 4.3).
+   *
+   * The server answers a refused line with the code `PERFORMERS_INVALID`,
+   * the reason of the refusal and the number of the line in the cart. The
+   * cashier reads a message in his own language, in percent, and never the
+   * answer of the server in basis points.
+   *
+   * An answer that is not a refusal of performers has no message here: the
+   * caller keeps its own message for it.
+   *
+   * @param body - The parsed body of the answer of the server
+   */
+  function performersErrorMessage(body: unknown): string | null {
+    const refused = describePerformerError(body)
+    if (!refused) return null
+
+    const message = refused.kind === 'notAllowed'
+      ? t('performers.notAllowed')
+      : refused.kind === 'duplicate'
+        ? t('performers.duplicate')
+        : t('performers.sharesInvalid')
+
+    // The line of the cart is added to the message when the server gave one.
+    if (refused.line === undefined) return message
+    return `${message} (${t('performers.line', { line: String(refused.line) })})`
+  }
+
   async function openPaymentModal() {
     // Station 4.3: the sale is only sent when the shares of every line add up
     // to 100%. A line with a wrong share is refused by the server, so the
@@ -2456,7 +2491,10 @@ export default function POSPage() {
               })
             )
           } else {
-            toast.error(error?.error || t('posPage.failedToProcessReturn'))
+            // Station 4.3: a refused line of performers has a message of its
+            // own, in the language of the cashier and in percent.
+            const performersError = performersErrorMessage(result.json)
+            toast.error(performersError || error?.error || t('posPage.failedToProcessReturn'))
           }
         }
       } catch (error) {
@@ -2554,10 +2592,15 @@ export default function POSPage() {
         const error = result.json as { error?: string } | null
         // R2: the hold was changed by another cashier. The cart stays, the cashier has to
         // recall the hold again before it is paid.
+        // Station 4.3: a refused line of performers has a message of its own, in
+        // the language of the cashier and in percent.
+        const performersError = performersErrorMessage(result.json)
         toast.error(
-          result.status === 409 && error?.error === 'Held sale was changed by another cashier'
-            ? t('posPage.holdChangedBeforePaying')
-            : error?.error || t('posPage.failedToCompleteSale')
+          performersError
+            ? performersError
+            : result.status === 409 && error?.error === 'Held sale was changed by another cashier'
+              ? t('posPage.holdChangedBeforePaying')
+              : error?.error || t('posPage.failedToCompleteSale')
         )
       }
     } catch (error) {
@@ -2616,14 +2659,16 @@ export default function POSPage() {
           ? `<div style="font-size:9px;color:#666;margin-top:1px">${t('receipt.serialPrefix')}<bdi dir="ltr">${serialNumbers.map(s => escapeHtml(s!)).join(', ')}</bdi></div>`
           : ''
         // Station 4.3: the people who served the line, with their share when
-        // the line was served by more than one person.
-        const performers = item.performers ?? []
+        // the line was served by more than one person. They are shown with the
+        // biggest share first, and two people with the same share by their
+        // name.
+        const performers = sortPerformersForDisplay(item.performers ?? [])
         const performerLine = performers.length > 0
-          ? `<div style="font-size:9px;color:#666;margin-top:1px">${escapeHtml(t('receipt.servedBy'))}: ${performers.map((performer) => {
+          ? `<div style="font-size:9px;color:#666;margin-top:1px">${labelWithValue(escapeHtml(t('receipt.servedBy')), performers.map((performer) => {
               const name = escapeHtml(performer.user?.fullName ?? '')
               const share = performers.length > 1 ? ` (${(performer.shareBps / 100).toFixed(2)}%)` : ''
               return `${name}${share}`
-            }).join(', ')}</div>`
+            }).join(', '))}</div>`
           : ''
         return `
         <div style="margin-bottom:4px">
