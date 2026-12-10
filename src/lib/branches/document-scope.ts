@@ -8,6 +8,12 @@
  * document first and asks this module. A document type this module does not
  * know has no branch link, so a scoped person never reaches it (fail closed).
  *
+ * Review round 3 (Carbon finding 3): `dealer` is not a case any more.
+ * The handlers of `src/app/api/dealers/**` are company-only (disposition C),
+ * so the comments, the activity and the attachment links of a dealer record
+ * are company-only too: an unknown type answers `null` and a scoped person
+ * never reaches it.
+ *
  * Review round 2 (Carbon finding 5): the switch has to know every
  * `documentType` the screens pass to `<DocumentCommentsAndActivity>`. A type
  * it does not know answers `null` for a scoped person, which the routes turn
@@ -18,7 +24,6 @@
 import { eq } from 'drizzle-orm'
 import {
   appointments,
-  dealers,
   heldSales,
   insuranceEstimates,
   purchaseOrders,
@@ -164,16 +169,6 @@ export async function documentBranches(
         .from(stockTakes)
         .innerJoin(warehouses, eq(stockTakes.warehouseId, warehouses.id))
         .where(eq(stockTakes.id, entityId))
-      return row ? { branchIds: row.branchId ? [row.branchId] : [] } : null
-    }
-    case 'dealer': {
-      // B1a: a dealer reaches its branch through its warehouse; a dealer
-      // without a warehouse belongs to no branch and drops out.
-      const [row] = await db
-        .select({ branchId: warehouses.branchId })
-        .from(dealers)
-        .innerJoin(warehouses, eq(dealers.warehouseId, warehouses.id))
-        .where(eq(dealers.id, entityId))
       return row ? { branchIds: row.branchId ? [row.branchId] : [] } : null
     }
     case 'vehicle_inventory': {

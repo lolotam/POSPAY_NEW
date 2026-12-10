@@ -25,10 +25,13 @@ import {
 } from '@/lib/branches/scope-coverage'
 import {
   enumerateHandlers,
+  exportedMethodNames,
+  functionBodyOf,
   stripComments,
   unenumeratedHandlerExports,
   type EnumeratedHandler,
 } from '@/lib/branches/handler-enumeration'
+import ts from 'typescript'
 
 const REPO_ROOT = path.resolve(__dirname, '../..')
 const SRC_ROOT = path.join(REPO_ROOT, 'src')
@@ -52,6 +55,41 @@ const MONEY_SCHEMA_SYMBOLS = [
 ] as const
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs'])
+
+/**
+ * The reads of the request body a company-only handler may not run before its
+ * guard (rule 7).
+ *
+ * Review round 3 (finding 5): the old expression only knew `request.json(`
+ * and `.formData(`, so `req.json(`, `request.text(` and
+ * `request.arrayBuffer(` were invisible. The receiver has to look like a
+ * request here, so `NextResponse.json(` and the bytes of an uploaded file
+ * are not read as a body read.
+ */
+const BODY_READ_PATTERN =
+  /\bvalidateBody\s*\(|\b(?:req|request)\s*\.\s*(?:json|formData|text|arrayBuffer)\s*\(|\.\s*formData\s*\(/
+
+/** The writes to the database a company-only handler may not run before its guard. */
+const WRITE_PATTERN = /\b(?:db|tx|rawDb|trx|client)\s*\.\s*(?:insert|update|delete)\s*\(/
+
+/** The entity types whose events a scoped listener only receives with `branchIds` (B18). */
+const MANDATORY_BRANCH_ENTITY_TYPES = new Set([
+  'sale',
+  'held-sale',
+  'pos-shift',
+  'pos-closing',
+  'work-order',
+  'appointment',
+  'purchase',
+  'purchase-order',
+  'stock-transfer',
+  'stock-movement',
+  'restaurant-order',
+  'pos-profile',
+  'warehouse',
+  'kitchen-order',
+  'warehouse-stock',
+])
 
 function collectAllFiles(dir: string): string[] {
   const results: string[] = []
@@ -162,14 +200,6 @@ describe('Station 1.9a: branch scope ratchets (K2) and gate consistency (K10)', 
   // ==================== 9. GATE CONSISTENCY ====================
 
   describe('9. scope-coverage.ts gate consistency', () => {
-    it('keeps SCOPED_MODE_AVAILABLE false (station 1.9b, part i)', () => {
-      // Station 1.9b part i empties the UNFILTERED_READ_ALLOWLIST without
-      // flipping the flag: the gate opens in part iii, when the branch
-      // policies of the operational tables, the numbering and the realtime
-      // part have landed (B30, B31).
-      expect(SCOPED_MODE_AVAILABLE).toBe(false)
-    })
-
     it('contains only existing files on disk in SYSTEM_PATH_ALLOWLIST and UNFILTERED_READ_ALLOWLIST', () => {
       const allListed = [...SYSTEM_PATH_ALLOWLIST, ...UNFILTERED_READ_ALLOWLIST]
       const missing = allListed.filter((rel) => !fs.existsSync(path.join(REPO_ROOT, rel)))
@@ -322,10 +352,21 @@ describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
   })
 
   it('1a. no exported handler of a person route escapes the enumeration', () => {
-    // The enumeration parses three export shapes. A handler exported in any
-    // other shape would never reach rule 1, so the raw source is read a second
-    // time and every exported HTTP method has to be in the enumerated list.
+    // The enumeration parses the export shapes it knows (a declared function,
+    // an arrow function, a re-export and, since review round 3 finding 5, a
+    // destructuring export). A handler exported in any other shape would never
+    // reach rule 1, so the raw source is read a second time and every exported
+    // HTTP method has to be in the enumerated list.
     expect(unenumeratedHandlerExports(REPO_ROOT, handlers)).toEqual([])
+  })
+
+  it('1a-bis. the naive reader sees a destructuring export (review round 3, finding 5)', () => {
+    // `export const { GET, POST } = handlers` names its methods inside the
+    // braces: the reader of rule 1a used to stop at the first `=` of a
+    // single name and never saw them.
+    expect(exportedMethodNames('export const { GET, POST } = handlers')).toEqual(['GET', 'POST'])
+    expect(exportedMethodNames('export const { GET: read } = handlers')).toEqual([])
+    expect(exportedMethodNames('export const { POST as PUT } = handlers')).toEqual(['PUT'])
   })
 
   it('2. the closure of a handler names a marker of the kind its disposition requires', () => {
@@ -482,6 +523,62 @@ describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
     return null
   }
 
+  /**
+   * The violations of a delegated C handler, read from the body of its own
+   * method inside the factory.
+   *
+   * Review round 3 (finding 5): the check used to compare positions in the
+   * whole factory file. `requireCompanyScreen` lives in the helper
+   * `refuseCompanyOnly` above the methods, so the guard always looked like
+   * it ran first, even when a method had lost its `if (options.companyOnly)`
+   * branch and read the body of a person it was going to refuse.
+   */
+  function delegatedViolations(
+    key: string,
+    delegated: { factory: string; source: string },
+    method: string
+  ): string[] {
+    const violations: string[] = []
+
+    if (!/\brequireCompanyScreen\s*\(/.test(delegated.source)) {
+      violations.push(`${key}: the factory ${delegated.factory} names no requireCompanyScreen call`)
+      return violations
+    }
+
+    const body = functionBodyOf(delegated.source, method)
+    if (!body) {
+      violations.push(`${key}: the factory ${delegated.factory} declares no ${method} function to check`)
+      return violations
+    }
+
+    // The early refusal of the method: the company-only switch of the factory
+    // or a direct call of the guard inside the method.
+    const early =
+      /\boptions\.companyOnly\b/.exec(body) ?? /\brequireCompanyScreen\s*\(/.exec(body)
+    if (!early) {
+      violations.push(
+        `${key}: the ${method} of ${delegated.factory} never refuses a company-only caller before it reads the request`
+      )
+      return violations
+    }
+
+    const bodyRead = BODY_READ_PATTERN.exec(body)
+    if (bodyRead && bodyRead.index < early.index) {
+      violations.push(
+        `${key}: the ${method} of ${delegated.factory} reads the request body before refusing a company-only caller`
+      )
+    }
+
+    const write = WRITE_PATTERN.exec(body)
+    if (write && write.index < early.index) {
+      violations.push(
+        `${key}: the ${method} of ${delegated.factory} writes to the database before refusing a company-only caller`
+      )
+    }
+
+    return violations
+  }
+
   it('7. every C handler calls requireCompanyScreen before any body read and before any DB write', () => {
     // Review round 2b: a company-only screen refuses a branch-limited person
     // before the request is parsed and before anything is written, so a
@@ -499,14 +596,12 @@ describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
         continue
       }
 
-      const bodyRead = /\bvalidateBody\s*\(|\brequest\.json\s*\(|\.formData\s*\(/.exec(handler.closure)
+      const bodyRead = BODY_READ_PATTERN.exec(handler.closure)
       if (bodyRead && bodyRead.index < guard.index) {
         violations.push(`${key}: requireCompanyScreen runs after the request body is read`)
       }
 
-      const write = /\b(?:db|tx|rawDb|trx|client)\s*\.\s*(?:insert|update|delete)\s*\(/.exec(
-        handler.closure
-      )
+      const write = WRITE_PATTERN.exec(handler.closure)
       if (write && write.index < guard.index) {
         violations.push(`${key}: requireCompanyScreen runs after a database write`)
       }
@@ -524,29 +619,75 @@ describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
           )
         }
 
-        const factoryGuard = /\brequireCompanyScreen\s*\(/.exec(delegated.source)
-        if (!factoryGuard) {
-          violations.push(`${key}: the factory ${delegated.factory} names no requireCompanyScreen call`)
-        } else {
-          const factoryBodyRead =
-            /\brequest\.formData\s*\(|\brequest\.json\s*\(|\bvalidateBody\s*\(/.exec(delegated.source)
-          if (factoryBodyRead && factoryBodyRead.index < factoryGuard.index) {
-            violations.push(
-              `${key}: ${delegated.factory} reads the request body before requireCompanyScreen`
-            )
-          }
-          const factoryWrite =
-            /\b(?:db|tx|rawDb|trx|client)\s*\.\s*(?:insert|update|delete)\s*\(/.exec(delegated.source)
-          if (factoryWrite && factoryWrite.index < factoryGuard.index) {
-            violations.push(
-              `${key}: ${delegated.factory} writes to the database before requireCompanyScreen`
-            )
-          }
-        }
+        violations.push(...delegatedViolations(key, delegated, handler.method))
       }
     }
 
     expect(violations).toEqual([])
+  })
+
+  it('7-bis. the delegated check reads the body of the method, not the whole factory file (review round 3, finding 5)', () => {
+    // The guard lives in the helper above the method, exactly like in
+    // src/lib/api/attachment-handler.ts. A method that lost its company-only
+    // branch reads the body of a person it is going to refuse, and the old
+    // file-wide comparison could not see it.
+    const factory = (postBody: string) => `
+      import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+      async function refuseCompanyOnly(session) {
+        await withTenant(session, async () => { requireCompanyScreen(scopeOf(session)) })
+      }
+      export function createAttachmentHandler(options) {
+        async function POST(request) {
+          ${postBody}
+        }
+        return { POST }
+      }
+    `
+
+    const withoutBranch = delegatedViolations(
+      'src/app/api/x/[id]/attachments/route.ts#POST',
+      { factory: 'createAttachmentHandler', source: factory('const form = await request.formData()') },
+      'POST'
+    )
+    expect(withoutBranch).toEqual([
+      'src/app/api/x/[id]/attachments/route.ts#POST: the POST of createAttachmentHandler never refuses a company-only caller before it reads the request',
+    ])
+
+    const bodyBeforeBranch = delegatedViolations(
+      'src/app/api/x/[id]/attachments/route.ts#POST',
+      {
+        factory: 'createAttachmentHandler',
+        source: factory(
+          'const form = await request.formData()\nif (options.companyOnly) { await refuseCompanyOnly(session) }'
+        ),
+      },
+      'POST'
+    )
+    expect(bodyBeforeBranch).toEqual([
+      'src/app/api/x/[id]/attachments/route.ts#POST: the POST of createAttachmentHandler reads the request body before refusing a company-only caller',
+    ])
+
+    const guarded = delegatedViolations(
+      'src/app/api/x/[id]/attachments/route.ts#POST',
+      {
+        factory: 'createAttachmentHandler',
+        source: factory(
+          'if (options.companyOnly) { const refusal = await refuseCompanyOnly(session); if (refusal) return refusal }\nconst form = await request.formData()'
+        ),
+      },
+      'POST'
+    )
+    expect(guarded).toEqual([])
+  })
+
+  it('7-ter. the body read is seen whatever the request is called (review round 3, finding 5)', () => {
+    expect(BODY_READ_PATTERN.test('const body = await req.json()')).toBe(true)
+    expect(BODY_READ_PATTERN.test('const text = await request.text()')).toBe(true)
+    expect(BODY_READ_PATTERN.test('const bytes = await request.arrayBuffer()')).toBe(true)
+    expect(BODY_READ_PATTERN.test('const parsed = await validateBody(request, schema)')).toBe(true)
+    // A response builder and the bytes of an uploaded file are not a body read.
+    expect(BODY_READ_PATTERN.test('return NextResponse.json({ ok: true })')).toBe(false)
+    expect(BODY_READ_PATTERN.test('const bytes = await file.arrayBuffer()')).toBe(false)
   })
   it('B31(d): no nextDocumentNumber DOCUMENT_SERIES points at an RLS branch table', () => {
     const toSnake = (s: string) => s.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)
@@ -561,5 +702,177 @@ describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
     }
 
     expect(violations).toEqual([])
+  })
+
+  /**
+   * The publish call sites of a mandatory branch-bound entity type whose
+   * options carry no `branchIds` at all (B18).
+   *
+   * This is the part of the scanner of
+   * `src/lib/websocket/__tests__/broadcast-call-sites.test.ts` that cannot
+   * produce a false positive: a call whose options argument is an identifier
+   * or a spread is left to that suite, which resolves them.
+   */
+  function broadcastSitesWithoutBranchIds(): string[] {
+    const offenders: string[] = []
+
+    for (const filePath of collectAllFiles(SRC_ROOT)) {
+      const relPath = path.relative(REPO_ROOT, filePath).replace(/\\/g, '/')
+      if (isTestFile(relPath)) continue
+      if (relPath === 'src/lib/websocket/broadcast.ts' || relPath === 'src/lib/websocket/server.ts') continue
+
+      const content = fs.readFileSync(filePath, 'utf8')
+      if (!content.includes('logAndBroadcast') && !content.includes('broadcastChange')) continue
+
+      const sf = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true)
+      const visit = (node: ts.Node) => {
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+          const fn = node.expression.text
+          if (fn === 'logAndBroadcast' || fn === 'broadcastChange') {
+            const entityArg = node.arguments[1]
+            if (entityArg && ts.isStringLiteralLike(entityArg) && MANDATORY_BRANCH_ENTITY_TYPES.has(entityArg.text)) {
+              const optionsArg = node.arguments[fn === 'logAndBroadcast' ? 4 : 5]
+              const carriesBranchIds =
+                optionsArg !== undefined &&
+                ts.isObjectLiteralExpression(optionsArg) &&
+                optionsArg.properties.some(
+                  (prop) =>
+                    (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) &&
+                    prop.name.getText(sf) === 'branchIds'
+                )
+              if (!carriesBranchIds) {
+                const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1
+                offenders.push(`${relPath}:${line} ${fn}(${entityArg.text})`)
+              }
+            }
+          }
+        }
+        ts.forEachChild(node, visit)
+      }
+      visit(sf)
+    }
+
+    return offenders
+  }
+
+  it('B31: SCOPED_MODE_AVAILABLE equals the conjunction of the coverage proofs, both ways', () => {
+    // B31: the flag may be true only if (a) the manifest rules of 4.5 pass,
+    // (b) UNFILTERED_READ_ALLOWLIST is empty, (c) a RESTRICTIVE
+    // branch_scope_policy exists on exactly RLS_BRANCH_TABLES, (d) no
+    // nextDocumentNumber series points at an RLS table and (e) the realtime
+    // call-site check of part ii passes. The assertion is an equality, so a
+    // proof that breaks turns the flag false and a flag that is flipped
+    // without its proofs fails here.
+    const toSnake = (s: string) => s.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)
+
+    // (a) the manifest rules of 4.5.
+    const missingEntries = handlers
+      .filter((handler) => !HANDLER_DISPOSITIONS[handler.key])
+      .map((handler) => handler.key)
+    const staleEntries = Object.keys(HANDLER_DISPOSITIONS).filter((key) => !byKey.has(key))
+    const markerViolations: string[] = []
+    for (const [key, entry] of Object.entries(HANDLER_DISPOSITIONS)) {
+      const handler = byKey.get(key)
+      if (!handler) continue
+      const required = MARKERS_BY_DISPOSITION[entry.d]
+      if (!required) {
+        markerViolations.push(`${key}: unknown disposition "${entry.d}"`)
+        continue
+      }
+      if (entry.d === 'T') {
+        if (!entry.reason || entry.reason.trim().length === 0) {
+          markerViolations.push(`${key}: a T disposition needs a written reason`)
+        }
+        continue
+      }
+      const hasMarker = required.some((marker) => handler.markers.includes(marker))
+      const passesScopeToLibrary =
+        entry.d !== 'C' && handler.markers.includes('scopeOf') && importsScopeAwareLibrary(handler.file)
+      if (!hasMarker && !passesScopeToLibrary) {
+        markerViolations.push(`${key}: disposition ${entry.d} needs one of ${required.join(', ')}`)
+      }
+    }
+    const threeArgumentCalls: string[] = []
+    for (const filePath of collectAllFiles(SRC_ROOT)) {
+      const relPath = path.relative(REPO_ROOT, filePath).replace(/\\/g, '/')
+      if (isTestFile(relPath)) continue
+      if (relPath === 'src/lib/branches/report-filter.ts') continue
+      const counts = callArgumentCounts(fs.readFileSync(filePath, 'utf8'), 'resolveBranchFilter')
+      if (counts.some((count) => count === 3)) threeArgumentCalls.push(relPath)
+    }
+    const privilegedViolations: string[] = []
+    const manifestFiles = new Set(Object.keys(HANDLER_DISPOSITIONS).map((key) => key.split('#')[0]))
+    for (const relPath of manifestFiles) {
+      const content = readFile(relPath)
+      const importsPrivilegedDb = /import\s*\{[^}]*\bdb\b[^}]*\}\s*from\s*['"]@\/lib\/db['"]/.test(content)
+      if (importsPrivilegedDb && !PRIVILEGED_DB_REASONS[relPath]) privilegedViolations.push(relPath)
+    }
+
+    const a =
+      missingEntries.length === 0 &&
+      staleEntries.length === 0 &&
+      markerViolations.length === 0 &&
+      threeArgumentCalls.length === 0 &&
+      privilegedViolations.length === 0 &&
+      unenumeratedHandlerExports(REPO_ROOT, handlers).length === 0
+
+    // (b) the read allowlist.
+    const b = UNFILTERED_READ_ALLOWLIST.length === 0
+
+    // (c) the RESTRICTIVE branch policies of the journaled migrations, and the
+    // PGlite catalog test that proves them against the live catalog.
+    const policyTables = new Set<string>()
+    const drizzleDir = path.join(REPO_ROOT, 'drizzle')
+    for (const file of fs.readdirSync(drizzleDir).filter((name) => /^\d{4}_.*\.sql$/.test(name))) {
+      const sql = fs.readFileSync(path.join(drizzleDir, file), 'utf8')
+      for (const match of sql.matchAll(
+        /CREATE\s+POLICY\s+"?branch_scope_policy"?\s+ON\s+(?:public\.)?"?([a-z0-9_]+)"?\s+AS\s+RESTRICTIVE/gi
+      )) {
+        policyTables.add(match[1])
+      }
+    }
+    const expectedPolicies = new Set(RLS_BRANCH_TABLES.map(toSnake))
+    const catalogTest = path.join(
+      REPO_ROOT,
+      'src',
+      'lib',
+      'db',
+      '__tests__',
+      'migration-0150-branch-rls.pglite.test.ts'
+    )
+    const c =
+      policyTables.size === expectedPolicies.size &&
+      [...expectedPolicies].every((table) => policyTables.has(table)) &&
+      fs.existsSync(catalogTest) &&
+      /branch_scope_policy/.test(fs.readFileSync(catalogTest, 'utf8'))
+
+    // (d) the numbering under RLS.
+    const rlsSqlTables = new Set(RLS_BRANCH_TABLES.map(toSnake))
+    const seriesOnRlsTables = Object.entries(DOCUMENT_SERIES)
+      .filter(([, series]) => rlsSqlTables.has(getTableName(series.table)))
+      .map(([name, series]) => `${name} -> ${getTableName(series.table)}`)
+    const d = seriesOnRlsTables.length === 0
+
+    // (e) the realtime call sites of part ii.
+    const b18Test = path.join(
+      REPO_ROOT,
+      'src',
+      'lib',
+      'websocket',
+      '__tests__',
+      'broadcast-call-sites.test.ts'
+    )
+    const broadcastOffenders = broadcastSitesWithoutBranchIds()
+    const e = broadcastOffenders.length === 0 && fs.existsSync(b18Test)
+
+    expect({
+      a: a ? true : { missingEntries, staleEntries, markerViolations, threeArgumentCalls, privilegedViolations },
+      b,
+      c: c ? true : { policies: [...policyTables].sort(), expected: [...expectedPolicies].sort(), catalogTest: fs.existsSync(catalogTest) },
+      d: d ? true : seriesOnRlsTables,
+      e: e ? true : { broadcastOffenders, b18Test: fs.existsSync(b18Test) },
+    }).toEqual({ a: true, b: true, c: true, d: true, e: true })
+
+    expect(SCOPED_MODE_AVAILABLE).toBe(a && b && c && d && e)
   })
 })

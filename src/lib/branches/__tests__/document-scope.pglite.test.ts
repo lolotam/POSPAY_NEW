@@ -240,7 +240,6 @@ describe('Station 1.9b review round 2: document-scope resolves every document ty
     'insurance_estimate',
     'sales_order',
     'stock_take',
-    'dealer',
     'vehicle_inventory',
   ]
 
@@ -282,7 +281,14 @@ describe('Station 1.9b review round 2: document-scope resolves every document ty
 
     // The screens of the accounting, of the HR and of the company-only families
     // carry no branch at all: a scoped person never reaches them.
+    //
+    // Review round 3 (finding 3): `dealer` belongs to this list. The handlers
+    // of `src/app/api/dealers/**` are company-only (disposition C), so the
+    // comments, the activity and the attachment links of a dealer record are
+    // company-only too, even when the dealer names a stock location of the
+    // branch of the person (the rows seeded here do).
     for (const type of [
+      'dealer',
       'journal_entry',
       'payment_entry',
       'budget',

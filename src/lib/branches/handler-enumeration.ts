@@ -243,13 +243,56 @@ function exportedHandlers(source: string): Array<{ method: string; body: string;
     }
   }
 
+  // `export const { GET, POST } = handlers` (review round 3, finding 5): the
+  // methods are named by a destructuring export, so the handler of the file
+  // is the object it takes them from. The closure is the whole file, as for
+  // the other re-exported handlers.
+  for (const match of source.matchAll(/export\s+(?:const|let|var)\s*\{([^}]*)\}\s*=/g)) {
+    for (const part of match[1].split(',')) {
+      const pieces = part.trim().split(/\s+as\s+/)
+      const exported = (pieces[1] ?? pieces[0] ?? '').trim()
+      if (!HTTP_METHODS.has(exported)) continue
+      if (handlers.some((handler) => handler.method === exported)) continue
+      handlers.push({ method: exported, body: source, reExport: true })
+    }
+  }
+
   return handlers
+}
+
+/**
+ * The body of the function named `name` in `source`, or null when the file
+ * declares no such function.
+ *
+ * The ratchet of rule 7 reads the body of ONE method of a delegated factory:
+ * a guard that lives in a helper above the method says nothing about the
+ * order inside the method itself (review round 3, finding 5).
+ *
+ * @param source - The source of the file, comments removed
+ * @param name - The name of the function
+ */
+export function functionBodyOf(source: string, name: string): string | null {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const patterns = [
+    new RegExp(`(?:^|\\n)\\s*(?:export\\s+)?(?:async\\s+)?function\\s+${escaped}\\s*\\(`, 'g'),
+    new RegExp(`(?:^|\\n)\\s*(?:export\\s+)?const\\s+${escaped}\\s*=\\s*(?:async\\s*)?\\(`, 'g'),
+  ]
+
+  for (const pattern of patterns) {
+    const match = pattern.exec(source)
+    if (!match) continue
+    const body = bodyOf(source, match.index + match[0].length - 1)
+    if (body) return body
+  }
+  return null
 }
 
 /**
  * The HTTP methods a route file exports, read from the raw source.
  *
- * `exportedHandlers` only understands the three shapes it parses. A handler
+ * `exportedHandlers` only understands the shapes it parses (a declared
+ * function, an arrow function and a re-export, with or without a
+ * destructuring export since review round 3, finding 5). A handler
  * exported in another shape (`export { GET }`, `export { handler as POST }`,
  * `export const GET = withAuth(handler)` is not one of them) would never reach
  * the manifest, and a handler that never reaches the manifest is a handler the
@@ -257,7 +300,7 @@ function exportedHandlers(source: string): Array<{ method: string; body: string;
  * exported name of an HTTP method, whatever the shape of the export is, so the
  * ratchet can prove that the parsed list is complete.
  */
-function exportedMethodNames(source: string): string[] {
+export function exportedMethodNames(source: string): string[] {
   const names = new Set<string>()
   const method = '(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)'
 
@@ -267,8 +310,9 @@ function exportedMethodNames(source: string): string[] {
   for (const match of source.matchAll(new RegExp(`export\\s+(?:const|let|var)\\s+${method}\\s*=`, 'g'))) {
     names.add(match[1])
   }
-  // `export { GET, POST as PUT }` and `export { GET } from './x'`.
-  for (const match of source.matchAll(/export\s*\{([^}]*)\}/g)) {
+  // `export { GET, POST as PUT }`, `export { GET } from './x'` and
+  // `export const { GET, POST } = handlers` (review round 3, finding 5).
+  for (const match of source.matchAll(/export\s*(?:(?:const|let|var)\s*)?\{([^}]*)\}/g)) {
     for (const part of match[1].split(',')) {
       const pieces = part.trim().split(/\s+as\s+/)
       const exported = (pieces[1] ?? pieces[0] ?? '').trim()

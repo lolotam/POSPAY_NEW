@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
-import { salesOrders, salesOrderItems, sales, saleItems, items as itemsTable, warehouseStock, stockMovements, customers } from '@/lib/db/schema'
+import { salesOrders, salesOrderItems, sales, saleItems, items as itemsTable, warehouseStock, stockMovements, customers, warehouses } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -52,6 +52,37 @@ export async function POST(
 
     // The currency of the tenant decides the number of decimals of every amount below.
     const currency = await getTenantCurrency(tx, session.user.tenantId)
+
+    // Station 1.9b (review round 3, finding 2): the branch of the order is
+    // checked BEFORE the row is locked, before its status or its lines reach
+    // an answer and before the INV counter is reserved. `sales_orders` is a
+    // child table without a branch policy, so a scoped person would otherwise
+    // lock a row of another branch, read its status and its remaining
+    // quantities into a 400 and burn a number of the tenant counter.
+    const [orderBranch] = await tx
+      .select({ id: salesOrders.id, warehouseId: salesOrders.warehouseId })
+      .from(salesOrders)
+      .where(and(
+        eq(salesOrders.id, id),
+        eq(salesOrders.tenantId, session.user.tenantId),
+      ))
+
+    if (!orderBranch) {
+      return { error: NextResponse.json({ error: 'Sales order not found' }, { status: 404 }) }
+    }
+
+    const [orderWarehouse] = await tx
+      .select({ branchId: warehouses.branchId })
+      .from(warehouses)
+      .where(and(
+        eq(warehouses.id, orderBranch.warehouseId),
+        eq(warehouses.tenantId, session.user.tenantId),
+      ))
+
+    // Fail closed: an order whose stock location cannot be resolved belongs to
+    // no branch of the person.
+    requireBranchAccess(scopeOf(session), orderWarehouse?.branchId ?? null)
+
     // Get sales order with lock to prevent double invoicing (RLS filters by tenant)
     const [order] = await tx
       .select()
@@ -87,6 +118,12 @@ export async function POST(
       { kind: 'warehouse', warehouseId: order.warehouseId }
     )
     const saleBranchId = branchIdOf(saleBranch)
+
+    // Station 1.9b (review round 3, finding 2): the resolver locks the stock
+    // location, so the branch it answers is the branch of the write. The
+    // check runs here, before the lines of the order are read and before the
+    // counter is reserved.
+    requireBranchAccess(scopeOf(session), saleBranchId)
 
     // The movements of the invoice carry the branch of their OWN stock
     // location. It has to be the branch of the sale: a stock location on
@@ -230,10 +267,9 @@ export async function POST(
 
     // Create sales invoice (sale record) with salesOrderId
     // Station 1.9, K6: the invoice lands in the branch of its own stock
-    // location, so that branch has to be inside the scope of the person. The
-    // movements of the invoice carry the same branch.
-    requireBranchAccess(scopeOf(session), saleBranchId)
-
+    // location, and that branch was checked against the scope of the person
+    // right after the resolver answered it, before anything was read or
+    // reserved.
     const [newSale] = await tx.insert(sales).values(salesInsert({
       tenantId: session.user.tenantId,
       invoiceNo,

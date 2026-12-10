@@ -15,7 +15,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
 import { resolveItemKind, isItemKindCheckViolation } from '@/lib/items/item-kind'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET all items for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -372,48 +372,54 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageItems')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session!.user.tenantId, 'standard')
-    if (quotaError) return quotaError
-
-    const parsed = await validateBody(request, createItemSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name, sku, barcode, categoryId, costPrice, sellingPrice, currentStock, minStock, unit, trackStock, trackBatches, trackSerialNumbers,
-      // Salon station 4.2
-      kind, durationMinutes,
-      // Auto parts fields
-      oemPartNumber, alternatePartNumbers, brand, condition, reorderQty, binLocation,
-      supplierId, supplierPartNumber, leadTimeDays, weight, dimensions, warrantyMonths, imageUrl, supersededBy,
-      // Restaurant fields
-      preparationTime, allergens, calories, isVegetarian, isVegan, isGlutenFree, spiceLevel, availableFrom, availableTo,
-      // Supermarket fields
-      pluCode, shelfLifeDays, storageTemp, expiryDate,
-      // Gift card
-      isGiftCard,
-      // Tax template
-      taxTemplateId,
-    } = parsed.data
-
-    // Salon station 4.2: a service has a duration and is never stock-tracked.
-    // The rules are checked before anything is written.
-    const kindResult = resolveItemKind({
-      kind,
-      durationMinutes,
-      trackStock,
-      trackBatches,
-      trackSerialNumbers,
-      currentStock,
-      minStock,
-      reorderQty,
-      binLocation,
-    })
-    if (!kindResult.ok) {
-      return NextResponse.json({ error: kindResult.error }, { status: 400 })
-    }
-    const isService = kindResult.kind === 'service'
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b (review round 3, finding 1): the item catalog is shared
+      // master data of the company, so the screen is company-only. A scoped
+      // person is refused before the quota, before the body is read and
+      // before any query (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const quotaError = await requireQuota(session!.user.tenantId, 'standard')
+      if (quotaError) return quotaError
+
+      const parsed = await validateBody(request, createItemSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name, sku, barcode, categoryId, costPrice, sellingPrice, currentStock, minStock, unit, trackStock, trackBatches, trackSerialNumbers,
+        // Salon station 4.2
+        kind, durationMinutes,
+        // Auto parts fields
+        oemPartNumber, alternatePartNumbers, brand, condition, reorderQty, binLocation,
+        supplierId, supplierPartNumber, leadTimeDays, weight, dimensions, warrantyMonths, imageUrl, supersededBy,
+        // Restaurant fields
+        preparationTime, allergens, calories, isVegetarian, isVegan, isGlutenFree, spiceLevel, availableFrom, availableTo,
+        // Supermarket fields
+        pluCode, shelfLifeDays, storageTemp, expiryDate,
+        // Gift card
+        isGiftCard,
+        // Tax template
+        taxTemplateId,
+      } = parsed.data
+
+      // Salon station 4.2: a service has a duration and is never stock-tracked.
+      // The rules are checked before anything is written.
+      const kindResult = resolveItemKind({
+        kind,
+        durationMinutes,
+        trackStock,
+        trackBatches,
+        trackSerialNumbers,
+        currentStock,
+        minStock,
+        reorderQty,
+        binLocation,
+      })
+      if (!kindResult.ok) {
+        return NextResponse.json({ error: kindResult.error }, { status: 400 })
+      }
+      const isService = kindResult.kind === 'service'
+
       // The currency of the tenant decides the number of decimals of every price below.
       const currency = await getTenantCurrency(db, session!.user.tenantId)
 

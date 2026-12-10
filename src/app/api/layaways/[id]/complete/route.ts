@@ -35,17 +35,10 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
+  // Station 1.9b (review round 3, finding 5): the body is read inside the
+  // transaction, after the company-only refusal, so a scoped person cannot
+  // make the route parse its request before it is refused (B7).
   let body: { warehouseId?: string | null } = {}
-  try {
-    const text = await request.text()
-    if (text) {
-      const raw = stripNullValues(JSON.parse(text))
-      const parsed = layawayCompleteSchema.safeParse(raw)
-      if (parsed.success) body = parsed.data
-    }
-  } catch {
-    // Allow empty body - warehouse will be resolved to default
-  }
 
   let result
   try {
@@ -73,6 +66,17 @@ export async function POST(
     // before any read (B7): otherwise they could convert a layaway of another
     // branch by sending a warehouse of their own branch in the body.
     requireCompanyScreen(scopeOf(session))
+
+    try {
+      const text = await request.text()
+      if (text) {
+        const raw = stripNullValues(JSON.parse(text))
+        const parsed = layawayCompleteSchema.safeParse(raw)
+        if (parsed.success) body = parsed.data
+      }
+    } catch {
+      // Allow empty body - warehouse will be resolved to default
+    }
 
     // Get layaway with lock (RLS filters by tenant)
     const [layaway] = await tx

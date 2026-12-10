@@ -6,11 +6,12 @@
  * person. This module holds the two lists that say what is not covered yet and
  * the flag that says whether the scoped mode is available.
  *
- * The gate is fail closed: the flag is false while the read allowlist is not
- * empty, so a half-covered build can never hold a scoped person (R1). Station
- * 1.9b part i emptied that list; the flag stays false until part iii, which
- * adds the branch policies of the operational tables, the document numbering
- * and the realtime part (B30, B31).
+ * The gate is fail closed: a half-covered build can never hold a scoped person
+ * (R1). Station 1.9b part i emptied the read allowlist, part ii closed the
+ * realtime paths and part iii added the branch policies of the operational
+ * tables, the numbering under RLS and the ratchet of B31. The flag is true
+ * since the last commit of part iii (B30, B31): the ratchet proves the five
+ * conditions before it, both ways.
  *
  * The system path allowlist is NOT part of the gate: those paths have no
  * person (a cron, a webhook, an activation, a setup), so K1 gives them every
@@ -176,11 +177,13 @@ export const UNFILTERED_READ_ALLOWLIST: readonly string[] = []
 /**
  * True when the scoped mode may be used.
  *
- * The flag stays false until station 1.9b part iii (B30). Part i covered every
- * read path and emptied the UNFILTERED_READ_ALLOWLIST, but the branch
- * policies of the operational tables, the document numbering and the realtime
- * part have to land before the first scoped person is created. The server
- * refuses `access_mode = 'scoped'` while the flag is false (R1).
+ * Station 1.9b part iii flips the flag (B30): the read paths are covered
+ * (part i), the realtime events carry their branches (part ii) and the
+ * operational tables carry a RESTRICTIVE branch policy with a numbering that
+ * survives it (part iii). `branch-scope-ratchet.test.ts` asserts that the
+ * flag equals the conjunction of those proofs, both ways (B31): setting it
+ * back to false blocks new scoped grants only, and the people who are already
+ * scoped stay scoped and fail closed.
  *
  * The SYSTEM_PATH_ALLOWLIST does NOT hold the flag. Its paths are the system
  * paths (the audit runner, the activity log, the tenant transaction itself):
@@ -188,7 +191,7 @@ export const UNFILTERED_READ_ALLOWLIST: readonly string[] = []
  * never be closed. K1 makes them permanent, so counting them would keep the
  * gate closed forever (station 1.9, fix round 1, item 12).
  */
-export const SCOPED_MODE_AVAILABLE = false
+export const SCOPED_MODE_AVAILABLE = true
 
 /**
  * The child tables of appendix B: a row of them carries no branch stamp and
@@ -432,14 +435,14 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/items/[id]/reservations/route.ts#GET': { d: 'W' },
   'src/app/api/items/[id]/route.ts#DELETE': { d: 'C' },
   'src/app/api/items/[id]/route.ts#GET': { d: 'W' },
-  'src/app/api/items/[id]/route.ts#PUT': { d: 'W' },
+  'src/app/api/items/[id]/route.ts#PUT': { d: 'C', reason: 'Shared master data with company effect: the price, the kind and the active flag of an item change for every branch at once and the row carries no branch, so a branch-limited person may not change it (review round 3, finding 1).' },
   'src/app/api/items/[id]/serial-numbers/route.ts#GET': { d: 'W' },
   'src/app/api/items/[id]/serial-numbers/route.ts#POST': { d: 'W' },
   'src/app/api/items/[id]/supplier-costs/route.ts#GET': { d: 'F' },
   'src/app/api/items/[id]/warehouse-stock/route.ts#GET': { d: 'W' },
   'src/app/api/items/barcode-lookup/route.ts#GET': { d: 'W' },
   'src/app/api/items/route.ts#GET': { d: 'W' },
-  'src/app/api/items/route.ts#POST': { d: 'W' },
+  'src/app/api/items/route.ts#POST': { d: 'C', reason: 'Shared master data with company effect: a new item belongs to the catalog of the whole company and the row carries no branch, so a branch-limited person may not create it (review round 3, finding 1).' },
   'src/app/api/kitchen-orders/[id]/items/[itemId]/route.ts#PUT': { d: 'P' },
   'src/app/api/kitchen-orders/[id]/route.ts#GET': { d: 'P' },
   'src/app/api/kitchen-orders/[id]/route.ts#PUT': { d: 'P' },
@@ -721,6 +724,8 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   // Every person handler under src/app/api carries an entry: ratchet rule 1
   // requires one for every enumerated handler, not only for the handlers
   // that touch a branch-stamped or a child table.
+  "src/app/api/account-auth/[...nextauth]/route.ts#GET": { d: 'T', reason: "An account-level path with no company session: the NextAuth handlers of the account sign-in read the account, never branch data (review round 3, finding 5: the destructuring export is enumerated now)." },
+  "src/app/api/account-auth/[...nextauth]/route.ts#POST": { d: 'T', reason: "An account-level path with no company session: the NextAuth handlers of the account sign-in read the account, never branch data (review round 3, finding 5: the destructuring export is enumerated now)." },
   "src/app/api/account-auth/heartbeat/route.ts#POST": { d: 'T', reason: "An account-level path with no company session: it reads the account, never branch data." },
   "src/app/api/account-auth/transfer/route.ts#POST": { d: 'T', reason: "An account-level path with no company session: it reads the account, never branch data." },
   "src/app/api/account-auth/validate/route.ts#GET": { d: 'T', reason: "An account-level path with no company session: it reads the account, never branch data." },

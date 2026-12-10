@@ -6,7 +6,6 @@ import { withTenantTransaction, type TenantDb } from '@/lib/db'
 import { activities, branches, userScopes, users } from '@/lib/db/schema'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { loadBranchScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
-import { SCOPED_MODE_AVAILABLE } from '@/lib/branches/scope-coverage'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -25,7 +24,7 @@ import { updateUserScopeSchema } from '@/lib/validation/schemas/users'
 // - the owner is always company scope (K12): its role is read in the
 //   transaction, not from the session;
 // - nobody changes their own scope;
-// - the scoped mode is refused while the coverage gate is closed (K10);
+// - the scoped mode is open since station 1.9b part iii (B30);
 // - every activity and every branch of a grant belongs to the tenant;
 // - the grants and the mode are written in one transaction, with an activity
 //   log row, and the change is broadcast after the commit.
@@ -368,15 +367,6 @@ export async function PUT(
           409,
           'You cannot change the scope of your own account.',
           'CANNOT_CHANGE_OWN_SCOPE'
-        )
-      }
-
-      // The scoped mode is refused while the coverage gate is closed (K10).
-      if (accessMode === 'scoped' && !SCOPED_MODE_AVAILABLE) {
-        return failure(
-          409,
-          'Branch limits are not switched on yet.',
-          'SCOPED_MODE_UNAVAILABLE'
         )
       }
 
