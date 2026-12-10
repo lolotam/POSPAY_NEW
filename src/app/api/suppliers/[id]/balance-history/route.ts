@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { supplierBalanceAudit, suppliers, users, purchases, purchasePayments } from '@/lib/db/schema'
-import { and, eq, desc, or, sql, inArray } from 'drizzle-orm'
+import { and, eq, desc, sql, inArray } from 'drizzle-orm'
 import { validateSearchParams, validateParams } from '@/lib/validation/helpers'
 import { supplierBalanceHistorySchema } from '@/lib/validation/schemas/suppliers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { branchFilter, scopeOf } from '@/lib/branches/scope'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET balance audit history for a supplier with pagination
 export async function GET(
@@ -28,6 +28,13 @@ export async function GET(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
+    // Station 1.9b, Codex final review P0 #5: the snapshots of the balance of
+    // a supplier are the balance of the company, and the difference of two
+    // visible snapshots tells the net of the hidden movements, so the screen
+    // is company-only and a branch-limited person is refused before any read
+    // (B7).
+    requireCompanyScreen(scopeOf(session))
+
     // Verify supplier exists (RLS filters by tenant)
     const [supplier] = await db
       .select({ id: suppliers.id, name: suppliers.name, balance: suppliers.balance })
@@ -38,35 +45,10 @@ export async function GET(
       return { error: NextResponse.json({ error: 'Supplier not found' }, { status: 404 }) }
     }
 
-    // Station 1.9b, disposition F: an audit row carries no branch of its own,
-    // so it is filtered by the branch of the invoice (or of the payment) it
-    // refers to. The count carries the same filter as the rows (B10).
-    const scope = scopeOf(session)
-    const purchaseScope = branchFilter(scope, purchases.branchId)
-
+    // The audit rows of the supplier: the screen is company-only, so the
+    // rows and the count carry no branch filter (the count carries the same
+    // filter as the rows, B10).
     const auditConditions = [eq(supplierBalanceAudit.supplierId, id)]
-    if (purchaseScope) {
-      const visiblePurchases = await db
-        .select({ id: purchases.id })
-        .from(purchases)
-        .where(purchaseScope)
-      const visiblePayments = await db
-        .select({ id: purchasePayments.id })
-        .from(purchasePayments)
-        .innerJoin(purchases, eq(purchasePayments.purchaseId, purchases.id))
-        .where(purchaseScope)
-
-      auditConditions.push(or(
-        and(
-          eq(supplierBalanceAudit.referenceType, 'purchase'),
-          inArray(supplierBalanceAudit.referenceId, visiblePurchases.map(row => row.id)),
-        ),
-        and(
-          eq(supplierBalanceAudit.referenceType, 'purchase_payment'),
-          inArray(supplierBalanceAudit.referenceId, visiblePayments.map(row => row.id)),
-        ),
-      )!)
-    }
     const auditWhere = and(...auditConditions)
 
     // Get total count

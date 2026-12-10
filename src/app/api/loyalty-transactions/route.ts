@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { loyaltyTransactions, sales } from '@/lib/db/schema'
-import { and, eq, desc } from 'drizzle-orm'
-import { branchFilter, scopeOf } from '@/lib/branches/scope'
+import { loyaltyTransactions } from '@/lib/db/schema'
+import { eq, desc } from 'drizzle-orm'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
@@ -21,18 +21,17 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'manageSales')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, loyaltyTransactionsListSchema)
-    if (!parsed.success) return parsed.response
-    const { customerId } = parsed.data
-
     return await withTenant(session, async (db) => {
-      // Station 1.9b: a loyalty transaction is a child of the sale that earned
-      // it, so the list joins the sale and keeps the rows of the sales inside
-      // the scope of the person (P). A transaction without a sale belongs to
-      // no branch and is not visible to a scoped person.
-      const conditions = [eq(loyaltyTransactions.customerId, customerId)]
-      const scoped = branchFilter(scopeOf(session), sales.branchId)
-      if (scoped) conditions.push(scoped)
+      // Station 1.9b, Codex final review P0 #5: the balance after a movement
+      // is the balance of the company, and the difference of two visible
+      // snapshots tells the net of the hidden movements, so the screen is
+      // company-only and a branch-limited person is refused before the query
+      // string is parsed and before any read (B7).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, loyaltyTransactionsListSchema)
+      if (!parsed.success) return parsed.response
+      const { customerId } = parsed.data
 
       const transactions = await db
         .select({
@@ -47,8 +46,7 @@ export async function GET(request: NextRequest) {
           createdAt: loyaltyTransactions.createdAt,
         })
         .from(loyaltyTransactions)
-        .leftJoin(sales, eq(loyaltyTransactions.saleId, sales.id))
-        .where(and(...conditions))
+        .where(eq(loyaltyTransactions.customerId, customerId))
         .orderBy(desc(loyaltyTransactions.createdAt))
         .limit(100)
 

@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { customers, customerCreditTransactions, sales, workOrders } from '@/lib/db/schema'
-import { and, eq, desc, inArray, or } from 'drizzle-orm'
+import { customers, customerCreditTransactions } from '@/lib/db/schema'
+import { eq, desc } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -14,7 +14,7 @@ import { postCustomerCreditToGL } from '@/lib/accounting/auto-post'
 import { absMoney, addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { branchFilter, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET credit history for a customer
@@ -34,6 +34,13 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, Codex final review P0 #5: the snapshots of the credit of
+      // a customer are the balance of the company, and the difference of two
+      // visible snapshots tells the net of the hidden movements, so the screen
+      // is company-only and a branch-limited person is refused before any read
+      // (B7).
+      requireCompanyScreen(scopeOf(session))
+
       // Get customer with balance (RLS scopes to tenant)
       const customer = await db.query.customers.findFirst({
         where: eq(customers.id, customerId),
@@ -43,39 +50,8 @@ export async function GET(
         return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
       }
 
-      // Station 1.9b, disposition P (Carbon finding 1): a credit transaction
-      // carries no branch, it reaches one through the invoice or the work order
-      // it settles. A scoped person reads only the transactions of a document
-      // inside their scope; a transaction with no document behind it (a manual
-      // adjustment) belongs to no branch and is not shown (fail closed).
-      //
-      // Review round 2 (finding 6): the scope filter runs inside the query,
-      // before `ORDER BY ... LIMIT 50`. Filtering the page in memory truncated
-      // the history first: a customer with 50 recent movements in another
-      // branch answered an empty list to the staff of this branch.
-      const scope = scopeOf(session)
       const transactions = await db.query.customerCreditTransactions.findMany({
-        where: scope.mode === 'company'
-          ? eq(customerCreditTransactions.customerId, customerId)
-          : and(
-              eq(customerCreditTransactions.customerId, customerId),
-              or(
-                and(
-                  eq(customerCreditTransactions.referenceType, 'sale'),
-                  inArray(
-                    customerCreditTransactions.referenceId,
-                    db.select({ id: sales.id }).from(sales).where(branchFilter(scope, sales.branchId))
-                  )
-                ),
-                and(
-                  eq(customerCreditTransactions.referenceType, 'work_order'),
-                  inArray(
-                    customerCreditTransactions.referenceId,
-                    db.select({ id: workOrders.id }).from(workOrders).where(branchFilter(scope, workOrders.branchId))
-                  )
-                )
-              )
-            ),
+        where: eq(customerCreditTransactions.customerId, customerId),
         with: {
           createdByUser: { columns: { id: true, fullName: true, email: true, role: true } },
         },

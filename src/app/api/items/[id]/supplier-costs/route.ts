@@ -4,7 +4,7 @@ import { withTenant } from '@/lib/db'
 import { itemSupplierCosts, suppliers, purchases } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { branchFilter, scopeOf } from '@/lib/branches/scope'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -29,13 +29,13 @@ export async function GET(
     const supplierId = searchParams.get('supplierId')
 
     return await withTenant(session, async (db) => {
-      const conditions = [eq(itemSupplierCosts.itemId, id)]
+      // Station 1.9b, Codex final review P0 #4: the totals of a cost row are
+      // the purchases of every branch of the company, so the summary is a
+      // company screen and a branch-limited person is refused before any read
+      // (B7).
+      requireCompanyScreen(scopeOf(session))
 
-      // Station 1.9b: the purchase behind a cost belongs to a branch, so a
-      // scoped person sees only the costs of the purchases of their own
-      // branches.
-      const scoped = branchFilter(scopeOf(session), purchases.branchId)
-      if (scoped) conditions.push(scoped)
+      const conditions = [eq(itemSupplierCosts.itemId, id)]
 
       if (supplierId) {
         conditions.push(eq(itemSupplierCosts.supplierId, supplierId))

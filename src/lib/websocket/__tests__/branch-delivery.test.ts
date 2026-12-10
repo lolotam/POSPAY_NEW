@@ -264,4 +264,65 @@ describe('Station 1.9b.ii (B16, B17, B19, B25): branch-filtered realtime deliver
 
     wsA.close()
   })
+
+  it('delivers gl-entry events only to company-scope connections, on WS and SSE (Codex final review P1 #1)', async () => {
+    const companyUid = 'user-gl-company'
+    const scopedAUid = 'user-gl-scoped-a'
+    const emptyUid = 'user-gl-empty'
+
+    scopesByUser.set(companyUid, COMPANY_SCOPE)
+    scopesByUser.set(scopedAUid, { mode: 'scoped', branchIds: [BRANCH_A] })
+    scopesByUser.set(emptyUid, emptyScope())
+
+    const wsCompany = await connectFakeWs(signWsToken(companyUid, companyUid))
+    const wsScopedA = await connectFakeWs(signWsToken(scopedAUid, scopedAUid))
+    const wsEmpty = await connectFakeWs(signWsToken(emptyUid, emptyUid))
+
+    const sseCompanyEvents: Array<Record<string, unknown>> = []
+    const sseScopedAEvents: Array<Record<string, unknown>> = []
+    const sseEmptyEvents: Array<Record<string, unknown>> = []
+
+    const sseCompanyId = await wsManager.addSSEClient(signWsToken(companyUid, companyUid), (chunk) => {
+      if (chunk.startsWith('data: ')) sseCompanyEvents.push(JSON.parse(chunk.slice(6)))
+      return true
+    })
+    const sseScopedAId = await wsManager.addSSEClient(signWsToken(scopedAUid, scopedAUid), (chunk) => {
+      if (chunk.startsWith('data: ')) sseScopedAEvents.push(JSON.parse(chunk.slice(6)))
+      return true
+    })
+    const sseEmptyId = await wsManager.addSSEClient(signWsToken(emptyUid, emptyUid), (chunk) => {
+      if (chunk.startsWith('data: ')) sseEmptyEvents.push(JSON.parse(chunk.slice(6)))
+      return true
+    })
+
+    expect(sseCompanyId).toBeTruthy()
+    expect(sseScopedAId).toBeTruthy()
+    expect(sseEmptyId).toBeTruthy()
+
+    wsCompany.sent = []
+    wsScopedA.sent = []
+    wsEmpty.sent = []
+
+    // A sale of Branch B posts a ledger entry: the id of the event is the id of
+    // the voucher, which is the sale of the other branch. Carrying branch ids
+    // does not open the event to a scoped listener either.
+    notifyDataChange(TENANT_ID, 'gl-entry', 'created', 'sale-b-1')
+    notifyDataChange(TENANT_ID, 'gl-entry', 'created', 'sale-b-2', { amount: '99.00' }, [BRANCH_B])
+
+    expect(wsScopedA.sent).toEqual([])
+    expect(sseScopedAEvents).toEqual([])
+    expect(wsEmpty.sent).toEqual([])
+    expect(sseEmptyEvents).toEqual([])
+
+    expect(wsCompany.sent.map((e) => e.id)).toEqual(['sale-b-1', 'sale-b-2'])
+    expect(sseCompanyEvents.map((e) => e.id)).toEqual(['sale-b-1', 'sale-b-2'])
+    expect(sseCompanyEvents[1].data).toEqual({ amount: '99.00' })
+
+    wsCompany.close()
+    wsScopedA.close()
+    wsEmpty.close()
+    if (sseCompanyId) wsManager.removeSSEClient(sseCompanyId)
+    if (sseScopedAId) wsManager.removeSSEClient(sseScopedAId)
+    if (sseEmptyId) wsManager.removeSSEClient(sseEmptyId)
+  })
 })

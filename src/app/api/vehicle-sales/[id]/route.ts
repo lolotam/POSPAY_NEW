@@ -2,15 +2,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { vehicleSaleDetails, vehicleInventory, vehicleMakes, vehicleModels, sales, customers, financingOptions } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { vehicleSaleDetails, vehicleInventory, vehicleMakes, vehicleModels, sales, customers, financingOptions, warehouses } from '@/lib/db/schema'
+import { and, eq, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateVehicleSaleDetailSchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 
 export async function GET(
   _request: NextRequest,
@@ -27,6 +27,25 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      const scope = scopeOf(session)
+
+      // Station 1.9b, Codex final review P0 #6: the inventory row joined here
+      // carries the data of TODAY, and a vehicle may have moved to a stock
+      // location of another branch since the sale. The join is filtered by
+      // the branch of the stock location of the vehicle, so an out-of-scope
+      // vehicle answers null fields instead of its current VIN, stock number
+      // and condition.
+      const inventoryScope = warehouseBranchFilter(scope, warehouses.branchId)
+      const inventoryJoin = inventoryScope
+        ? and(
+            eq(vehicleSaleDetails.vehicleInventoryId, vehicleInventory.id),
+            inArray(
+              vehicleInventory.warehouseId,
+              db.select({ id: warehouses.id }).from(warehouses).where(inventoryScope)
+            )
+          )
+        : eq(vehicleSaleDetails.vehicleInventoryId, vehicleInventory.id)
+
       const result = await db
         .select({
           vehicleSale: vehicleSaleDetails,
@@ -49,7 +68,7 @@ export async function GET(
           financingLenderName: financingOptions.lenderName,
         })
         .from(vehicleSaleDetails)
-        .leftJoin(vehicleInventory, eq(vehicleSaleDetails.vehicleInventoryId, vehicleInventory.id))
+        .leftJoin(vehicleInventory, inventoryJoin)
         .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
         .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
         .leftJoin(sales, eq(vehicleSaleDetails.saleId, sales.id))
@@ -66,7 +85,7 @@ export async function GET(
       // Station 1.9b, disposition P: the vehicle sale detail is a child of the
       // sale, and the sale carries the branch. A vehicle sale of another
       // branch is answered like a vehicle sale that does not exist.
-      if (!visibleRow(scopeOf(session), { branchId: r.saleBranchId })) {
+      if (!visibleRow(scope, { branchId: r.saleBranchId })) {
         return NextResponse.json({ error: 'Vehicle sale not found' }, { status: 404 })
       }
       return NextResponse.json({

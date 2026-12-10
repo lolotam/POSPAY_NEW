@@ -30,6 +30,13 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, Codex final review P0 #1: the card carries no branch and
+      // its history carries the sale and the amount of every branch that used
+      // it, so the full history is a company screen. A branch-limited person is
+      // refused before any read (B7); the lookup of the card at the POS stays
+      // open and answers no transaction.
+      requireCompanyScreen(scopeOf(session))
+
       const card = await db.query.giftCards.findFirst({
         where: eq(giftCards.id, id),
         with: {
@@ -80,6 +87,11 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/gift-cards/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch gift card' }, { status: 500 })
   }

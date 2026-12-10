@@ -18,8 +18,9 @@
  * - Finding 5: the comments and the activity of the documents of the person's
  *   own branch answer 200/201, and their broadcast carries the branches of the
  *   document under the entity type the listeners subscribe to.
- * - Finding 6: the credit history of a customer is filtered inside the query,
- *   before the page of 50 rows is cut.
+ * - Finding 6: the credit history of a customer is a company-only screen (Codex
+ *   final review P0 #5): a scoped person is refused before any read, and the
+ *   company reads the page of 50 rows of the whole history.
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
@@ -1337,8 +1338,8 @@ describe('Station 1.9b review round 2: the six fixes on the routes (PGlite)', ()
 
   // ==================== FINDING 6 ====================
 
-  describe('Finding 6: the credit history is filtered before the page is cut', () => {
-    it('returns the movements of the own branch even when the newest ones belong to another branch', async () => {
+  describe('Finding 6: the credit history is a company-only screen', () => {
+    it('refuses the history to a scoped person and gives the company the newest page of the whole history', async () => {
       const now = Date.now()
       await withoutTenant(async (tx) => {
         await tx.insert(schema.sales).values([
@@ -1391,17 +1392,22 @@ describe('Station 1.9b review round 2: the six fixes on the routes (PGlite)', ()
         getCustomerCredit(makeRequest('http://localhost/api/customers/' + CUSTOMER_ID + '/credit', 'GET'), idParams(CUSTOMER_ID))
       )
 
-      expect(res.status).toBe(200)
-      const transactions = (res.body as { transactions: Array<{ referenceId: string | null }> }).transactions
-      expect(transactions).toHaveLength(3)
-      expect(transactions.every((row) => row.referenceId === SALE_A)).toBe(true)
+      // Station 1.9b, Codex final review P0 #5: the snapshots are the balance of
+      // the company, so a scoped person is refused before any read.
+      expect(res.status).toBe(403)
+      expect(res.body).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
+      expect((res.body as { transactions?: unknown }).transactions).toBeUndefined()
 
       actAs(OWNER_ID, 'owner')
       const company = await callRoute(() =>
         getCustomerCredit(makeRequest('http://localhost/api/customers/' + CUSTOMER_ID + '/credit', 'GET'), idParams(CUSTOMER_ID))
       )
       expect(company.status).toBe(200)
-      expect((company.body as { transactions: unknown[] }).transactions).toHaveLength(50)
+      // The page of 50 is cut on the whole history: the 50 newest rows are the
+      // movements of the other branch.
+      const transactions = (company.body as { transactions: Array<{ referenceId: string | null }> }).transactions
+      expect(transactions).toHaveLength(50)
+      expect(transactions.every((row) => row.referenceId === SALE_B)).toBe(true)
     })
 
     it('refuses a manual credit movement to a scoped person', async () => {

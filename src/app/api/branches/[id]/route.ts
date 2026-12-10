@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction } from '@/lib/db'
-import { branches } from '@/lib/db/schema'
-import { and, eq } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { branches, userScopes } from '@/lib/db/schema'
+import { and, eq, inArray, or } from 'drizzle-orm'
+import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -43,7 +43,13 @@ export async function PATCH(
     let outcome:
       | { kind: 'notFound'; message?: string }
       | { kind: 'conflict'; reason: HierarchyReason; message: string }
-      | { kind: 'updated'; data: typeof branches.$inferSelect; changed: boolean }
+      | {
+          kind: 'updated'
+          data: typeof branches.$inferSelect
+          changed: boolean
+          /** The people whose scope the change touches; notified after the commit. */
+          affectedUserIds?: string[]
+        }
       | { kind: 'invalid'; response: NextResponse }
 
     try {
@@ -162,13 +168,33 @@ export async function PATCH(
         if (phone !== undefined) updateData.phone = phone?.trim() || null
         if (timezone !== undefined) updateData.timezone = timezone?.trim() || null
 
+        // Station 1.9b, Codex final review P1 #2: a grant of an activity
+        // covers every branch of that activity, so moving a branch to another
+        // activity changes the scope of the people who hold a grant on this
+        // branch, on the activity it leaves or on the activity it joins. Their
+        // live connections are refreshed after the commit.
+        let affectedUserIds: string[] = []
+        if (activityId !== undefined && activityId !== existing.activityId) {
+          const grants = await db
+            .select({ userId: userScopes.userId })
+            .from(userScopes)
+            .where(and(
+              eq(userScopes.tenantId, tenantId),
+              or(
+                eq(userScopes.branchId, id),
+                inArray(userScopes.activityId, [existing.activityId, activityId])
+              )
+            ))
+          affectedUserIds = [...new Set(grants.map((grant) => grant.userId))]
+        }
+
         const [updated] = await db
           .update(branches)
           .set(updateData)
           .where(and(eq(branches.tenantId, tenantId), eq(branches.id, id)))
           .returning()
 
-        return { kind: 'updated' as const, data: updated, changed: true }
+        return { kind: 'updated' as const, data: updated, changed: true, affectedUserIds }
       })
     } catch (error) {
       const conflict = hierarchyErrorResponse(error)
@@ -193,6 +219,12 @@ export async function PATCH(
 
     if (outcome.changed) {
       logAndBroadcast(tenantId, 'branch', 'updated', outcome.data.id)
+
+      // Station 1.9b, Codex final review P1 #2: the move is committed, so the
+      // live connections of the people it touches reload their scope now.
+      for (const userId of outcome.affectedUserIds ?? []) {
+        notifyUserScopeChanged(tenantId, userId, 'refresh')
+      }
     }
 
     return NextResponse.json(outcome.data)

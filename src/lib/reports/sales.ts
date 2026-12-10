@@ -325,9 +325,32 @@ export async function getPaymentCollection(
       )`
     : undefined
 
+  // Station 1.9b, Codex final review P0 #2 (report part): a payment entry may
+  // settle sales of several branches, and its ledger row carries the whole
+  // amount of the entry. A branch-limited person counts the allocations of the
+  // entry that settle a sale inside their scope, and never more than the
+  // amount of the ledger row itself; a company-wide person keeps the whole
+  // amount, as today.
+  const amountExpression = saleBranch
+    ? sql`CASE
+        WHEN ${glEntries.voucherType} = 'payment_entry' THEN LEAST(
+          CAST(${glEntries.debit} AS numeric),
+          COALESCE((
+            SELECT SUM(CAST(r.allocated_amount AS numeric))
+            FROM ${paymentEntryReferences} r
+            JOIN ${sales} ON ${sales}.id = r.reference_id AND ${sales}.tenant_id = ${tenantId}
+            WHERE r.payment_entry_id = ${glEntries.voucherId}
+              AND r.tenant_id = ${tenantId}
+              AND r.reference_type = 'sale'
+              AND ${saleBranch}
+          ), 0)
+        )
+        ELSE CAST(${glEntries.debit} AS numeric) END`
+    : sql`CAST(${glEntries.debit} AS numeric)`
+
   const glData = await db.select({
     accountType: chartOfAccounts.accountType,
-    totalAmount: sql<string>`COALESCE(SUM(CAST(${glEntries.debit} AS numeric)), 0)`,
+    totalAmount: sql<string>`COALESCE(SUM(${amountExpression}), 0)`,
     transactionCount: sql<number>`COUNT(*)::int`,
   })
     .from(glEntries)

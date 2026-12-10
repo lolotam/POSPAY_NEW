@@ -12,6 +12,7 @@ import {
   ServerMessage,
   EntityType,
   BRANCH_ENTITY_TYPES,
+  COMPANY_ONLY_ENTITY_TYPES,
 } from './events'
 import { canSubscribe, parseChannel, getDefaultTenantChannels, getAccountChannel } from './channels'
 import {
@@ -536,6 +537,13 @@ class WebSocketManager {
     entityType: EntityType,
     branchIds?: string[]
   ): boolean {
+    // Codex final review P1 #1: a ledger event names the voucher behind it, so
+    // it reaches a company-wide connection only.
+    if (COMPANY_ONLY_ENTITY_TYPES.has(entityType)) {
+      const scope = client.scope
+      return !!scope && scope.mode === 'company'
+    }
+
     if (!BRANCH_ENTITY_TYPES.has(entityType)) return true
 
     const scope = client.scope

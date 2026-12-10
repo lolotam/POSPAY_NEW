@@ -188,6 +188,20 @@ export const BRANCH_ENTITY_TYPES: ReadonlySet<EntityType> = new Set<EntityType>(
   'commission-payout',
 ])
 
+/**
+ * The entity types whose events only a company-wide connection may receive
+ * (station 1.9b, Codex final review P1 #1).
+ *
+ * A ledger event carries the id of the voucher behind it, and the voucher may
+ * be a sale of any branch: the event tells a branch-limited listener that a
+ * document of another branch exists, even when the payload is stripped. Such
+ * an event is delivered to a connection whose scope was loaded and is company
+ * wide, and to no other connection (fail closed).
+ */
+export const COMPANY_ONLY_ENTITY_TYPES: ReadonlySet<EntityType> = new Set<EntityType>([
+  'gl-entry',
+])
+
 export interface PresenceEvent {
   type: 'presence'
   action: 'joined' | 'left' | 'editing'
