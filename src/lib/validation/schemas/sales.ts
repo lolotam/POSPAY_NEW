@@ -46,6 +46,10 @@ const saleCartItemSchema = cartItemSchema.extend({
   // performers of a return line are copied from that exact line, never chosen
   // again and never matched by item and price.
   originalSaleItemId: optionalUuid,
+  // QA-014: the modifiers of the line. Only their id is read: the price
+  // of a modifier is the price of the database, never a price of the
+  // client.
+  modifiers: z.array(z.object({ id: z.string().uuid() })).optional(),
 })
 
 /**

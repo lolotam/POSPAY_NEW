@@ -485,20 +485,24 @@ export default function SalesPage() {
                         )}
                         {!sale.isReturn && sale.status !== 'void' && hasActiveReturn(sale) && (
                           <Tooltip>
+                            {/* The void is blocked, but the reason has to reach
+                                the user: a natively disabled button takes no
+                                focus, so its tooltip never opens for the
+                                keyboard. The button stays in the tab order
+                                with aria-disabled and ignores its own presses,
+                                so the row of the sale does not open either. */}
                             <TooltipTrigger
-                              render={(props) => (
-                                <span {...props} className="inline-flex">
-                                  <button
-                                    disabled
-                                    aria-label={t('salesList.voidSale', { invoiceNo: sale.invoiceNo })}
-                                    className="min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded opacity-60 cursor-not-allowed flex items-center gap-1 border border-pp-danger"
-                                  >
-                                    <Ban size={14} />
-                                    {t('salesList.void')}
-                                  </button>
-                                </span>
-                              )}
-                            />
+                              aria-disabled="true"
+                              aria-label={t('salesList.voidSale', { invoiceNo: sale.invoiceNo })}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                e.preventDefault()
+                              }}
+                              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded opacity-60 cursor-not-allowed flex items-center gap-1 border border-pp-danger"
+                            >
+                              <Ban size={14} />
+                              {t('salesList.void')}
+                            </TooltipTrigger>
                             <TooltipContent>{t('salesList.voidBlockedByReturnTitle')}</TooltipContent>
                           </Tooltip>
                         )}

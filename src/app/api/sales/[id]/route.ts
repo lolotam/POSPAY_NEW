@@ -193,6 +193,14 @@ export async function GET(
       const basisRows = (sale.payments || []).map((payment) => ({
         method: payment.method,
         amount: moneyText(payment.amount, currency),
+        // Station 3.4, fix round 7: the part of the receipt that settled the
+        // invoice. The rest of it is the change the cashier gave back or the
+        // money that was credited to the customer, and it is never paid back
+        // in money.
+        appliedAmount:
+          payment.appliedAmount === null || payment.appliedAmount === undefined
+            ? null
+            : moneyText(payment.appliedAmount, currency),
         voidedAt: payment.voidedAt,
       }))
 
@@ -206,6 +214,10 @@ export async function GET(
         rows: basisRows,
         headerPaymentMethod: sale.paymentMethod ?? undefined,
         headerPaidAmount: moneyText(sale.paidAmount, currency),
+        // The money of the sale that was paid before the tenders existed: it
+        // is a tender of the sale like any other, and a return may pay it
+        // back (station 3.4, fix round 7).
+        legacyHeaderAmount: allocations.legacyHeaderPaid,
         currency,
       })
 
@@ -237,9 +249,11 @@ export async function GET(
 
       const refundBasis: ReturnRefundBasis = {
         // Station 3.4 (decision D4, fix round 6): the rows the plan of the
-        // return reads are the very same rows the consumption of the refunds
-        // that were already made read.
-        rows: refundRows,
+        // return reads are the payment rows of the sale. The plan turns them
+        // into the tenders of the sale itself, once: rows that are already
+        // transformed would carry the money of the legacy header a second
+        // time.
+        rows: basisRows,
         saleTotal: moneyText(sale.total, currency),
         creditedOverpayment,
         refundedByMethod,
@@ -249,6 +263,8 @@ export async function GET(
         // the header of the sale.
         headerPaymentMethod: sale.paymentMethod ?? undefined,
         headerPaidAmount: moneyText(sale.paidAmount, currency),
+        // The money of the sale that was paid before the tenders existed.
+        legacyHeaderAmount: allocations.legacyHeaderPaid,
       }
 
       const refundable = computeReturnRefundPlan({

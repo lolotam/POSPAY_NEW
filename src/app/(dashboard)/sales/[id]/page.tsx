@@ -959,20 +959,23 @@ export default function SalesInvoiceDetailPage() {
           )}
           {!isVoid && !sale.isReturn && hasActiveReturn && (
             <Tooltip>
+              {/* The void is blocked, but the reason has to reach the user: a
+                  natively disabled button takes no focus, so its tooltip never
+                  opens for the keyboard. The button stays in the tab order
+                  with aria-disabled and ignores its own presses, the way the
+                  ui-sdk tooltip asks for a disabled button. */}
               <TooltipTrigger
-                render={(props) => (
-                  <span {...props} className="inline-flex">
-                    <button
-                      disabled
-                      aria-label={t('salesInvoice.void')}
-                      className="min-h-[44px] xl:min-h-0 px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded opacity-60 cursor-not-allowed flex items-center gap-1.5"
-                    >
-                      <Ban size={14} />
-                      {t('salesInvoice.void')}
-                    </button>
-                  </span>
-                )}
-              />
+                aria-disabled="true"
+                aria-label={t('salesInvoice.void')}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  e.preventDefault()
+                }}
+                className="min-h-[44px] xl:min-h-0 px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded opacity-60 cursor-not-allowed flex items-center gap-1.5"
+              >
+                <Ban size={14} />
+                {t('salesInvoice.void')}
+              </TooltipTrigger>
               <TooltipContent>{t('salesInvoice.voidBlockedByReturnTitle')}</TooltipContent>
             </Tooltip>
           )}

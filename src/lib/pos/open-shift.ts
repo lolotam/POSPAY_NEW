@@ -5,17 +5,18 @@
  * a shift: a cash sale that happens in no shift is money that no drawer
  * holds and no reconciliation sees.
  *
- * The setting that is already there is the shift itself: a company that has
- * shifts reconciles its cash in them, so its cash sales happen in an open
- * shift of the cashier. A company that never opened a shift sells from the
- * back office, and its invoices carry no drawer.
+ * The question is asked of the BRANCH of the operation: a branch that works
+ * with shifts reconciles its cash in its shifts, so its cash sales happen in
+ * an open shift of the cashier. A branch that never opened a shift asks its
+ * cashiers for nothing, and the shift of another branch never asks this one
+ * for a shift.
  *
  * The helper is shared: the work orders of PR B need the same rule.
  */
 
-import { and, eq, ne } from 'drizzle-orm'
+import { and, eq, ne, type SQL } from 'drizzle-orm'
 import { posOpeningEntries } from '@/lib/db/schema'
-import { roundMoney, subMoney } from '@/lib/money'
+import { addMoney, compareMoney, roundMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -26,45 +27,143 @@ export type OpenShiftCheck =
   | { ok: true }
   | { ok: false; status: number; code: string; error: string }
 
-/**
- * Whether the company works with shifts: it has a shift that was not
- * cancelled.
- */
-export async function companyUsesShifts(db: ShiftDbLike, tenantId: string): Promise<boolean> {
-  const rows = await db
-    .select({ id: posOpeningEntries.id })
-    .from(posOpeningEntries)
-    .where(and(
-      eq(posOpeningEntries.tenantId, tenantId),
-      ne(posOpeningEntries.status, 'cancelled'),
-    ))
-    .limit(1)
-  return rows.length > 0
-}
-
-/**
- * Checks that a write that takes cash happens in a shift of the company.
- *
- * A write that names a shift is left to the resolver of the shift: it
- * refuses a shift that is closed and a shift of another cashier.
- */
-export async function checkOpenShiftForCash(input: {
-  db: ShiftDbLike
-  tenantId: string
-  /** The shift the write names, if any. */
-  posOpeningEntryId?: string | null
-  /** Whether the write takes cash. */
-  hasCashTender: boolean
-}): Promise<OpenShiftCheck> {
-  if (!input.hasCashTender) return { ok: true }
-  if (input.posOpeningEntryId) return { ok: true }
-  if (!(await companyUsesShifts(input.db, input.tenantId))) return { ok: true }
+/** The refusal of a cash write that has no open shift. */
+function openShiftRequired(): OpenShiftCheck {
   return {
     ok: false,
     status: 400,
     code: 'OPEN_SHIFT_REQUIRED',
     error: 'A cash sale needs an open shift: open a shift before you sell',
   }
+}
+
+/**
+ * Whether the branch of the operation works with shifts.
+ *
+ * It works with shifts when the BRANCH of the operation has a shift that was
+ * not cancelled. The answer is asked of the branch and not of the company:
+ * a branch that opens shifts reconciles its cash in them, and a branch that
+ * never opened a shift asks its cashiers for nothing.
+ *
+ * The register of the cashier is NOT a signal here: a POS profile says that
+ * the cashier may sell at a register, not that the branch counts its cash in
+ * a drawer. Treating a register as a signal refuses every back-office cash
+ * sale of a tenant that happens to own a POS profile, which is far more
+ * than the rule asks for.
+ */
+export async function companyUsesShifts(
+  db: ShiftDbLike,
+  tenantId: string,
+  input: { branchId?: string | null; userId?: string | null } = {},
+): Promise<boolean> {
+  const conditions: SQL[] = [
+    eq(posOpeningEntries.tenantId, tenantId),
+    ne(posOpeningEntries.status, 'cancelled'),
+  ]
+  if (input.branchId) conditions.push(eq(posOpeningEntries.branchId, input.branchId))
+
+  const rows = await db
+    .select({ id: posOpeningEntries.id })
+    .from(posOpeningEntries)
+    .where(and(...conditions))
+    .limit(1)
+  return rows.length > 0
+}
+
+/**
+ * The open shift of the cashier in the branch of the operation.
+ */
+export async function findOpenShiftOfBranch(
+  db: ShiftDbLike,
+  tenantId: string,
+  input: { branchId?: string | null; userId?: string | null },
+): Promise<{ id: string; branchId: string } | null> {
+  if (!input.userId) return null
+  const conditions: SQL[] = [
+    eq(posOpeningEntries.tenantId, tenantId),
+    eq(posOpeningEntries.userId, input.userId),
+    eq(posOpeningEntries.status, 'open'),
+  ]
+  if (input.branchId) conditions.push(eq(posOpeningEntries.branchId, input.branchId))
+
+  const rows = await db
+    .select({ id: posOpeningEntries.id, branchId: posOpeningEntries.branchId })
+    .from(posOpeningEntries)
+    .where(and(...conditions))
+    .limit(1)
+  return rows[0] ?? null
+}
+
+/**
+ * Checks that a write that takes cash happens in a shift of the company.
+ *
+ * A write that names a shift the caller already validated is left alone: the
+ * resolver of the shift refuses a shift that is closed, a shift of another
+ * cashier and a shift of another branch.
+ *
+ * A write that names no shift is refused when the branch of the operation
+ * works with shifts and the cashier has no open shift there.
+ */
+export async function checkOpenShiftForCash(input: {
+  db: ShiftDbLike
+  tenantId: string
+  /** The shift the write names, if any. */
+  posOpeningEntryId?: string | null
+  /** The shift the caller already validated (the resolver of the shift did it). */
+  validatedOpenShiftId?: string | null
+  /** The branch of the operation. */
+  branchId?: string | null
+  /** The cashier that makes the write. */
+  userId?: string | null
+  /** Whether the write takes cash. */
+  hasCashTender: boolean
+}): Promise<OpenShiftCheck> {
+  if (!input.hasCashTender) return { ok: true }
+  // The shift was validated by the caller: it is open, it belongs to the
+  // cashier and it is the shift of the branch of the operation.
+  if (input.validatedOpenShiftId) return { ok: true }
+
+  if (input.posOpeningEntryId) {
+    const rows = await input.db
+      .select({
+        id: posOpeningEntries.id,
+        status: posOpeningEntries.status,
+        userId: posOpeningEntries.userId,
+        branchId: posOpeningEntries.branchId,
+      })
+      .from(posOpeningEntries)
+      .where(
+        and(
+          eq(posOpeningEntries.id, input.posOpeningEntryId),
+          eq(posOpeningEntries.tenantId, input.tenantId),
+        ),
+      )
+      .limit(1)
+    const shift = rows[0]
+    if (!shift) return openShiftRequired()
+    if (shift.status !== 'open') return openShiftRequired()
+    if (input.userId && shift.userId !== input.userId) return openShiftRequired()
+    if (input.branchId && shift.branchId !== input.branchId) return openShiftRequired()
+    return { ok: true }
+  }
+
+  if (
+    !(await companyUsesShifts(input.db, input.tenantId, {
+      branchId: input.branchId,
+      userId: input.userId,
+    }))
+  ) {
+    return { ok: true }
+  }
+
+  // The branch works with shifts: the cashier needs an open shift of that
+  // branch.
+  const open = await findOpenShiftOfBranch(input.db, input.tenantId, {
+    branchId: input.branchId,
+    userId: input.userId,
+  })
+  if (open) return { ok: true }
+  return openShiftRequired()
 }
 
 /**
@@ -79,7 +178,10 @@ export function cashOfTenders(
   let total = roundMoney('0', currency)
   for (const tender of tenders) {
     if (tender.method !== 'cash') continue
-    total = subMoney(total, moneyText(tender.amount, currency), currency)
+    const amount = moneyText(tender.amount, currency)
+    // Only the money the customer handed over counts.
+    if (compareMoney(amount, '0', currency) <= 0) continue
+    total = addMoney(total, amount, currency)
   }
   return total
 }

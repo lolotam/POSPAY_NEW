@@ -286,14 +286,16 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
                           {methodLabel(balance.paymentMethod)}
                         </span>
                       </div>
-                      <div className="flex-1 relative">
-                        {/* The prefix of the opening balance is the currency of the company, not a dollar sign (QA-016). */}
-                        <span className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted">{currency}</span>
+                      <div className="flex-1 flex items-center border rounded focus-within:ring-2 focus-within:ring-pp-ring">
+                        {/* The prefix of the opening balance is the currency of the company, not a dollar sign (QA-016).
+                            It stands in the flow of the field, beside the digits, so a code of three letters
+                            never covers what the cashier types. */}
+                        <span className="ps-3 pe-1.5 text-pp-fg-muted select-none shrink-0">{currency}</span>
                         <input
                           type="number"
                           value={balance.amount || ''}
                           onChange={(e) => updateBalance(index, parseFloat(e.target.value) || 0)}
-                          className="w-full ps-7 pe-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                          className="min-w-0 flex-1 py-2 pe-3 border-0 bg-transparent focus:outline-none focus:ring-0"
                           placeholder={moneyText(0, currency)}
                           min="0"
                           step={moneyInputStep(currency)}

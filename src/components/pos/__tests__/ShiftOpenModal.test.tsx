@@ -124,6 +124,29 @@ describe('ShiftOpenModal', () => {
     })
   })
 
+  it('keeps the currency of the company clear of the opening balance digits', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ profiles: PROFILES }) })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const input = (await screen.findAllByRole('spinbutton'))[0]
+    const field = input.parentElement as HTMLElement
+    const prefix = field.querySelector('span') as HTMLElement
+    expect(prefix).toHaveTextContent('KWD')
+    // The prefix stands in the flow of the field, beside the digits, so a code
+    // of three letters never covers what the cashier types.
+    expect(prefix).not.toHaveClass('absolute')
+    expect(field).toHaveClass('flex', 'items-center')
+    // The digits take the rest of the field, so they start after the prefix.
+    expect(input).toHaveClass('flex-1', 'min-w-0')
+    expect(input.className).not.toMatch(/ps-/)
+  })
+
   it('asks the cashier for a register and gives the manager the place where it is assigned (QA-029)', async () => {
     // The API answers that the cashier has no register.
     fetchMock.mockResolvedValueOnce({

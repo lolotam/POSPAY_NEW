@@ -14,7 +14,7 @@ import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { and, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import * as schema from '@/lib/db/schema'
 
 const { PGlite } = (
@@ -29,6 +29,7 @@ const TENANT_A = '11111111-1111-4111-8111-111111111111'
 const BRANCH_A = 'b0000000-0000-4000-8000-00000000000a'
 const USER_A = '33333333-3333-4333-8333-333333333333'
 const SALE_A = '66666666-6666-4666-8666-666666666666'
+const SALE_B = '66666666-6666-4666-8666-666666666667'
 const ACCOUNT_A = 'a0000000-0000-4000-8000-000000000001'
 const JE_SUBMITTED = 'c0000000-0000-4000-8000-000000000001'
 const JE_CANCELLED = 'c0000000-0000-4000-8000-000000000002'
@@ -307,5 +308,51 @@ describe('what a sale has been paid (PGlite)', () => {
       .update(schema.payments)
       .set({ voidedAt: null })
       .where(eq(schema.payments.saleId, SALE_A))
+  })
+
+  it('does not bring back the money of a journal entry that was cancelled (fix round 8)', async () => {
+    // A sale of 10.000: 2.000 were paid at the counter and 3.000 were
+    // reconciled with a journal entry that was cancelled afterwards. The
+    // header of the sale still carries the 3.000 of the journal entry, so
+    // the 3.000 may not come back as money of the sale: the customer owes
+    // 8.000.
+    await testDb.insert(schema.sales).values({
+      id: SALE_B,
+      tenantId: TENANT_A,
+      branchId: BRANCH_A,
+      invoiceNo: 'INV-A-2',
+      subtotal: '10.000',
+      total: '10.000',
+      paidAmount: '5.000',
+      status: 'partial',
+    })
+    await testDb.insert(schema.payments).values({
+      tenantId: TENANT_A,
+      saleId: SALE_B,
+      branchId: BRANCH_A,
+      amount: '2.000',
+      method: 'cash',
+    })
+    // The reference of the reconciliation points at the journal entry
+    // that was cancelled.
+    await testDb.insert(schema.paymentEntryReferences).values({
+      tenantId: TENANT_A,
+      sourceJeItemId: ITEM_CANCELLED,
+      referenceType: 'sale',
+      referenceId: SALE_B,
+      totalAmount: '3.000',
+      outstandingAmount: '0.000',
+      allocatedAmount: '3.000',
+    })
+
+    const allocations = await readSalePaymentAllocations(COMPANY_SCOPE, getTestDb(), TENANT_A, SALE_B, 'KWD')
+
+    // The journal entry was cancelled: it is not a payment of the sale.
+    expect(allocations.jeAllocated).toBe('0.000')
+    // And its money does not come back as the money of the header.
+    expect(allocations.legacyHeaderPaid).toBe('0.000')
+
+    const { outstanding } = saleOutstanding('10.000', allocations, 'KWD')
+    expect(outstanding).toBe('8.000')
   })
 })

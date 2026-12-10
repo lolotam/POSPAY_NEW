@@ -145,6 +145,11 @@ function readRefundBasis(raw: unknown): ReturnRefundBasis | null {
       typeof basis.headerPaymentMethod === 'string' ? basis.headerPaymentMethod : undefined,
     headerPaidAmount:
       typeof basis.headerPaidAmount === 'string' ? basis.headerPaidAmount : undefined,
+    // The money of the sale that was paid before the tenders existed: it is
+    // a tender of the sale, and the screen has to plan the return with it
+    // exactly like the server does.
+    legacyHeaderAmount:
+      typeof basis.legacyHeaderAmount === 'string' ? basis.legacyHeaderAmount : undefined,
   }
 }
 

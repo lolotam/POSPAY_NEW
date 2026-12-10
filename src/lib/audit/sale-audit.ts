@@ -77,7 +77,7 @@ async function runSaleAudit(tenantId: string): Promise<AuditFinding[]> {
         s.paid_amount AS actual
       FROM sales s
       LEFT JOIN (
-        SELECT sale_id, ROUND(SUM(amount::numeric), 3) AS pay_sum
+        SELECT sale_id, ROUND(SUM(COALESCE(applied_amount, amount)::numeric), 3) AS pay_sum
         FROM payments
         WHERE voided_at IS NULL
           AND tenant_id = ${tenantId}

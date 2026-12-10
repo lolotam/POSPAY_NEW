@@ -13,7 +13,9 @@
  * offered, and the reason is told in the language of the screen.
  */
 
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import * as React from 'react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import SalesInvoiceDetailPage from '../page'
 
@@ -53,7 +55,12 @@ jest.mock('@/components/providers/CompanyContextProvider', () => ({
 }))
 
 jest.mock('@/components/modals', () => ({
-  CancellationReasonModal: () => null,
+  // The reason of the void is a dialog of its own, so the test sees whether
+  // it opened.
+  CancellationReasonModal: ({ isOpen }: { isOpen?: boolean }) =>
+    isOpen
+      ? React.createElement('div', { role: 'dialog', 'aria-label': 'Void reason' })
+      : null,
   ItemModal: () => null,
   CustomerFormModal: () => null,
 }))
@@ -155,6 +162,13 @@ function amountNextTo(label: string): string {
   throw new Error(`no amount stands next to "${label}"`)
 }
 
+beforeAll(() => {
+  // jsdom does not know the entries of the performance timeline.
+  if (typeof performance !== 'undefined' && !performance.getEntriesByType) {
+    performance.getEntriesByType = () => []
+  }
+})
+
 afterEach(() => {
   cleanup()
   jest.clearAllMocks()
@@ -175,25 +189,50 @@ describe('The invoice of a sale (RTL)', () => {
     mockFetch({
       sale: { ...SALE, returns: [{ id: 'return-1', total: '-12.000' }] },
     })
+    const user = userEvent.setup()
     renderWithIntl(<SalesInvoiceDetailPage />)
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Void' })).toBeDisabled())
-    expect(screen.getByRole('button', { name: 'Void' })).toBeDisabled()
-    expect(
-      screen.getByText('This invoice has an active return and cannot be voided'),
-    ).toBeInTheDocument()
+    const voidButton = await screen.findByRole('button', { name: 'Void' })
+
+    // The keyboard reaches the button, and the reason opens with it.
+    await user.keyboard('{Tab}')
+    voidButton.focus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'This invoice has an active return and cannot be voided',
+    )
+
+    // The button is not offered, but it stays in the tab order: a natively
+    // disabled button takes no focus, so the reason of the blocked void would
+    // never reach the keyboard.
+    expect(voidButton).toHaveAttribute('aria-disabled', 'true')
+    expect(voidButton).not.toHaveAttribute('disabled')
     expect(screen.getByText('Active return')).toBeInTheDocument()
+
+    // The press of the blocked button does nothing: no reason is asked for.
+    fireEvent.click(voidButton)
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('tells the reason of the blocked void in Arabic', async () => {
     mockFetch({
       sale: { ...SALE, returns: [{ id: 'return-1', total: '-12.000' }] },
     })
+    const user = userEvent.setup()
     renderWithIntl(<SalesInvoiceDetailPage />, { locale: 'ar' })
 
-    await waitFor(() =>
-      expect(screen.getByText('هذه الفاتورة تحتوي على مرتجع نشط ولا يمكن إبطالها')).toBeInTheDocument(),
+    const voidButton = await screen.findByRole('button', { name: 'إبطال' })
+
+    // The reason opens with the keyboard, in the language of the screen.
+    await user.keyboard('{Tab}')
+    voidButton.focus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'هذه الفاتورة تحتوي على مرتجع نشط ولا يمكن إبطالها',
     )
+
+    // The button stays in the tab order, so the reason reaches the keyboard.
+    expect(voidButton).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText('مرتجع نشط')).toBeInTheDocument()
     expect(amountNextTo('مدفوع')).toBe('12.000')
     expect(amountNextTo('المبلغ المتسلم')).toBe('15.000')

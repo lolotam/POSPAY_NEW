@@ -43,7 +43,7 @@ import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { normalizePerformers, publicPerformers, validatePerformerShares, type PerformerShare } from '@/lib/sales/performers'
 import { checkOpenShiftForCash } from '@/lib/pos/open-shift'
-import { checkPosProfileRules, resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
+import { checkPosProfileRules, resolveCartLinePrices, resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
 
 const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
 
@@ -1026,6 +1026,14 @@ export async function POST(request: NextRequest) {
               db,
               tenantId: session.user.tenantId,
               posOpeningEntryId,
+              // The resolver of the shift already refused a shift that
+              // is closed, a shift of another cashier and a shift of
+              // another branch (station 1.10, K2).
+              validatedOpenShiftId: posOpeningEntryId ?? null,
+              // The rule of the shift is the rule of the branch of the
+              // operation, not the rule of the company.
+              branchId: resolvedBranchId,
+              userId,
               hasCashTender,
             })
             if (!shiftCheck.ok) {
@@ -1276,11 +1284,39 @@ export async function POST(request: NextRequest) {
             tenantId: session.user.tenantId,
             userId,
             posOpeningEntryId: posOpeningEntryId ?? null,
+            // QA-014, station 1.9b (B2): the register of the sale is the
+            // register of the branch of the operation, and only a register
+            // inside the scope of the person may rule the sale.
+            branchId: resolvedBranchId,
+            scope: scopeOf(session),
           })
           if (profileRules) {
             const cataloguePrices = new Map<string, string>()
             for (const item of tenantItems) {
               cataloguePrices.set(item.id, moneyText(item.sellingPrice, currency))
+            }
+            // QA-014: a line that carries modifiers is worth the price of
+            // the item plus the price of its modifiers, and the price of a
+            // modifier is the price of the database, never the price the
+            // client sent.
+            const linePrices = await resolveCartLinePrices({
+              db,
+              tenantId: session.user.tenantId,
+              currency,
+              cataloguePrices,
+              lines: expandedCartItems.map((item) => ({
+                cartIndex: item.cartIndex,
+                itemId: item.itemId || null,
+                name: item.name,
+                modifiers: cartItems[item.cartIndex]?.modifiers,
+              })),
+            })
+            for (const line of linePrices.values()) {
+              if (!line.error) continue
+              return NextResponse.json(
+                { error: line.error, code: 'MODIFIER_SELECTION_INVALID' },
+                { status: 400 },
+              )
             }
             const refusal = checkPosProfileRules({
               rules: profileRules,
@@ -1291,6 +1327,7 @@ export async function POST(request: NextRequest) {
                 unitPrice: moneyText(item.unitPrice, currency),
                 discount: moneyText(item.discount, currency),
                 quantity: item.quantity,
+                cataloguePrice: linePrices.get(item.cartIndex)?.price ?? null,
               })),
               cataloguePrices,
               headerDiscount: moneyText(finalDiscount, currency),
@@ -1983,13 +2020,18 @@ export async function POST(request: NextRequest) {
               // Every read of this block may live in another branch, so they
               // all run with the scope of the transaction lifted: the scope
               // is restored right after the read, also when the read fails.
-              const { originalPaymentRows, refundRows, refundBasis } = await withScopeElevated(tx, async () => {
+              const { originalRows, refundBasis } = await withScopeElevated(tx, async () => {
                 // The payment rows of the original sale, read under its lock:
                 // the money tables hide the rows of another branch.
                 const originalPaymentRows = await tx.select({
                   id: payments.id,
                   method: payments.method,
                   amount: payments.amount,
+                  // Station 3.4, fix round 7: the part of the receipt that
+                  // settled the invoice. The rest of it is the change the
+                  // cashier gave back or the money that was credited to the
+                  // customer, and it is never paid back in money.
+                  appliedAmount: payments.appliedAmount,
                   voidedAt: payments.voidedAt,
                   createdAt: payments.createdAt,
                 })
@@ -2067,14 +2109,28 @@ export async function POST(request: NextRequest) {
                 // The plan of the return and the consumption of the refunds
                 // that were already made run the same function, so the two
                 // paths read the very same tenders.
+                // The payment rows of the original sale, as they are. The
+                // plan of the return turns them into the tenders of the sale
+                // itself, and it does it once: the rows that are already
+                // transformed would carry the money of the legacy header a
+                // second time.
+                const originalRows = originalPaymentRows.map((row) => ({
+                  method: row.method,
+                  amount: moneyText(row.amount, currency),
+                  appliedAmount:
+                    row.appliedAmount === null || row.appliedAmount === undefined
+                      ? null
+                      : moneyText(row.appliedAmount, currency),
+                  voidedAt: row.voidedAt,
+                }))
                 const refundRows = saleRefundRows({
-                  rows: originalPaymentRows.map((row) => ({
-                    method: row.method,
-                    amount: moneyText(row.amount, currency),
-                    voidedAt: row.voidedAt,
-                  })),
+                  rows: originalRows,
                   headerPaymentMethod: originalSale.paymentMethod ?? undefined,
                   headerPaidAmount: moneyText(originalSale.paidAmount, currency),
+                  // The money of the sale that was paid before the tenders
+                  // existed: it is a tender of the sale like any other, and a
+                  // return may pay it back (station 3.4, fix round 7).
+                  legacyHeaderAmount: allocations.legacyHeaderPaid,
                   currency,
                 })
 
@@ -2103,11 +2159,14 @@ export async function POST(request: NextRequest) {
                   : []
 
                 return {
-                  originalPaymentRows,
+                  originalRows,
                   refundRows,
                   refundBasis: {
                     creditedOverpayment,
                     refundedByMethod,
+                    // The money of the sale that was paid before the
+                    // tenders existed: it is a tender of the sale.
+                    legacyHeaderPaid: allocations.legacyHeaderPaid,
                     receivableOutstanding: saleOutstanding(
                       moneyText(originalSale.total, currency),
                       allocations,
@@ -2121,7 +2180,10 @@ export async function POST(request: NextRequest) {
                 // Station 3.4 (decision D4, fix round 6): the rows the plan of
                 // the return reads are the very same rows the consumption of
                 // the refunds that were already made read.
-                rows: refundRows,
+                // The rows the plan of the return reads are the payment
+                // rows of the original sale: the plan turns them into the
+                // tenders of the sale itself, once.
+                rows: originalRows,
                 saleTotal: moneyText(originalSale.total, currency),
                 creditedOverpayment: refundBasis.creditedOverpayment,
                 refundedByMethod: refundBasis.refundedByMethod,
@@ -2131,6 +2193,9 @@ export async function POST(request: NextRequest) {
                 // such a sale from the header of the sale.
                 headerPaymentMethod: originalSale.paymentMethod ?? undefined,
                 headerPaidAmount: moneyText(originalSale.paidAmount, currency),
+                // The money of the sale that was paid before the tenders
+                // existed.
+                legacyHeaderAmount: refundBasis.legacyHeaderPaid,
               }
 
               // The total of the original sale: it says whether the sale was

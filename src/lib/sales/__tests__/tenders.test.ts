@@ -10,6 +10,7 @@ import {
   computeRefundableTenders,
   computeReturnRefundPlan,
   planTenders,
+  saleRefundRows,
   splitRefundByTender,
   validateRefundSplit,
 } from '@/lib/sales/tenders'
@@ -323,5 +324,59 @@ describe('the proportional prefill of the split', () => {
     )
 
     expect(shares).toEqual([{ method: 'cash', amount: '0.001' }])
+  })
+})
+
+
+describe('the tenders a return can pay back (fix round 8)', () => {
+  it('never pays back more than the receipt settled of the invoice', () => {
+    // 96.000 of the invoice were paid with the store credit of the
+    // customer, and the 100.000 of cash settled the 4.000 that were left:
+    // 96.000 of the receipt were credited to the customer. A return pays
+    // back 4.000 of cash, not 100.000.
+    const result = computeRefundableTenders({
+      rows: [
+        { method: 'credit', amount: '96.000', appliedAmount: '96.000' },
+        { method: 'cash', amount: '100.000', appliedAmount: '4.000' },
+      ],
+      saleTotal: '100.000',
+      creditedOverpayment: '96.000',
+      refundedByMethod: [],
+      currency: KWD,
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.tenders).toEqual([
+      { method: 'cash', amount: '4.000', refunded: '0.000', refundable: '4.000' },
+    ])
+  })
+
+  it('keeps the money a sale was paid with before the tenders existed', () => {
+    // 4.000 in cash were paid before the tenders existed, and 6.000 with
+    // the card after: both are tenders of the sale.
+    const rows = saleRefundRows({
+      rows: [{ method: 'card', amount: '6.000' }],
+      headerPaymentMethod: 'cash',
+      headerPaidAmount: '10.000',
+      legacyHeaderAmount: '4.000',
+      currency: KWD,
+    })
+
+    expect(rows).toEqual([
+      { method: 'cash', amount: '4.000' },
+      { method: 'card', amount: '6.000' },
+    ])
+  })
+
+  it('falls back to the header of a sale that carries no payment row', () => {
+    const rows = saleRefundRows({
+      rows: [],
+      headerPaymentMethod: 'cash',
+      headerPaidAmount: '4.000',
+      currency: KWD,
+    })
+
+    expect(rows).toEqual([{ method: 'cash', amount: '4.000' }])
   })
 })

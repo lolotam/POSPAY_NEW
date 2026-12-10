@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { sales, customers, journalEntryItems, journalEntries, paymentEntryReferences, paymentEntries } from '@/lib/db/schema'
-import { and, sql, ne, eq, lte } from 'drizzle-orm'
+import { and, sql, ne, eq, gt, lte, or } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { agingReportQuerySchema } from '@/lib/validation/schemas/accounting'
@@ -12,7 +12,7 @@ import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
-import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import { readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
 
 export async function GET(request: NextRequest) {
   try {
@@ -35,9 +35,19 @@ export async function GET(request: NextRequest) {
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // Get all unpaid/partially paid sales
-      // Outstanding = total - paidAmount
-      const unpaidSales = await db.select({
+      // The end of the day of the report: the money of that day itself counts.
+      const asOfEnd = new Date(asOfDate + 'T23:59:59')
+
+      // The sales of the company that can still owe something on the day of
+      // the report.
+      //
+      // The header of the sale is NOT the filter (QA-046, fix round 8): it
+      // carries the money of today. A sale that was paid after the day of
+      // the report was still open on that day, and a sale whose money was
+      // voided after it was still settled on it. The report therefore reads
+      // every sale of the company that existed on that day and decides with
+      // the money of that day, which is what the reading of a sale does.
+      const candidateSales = await db.select({
         saleId: sales.id,
         invoiceNo: sales.invoiceNo,
         saleDate: sales.createdAt,
@@ -46,28 +56,27 @@ export async function GET(request: NextRequest) {
         total: sales.total,
         paidAmount: sales.paidAmount,
         status: sales.status,
+        voidedAt: sales.voidedAt,
       })
         .from(sales)
         .where(and(
           eq(sales.tenantId, session.user.tenantId),
-          ne(sales.status, 'void'),
+          // A sale that was voided after the day of the report was still a
+          // sale on that day.
+          or(ne(sales.status, 'void'), gt(sales.voidedAt, asOfEnd)),
           eq(sales.isReturn, false),
-          sql`CAST(${sales.total} AS numeric) > CAST(${sales.paidAmount} AS numeric)`,
-          lte(sales.createdAt, new Date(asOfDate + 'T23:59:59')),
+          lte(sales.createdAt, asOfEnd),
         ))
 
-      // Look up customer names from the customers table
-      const customerIds = [...new Set(unpaidSales.filter(s => s.customerId).map(s => s.customerId!))]
+      // The names of the customers of the company, read once: the list of
+      // the customers of a company can be longer than the parameters one
+      // query may carry.
       const customerMap: Record<string, string> = {}
-
-      if (customerIds.length > 0) {
-        const customerList = await db.select({ id: customers.id, name: customers.name })
-          .from(customers)
-          .where(sql`${customers.id} IN (${sql.join(customerIds.map(id => sql`${id}`), sql`,`)})`)
-
-        for (const c of customerList) {
-          customerMap[c.id] = c.name
-        }
+      const customerList = await db.select({ id: customers.id, name: customers.name })
+        .from(customers)
+        .where(eq(customers.tenantId, session.user.tenantId))
+      for (const c of customerList) {
+        customerMap[c.id] = c.name
       }
 
       // Group by customer and bucket by aging (NET: invoices minus unallocated payments).
@@ -105,7 +114,28 @@ export async function GET(request: NextRequest) {
 
       const today = new Date(asOfDate)
 
-      for (const sale of unpaidSales) {
+      // Station 3.4 (decision D4), QA-046, fix round 8: the money of every
+      // sale of the report is read in four queries and not in five queries
+      // per sale: the report of a company with thousands of sales does not
+      // run thousands of queries.
+      const allocationsBySale = await readSalePaymentAllocationsBatch(
+        // The scope comes first (station 1.9b): this report has no branch
+        // dimension, so the scope of the company is the scope of the read.
+        COMPANY_SCOPE,
+        db,
+        session.user.tenantId,
+        candidateSales.map((sale) => ({
+          id: sale.saleId,
+          paidAmount: sale.paidAmount,
+          status: sale.status,
+          voidedAt: sale.voidedAt,
+          createdAt: sale.saleDate,
+        })),
+        currency,
+        { asOfDate },
+      )
+
+      for (const sale of candidateSales) {
         const saleDate = new Date(sale.saleDate)
         const daysDiff = Math.floor((today.getTime() - saleDate.getTime()) / (1000 * 60 * 60 * 24))
         const saleTotal = moneyText(sale.total ?? 0, currency)
@@ -120,13 +150,8 @@ export async function GET(request: NextRequest) {
         //
         // The scope comes first (station 1.9b): this report has no branch
         // dimension, so the scope of the company is the scope of the read.
-        const allocations = await readSalePaymentAllocations(
-          COMPANY_SCOPE,
-          db,
-          session.user.tenantId,
-          sale.saleId,
-          currency,
-        )
+        const allocations = allocationsBySale.get(sale.saleId)
+        if (!allocations) continue
         const { outstanding } = saleOutstanding(saleTotal, allocations, currency)
 
         if (compareMoney(outstanding, 0, currency) <= 0) continue
@@ -193,7 +218,12 @@ export async function GET(request: NextRequest) {
         .where(and(
           eq(journalEntryItems.tenantId, session.user.tenantId),
           eq(journalEntryItems.partyType, 'customer'),
-          eq(journalEntries.status, 'submitted'),
+          // A journal entry that was cancelled after the day of the
+          // report was still submitted on that day.
+          or(
+            eq(journalEntries.status, 'submitted'),
+            and(eq(journalEntries.status, 'cancelled'), gt(journalEntries.cancelledAt, asOfEnd)),
+          ),
           sql`CAST(${journalEntryItems.debit} AS numeric) > 0`,
           lte(journalEntries.postingDate, asOfDate),
         ))
@@ -210,6 +240,8 @@ export async function GET(request: NextRequest) {
           .where(and(
             eq(paymentEntryReferences.referenceType, 'journal_entry'),
             eq(paymentEntryReferences.referenceId, je.jeItemId),
+            // Only the allocations that were made on the day of the report.
+            lte(paymentEntryReferences.createdAt, asOfEnd),
           ))
 
         const allocatedAmount = moneyText(allocated?.total ?? 0, currency)
@@ -288,7 +320,12 @@ export async function GET(request: NextRequest) {
         .where(and(
           eq(paymentEntries.tenantId, session.user.tenantId),
           eq(paymentEntries.partyType, 'customer'),
-          eq(paymentEntries.status, 'submitted'),
+          // A payment entry that was cancelled after the day of the
+          // report was still submitted on that day.
+          or(
+            eq(paymentEntries.status, 'submitted'),
+            and(eq(paymentEntries.status, 'cancelled'), gt(paymentEntries.cancelledAt, asOfEnd)),
+          ),
           sql`CAST(${paymentEntries.unallocatedAmount} AS numeric) > 0`,
           sql`${paymentEntries.postingDate} <= ${asOfDate}`,
         ))
@@ -350,7 +387,12 @@ export async function GET(request: NextRequest) {
         .where(and(
           eq(journalEntryItems.tenantId, session.user.tenantId),
           eq(journalEntryItems.partyType, 'customer'),
-          eq(journalEntries.status, 'submitted'),
+          // A journal entry that was cancelled after the day of the
+          // report was still submitted on that day.
+          or(
+            eq(journalEntries.status, 'submitted'),
+            and(eq(journalEntries.status, 'cancelled'), gt(journalEntries.cancelledAt, asOfEnd)),
+          ),
           sql`CAST(${journalEntryItems.credit} AS numeric) > 0`,
           lte(journalEntries.postingDate, asOfDate),
         ))
@@ -363,7 +405,11 @@ export async function GET(request: NextRequest) {
           total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
         })
           .from(paymentEntryReferences)
-          .where(eq(paymentEntryReferences.sourceJeItemId, je.jeItemId))
+          .where(and(
+            eq(paymentEntryReferences.sourceJeItemId, je.jeItemId),
+            // Only the allocations that were made on the day of the report.
+            lte(paymentEntryReferences.createdAt, asOfEnd),
+          ))
 
         const allocatedAmount = moneyText(allocated?.total ?? 0, currency)
         const unallocated = subMoney(creditAmount, allocatedAmount, currency)

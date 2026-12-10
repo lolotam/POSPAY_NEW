@@ -413,10 +413,17 @@ export async function POST(
               ? totalPaymentText
               : outstanding
             const cashCardText = moneyText(cashCardAmount, currency)
-            const appliedCashText = compareMoney(cashCardText, appliedTotalText, currency) < 0
-              ? cashCardText
+            const creditText = moneyText(creditUsed, currency)
+            // One order of the allocation everywhere (station 3.4, fix round
+            // 7): the store credit of the customer settles the invoice
+            // first, the cash and the card pay what is left of it. The
+            // payment rows, the ledger, the credit of the customer and the
+            // returns all read the very same two amounts, so they never
+            // disagree on what settled the invoice.
+            const appliedCreditText = compareMoney(creditText, appliedTotalText, currency) < 0
+              ? creditText
               : appliedTotalText
-            const appliedCreditText = subMoney(appliedTotalText, appliedCashText, currency)
+            const appliedCashText = subMoney(appliedTotalText, appliedCreditText, currency)
             // The header of the sale carries what the invoice was paid with:
             // the part of the collection that settles it, and the money the
             // sale was paid with before this collection.
@@ -520,7 +527,6 @@ export async function POST(
               }))
             }
 
-            let overpaymentCredited = 0
             // Handle customer credit transactions. The row of the customer was
             // locked right after the sale and is reused here: a second lock
             // after the counter would break the lock order of station 1.10.
@@ -551,7 +557,6 @@ export async function POST(
 
                 // Add overpayment as credit (only if customer requested)
                 if (overpayment > 0 && addOverpaymentToCredit) {
-                  overpaymentCredited = overpayment
                   newBalance = moneyNumber(addMoney(newBalance, overpayment, currency), currency)
                   await tx.insert(customerCreditTransactions).values({
                     tenantId: session.user.tenantId,
@@ -597,8 +602,13 @@ export async function POST(
                 eq(sales.tenantId, session.user.tenantId),
               ))
 
-            const cashOverpayment = Math.min(cashCardAmount, overpaymentCredited)
-            const creditOverpayment = subMoney(overpaymentCredited, cashOverpayment, currency)
+            // The excess of every tender: the part of the receipt that did
+            // not settle the invoice. It is the money that was credited to
+            // the customer. The ledger reads the very same two amounts, so
+            // the receivable it books is the one the payment rows carry.
+            const cashOverpaymentText = subMoney(cashCardText, appliedCashText, currency)
+            const creditOverpaymentText = subMoney(creditText, appliedCreditText, currency)
+            const cashOverpayment = moneyNumber(cashOverpaymentText, currency)
 
             // Post payment to GL (account resolved from Modes of Payment in auto-post)
             if (cashCardAmount > 0 && cashCardPaymentId) {
@@ -620,7 +630,7 @@ export async function POST(
               await postCreditPaymentToGL(tx, session.user.tenantId, {
                 saleId,
                 paymentDate: new Date().toISOString().split('T')[0],
-                amount: moneyNumber(subMoney(creditUsed, creditOverpayment, currency), currency),
+                amount: moneyNumber(subMoney(creditText, creditOverpaymentText, currency), currency),
                 customerId: sale.customerId,
                 referenceNumber: sale.invoiceNo,
                 costCenterId: sale.costCenterId,

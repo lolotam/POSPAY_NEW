@@ -15,7 +15,7 @@
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { and, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
@@ -80,6 +80,8 @@ import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { POST as createSale } from '@/app/api/sales/route'
 import { POST as addPayment } from '@/app/api/sales/[id]/payments/route'
+import { GET as saleDetail } from '@/app/api/sales/[id]/route'
+import { addMoney, subMoney } from '@/lib/money'
 import { GET as listOpeningEntries } from '@/app/api/pos-opening-entries/route'
 import { readSalePaymentAllocations } from '@/lib/sales/outstanding'
 import { COMPANY_SCOPE } from '@/lib/branches/scope'
@@ -96,6 +98,16 @@ const CUSTOMER_ID = '66666666-6666-4666-8666-666666666666'
 const ITEM_ID = '77777777-7777-4777-8777-777777777771'
 const LEGACY_SALE_ID = '99999999-9999-4999-8999-999999999991'
 const PARTLY_PAID_SALE_ID = '99999999-9999-4999-8999-999999999992'
+// Fix round 8: the order of the allocation, the money of a legacy sale in a
+// return, the register of another branch and the modifiers of a line.
+const MIXED_SALE_ID = '99999999-9999-4999-8999-999999999993'
+const LEGACY_CARD_SALE_ID = '99999999-9999-4999-8999-999999999994'
+const LEGACY_HEADER_SALE_ID = '99999999-9999-4999-8999-999999999995'
+const BRANCH_B_ID = 'b0000000-0000-4000-8000-000000000002'
+const WAREHOUSE_B_ID = '33333333-3333-4333-8333-333333333334'
+const PROFILE_B_ID = '44444444-4444-4444-8444-444444444445'
+const MODIFIER_GROUP_ID = '12121212-1212-4121-8121-121212121212'
+const MODIFIER_ID = '13131313-1313-4131-8131-131313131313'
 
 const ACCOUNTS = {
   receivable: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
@@ -346,6 +358,7 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
     await db.delete(schema.glEntries)
     await db.delete(schema.customerCreditTransactions)
     await db.delete(schema.payments)
+    await db.delete(schema.refunds)
     await db.delete(schema.saleItems)
     await db.delete(schema.sales)
     await db.delete(schema.posOpeningBalances)
@@ -358,7 +371,7 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
       .where(eq(schema.posProfiles.id, POS_PROFILE_ID))
   })
 
-  // ─── QA-014: the rules of the register ───────────────────────────────
+  // â”€â”€â”€ QA-014: the rules of the register â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   it('refuses a price the register does not allow (QA-014)', async () => {
     await db
@@ -418,7 +431,7 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
     expect(body.code).toBe('DISCOUNT_OVER_LIMIT')
   })
 
-  // ─── QA-015: the cash needs a shift ──────────────────────────────────
+  // â”€â”€â”€ QA-015: the cash needs a shift â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   it('refuses a cash sale in no shift when the company works with shifts (QA-015)', async () => {
     // The company works with shifts: it has one, and it is closed.
@@ -469,7 +482,7 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
     expect(res.status).toBe(200)
   })
 
-  // ─── QA-028: the shifts of the colleagues ─────────────────────────────
+  // â”€â”€â”€ QA-028: the shifts of the colleagues â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   it('shows a cashier only their own shifts, and a manager all of them (QA-028)', async () => {
     await db.insert(schema.posOpeningEntries).values([
@@ -514,7 +527,7 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
     expect(managerShifts).toHaveLength(2)
   })
 
-  // ─── Station 3.4, fix round 7: the money of a legacy sale ─────────────
+  // â”€â”€â”€ Station 3.4, fix round 7: the money of a legacy sale â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   it('does not let a legacy sale be collected twice (fix round 7)', async () => {
     // A sale that was paid before the tenders existed: the money of the
@@ -619,5 +632,423 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
       .from(schema.sales)
       .where(eq(schema.sales.id, PARTLY_PAID_SALE_ID))
     expect(sale.paidAmount).toBe('4.000')
+  })
+  /**
+   * The credit of the receivable account of the ledger.
+   */
+  async function receivableCredit(): Promise<string> {
+    const rows = await db
+      .select({ credit: schema.glEntries.credit })
+      .from(schema.glEntries)
+      .where(eq(schema.glEntries.accountId, ACCOUNTS.receivable))
+    return rows.reduce(
+      (total, row) => addMoney(total, String(row.credit ?? 0), 'KWD'),
+      '0.000',
+    )
+  }
+
+  // ─── Fix round 8: one order of the allocation everywhere ─────────────
+
+  it('settles the invoice with the store credit of the customer first (fix round 8)', async () => {
+    // An invoice of 6.000 that the customer pays with 5.000 in cash and
+    // 3.000 of the store credit of the customer. The store credit settles
+    // the invoice first: 3.000 of it, and 3.000 of the cash. The 2.000 of
+    // cash that are over are credited to the customer.
+    await db.insert(schema.sales).values({
+      id: MIXED_SALE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      invoiceNo: 'INV-MIXED-1',
+      subtotal: '6.000',
+      total: '6.000',
+      paidAmount: '0.000',
+      status: 'pending',
+      customerId: CUSTOMER_ID,
+      createdBy: USER_ID,
+    })
+    await db
+      .update(schema.customers)
+      .set({ balance: '3.000' })
+      .where(eq(schema.customers.id, CUSTOMER_ID))
+
+    const receivableBefore = await receivableCredit()
+
+    const res = await addPayment(
+      paymentRequest(MIXED_SALE_ID, {
+        amount: 5,
+        method: 'cash',
+        creditAmount: 3,
+        addOverpaymentToCredit: true,
+      }),
+      { params: Promise.resolve({ id: MIXED_SALE_ID }) },
+    )
+    expect(res.status).toBe(200)
+
+    const rows = await db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, MIXED_SALE_ID))
+    const cash = rows.find((row) => row.method === 'cash')!
+    const credit = rows.find((row) => row.method === 'credit')!
+
+    // The store credit settles the invoice first.
+    expect(credit.appliedAmount).toBe('3.000')
+    expect(cash.appliedAmount).toBe('3.000')
+    // The receipt keeps the gross amount of the cash for the audit.
+    expect(cash.amount).toBe('5.000')
+    expect(credit.amount).toBe('3.000')
+
+    // The ledger books the very same two amounts: the receivable of the
+    // invoice goes down by 6.000.
+    expect(subMoney(await receivableCredit(), receivableBefore, 'KWD')).toBe('6.000')
+
+    // The store credit of the customer: 3.000 were used and 2.000 were
+    // credited back.
+    const [customer] = await db
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))
+    expect(customer.balance).toBe('2.000')
+  })
+
+  it('keeps the method of the legacy money of a sale in the tenders of a return (fix round 8)', async () => {
+    // A sale that was paid 4.000 in cash before the tenders existed, and
+    // that is collected 6.000 with the card.
+    await db.insert(schema.sales).values({
+      id: LEGACY_CARD_SALE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      invoiceNo: 'INV-LEGACY-2',
+      subtotal: '10.000',
+      total: '10.000',
+      paidAmount: '4.000',
+      paymentMethod: 'cash',
+      status: 'partial',
+      customerId: null,
+      createdBy: USER_ID,
+    })
+    await db.insert(schema.saleItems).values({
+      tenantId: TENANT_ID,
+      saleId: LEGACY_CARD_SALE_ID,
+      itemId: ITEM_ID,
+      itemName: 'Guarded Item',
+      quantity: '1.000',
+      unitPrice: '10.000',
+      discount: '0.000',
+      taxAmount: '0.000',
+      taxRate: '0',
+      total: '10.000',
+    })
+
+    const collected = await addPayment(
+      paymentRequest(LEGACY_CARD_SALE_ID, { amount: 6, method: 'card' }),
+      { params: Promise.resolve({ id: LEGACY_CARD_SALE_ID }) },
+    )
+    expect(collected.status).toBe(200)
+
+    // The screen of the sale: the 4.000 that were paid before the tenders
+    // existed are a tender of the sale, on the method they were paid on.
+    const detail = await saleDetail(
+      new NextRequest(`http://localhost/api/sales/${LEGACY_CARD_SALE_ID}`),
+      { params: Promise.resolve({ id: LEGACY_CARD_SALE_ID }) },
+    )
+    expect(detail.status).toBe(200)
+    const body = await detail.json()
+    expect(
+      body.refundableTenders.map((tender: { method: string; refundable: string }) => ({
+        method: tender.method,
+        refundable: tender.refundable,
+      })),
+    ).toEqual([
+      { method: 'cash', refundable: '4.000' },
+      { method: 'card', refundable: '6.000' },
+    ])
+    expect(body.refundableMoneyTotal).toBe('10.000')
+
+    // And the return of the whole invoice is paid back in money: it does
+    // not go to a store credit that a walk-in customer does not have.
+    const returned = await createSale(
+      salesRequest({
+        warehouseId: WAREHOUSE_ID,
+        cartItems: [
+          { itemId: ITEM_ID, name: 'Guarded Item', quantity: -1, unitPrice: 10 },
+        ],
+        subtotal: 10,
+        discount: 0,
+        tax: 0,
+        total: 10,
+        isReturn: true,
+        returnAgainst: LEGACY_CARD_SALE_ID,
+        refundAmount: 10,
+        refundMethod: 'cash',
+        refundTenders: [
+          { method: 'cash', amount: 4 },
+          { method: 'card', amount: 6 },
+        ],
+      }),
+    )
+    expect(returned.status).toBe(200)
+  })
+
+  it('counts the money of a legacy sale once in the tenders of a return (fix round 8)', async () => {
+    // A sale that was paid before the tenders existed: 4.000 in cash on the
+    // header of the sale, and no payment row at all.
+    await db.insert(schema.sales).values({
+      id: LEGACY_HEADER_SALE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      invoiceNo: 'INV-LEGACY-3',
+      subtotal: '10.000',
+      total: '10.000',
+      paidAmount: '4.000',
+      paymentMethod: 'cash',
+      status: 'partial',
+      createdBy: USER_ID,
+    })
+
+    const detail = await saleDetail(
+      new NextRequest(`http://localhost/api/sales/${LEGACY_HEADER_SALE_ID}`),
+      { params: Promise.resolve({ id: LEGACY_HEADER_SALE_ID }) },
+    )
+    expect(detail.status).toBe(200)
+    const body = await detail.json()
+
+    // The money of the legacy sale is one tender of 4.000 and not two: the
+    // plan turns the payment rows into the tenders of the sale once.
+    expect(
+      body.refundableTenders.map((tender: { method: string; refundable: string }) => ({
+        method: tender.method,
+        refundable: tender.refundable,
+      })),
+    ).toEqual([{ method: 'cash', refundable: '4.000' }])
+    expect(body.refundableMoneyTotal).toBe('4.000')
+  })
+
+  it('never lets the register of another branch rule a sale (fix round 8)', async () => {
+    // A second branch with a register that forbids the cashier to change
+    // the price, and the register of the branch is the default one of the
+    // cashier.
+    await db.insert(schema.branches).values({
+      id: BRANCH_B_ID,
+      tenantId: TENANT_ID,
+      activityId: BRANCH_ID,
+      name: 'Second',
+      code: 'SECOND',
+      isDefault: false,
+      isActive: true,
+    })
+    await db.insert(schema.warehouses).values({
+      id: WAREHOUSE_B_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_B_ID,
+      name: 'Second',
+      code: 'SECOND',
+      isDefault: false,
+    })
+    await db.insert(schema.posProfiles).values({
+      id: PROFILE_B_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_B_ID,
+      name: 'Second POS',
+      warehouseId: WAREHOUSE_B_ID,
+      allowRateChange: false,
+      allowDiscountChange: false,
+      maxDiscountPercent: '0',
+    })
+    await db.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: PROFILE_B_ID,
+      userId: USER_ID,
+      isDefault: true,
+    })
+
+    // The sale happens in the first branch: the register of that branch
+    // rules it, and it allows the cashier to change the price.
+    const res = await createSale(
+      salesRequest(saleBody({ unitPrice: 12, total: 12 })),
+    )
+    expect(res.status).toBe(200)
+
+    // The sale happens in the second branch: the register of that branch
+    // rules it, and it forbids the cashier to change the price.
+    const other = await createSale(
+      salesRequest({
+        ...saleBody({ unitPrice: 12, total: 12 }),
+        warehouseId: WAREHOUSE_B_ID,
+      }),
+    )
+    expect(other.status).toBe(403)
+    const otherBody = await other.json()
+    expect(otherBody.code).toBe('RATE_CHANGE_NOT_ALLOWED')
+  })
+
+  it('asks the shift of the branch of the sale and not the shift of another branch (fix round 8)', async () => {
+    // The second branch works with shifts: it has one, and it is closed.
+    await db
+      .insert(schema.branches)
+      .values({
+        id: BRANCH_B_ID,
+        tenantId: TENANT_ID,
+        activityId: BRANCH_ID,
+        name: 'Second',
+        code: 'SECOND',
+        isDefault: false,
+        isActive: true,
+      })
+      .onConflictDoNothing()
+    await db
+      .insert(schema.warehouses)
+      .values({
+        id: WAREHOUSE_B_ID,
+        tenantId: TENANT_ID,
+        branchId: BRANCH_B_ID,
+        name: 'Second',
+        code: 'SECOND',
+        isDefault: false,
+      })
+      .onConflictDoNothing()
+    await db
+      .insert(schema.posProfiles)
+      .values({
+        id: PROFILE_B_ID,
+        tenantId: TENANT_ID,
+        branchId: BRANCH_B_ID,
+        name: 'Second POS',
+        warehouseId: WAREHOUSE_B_ID,
+        allowRateChange: true,
+        allowDiscountChange: true,
+        maxDiscountPercent: '100',
+      })
+      .onConflictDoNothing()
+    await db.insert(schema.posOpeningEntries).values({
+      tenantId: TENANT_ID,
+      branchId: BRANCH_B_ID,
+      entryNumber: 'CLOSED-B-000001',
+      posProfileId: PROFILE_B_ID,
+      userId: COLLEAGUE_ID,
+      warehouseId: WAREHOUSE_B_ID,
+      status: 'closed',
+      openingTime: new Date('2026-12-01T08:00:00Z'),
+    })
+
+    // The sale happens in the first branch: the shift of the second branch
+    // does not rule it.
+    const res = await createSale(
+      salesRequest(saleBody({ unitPrice: 10, total: 10 })),
+    )
+    expect(res.status).toBe(200)
+
+    // The sale happens in the second branch: the shift of that branch rules
+    // it, and the cashier has no open shift there.
+    const other = await createSale(
+      salesRequest({
+        ...saleBody({ unitPrice: 10, total: 10 }),
+        warehouseId: WAREHOUSE_B_ID,
+      }),
+    )
+    expect(other.status).toBe(400)
+    const body = await other.json()
+    expect(body.code).toBe('OPEN_SHIFT_REQUIRED')
+  })
+
+  it('never lets an inactive register rule a sale (fix round 8)', async () => {
+    // The register of the cashier is deactivated and forbids the price
+    // change: a register that is not active rules nothing, so the sale may
+    // change the price.
+    await db
+      .update(schema.posProfiles)
+      .set({ status: 'inactive', allowRateChange: false })
+      .where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+
+    const res = await createSale(
+      salesRequest(saleBody({ unitPrice: 12, total: 12 })),
+    )
+    expect(res.status).toBe(200)
+
+    await db
+      .update(schema.posProfiles)
+      .set({ status: 'active', allowRateChange: true })
+      .where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+  })
+
+  it('lets a restaurant sale pay for its modifiers when the register forbids a price change (fix round 8)', async () => {
+    // The register of the cashier forbids the price change.
+    await db
+      .update(schema.posProfiles)
+      .set({ allowRateChange: false })
+      .where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+
+    // A modifier of the item, priced by the database.
+    await db.insert(schema.modifierGroups).values({
+      id: MODIFIER_GROUP_ID,
+      tenantId: TENANT_ID,
+      name: 'Extras',
+      isActive: true,
+    })
+    await db.insert(schema.modifiers).values({
+      id: MODIFIER_ID,
+      tenantId: TENANT_ID,
+      groupId: MODIFIER_GROUP_ID,
+      name: 'Extra Cheese',
+      price: '0.500',
+      isActive: true,
+    })
+    await db.insert(schema.modifierGroupItems).values({
+      tenantId: TENANT_ID,
+      modifierGroupId: MODIFIER_GROUP_ID,
+      itemId: ITEM_ID,
+    })
+
+    // The price of the line is the price of the item plus the price of the
+    // modifier: the cashier did not change the price.
+    const res = await createSale(
+      salesRequest({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        cartItems: [
+          {
+            itemId: ITEM_ID,
+            name: 'Guarded Item',
+            quantity: 1,
+            unitPrice: 10.5,
+            discount: 0,
+            modifiers: [{ id: MODIFIER_ID }],
+          },
+        ],
+        subtotal: 10.5,
+        discount: 0,
+        tax: 0,
+        total: 10.5,
+        payments: [{ method: 'cash', amount: 10.5 }],
+      }),
+    )
+    expect(res.status).toBe(200)
+
+    // A price that is not the price of the item and of its modifiers is
+    // still refused.
+    const other = await createSale(
+      salesRequest({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        cartItems: [
+          {
+            itemId: ITEM_ID,
+            name: 'Guarded Item',
+            quantity: 1,
+            unitPrice: 11.5,
+            discount: 0,
+            modifiers: [{ id: MODIFIER_ID }],
+          },
+        ],
+        subtotal: 11.5,
+        discount: 0,
+        tax: 0,
+        total: 11.5,
+        payments: [{ method: 'cash', amount: 11.5 }],
+      }),
+    )
+    expect(other.status).toBe(403)
+    const otherBody = await other.json()
+    expect(otherBody.code).toBe('RATE_CHANGE_NOT_ALLOWED')
   })
 })

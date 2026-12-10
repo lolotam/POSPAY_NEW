@@ -10,17 +10,32 @@
  *
  * The profile of the sale is the register the sale happens at: the register
  * of the shift the sale names, and otherwise the register the cashier works
- * at.
+ * at in the branch of the operation.
  *
  * Every amount is an exact decimal text at the decimals of the currency of
  * the company, and every operation is one of the operations of
  * `@/lib/money`.
  */
 
-import { and, eq } from 'drizzle-orm'
-import { posOpeningEntries, posProfileUsers, posProfiles } from '@/lib/db/schema'
-import { compareMoney, mulDivMoney, mulMoney, roundMoney, subMoney } from '@/lib/money'
+import { and, asc, desc, eq, inArray, type SQL } from 'drizzle-orm'
+import {
+  modifierGroupItems,
+  modifierGroups,
+  modifiers,
+  posOpeningEntries,
+  posProfileUsers,
+  posProfiles,
+} from '@/lib/db/schema'
+import {
+  addMoney,
+  compareMoney,
+  mulMoney,
+  percentOf,
+  roundMoney,
+  sumMoney,
+} from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
+import { branchFilter, COMPANY_SCOPE, type BranchScope } from '@/lib/branches/scope'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbLike = any
@@ -42,10 +57,15 @@ export interface PosProfileRules {
 /**
  * The register of the sale: the register of the shift the sale names, and
  * otherwise the register the cashier works at (their default register, or
- * the first one they are assigned to).
+ * the first one they are assigned to) in the branch of the operation.
  *
  * A sale that names no register of the cashier has no rules: the request
  * comes from the back office, where there is no register to rule it.
+ *
+ * Station 1.9b (B2) and QA-014: only a register that is ACTIVE and that
+ * belongs to the branch of the operation may rule the sale, and only when
+ * the branch is inside the scope of the person. A register of another branch
+ * (or a register that was deactivated) never rules a sale of this branch.
  */
 export async function resolveSalePosProfileRules(
   db: DbLike,
@@ -54,8 +74,14 @@ export async function resolveSalePosProfileRules(
     userId: string
     /** The shift the sale names, if any. */
     posOpeningEntryId?: string | null
+    /** The branch of the operation: the branch the sale happens at. */
+    branchId?: string | null
+    /** The scope of the person (station 1.9b). */
+    scope?: BranchScope
   },
 ): Promise<PosProfileRules | null> {
+  const scope = input.scope ?? COMPANY_SCOPE
+
   if (input.posOpeningEntryId) {
     const rows = await db
       .select({
@@ -70,10 +96,32 @@ export async function resolveSalePosProfileRules(
       .where(and(
         eq(posOpeningEntries.id, input.posOpeningEntryId),
         eq(posOpeningEntries.tenantId, input.tenantId),
+        // Only an active register rules a sale.
+        eq(posProfiles.status, 'active'),
+        // The register of the shift is the register of the branch of the
+        // operation.
+        ...(input.branchId ? [eq(posOpeningEntries.branchId, input.branchId)] : []),
+        ...(branchFilter(scope, posOpeningEntries.branchId)
+          ? [branchFilter(scope, posOpeningEntries.branchId) as SQL]
+          : []),
       ))
       .limit(1)
     if (rows.length > 0) return toRules(rows[0])
   }
+
+  const conditions: SQL[] = [
+    eq(posProfileUsers.userId, input.userId),
+    eq(posProfileUsers.tenantId, input.tenantId),
+    // Only an active register rules a sale.
+    eq(posProfiles.status, 'active'),
+  ]
+  // The register of the cashier is the register of the branch of the
+  // operation: a register of another branch never rules this sale.
+  if (input.branchId) conditions.push(eq(posProfiles.branchId, input.branchId))
+  // Station 1.9b (B2): the register has to be inside the scope of the
+  // person.
+  const scoped = branchFilter(scope, posProfiles.branchId)
+  if (scoped) conditions.push(scoped)
 
   const assignments = await db
     .select({
@@ -86,16 +134,14 @@ export async function resolveSalePosProfileRules(
     })
     .from(posProfileUsers)
     .innerJoin(posProfiles, eq(posProfileUsers.posProfileId, posProfiles.id))
-    .where(and(
-      eq(posProfileUsers.userId, input.userId),
-      eq(posProfileUsers.tenantId, input.tenantId),
-    ))
+    .where(and(...conditions))
+    // The default register of the cashier comes first, then the first one
+    // they are assigned to. The order is fixed, so the same cashier always
+    // gets the same register.
+    .orderBy(desc(posProfileUsers.isDefault), asc(posProfiles.id))
 
   if (assignments.length === 0) return null
-  // The default register of the cashier comes first, then the first one they
-  // are assigned to.
-  const chosen = assignments.find((row: { isDefault: boolean }) => row.isDefault) ?? assignments[0]
-  return toRules(chosen)
+  return toRules(assignments[0])
 }
 
 function toRules(row: {
@@ -126,6 +172,13 @@ export interface SaleRuleLine {
   discount: string
   /** The quantity of the line. */
   quantity: number
+  /**
+   * The price the line must carry when it carries modifiers: the price of
+   * the item plus the price of its modifiers.
+   *
+   * It is the price the database holds, never the price the client sent.
+   */
+  cataloguePrice?: string | null
 }
 
 /** The answer of the rules: the sale is allowed, or it is refused. */
@@ -164,7 +217,8 @@ export function checkPosProfileRules(input: {
   if (!rules.allowRateChange) {
     for (const line of input.lines) {
       if (!line.itemId) continue
-      const cataloguePrice = input.cataloguePrices.get(line.itemId)
+      const cataloguePrice =
+        line.cataloguePrice ?? input.cataloguePrices.get(line.itemId)
       if (cataloguePrice === undefined) continue
       if (compareMoney(line.unitPrice, cataloguePrice, currency) !== 0) {
         return {
@@ -194,11 +248,18 @@ export function checkPosProfileRules(input: {
   }
 
   // No discount goes over the maximum of the register.
+  //
+  // The maximum is a share of the money of the line, and the comparison is
+  // between money amounts: a discount of 15% on 1.050 KWD is 0.158, and
+  // 0.158 is what the cashier may give. Comparing the reverse percentage
+  // (0.158 of 1.050 is 15.048%) refused a discount that was inside the
+  // limit, and it rounded a percentage at the decimals of the money.
   const maxPercent = rules.maxDiscountPercent
+  let totalLineDiscount = zero
   for (const line of discountedLines) {
     const lineBase = mulMoney(line.unitPrice, String(Math.abs(line.quantity)), currency)
-    const percent = percentOf(line.discount, lineBase, currency)
-    if (compareMoney(percent, maxPercent, currency) > 0) {
+    const allowed = percentOf(lineBase, maxPercent, currency)
+    if (compareMoney(line.discount, allowed, currency) > 0) {
       return {
         ok: false,
         status: 400,
@@ -206,10 +267,11 @@ export function checkPosProfileRules(input: {
         error: `The discount of "${line.name}" is over the maximum of ${maxPercent}%`,
       }
     }
+    totalLineDiscount = addMoney(totalLineDiscount, line.discount, currency)
   }
   if (hasHeaderDiscount) {
-    const percent = percentOf(headerDiscount, input.subtotal, currency)
-    if (compareMoney(percent, maxPercent, currency) > 0) {
+    const allowed = percentOf(input.subtotal, maxPercent, currency)
+    if (compareMoney(headerDiscount, allowed, currency) > 0) {
       return {
         ok: false,
         status: 400,
@@ -219,19 +281,147 @@ export function checkPosProfileRules(input: {
     }
   }
 
+  // The cart as a whole: the discounts of the lines and the discount of the
+  // sale together may not go over the maximum either. A line of 10% and a
+  // sale of 10% are 19% of the cart, and the register allows 10%.
+  const cartBase = sumMoney(
+    input.lines.map((line) =>
+      mulMoney(line.unitPrice, String(Math.abs(line.quantity)), currency),
+    ),
+    currency,
+  )
+  const totalDiscount = addMoney(totalLineDiscount, headerDiscount, currency)
+  const cartAllowed = percentOf(cartBase, maxPercent, currency)
+  if (compareMoney(totalDiscount, cartAllowed, currency) > 0) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'DISCOUNT_OVER_LIMIT',
+      error: `The discounts of the sale are over the maximum of ${maxPercent}%`,
+    }
+  }
+
   return { ok: true }
 }
 
 /**
- * The share of a base an amount is, in percent.
+ * The price of a cart line that carries modifiers.
  *
- * The percentage is a number, not money: it is computed with the money
- * module at the decimals of the currency, so the comparison with the
- * maximum of the register is exact.
+ * A line that carries modifiers is worth the price of the item plus the
+ * price of its modifiers. The price of a modifier is the price of the
+ * database: the client may not send a price of its own (QA-014).
  */
-function percentOf(amount: string, base: string, currency: string): string {
-  const zero = roundMoney('0', currency)
-  if (compareMoney(base, zero, currency) <= 0) return zero
-  const percent = mulDivMoney(amount, '100', base, currency)
-  return compareMoney(percent, zero, currency) < 0 ? zero : percent
+export interface CartLinePrice {
+  /** The price the line must carry. */
+  price: string
+  /** Why the line may not be sold at all. */
+  error?: string
+}
+
+/**
+ * The prices of the cart lines that carry modifiers, by the index of the
+ * line in the cart.
+ *
+ * Only the lines that carry modifiers are in the answer: a line without
+ * modifiers carries the price of the catalogue.
+ */
+export async function resolveCartLinePrices(input: {
+  db: DbLike
+  tenantId: string
+  currency: string
+  /** The price of the items of the catalogue, by id of the item. */
+  cataloguePrices: ReadonlyMap<string, string>
+  /** The lines of the cart, with the modifiers the client sent. */
+  lines: readonly {
+    cartIndex: number
+    itemId: string | null
+    /** The name of the line, for the message of the refusal. */
+    name?: string | null
+    modifiers?: readonly { id: string }[] | undefined
+  }[]
+}): Promise<Map<number, CartLinePrice>> {
+  const result = new Map<number, CartLinePrice>()
+  const { currency } = input
+  const modifierIds = [
+    ...new Set(
+      input.lines.flatMap((line) => (line.modifiers ?? []).map((modifier) => modifier.id)),
+    ),
+  ]
+  if (modifierIds.length === 0) return result
+
+  // The price of every modifier of the company, with the items its group
+  // applies to. The price and the groups are read from the database: the
+  // client sends the id of the modifier and nothing else.
+  const rows = await input.db
+    .select({
+      id: modifiers.id,
+      price: modifiers.price,
+      groupId: modifiers.groupId,
+      maxSelections: modifierGroups.maxSelections,
+      itemId: modifierGroupItems.itemId,
+    })
+    .from(modifiers)
+    .innerJoin(modifierGroups, eq(modifiers.groupId, modifierGroups.id))
+    .innerJoin(
+      modifierGroupItems,
+      eq(modifierGroupItems.modifierGroupId, modifierGroups.id),
+    )
+    .where(
+      and(
+        eq(modifiers.tenantId, input.tenantId),
+        inArray(modifiers.id, modifierIds),
+        eq(modifiers.isActive, true),
+        eq(modifierGroups.isActive, true),
+      ),
+    )
+
+  for (const line of input.lines) {
+    const selected = line.modifiers ?? []
+    if (selected.length === 0) continue
+    const base = line.itemId ? input.cataloguePrices.get(line.itemId) : undefined
+    if (base === undefined) continue
+
+    // A modifier counts only when its group applies to the item of the
+    // line, and a modifier that was sent twice counts once.
+    const chosen = new Map<string, { price: string; groupId: string; maxSelections: number | null }>()
+    for (const modifier of selected) {
+      const row = rows.find(
+        (candidate: { id: string; itemId: string | null }) =>
+          candidate.id === modifier.id && candidate.itemId === line.itemId,
+      )
+      if (!row) continue
+      if (chosen.has(modifier.id)) continue
+      chosen.set(modifier.id, {
+        price: moneyText(row.price, currency),
+        groupId: row.groupId,
+        maxSelections: row.maxSelections ?? null,
+      })
+    }
+
+    // The group of a modifier may allow only a few of them.
+    const perGroup = new Map<string, number>()
+    for (const entry of chosen.values()) {
+      perGroup.set(entry.groupId, (perGroup.get(entry.groupId) ?? 0) + 1)
+    }
+    for (const [groupId, count] of perGroup) {
+      const maxSelections = [...chosen.values()].find(
+        (entry) => entry.groupId === groupId,
+      )?.maxSelections
+      if (maxSelections !== null && maxSelections !== undefined && count > maxSelections) {
+        result.set(line.cartIndex, {
+          price: base,
+          error: `Too many modifiers of the same group on "${line.name ?? ''}"`,
+        })
+        continue
+      }
+    }
+
+    const total = sumMoney(
+      [...chosen.values()].map((entry) => entry.price),
+      currency,
+    )
+    result.set(line.cartIndex, { price: addMoney(base, total, currency) })
+  }
+
+  return result
 }

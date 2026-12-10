@@ -61,7 +61,7 @@ async function _auditSale(saleId: string, tenantId: string): Promise<void> {
     }>(sql`
       SELECT s.invoice_no, s.paid_amount,
         COALESCE(
-          (SELECT ROUND(SUM(amount::numeric), 3) FROM payments WHERE sale_id = s.id AND voided_at IS NULL),
+          (SELECT ROUND(SUM(COALESCE(applied_amount, amount)::numeric), 3) FROM payments WHERE sale_id = s.id AND voided_at IS NULL),
           0
         ) AS pay_sum
       FROM sales s

@@ -411,7 +411,13 @@ export interface RefundShareInput {
  */
 export function computeRefundableTenders(input: {
   /** The payment rows of the original sale. */
-  rows: readonly { method: string; amount: string; voidedAt?: Date | string | null }[]
+  rows: readonly {
+    method: string
+    amount: string
+    /** The part of the receipt that settled the invoice (station 3.4, fix round 7). */
+    appliedAmount?: string | null
+    voidedAt?: Date | string | null
+  }[]
   /** The total of the original sale. */
   saleTotal: string
   /** The overpayment of the sale that was credited to the customer. */
@@ -462,7 +468,13 @@ export function computeRefundableTenders(input: {
  */
 export function computeTenderChannels(input: {
   /** The payment rows of the original sale. */
-  rows: readonly { method: string; amount: string; voidedAt?: Date | string | null }[]
+  rows: readonly {
+    method: string
+    amount: string
+    /** The part of the receipt that settled the invoice (station 3.4, fix round 7). */
+    appliedAmount?: string | null
+    voidedAt?: Date | string | null
+  }[]
   /** The total of the original sale. */
   saleTotal: string
   /** The overpayment of the sale that was credited to the customer. */
@@ -486,15 +498,29 @@ export function computeTenderChannels(input: {
 
   const channelOrder: string[] = []
   const channelAmounts = new Map<string, string>()
+  // What every tender settled of the invoice. A receipt that was credited to
+  // the customer or that gave change back carries the whole amount it was
+  // handed over, but only the share that settled the invoice is money of the
+  // drawer that can be paid back (station 3.4, fix round 7).
+  const channelApplied = new Map<string, string>()
   for (const row of activeRows) {
     if (!isMoneyTenderMethod(row.method)) continue
     if (!channelAmounts.has(row.method)) {
       channelOrder.push(row.method)
       channelAmounts.set(row.method, zero)
+      channelApplied.set(row.method, zero)
     }
     channelAmounts.set(
       row.method,
       addMoney(channelAmounts.get(row.method)!, row.amount, currency),
+    )
+    channelApplied.set(
+      row.method,
+      addMoney(
+        channelApplied.get(row.method)!,
+        row.appliedAmount ?? row.amount,
+        currency,
+      ),
     )
   }
 
@@ -510,6 +536,15 @@ export function computeTenderChannels(input: {
   }
   if (compareMoney(change, zero, currency) > 0) {
     channelAmounts.set('cash', subMoney(cashTotal, change, currency))
+  }
+  // A tender never carries more than it settled: the part of a receipt that
+  // was credited to the customer is not money that can be paid back.
+  for (const method of channelOrder) {
+    const gross = channelAmounts.get(method)!
+    const applied = channelApplied.get(method)!
+    if (compareMoney(gross, applied, currency) > 0) {
+      channelAmounts.set(method, applied)
+    }
   }
 
   return {
@@ -528,6 +563,12 @@ export function computeTenderChannels(input: {
 export interface SalePaymentRow {
   method: string
   amount: string
+  /**
+   * The part of the receipt that settled the invoice (station 3.4, fix
+   * round 7). A row that was written before the column existed settles the
+   * invoice with its whole amount.
+   */
+  appliedAmount?: string | null
   voidedAt?: Date | string | null
 }
 
@@ -551,12 +592,33 @@ export function saleRefundRows(input: {
   headerPaymentMethod?: string
   /** The amount that was paid on the sale, as the header of the sale carries it. */
   headerPaidAmount?: string
+  /**
+   * The part of the header of the sale that no payment row carries: the
+   * money the customer paid before the tenders existed.
+   *
+   * It is a tender of the sale like any other. Without it a return of a
+   * legacy sale would pay back less than the customer handed over, and the
+   * rest of it would go to the store credit of the customer.
+   */
+  legacyHeaderAmount?: string
   currency: string
 }): SalePaymentRow[] {
-  if (input.rows.length > 0) return [...input.rows]
-
   const zero = roundMoney('0', input.currency)
   const headerMethod = input.headerPaymentMethod ?? ''
+
+  if (input.rows.length > 0) {
+    // The money of the header that no row carries is the oldest tender of
+    // the sale: it comes first, the way the cashier paid it.
+    const legacy = roundMoney(input.legacyHeaderAmount ?? '0', input.currency)
+    if (
+      isMoneyTenderMethod(headerMethod) &&
+      compareMoney(legacy, zero, input.currency) > 0
+    ) {
+      return [{ method: headerMethod, amount: legacy }, ...input.rows]
+    }
+    return [...input.rows]
+  }
+
   const headerAmount = roundMoney(input.headerPaidAmount ?? '0', input.currency)
   if (!isMoneyTenderMethod(headerMethod)) return []
   if (compareMoney(headerAmount, zero, input.currency) <= 0) return []
@@ -603,8 +665,19 @@ export interface ReturnRefundBasis {
    * A voided row is not a payment of the sale any more, but it is kept in
    * the basis: the plan reads it and drops it, so the screen of the sale and
    * the return itself read the same rows and never disagree.
+   *
+   * These are the rows as they are: the plan of the return turns them into
+   * the tenders of the sale (with `saleRefundRows`), once. Rows that are
+   * already turned into tenders would carry the money of the legacy header a
+   * second time.
    */
-  rows: { method: string; amount: string; voidedAt?: Date | string | null }[]
+  rows: {
+    method: string
+    amount: string
+    /** The part of the receipt that settled the invoice (station 3.4, fix round 7). */
+    appliedAmount?: string | null
+    voidedAt?: Date | string | null
+  }[]
   /** The total of the original sale. */
   saleTotal: string
   /** The overpayment of the sale that was credited to the customer. */
@@ -624,6 +697,8 @@ export interface ReturnRefundBasis {
   headerPaymentMethod?: string
   /** The amount that was paid on the sale, as the header of the sale carries it. */
   headerPaidAmount?: string
+  /** The part of the header of the sale that no payment row carries. */
+  legacyHeaderAmount?: string
 }
 
 /**
@@ -646,7 +721,13 @@ export interface ReturnRefundBasis {
  */
 export function computeReturnRefundPlan(input: {
   /** The payment rows of the original sale. */
-  rows: readonly { method: string; amount: string; voidedAt?: Date | string | null }[]
+  rows: readonly {
+    method: string
+    amount: string
+    /** The part of the receipt that settled the invoice (station 3.4, fix round 7). */
+    appliedAmount?: string | null
+    voidedAt?: Date | string | null
+  }[]
   /** The total of the original sale. */
   saleTotal: string
   /** The overpayment of the sale that was credited to the credit of the customer. */
@@ -659,6 +740,8 @@ export function computeReturnRefundPlan(input: {
   headerPaymentMethod?: string
   /** The amount that was paid on the sale, as the header of the sale carries it. */
   headerPaidAmount?: string
+  /** The part of the header of the sale that no payment row carries. */
+  legacyHeaderAmount?: string
   /** The amount of the return. */
   returnTotal: string
   currency: string
@@ -677,6 +760,7 @@ export function computeReturnRefundPlan(input: {
     rows: input.rows,
     headerPaymentMethod: input.headerPaymentMethod,
     headerPaidAmount: input.headerPaidAmount,
+    legacyHeaderAmount: input.legacyHeaderAmount,
     currency,
   })
 

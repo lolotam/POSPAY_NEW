@@ -7,7 +7,9 @@
  * the screen.
  */
 
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import * as React from 'react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import SalesPage from '../page'
 
@@ -83,7 +85,12 @@ jest.mock('@/components/providers/CompanyContextProvider', () => ({
 }))
 
 jest.mock('@/components/modals', () => ({
-  CancellationReasonModal: () => null,
+  // The reason of the void is a dialog of its own, so the test sees whether
+  // it opened.
+  CancellationReasonModal: ({ isOpen }: { isOpen?: boolean }) =>
+    isOpen
+      ? React.createElement('div', { role: 'dialog', 'aria-label': 'Void reason' })
+      : null,
 }))
 
 jest.mock('@/components/import-export/ExportDialog', () => ({
@@ -117,24 +124,50 @@ afterEach(() => {
 
 describe('The list of the sales (RTL)', () => {
   it('does not offer the void of a sale that has an active return', async () => {
+    const user = userEvent.setup()
     renderWithIntl(<SalesPage />)
 
-    await waitFor(() => expect(voidButtonOf('INV-000017')).toBeDisabled())
-    expect(voidButtonOf('INV-000017')).toBeDisabled()
-    expect(voidButtonOf('INV-000016')).not.toBeDisabled()
-    expect(
-      screen.getByText('This sale has an active return and cannot be voided'),
-    ).toBeInTheDocument()
+    await waitFor(() => expect(voidButtonOf('INV-000017')).toBeInTheDocument())
+    const blockedVoid = voidButtonOf('INV-000017')
+
+    // The keyboard reaches the button, and the reason opens with it.
+    await user.keyboard('{Tab}')
+    blockedVoid.focus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'This sale has an active return and cannot be voided',
+    )
+
+    // The void is not offered, but the button stays in the tab order: a
+    // natively disabled button takes no focus, so the reason of the blocked
+    // void would never reach the keyboard.
+    expect(blockedVoid).toHaveAttribute('aria-disabled', 'true')
+    expect(blockedVoid).not.toHaveAttribute('disabled')
+    expect(voidButtonOf('INV-000016')).not.toHaveAttribute('aria-disabled')
+
+    // The press of the blocked button does nothing: no reason is asked for,
+    // and the row of the sale does not open.
+    fireEvent.click(blockedVoid)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText('Items in sale INV-000017')).not.toBeInTheDocument()
   })
 
   it('tells the reason of the blocked void in Arabic', async () => {
+    const user = userEvent.setup()
     renderWithIntl(<SalesPage />, { locale: 'ar' })
 
-    await waitFor(() =>
-      expect(
-        screen.getByText('هذه العملية تحتوي على مرتجع نشط ولا يمكن إبطالها'),
-      ).toBeInTheDocument(),
+    await waitFor(() => expect(voidButtonOf('INV-000017')).toBeInTheDocument())
+    const blockedVoid = voidButtonOf('INV-000017')
+
+    // The reason opens with the keyboard, in the language of the screen.
+    await user.keyboard('{Tab}')
+    blockedVoid.focus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'هذه العملية تحتوي على مرتجع نشط ولا يمكن إبطالها',
     )
-    expect(voidButtonOf('INV-000017')).toBeDisabled()
+
+    // The button stays in the tab order, so the reason reaches the keyboard.
+    expect(blockedVoid).toHaveAttribute('aria-disabled', 'true')
   })
 })
