@@ -24,7 +24,6 @@ import { useCompanyOptional } from '@/components/providers/CompanyContextProvide
 import { SmartWarningBanner } from '@/components/ai/SmartWarningBanner'
 import { VehicleMakeModal } from './VehicleMakeModal'
 import { VehicleModelModal } from './VehicleModelModal'
-import { useTranslations } from 'next-intl'
 
 const BUSINESS_TYPES = ['retail', 'restaurant', 'supermarket', 'auto_service', 'dealership', 'salon'] as const
 
@@ -1342,7 +1341,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                     type="text"
                     value={formData.pluCode}
                     onChange={(e) => setFormData({ ...formData, pluCode: e.target.value })}
-                    placeholder="Price Look-Up code"
+                    placeholder={t('items.pluPlaceholder')}
                   />
                 </div>
                 <div>
