@@ -9,11 +9,15 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { getTableName } from 'drizzle-orm'
+import { DOCUMENT_SERIES } from '@/lib/db/document-number'
 import {
   BRANCH_CHILD_TABLES,
   BRANCH_STAMPED_TABLES,
   HANDLER_DISPOSITIONS,
+  NON_RLS_BRANCH_TABLES,
   PRIVILEGED_DB_REASONS,
+  RLS_BRANCH_TABLES,
   SCOPE_AWARE_LIBRARIES,
   SCOPED_MODE_AVAILABLE,
   SYSTEM_PATH_ALLOWLIST,
@@ -368,5 +372,40 @@ describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
 
   it('5. UNFILTERED_READ_ALLOWLIST is empty', () => {
     expect([...UNFILTERED_READ_ALLOWLIST]).toEqual([])
+  })
+
+  it('B29: RLS_BRANCH_TABLES and NON_RLS_BRANCH_TABLES cleanly partition BRANCH_STAMPED_TABLES', () => {
+    const rlsSet = new Set(RLS_BRANCH_TABLES)
+    const nonRlsKeys = Object.keys(NON_RLS_BRANCH_TABLES)
+    const nonRlsSet = new Set(nonRlsKeys)
+
+    // Disjoint
+    const overlap = nonRlsKeys.filter((k) => rlsSet.has(k))
+    expect(overlap).toEqual([])
+
+    // Every NON_RLS entry has a non-empty reason
+    for (const [table, reason] of Object.entries(NON_RLS_BRANCH_TABLES)) {
+      expect(reason.trim().length).toBeGreaterThan(0)
+      expect(nonRlsSet.has(table)).toBe(true)
+    }
+
+    // Union equals BRANCH_STAMPED_TABLES
+    const union = [...RLS_BRANCH_TABLES, ...nonRlsKeys].sort()
+    expect(union).toEqual([...BRANCH_STAMPED_TABLES].sort())
+  })
+
+  it('B31(d): no nextDocumentNumber DOCUMENT_SERIES points at an RLS branch table', () => {
+    const toSnake = (s: string) => s.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)
+    const rlsSqlTables = new Set(RLS_BRANCH_TABLES.map(toSnake))
+
+    const violations: string[] = []
+    for (const [seriesName, series] of Object.entries(DOCUMENT_SERIES)) {
+      const tableName = getTableName(series.table)
+      if (rlsSqlTables.has(tableName)) {
+        violations.push(`${seriesName} -> ${tableName}`)
+      }
+    }
+
+    expect(violations).toEqual([])
   })
 })
