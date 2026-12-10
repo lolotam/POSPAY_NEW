@@ -42,22 +42,19 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
     const rawMin = Math.min(...allValues)
     // Round up to a nice number
     const magnitude = Math.pow(10, Math.floor(Math.log10(Math.max(Math.abs(rawMax), Math.abs(rawMin)) || 1)))
-    const niceMax = Math.ceil(rawMax / magnitude) * magnitude || 1
+    // The domain of the values always holds the zero: the bars stand on the
+    // zero line of the chart, up for a positive value and down for a negative
+    // one. When every value is negative the zero line stands at the top of
+    // the chart and the bars grow down from it; without the zero the line
+    // would leave the chart and the bars would be clipped.
+    const maxValue = rawMax > 0 ? Math.ceil(rawMax / magnitude) * magnitude : 0
+    const minValue = rawMin < 0 ? Math.floor(rawMin / magnitude) * magnitude : 0
     const tickCount = 5
     const ticks: number[] = []
-    if (rawMin < 0) {
-      // A negative value: the zero line stands inside the chart, and the
-      // ticks go from the lowest value to the highest one.
-      const niceMin = Math.floor(rawMin / magnitude) * magnitude
-      for (let i = 0; i <= tickCount; i++) {
-        ticks.push(Math.round(niceMin + ((niceMax - niceMin) / tickCount) * i))
-      }
-      return { maxValue: niceMax, minValue: niceMin, yTicks: ticks, hasData: true }
-    }
     for (let i = 0; i <= tickCount; i++) {
-      ticks.push(Math.round((niceMax / tickCount) * i))
+      ticks.push(Math.round(minValue + ((maxValue - minValue) / tickCount) * i))
     }
-    return { maxValue: niceMax, minValue: 0, yTicks: ticks, hasData: true }
+    return { maxValue, minValue, yTicks: ticks, hasData: true }
   }, [datasets])
 
   if (!labels.length || !datasets.length || !hasData) {
