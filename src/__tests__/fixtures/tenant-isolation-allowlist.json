@@ -169,6 +169,7 @@
     "src/lib/utils/file-cleanup.ts": "unreviewed"
   },
   "withoutTenantCallers": {
+    "src/app/api/users/invites/[id]/resend/route.ts": "one privileged transaction reads the ACTIVE row of the caller, checks the grant and extends staff_invites: app_user holds no UPDATE on that platform table (migration 0138), so the write cannot run inside withTenant; the actor row, the branch scope of that row and the tenant name are filtered on the tenant of the session",
     "src/app/api/accounts/[accountId]/currency/route.ts": "reads accounts.currency; caller must own the account or be a super admin (WSR-009 fixed)",
     "src/app/api/tenants/[tenantId]/currency/route.ts": "reads tenants.currency; caller must belong to the tenant or be a super admin (WSR-009 fixed)",
     "src/app/api/client-errors/route.ts": "anonymous client errors (no session tenant) are written as system ai_error_logs rows; dedup scoped to tenant_id IS NULL",

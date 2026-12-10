@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory, warehouses, itemBatches, itemSerialNumbers } from '@/lib/db/schema'
+import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory, warehouses, itemBatches, itemSerialNumbers, suppliers } from '@/lib/db/schema'
 import { eq, and, sql, ne } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { checkPriceChangeAnomalies } from '@/lib/ai/anomaly-detector'
@@ -268,6 +268,25 @@ export async function PUT(
           }
         }
 
+        // QA-021 (fix round 3): the supplier of an item has to be a supplier of
+        // this company. A picker that showed another kind of record (a customer,
+        // an id of another company) must not be able to write that id into
+        // items.supplierId, so the row is checked inside the transaction that
+        // writes the item.
+        if (supplierId) {
+          const [supplier] = await tx
+            .select({ id: suppliers.id })
+            .from(suppliers)
+            .where(and(
+              eq(suppliers.id, supplierId),
+              eq(suppliers.tenantId, session!.user.tenantId)
+            ))
+            .limit(1)
+          if (!supplier) {
+            throw new Error('INVALID_SUPPLIER')
+          }
+        }
+
         const [updated] = await tx.update(items)
           .set({
             name,
@@ -416,6 +435,9 @@ export async function PUT(
     }
     if (message === 'DUPLICATE_BARCODE') {
       return NextResponse.json({ error: 'An item with this barcode already exists' }, { status: 400 })
+    }
+    if (message === 'INVALID_SUPPLIER') {
+      return NextResponse.json({ error: 'The supplier was not found in this company' }, { status: 400 })
     }
 
     return NextResponse.json({ error: 'Failed to update item' }, { status: 500 })

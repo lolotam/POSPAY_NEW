@@ -26,6 +26,14 @@ export interface AsyncSelectOption {
 interface AsyncCreatableSelectProps {
   /** Fetch options from API. Called with search string, returns options. */
   fetchOptions: (search: string) => Promise<AsyncSelectOption[]>
+  /**
+   * Identifies the data source of this picker (the endpoint it reads, or the
+   * kind of record it lists). The option cache is shared by every picker of the
+   * page, so it is keyed by this value as well as by the search text: two
+   * pickers that read different sources never serve each other's results, not
+   * even for the same search text or for the empty one.
+   */
+  cacheKey: string
   /** Current selected value (option.value) */
   value: string
   /** Called when selection changes */
@@ -57,6 +65,7 @@ export function clearAsyncSelectCache() {
 
 export function AsyncCreatableSelect({
   fetchOptions,
+  cacheKey,
   value,
   onChange,
   onCreateNew,
@@ -157,8 +166,10 @@ export function AsyncCreatableSelect({
   const doFetch = useCallback(
     async (searchTerm: string) => {
       const fetchId = ++fetchIdRef.current
-      const cacheKey = `${searchTerm}`
-      const cached = optionCache.get(cacheKey)
+      // The cache is module-wide, so the key carries the data source of this
+      // picker: a customer result must never answer a supplier picker.
+      const key = `${cacheKey}\u0000${searchTerm}`
+      const cached = optionCache.get(key)
       if (cached && cached.expires > Date.now()) {
         setOptions(cached.options)
         setFetchedQuery(searchTerm)
@@ -174,7 +185,7 @@ export function AsyncCreatableSelect({
 
         setOptions(results)
         setFetchedQuery(searchTerm)
-        optionCache.set(cacheKey, { options: results, expires: Date.now() + cacheTtl })
+        optionCache.set(key, { options: results, expires: Date.now() + cacheTtl })
       } catch {
         if (fetchId === fetchIdRef.current) {
           setOptions([])
@@ -186,7 +197,7 @@ export function AsyncCreatableSelect({
         }
       }
     },
-    [fetchOptions, cacheTtl],
+    [fetchOptions, cacheKey, cacheTtl],
   )
 
   const displayLabel = selectedOption?.label || ''

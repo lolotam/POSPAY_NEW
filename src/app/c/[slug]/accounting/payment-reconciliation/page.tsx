@@ -268,6 +268,7 @@ export default function PaymentReconciliationPage() {
             <AsyncCreatableSelect
               key={partyType}
               fetchOptions={partySearchFn}
+              cacheKey={`payment-reconciliation-${partyType}`}
               value={partyId}
               onChange={(val, option) => {
                 setPartyId(val)

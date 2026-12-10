@@ -496,6 +496,7 @@ export default function NewJournalEntryPage() {
                       {showParty && line.partyType && partySearchFn ? (
                         <AsyncCreatableSelect
                           fetchOptions={partySearchFn}
+                          cacheKey={`journal-entry-party-${line.partyType}`}
                           value={line.partyId}
                           onChange={(val, option) => {
                             updateLine(line.id, 'partyId', val)

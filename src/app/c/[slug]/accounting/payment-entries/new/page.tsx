@@ -525,6 +525,7 @@ export default function NewPaymentEntryPage() {
                     <AsyncCreatableSelect
                       key={form.partyType}
                       fetchOptions={partySearchFn}
+                      cacheKey={`payment-entry-party-${form.partyType}`}
                       value={form.partyId}
                       onChange={handlePartyChange}
                       placeholder={`Search ${form.partyType}...`}

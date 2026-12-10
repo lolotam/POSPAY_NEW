@@ -1150,6 +1150,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   <FormLabel>Supplier</FormLabel>
                   <AsyncCreatableSelect
                     fetchOptions={searchSuppliers}
+                    cacheKey="item-form-suppliers"
                     value={formData.supplierId}
                     onChange={(value, option) => {
                       setSelectedSupplier(option)

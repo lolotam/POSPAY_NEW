@@ -538,6 +538,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
                 <label className="text-xs text-pp-fg-muted">Item</label>
                 <AsyncCreatableSelect
                   fetchOptions={searchItems}
+                  cacheKey="purchase-requisition-items"
                   value=""
                   onChange={(value, option) => {
                     if (option) {

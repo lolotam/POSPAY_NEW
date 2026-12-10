@@ -543,6 +543,7 @@ export default function NewRecurringEntryPage() {
                       {showParty && line.partyType && partySearchFn ? (
                         <AsyncCreatableSelect
                           fetchOptions={partySearchFn}
+                          cacheKey={`recurring-entry-new-party-${line.partyType}`}
                           value={line.partyId}
                           onChange={(val, option) => {
                             updateLine(line.id, 'partyId', val)
