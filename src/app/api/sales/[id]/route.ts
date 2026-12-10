@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, itemSerialNumbers } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, itemSerialNumbers, refunds } from '@/lib/db/schema'
+import { eq, and, asc, isNull, ne, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { compareMoney, DEFAULT_CURRENCY_CODE, toDbAmount } from '@/lib/money'
+import { compareMoney, DEFAULT_CURRENCY_CODE, roundMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
@@ -21,7 +21,10 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { currentBranchOfWarehouse } from '@/lib/branches/writers'
-import { requireBranchAccess, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
+import { computeReturnRefundPlan, computeTenderChannels, saleRefundRows, type ReturnRefundBasis } from '@/lib/sales/tenders'
+import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
+import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
+import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 
 // GET single sale
 export async function GET(
@@ -50,7 +53,13 @@ export async function GET(
               item: true,
             },
           },
-          payments: true,
+          // Station 3.4 (decision D3): the tenders in one order, the same
+          // the return of the sale reads them in. The remainder of a
+          // proportional split of a refund therefore lands on the same
+          // tender on both sides.
+          payments: {
+            orderBy: () => paymentRowsInTenderOrder,
+          },
         },
       })
 
@@ -78,12 +87,76 @@ export async function GET(
       const currency = await getTenantCurrency(db, session.user.tenantId).catch(
         () => DEFAULT_CURRENCY_CODE,
       )
-      const allocations = await readSalePaymentAllocations(
-        scopeOf(session),
-        db,
-        session.user.tenantId,
-        id,
-        currency,
+      // Station 1.9, K7 and station 3.4, D4: the payments that were allocated to the sale, the
+      // refunds that were already made against it and the overpayment that
+      // was credited to the customer may live in ANOTHER branch (a payment
+      // made from another branch, a cross-branch return), and the money
+      // tables hide the rows of the other branches from a scoped person. The
+      // read therefore runs with the branch scope lifted, so what the
+      // customer still owes on the sale and the tenders that can still be
+      // refunded are the real ones. The three reads run in one block: the
+      // scope of the transaction is restored right after them.
+      const { allocations, earlierRefunds, saleOverpayments, earlierReturns } = await withScopeElevated(
+        db as unknown as ScopeElevationClient,
+        async () => ({
+          allocations: await readSalePaymentAllocations(
+            // The scope comes first (station 1.9b). This read runs with the
+            // branch scope of the transaction lifted, so the money of the
+            // sale is read from every branch on purpose: the payments that
+            // were allocated to the sale and the refunds that were already
+            // made against it may live in another branch (station 3.4,
+            // decision D4).
+            COMPANY_SCOPE,
+            db,
+            session.user.tenantId,
+            id,
+            currency,
+          ),
+          // Station 3.4 (decision D3): the refunds that were already made
+          // against this sale: what they took off every tender is not
+          // refundable any more.
+          earlierRefunds: await db
+            .select({ method: refunds.method, amount: refunds.amount })
+            .from(refunds)
+            .innerJoin(
+              sales,
+              and(eq(sales.id, refunds.saleId), eq(sales.tenantId, session.user.tenantId)),
+            )
+            .where(and(
+              eq(refunds.tenantId, session.user.tenantId),
+              eq(refunds.originalSaleId, id),
+              // A return that was voided is not a refund of the sale any
+              // more: the money it took is not taken.
+              ne(sales.status, 'void'),
+            ))
+            // The refunds are read in the order they were made: a refund
+            // that went to the store credit of the customer takes the money
+            // of the tenders of the sale in that order (station 3.4,
+            // decision D4).
+            .orderBy(asc(refunds.createdAt), asc(refunds.id)),
+          saleOverpayments: await db
+            .select({ amount: customerCreditTransactions.amount })
+            .from(customerCreditTransactions)
+            .where(and(
+              eq(customerCreditTransactions.tenantId, session.user.tenantId),
+              eq(customerCreditTransactions.referenceType, 'sale'),
+              eq(customerCreditTransactions.referenceId, id),
+              eq(customerCreditTransactions.type, 'overpayment'),
+            )),
+          // Station 3.4 (decision D4): the returns that were already posted
+          // against this sale. The screen of the return computes the amount
+          // of the return with the same function the server runs, and it
+          // needs these returns to know what is left of the sale.
+          earlierReturns: await db.query.sales.findMany({
+            where: and(
+              eq(sales.returnAgainst, id),
+              eq(sales.isReturn, true),
+              // A return that was voided took nothing back.
+              ne(sales.status, 'void'),
+            ),
+            with: { items: true },
+          }),
+        }),
       )
       const { totalPaid, outstanding } = saleOutstanding(
         moneyText(sale.total, currency),
@@ -91,11 +164,122 @@ export async function GET(
         currency,
       )
 
+      const creditedOverpayment = sumMoney(
+        saleOverpayments.map((row) => moneyText(row.amount, currency)),
+        currency,
+      )
+
+      // Station 3.4 (decision D4): the plan of a return of this sale. The
+      // screen of the return and the return itself run the same function over
+      // the same basis, so the money that is paid back and the part that
+      // reduces what the customer owes are the same numbers on both sides.
+      // The voided rows are kept: the plan of the return drops them, so
+      // the screen of the sale and the return itself read the same rows
+      // and never disagree.
+      const basisRows = (sale.payments || []).map((payment) => ({
+        method: payment.method,
+        amount: moneyText(payment.amount, currency),
+        voidedAt: payment.voidedAt,
+      }))
+
+      // Station 3.4 (decision D4, fix round 6): a sale that was paid
+      // without a tender list carries no payment row at all: its money is
+      // read from the header of the sale, exactly the way the engine of the
+      // shift reads it. The plan of the return and the consumption of the
+      // refunds that were already made run the same function, so the screen
+      // and the return itself read the very same tenders.
+      const refundRows = saleRefundRows({
+        rows: basisRows,
+        headerPaymentMethod: sale.paymentMethod ?? undefined,
+        headerPaidAmount: moneyText(sale.paidAmount, currency),
+        currency,
+      })
+
+      // Station 3.4 (decision D4): the tenders of the sale that carry money,
+      // in the order the cashier gave them in.
+      const channels = computeTenderChannels({
+        rows: refundRows,
+        saleTotal: moneyText(sale.total, currency),
+        creditedOverpayment,
+        currency,
+      })
+
+      // The money of the tenders of the sale that was already given back: a
+      // refund that was paid back in money takes the money of the tender it
+      // was paid on, and a refund that went to the store credit of the
+      // customer takes the money of the tenders of the sale, in the order
+      // they were paid. That money is never paid back in money a second
+      // time.
+      const refundedByMethod = channels.ok
+        ? computeRefundedByMethod({
+            channels: channels.channels,
+            refunds: earlierRefunds.map((row) => ({
+              method: row.method,
+              amount: moneyText(row.amount, currency),
+            })),
+            currency,
+          })
+        : []
+
+      const refundBasis: ReturnRefundBasis = {
+        // Station 3.4 (decision D4, fix round 6): the rows the plan of the
+        // return reads are the very same rows the consumption of the refunds
+        // that were already made read.
+        rows: refundRows,
+        saleTotal: moneyText(sale.total, currency),
+        creditedOverpayment,
+        refundedByMethod,
+        receivableOutstanding: outstanding,
+        // A sale that was paid without a tender list can carry no payment
+        // row: the engine of the shift reads the money of such a sale from
+        // the header of the sale.
+        headerPaymentMethod: sale.paymentMethod ?? undefined,
+        headerPaidAmount: moneyText(sale.paidAmount, currency),
+      }
+
+      const refundable = computeReturnRefundPlan({
+        ...refundBasis,
+        // The screen does not know yet how much is returned: the amount of the
+        // return is the one the cashier builds in the cart.
+        returnTotal: roundMoney('0', currency),
+        currency,
+      })
+
       return NextResponse.json({
         ...sale,
         payments: filteredPayments,
+        // Station 3.4 (decision D3): what can still be refunded on every
+        // tender of the sale.
+        refundableTenders: refundable.ok ? refundable.plan.tenders : [],
+        // Station 3.4 (decision D4): the basis of the plan of the return. The
+        // screen of the return runs the same function over it, so the money
+        // that is paid back and the part that reduces what the customer owes
+        // are the same numbers on the screen and on the server.
+        refundBasis,
+        // Station 3.4 (decision D4): the money that can still be paid back
+        // over the money tenders of the sale.
+        refundableMoneyTotal: refundable.ok ? refundable.plan.refundableMoneyTotal : '0',
         totalPaid: String(moneyNumber(totalPaid, currency)),
         balanceDue: String(moneyNumber(outstanding, currency)),
+        // Station 3.4 (decision D4): the returns that were already posted
+        // against this sale, with their lines. The screen of the return
+        // computes the amount of the return with them, exactly the way the
+        // server computes it.
+        returns: earlierReturns.map((returned) => ({
+          id: returned.id,
+          total: returned.total,
+          discountAmount: returned.discountAmount,
+          items: (returned.items || []).map((item) => ({
+            itemId: item.itemId,
+            itemName: item.itemName,
+            unitPrice: item.unitPrice,
+            quantity: item.quantity,
+            total: item.total,
+            discount: item.discount,
+            taxAmount: item.taxAmount,
+            taxBreakdown: item.taxBreakdown,
+          })),
+        })),
       })
     })
   } catch (error) {
@@ -199,24 +383,15 @@ export async function PUT(
           }
         }
 
-        const { customer, creditReversal } = await prepareSaleVoid(scopeOf(session), tx, sale, currency)
-
-        // Get sale items to restore stock (RLS scopes the query)
-        const saleItemsList = await tx.query.saleItems.findMany({
-          where: eq(saleItems.saleId, id),
-          with: {
-            item: true,
-          },
-        })
-
         // Issue #2: Check for existing returns against this sale to avoid double-restoring stock
         //
-        // Station 1.9, K7: the returns that are already posted against this
-        // invoice may live in ANOTHER branch (a cross-branch return), and the
-        // money tables hide the rows of the other branches from a scoped
-        // person. The read therefore runs with the branch scope of the
-        // transaction lifted, so the quantity that is already returned is
-        // always the real one and the stock is never restored twice.
+        // Station 1.9, K7 and station 3.4, D4: the returns that were already
+        // posted against this invoice may live in ANOTHER branch (a
+        // cross-branch return), and the money tables hide the rows of the
+        // other branches from a scoped person. The read therefore runs with
+        // the branch scope of the transaction lifted, so the quantity that is
+        // already returned is always the real one and the stock is never
+        // restored twice.
         const existingReturns = await withScopeElevated(tx as unknown as ScopeElevationClient, () =>
           tx.query.sales.findMany({
             where: and(
@@ -229,6 +404,33 @@ export async function PUT(
             },
           })
         )
+
+        // Station 3.4 (decision D4): an invoice that has an active return
+        // cannot be voided. The return has already paid the money back and
+        // has already given the store credit of the customer back; the void
+        // would take the store credit of the original sale a second time and
+        // the customer would end up with twice the credit. The check runs
+        // under the lock of the invoice, so no return can slip in between the
+        // check and the void.
+        if (existingReturns.length > 0) {
+          throw new Error('SALE_HAS_ACTIVE_RETURN')
+        }
+
+        const { customer, creditReversal } = await prepareSaleVoid(scopeOf(session), tx, sale, currency)
+
+        // Get sale items to restore stock (RLS scopes the query)
+        const saleItemsList = await tx.query.saleItems.findMany({
+          where: eq(saleItems.saleId, id),
+          with: {
+            item: true,
+          },
+        })
+
+        // Issue #2: the returns that are already posted against this invoice
+        // decide how much stock the void puts back, so the stock is never
+        // restored twice. The map is empty while the void above is refused for
+        // an invoice that has an active return: it stays here for the rule
+        // that computes the stock of a void.
 
         // Build map of already-returned quantities per itemId
         const returnedQtyMap = new Map<string, number>()
@@ -386,14 +588,22 @@ export async function PUT(
           }
         }
 
-        // RC-12: Void all associated payments with full audit trail
+        // RC-12: Void all associated payments with full audit trail.
+        //
+        // Station 3.4: a sale that was paid with several tenders has one row
+        // per tender. A row that was voided earlier keeps the moment it was
+        // voided: it is voided once, and its voucher is not reversed twice.
         const voidedPayments = await tx.update(payments)
           .set({
             voidedAt: new Date(),
             voidedBy: userId,
             voidReason: voidReason || 'Parent sale voided',
           })
-          .where(eq(payments.saleId, id))
+          .where(and(
+            eq(payments.saleId, id),
+            eq(payments.tenantId, session.user.tenantId),
+            isNull(payments.voidedAt),
+          ))
           .returning({ id: payments.id })
 
         // Restore SO state when voiding an SO-linked invoice
@@ -565,6 +775,15 @@ export async function PUT(
     }
     if (message === 'CANNOT_VOID_RETURN') {
       return NextResponse.json({ error: 'Return transactions cannot be voided directly' }, { status: 400 })
+    }
+    // Station 3.4 (decision D4): the invoice has a return that is not voided.
+    // Voiding it would give the store credit of the customer back a second
+    // time.
+    if (message === 'SALE_HAS_ACTIVE_RETURN') {
+      return NextResponse.json(
+        { error: 'This sale has returns and cannot be voided', code: 'SALE_HAS_ACTIVE_RETURN' },
+        { status: 409 },
+      )
     }
 
     return NextResponse.json({ error: 'Failed to void sale' }, { status: 500 })

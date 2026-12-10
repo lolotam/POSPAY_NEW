@@ -140,6 +140,7 @@ const paymentMethodLabels: Record<string, string> = {
   bank_transfer: 'Bank Transfer',
   credit: 'Credit',
   gift_card: 'Gift Card',
+  knet: 'KNET',
 }
 
 export default function PurchaseDetailPage() {

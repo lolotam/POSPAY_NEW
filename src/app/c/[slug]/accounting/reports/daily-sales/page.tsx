@@ -30,6 +30,7 @@ const METHOD_LABELS: Record<string, string> = {
   credit: 'Credit',
   gift_card: 'Gift Card',
   online: 'Online',
+  knet: 'KNET',
 }
 
 export default function DailySalesPage() {
@@ -82,7 +83,9 @@ export default function DailySalesPage() {
       }
     }
     // Sort with known methods first, then alphabetical for any new ones
-    const knownOrder = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card', 'online']
+    // KNET is a method of its own (station 3.4, decision D1): it sorts
+    // with the other money methods, not after them.
+    const knownOrder = ['cash', 'card', 'knet', 'bank_transfer', 'credit', 'gift_card', 'online']
     return Array.from(methods).sort((a, b) => {
       const ai = knownOrder.indexOf(a)
       const bi = knownOrder.indexOf(b)

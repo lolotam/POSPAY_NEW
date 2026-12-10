@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posProfileUsers, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders } from '@/lib/db/schema'
+import { sales, saleItems, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posProfileUsers, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -10,10 +10,11 @@ import { generateActivityDescription, logActivityTx } from '@/lib/utils/activity
 import { requirePermission } from '@/lib/auth/roles'
 import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
-import { DEFAULT_CURRENCY_CODE, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
-import { moneyNumber, moneyText, proratedRefund, toAmountText } from '@/lib/utils/money-values'
+import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
+import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
 import { postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { checkSaleAnomalies, checkRefundAnomalies, checkDuplicateTransaction } from '@/lib/ai/anomaly-detector'
@@ -23,7 +24,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSerialAvailability, allocateSerials } from '@/lib/inventory/serial-numbers'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
-import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
+import { type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
@@ -34,6 +35,11 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { BranchScopeError } from '@/lib/branches/errors'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { paymentInsert, refundInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { computeReturnRefundPlan, computeStoreCreditRefundPlan, computeTenderChannels, planTenders, saleRefundRows, splitRefundByTender, validateRefundSplit, type RefundableTender, type ReturnRefundPlan, type TenderPlan } from '@/lib/sales/tenders'
+import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
+import { computeReturnAmount, type ExpandedCartItem } from '@/lib/sales/return-amount'
+import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 
 const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
 
@@ -336,7 +342,12 @@ export async function POST(request: NextRequest) {
     const parsed = await validateBody(request, createSaleSchema)
     if (!parsed.success) return parsed.response
 
-    const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount, giftCardId, heldSaleId, heldSaleRevision } = parsed.data
+    const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount, giftCardId, heldSaleId, heldSaleRevision, payments: bodyPayments, refundTenders: bodyRefundTenders } = parsed.data
+
+    // Station 3.4: the list of tenders. When the request carries one, it is
+    // the list the server works with; the older clients pay in one method and
+    // send `paymentMethod` and `amountPaid`.
+    const usesTenderList = !isReturn && Array.isArray(bodyPayments) && bodyPayments.length > 0
 
     // Check permission: createSales for regular sales, processReturns for returns
     if (isReturn) {
@@ -475,6 +486,26 @@ export async function POST(request: NextRequest) {
           let shiftWarehouseId: string | null = null
 
           if (posOpeningEntryId) {
+            // Station 3.4 (decision D3): the cash of a return has to fit the
+            // cash that is in the drawer of the shift, so the shift row is
+            // locked FOR UPDATE before anything else is locked. The lock is
+            // taken here, at the place where every write of a sale locks the
+            // shift, so the order of the locks stays "shift -> customer" and
+            // two writers of the same shift cannot deadlock. It is taken
+            // BEFORE the resolver locks the row FOR SHARE: a share lock that
+            // is upgraded to an update lock later deadlocks two returns of
+            // the same shift.
+            if (isReturn) {
+              await db
+                .select({ id: posOpeningEntries.id })
+                .from(posOpeningEntries)
+                .where(and(
+                  eq(posOpeningEntries.id, posOpeningEntryId),
+                  eq(posOpeningEntries.tenantId, session.user.tenantId),
+                ))
+                .for('update')
+            }
+
             const shift = await resolveBranch(
               db,
               session.user.tenantId,
@@ -587,6 +618,23 @@ export async function POST(request: NextRequest) {
           for (const [name, value] of moneyInputs) {
             const error = moneyError(name, value, currency)
             if (error) return NextResponse.json({ error }, { status: 400 })
+          }
+          // Station 3.4: the amount of a tender and the amount of a share of
+          // a refund are money too: they have to fit the decimals of the
+          // currency of the tenant, like every other amount of the request.
+          // The request schema cannot know the currency, so the route checks
+          // them here.
+          if (bodyPayments) {
+            for (const [index, tender] of bodyPayments.entries()) {
+              const tenderError = moneyError(`Payment ${index + 1} amount`, tender.amount, currency)
+              if (tenderError) return NextResponse.json({ error: tenderError }, { status: 400 })
+            }
+          }
+          if (bodyRefundTenders) {
+            for (const [index, share] of bodyRefundTenders.entries()) {
+              const shareError = moneyError(`Refund tender ${index + 1} amount`, share.amount, currency)
+              if (shareError) return NextResponse.json({ error: shareError }, { status: 400 })
+            }
           }
           for (const [index, cartItem] of cartItems.entries()) {
             const priceError = moneyError(`Cart item ${index + 1} unit price`, cartItem.unitPrice, currency)
@@ -941,23 +989,6 @@ export async function POST(request: NextRequest) {
         }
 
         // Build cart items for processing
-        interface ExpandedCartItem {
-          cartIndex: number
-          expandedIndex?: number
-          itemId: string
-          name: string
-          quantity: number
-          unitPrice: number
-          discount: number
-          total: number
-          costPrice: number
-          serialNumberIds?: string[]
-          taxRate?: number
-          taxAmount?: number
-          taxTemplateId?: string | null
-          taxBreakdown?: TaxBreakdownItem[] | null
-        }
-
         const expandedCartItems: ExpandedCartItem[] = []
 
         for (const [cartIndex, cartItem] of cartItems.entries()) {
@@ -1222,15 +1253,88 @@ export async function POST(request: NextRequest) {
 
           // Calculate payment amounts using final totals
           const totalAmount = finalTotal
-          // Credit payment method means "sell on credit" — no money received now
-          const cashCardAmount = paymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency)
           const creditUsed = moneyNumber(creditAmount || 0, currency)
+
+          // Station 3.4: the plan of the list of tenders. The server decides
+          // what every tender is, how much cash was handed over and how much
+          // change is given back; the cashier only builds the list.
+          let tenderPlan: TenderPlan | null = null
+          if (usesTenderList) {
+            if (paymentMethod) {
+              return NextResponse.json(
+                { error: 'A sale with a list of payments must not name a single payment method', code: 'TENDER_LIST_AND_METHOD' },
+                { status: 400 },
+              )
+            }
+            if (moneyNumber(amountPaid ?? 0, currency) > 0) {
+              return NextResponse.json(
+                { error: 'A sale with a list of payments must not carry a single paid amount', code: 'TENDER_LIST_AND_AMOUNT' },
+                { status: 400 },
+              )
+            }
+
+            const planned = planTenders({
+              tenders: bodyPayments!,
+              total: moneyText(totalAmount, currency),
+              creditUsed: moneyText(creditUsed, currency),
+              currency,
+            })
+            if (!planned.ok) {
+              return NextResponse.json(
+                { error: planned.error.message, code: planned.error.code },
+                { status: 400 },
+              )
+            }
+            tenderPlan = planned.plan
+
+            // The change and the overpayment to the credit of a customer are
+            // two different things: one sale cannot have both.
+            if (compareMoney(tenderPlan.change, '0', currency) > 0 && addOverpaymentToCredit) {
+              return NextResponse.json(
+                {
+                  error: 'A sale that gives change cannot add the overpayment to the credit of the customer',
+                  code: 'CHANGE_AND_CREDIT_OVERPAYMENT',
+                },
+                { status: 400 },
+              )
+            }
+
+            // A part of the sale that is put on the account of a customer needs
+            // a customer: without one nobody owes the money.
+            if (tenderPlan.onAccountTenders.length > 0 && !customerId) {
+              return NextResponse.json(
+                { error: 'A customer must be selected for a sale that is put on account', code: 'ON_ACCOUNT_NEEDS_CUSTOMER' },
+                { status: 400 },
+              )
+            }
+          }
+
+          // Credit payment method means "sell on credit" — no money received now
+          const cashCardAmount = tenderPlan
+            ? moneyNumber(tenderPlan.moneyTotal, currency)
+            : (paymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency))
           const totalPaid = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
-          // A return never produces a customer overpayment.
-          const overpayment = !isReturn && compareMoney(totalPaid, totalAmount, currency) > 0
+          // A return never produces a customer overpayment, and a sale with a
+          // list of tenders does not either: the excess of the tenders is the
+          // change, and the change is never credited to a customer.
+          const overpayment = !isReturn && !tenderPlan && compareMoney(totalPaid, totalAmount, currency) > 0
             ? moneyNumber(subMoney(totalPaid, totalAmount, currency), currency)
             : 0
           const actualPaidAmount = compareMoney(totalPaid, totalAmount, currency) < 0 ? totalPaid : totalAmount
+
+          // The cash the cashier handed over and the change he gave back
+          // (station 3.4, decision D2). They are for the audit and for the
+          // receipt; the cash payment row stays gross.
+          const cashTenderedText = isReturn
+            ? null
+            : tenderPlan
+              ? moneyText(tenderPlan.cashTendered, currency)
+              : moneyText(paymentMethod === 'cash' ? cashCardAmount : 0, currency)
+          const changeText = isReturn
+            ? null
+            : tenderPlan
+              ? moneyText(tenderPlan.change, currency)
+              : moneyText(paymentMethod === 'cash' && !addOverpaymentToCredit ? overpayment : 0, currency)
 
           // Credit sales require a customer (need to know who owes the money)
           if (paymentMethod === 'credit' && !customerId) {
@@ -1497,6 +1601,18 @@ export async function POST(request: NextRequest) {
             let txOriginalSaleTotal = finalTotal
 
             let originalSaleBranchId: string | null = null
+            // Station 3.4 (decision D3): the channels of the refund. They come
+            // from the payment rows of the original sale. The cashier chooses
+            // how the refund is spread over them and the server enforces it;
+            let refundChannels: { method: string; amount: string }[] = []
+  // Station 3.4 (decision D3): the tenders of the original sale that can still be refunded.
+  let refundableTenders: RefundableTender[] = []
+            // Station 3.4 (decision D4): the plan of the return, once the
+            // amount of the return is known.
+            let returnPlan: ReturnRefundPlan | null = null
+            // The total of the original sale: it says whether the sale was
+            // paid in money or put on the account of the customer.
+            let returnSaleTotalText = roundMoney('0', currency)
 
             if (isReturn && returnAgainst) {
               // Station 1.9, K7: the origin of the return and the returns that are
@@ -1635,295 +1751,272 @@ export async function POST(request: NextRequest) {
                     ))
                 : []
 
-              const originalTotalText = absMoneyText(moneyText(originalSale.total, currency), currency)
-              const totalAlreadyReturnedText = sumMoney(
-                existingReturns.map((r) => absMoneyText(moneyText(r.total, currency), currency)),
-                currency,
-              )
-              if (compareMoney(originalTotalText, '0', currency) > 0 && compareMoney(totalAlreadyReturnedText, originalTotalText, currency) >= 0) {
+              // Station 3.4 (decision D3): the payment rows of the original
+              // sale, read under its lock and with the scope of the branch
+              // lifted: the money tables hide the rows of another branch.
+              // Station 3.4 (decision D4): what a return of the original sale
+              // gives back. One definition decides it: the payment rows of
+              // the sale, the change that came out of the cash, the refunds
+              // that were already made against it and what the customer
+              // still owes on the sale. The screen of the sale reads the same
+              // basis and runs the same function on it.
+              //
+              // Every read of this block may live in another branch, so they
+              // all run with the scope of the transaction lifted: the scope
+              // is restored right after the read, also when the read fails.
+              const { originalPaymentRows, refundRows, refundBasis } = await withScopeElevated(tx, async () => {
+                // The payment rows of the original sale, read under its lock:
+                // the money tables hide the rows of another branch.
+                const originalPaymentRows = await tx.select({
+                  id: payments.id,
+                  method: payments.method,
+                  amount: payments.amount,
+                  voidedAt: payments.voidedAt,
+                  createdAt: payments.createdAt,
+                })
+                  .from(payments)
+                  .where(and(
+                    eq(payments.saleId, returnAgainst),
+                    eq(payments.tenantId, session.user.tenantId),
+                  ))
+                  // The tenders of the sale in one order, the same the sale
+                  // screen shows: the moment they were made, the order of the
+                  // tender inside the sale, then their id.
+                  .orderBy(...paymentRowsInTenderOrder)
+
+                // The overpayment that was credited to the credit of the
+                // customer is not money of the drawer: the change of the
+                // original sale is what the tenders hold above the total.
+                const overpaymentRows = await tx
+                  .select({ amount: customerCreditTransactions.amount })
+                  .from(customerCreditTransactions)
+                  .where(and(
+                    eq(customerCreditTransactions.tenantId, session.user.tenantId),
+                    eq(customerCreditTransactions.referenceType, 'sale'),
+                    eq(customerCreditTransactions.referenceId, returnAgainst),
+                    eq(customerCreditTransactions.type, 'overpayment'),
+                  ))
+
+                // The refunds that were already made against the original
+                // sale: what they took off every method is not refundable any
+                // more.
+                const earlierRefundRows = await tx
+                  .select({ method: refunds.method, amount: refunds.amount })
+                  .from(refunds)
+                  .innerJoin(
+                    sales,
+                    and(eq(sales.id, refunds.saleId), eq(sales.tenantId, session.user.tenantId)),
+                  )
+                  .where(and(
+                    eq(refunds.tenantId, session.user.tenantId),
+                    eq(refunds.originalSaleId, returnAgainst),
+                    // A return that was voided is not a refund of the sale any
+                    // more: the money it took is not taken.
+                    ne(sales.status, 'void'),
+                  ))
+                  // The refunds are read in the order they were made: a
+                  // refund that went to the store credit of the customer
+                  // takes the money of the tenders of the sale in that
+                  // order (station 3.4, decision D4).
+                  .orderBy(asc(refunds.createdAt), asc(refunds.id))
+
+                // What the customer still owes on the sale: its receivable.
+                // A sale that is settled owes nothing, and the rest of the
+                // return then goes to the store credit of the customer.
+                const allocations = await readSalePaymentAllocations(
+                  // The scope comes first (station 1.9b). This read runs
+                  // with the branch scope of the transaction lifted, so
+                  // the money of the original sale is read from every
+                  // branch on purpose (station 3.4, decision D4).
+                  COMPANY_SCOPE,
+                  tx,
+                  session.user.tenantId,
+                  returnAgainst,
+                  currency,
+                )
+
+                const creditedOverpayment = sumMoney(
+                  overpaymentRows.map((row) => moneyText(row.amount, currency)),
+                  currency,
+                )
+
+                // Station 3.4 (decision D4, fix round 6): the tenders of
+                // the sale that carry money, in the order the cashier gave
+                // them in. A sale that was paid without a tender list carries
+                // no payment row at all: its money is read from the header of
+                // the sale, exactly the way the engine of the shift reads it.
+                // The plan of the return and the consumption of the refunds
+                // that were already made run the same function, so the two
+                // paths read the very same tenders.
+                const refundRows = saleRefundRows({
+                  rows: originalPaymentRows.map((row) => ({
+                    method: row.method,
+                    amount: moneyText(row.amount, currency),
+                    voidedAt: row.voidedAt,
+                  })),
+                  headerPaymentMethod: originalSale.paymentMethod ?? undefined,
+                  headerPaidAmount: moneyText(originalSale.paidAmount, currency),
+                  currency,
+                })
+
+                const channels = computeTenderChannels({
+                  rows: refundRows,
+                  saleTotal: moneyText(originalSale.total, currency),
+                  creditedOverpayment,
+                  currency,
+                })
+
+                // The money of the tenders of the sale that was already given
+                // back: a refund that was paid back in money takes the money
+                // of the tender it was paid on, and a refund that went to the
+                // store credit of the customer takes the money of the tenders
+                // of the sale, in the order they were paid. That money is
+                // never paid back in money a second time.
+                const refundedByMethod = channels.ok
+                  ? computeRefundedByMethod({
+                      channels: channels.channels,
+                      refunds: earlierRefundRows.map((row) => ({
+                        method: row.method,
+                        amount: moneyText(row.amount, currency),
+                      })),
+                      currency,
+                    })
+                  : []
+
                 return {
-                  errorResponse: NextResponse.json({
-                    error: 'This sale has already been fully returned',
-                  }, { status: 400 }),
+                  originalPaymentRows,
+                  refundRows,
+                  refundBasis: {
+                    creditedOverpayment,
+                    refundedByMethod,
+                    receivableOutstanding: saleOutstanding(
+                      moneyText(originalSale.total, currency),
+                      allocations,
+                      currency,
+                    ).outstanding,
+                  },
+                }
+              })
+
+              const basis = {
+                // Station 3.4 (decision D4, fix round 6): the rows the plan of
+                // the return reads are the very same rows the consumption of
+                // the refunds that were already made read.
+                rows: refundRows,
+                saleTotal: moneyText(originalSale.total, currency),
+                creditedOverpayment: refundBasis.creditedOverpayment,
+                refundedByMethod: refundBasis.refundedByMethod,
+                receivableOutstanding: refundBasis.receivableOutstanding,
+                // A sale that was paid without a tender list can carry no
+                // payment row: the engine of the shift reads the money of
+                // such a sale from the header of the sale.
+                headerPaymentMethod: originalSale.paymentMethod ?? undefined,
+                headerPaidAmount: moneyText(originalSale.paidAmount, currency),
+              }
+
+              // The total of the original sale: it says whether the sale was
+              // paid in money or put on the account of the customer.
+              returnSaleTotalText = basis.saleTotal
+
+              // The plan of the return with an amount of zero: it checks
+              // that the rows of the sale add up and it holds the tenders
+              // that can still be refunded. The plan with the amount of the
+              // return is computed below, when the amount is known.
+              const refundable = computeReturnRefundPlan({
+                ...basis,
+                returnTotal: roundMoney('0', currency),
+                currency,
+              })
+
+              if (!refundable.ok) {
+                return {
+                  errorResponse: NextResponse.json(
+                    {
+                      error: 'The payments of the original sale do not add up',
+                      code: 'SALE_PAYMENTS_INCONSISTENT',
+                    },
+                    { status: 400 },
+                  ),
                 }
               }
 
-              interface SaleLineRefundState {
-                item: typeof originalSaleItems[0]
-                origQty: number
-                storedLineTotal: string
-                storedLineDiscount: string
-                storedLineTax: string
-                storedBreakdown: TaxBreakdownItem[]
-                returnedQty: number
-                refundedLineTotal: string
-                refundedLineDiscount: string
-                refundedLineTax: string
-              }
-
-              const lineStates: SaleLineRefundState[] = originalSaleItems.map((si) => ({
-                item: si,
-                origQty: Math.abs(parseFloat(si.quantity)),
-                storedLineTotal: absMoneyText(moneyText(si.total, currency), currency),
-                storedLineDiscount: absMoneyText(moneyText(si.discount || '0', currency), currency),
-                storedLineTax: absMoneyText(moneyText(si.taxAmount || '0', currency), currency),
-                storedBreakdown: (si.taxBreakdown as TaxBreakdownItem[] | null) || [],
-                returnedQty: 0,
-                refundedLineTotal: roundMoney('0', currency),
-                refundedLineDiscount: roundMoney('0', currency),
-                refundedLineTax: roundMoney('0', currency),
+              // The channels of the tenders that can still be refunded: the
+              // proportional split of the refund is spread over them.
+              refundableTenders = refundable.plan.tenders
+              refundChannels = refundable.plan.tenders.map((tender) => ({
+                method: tender.method,
+                amount: tender.refundable,
               }))
 
-              const attributeExistingReturnItem = (eri: typeof originalSaleItems[0], candidates: SaleLineRefundState[]) => {
-                let remainingQty = Math.abs(parseFloat(eri.quantity))
-                if (remainingQty <= 0 || candidates.length === 0) return
-
-                const eriTotal = absMoneyText(moneyText(eri.total, currency), currency)
-                const eriDiscount = absMoneyText(moneyText(eri.discount || '0', currency), currency)
-                const eriTax = absMoneyText(moneyText(eri.taxAmount || '0', currency), currency)
-                const initialQty = remainingQty
-                let remTotal = eriTotal
-                let remDiscount = eriDiscount
-                let remTax = eriTax
-
-                for (let idx = 0; idx < candidates.length && remainingQty > 0; idx++) {
-                  const state = candidates[idx]
-                  const available = state.origQty - state.returnedQty
-                  if (available <= 0) continue
-
-                  const takeQty = Math.min(available, remainingQty)
-                  const isLastSlice = takeQty >= remainingQty
-                  const sliceTotal = isLastSlice
-                    ? remTotal
-                    : mulDivMoney(eriTotal, String(takeQty), String(initialQty), currency)
-                  const sliceDiscount = isLastSlice
-                    ? remDiscount
-                    : mulDivMoney(eriDiscount, String(takeQty), String(initialQty), currency)
-                  const sliceTax = isLastSlice
-                    ? remTax
-                    : mulDivMoney(eriTax, String(takeQty), String(initialQty), currency)
-
-                  state.returnedQty += takeQty
-                  state.refundedLineTotal = addMoney(state.refundedLineTotal, sliceTotal, currency)
-                  state.refundedLineDiscount = addMoney(state.refundedLineDiscount, sliceDiscount, currency)
-                  state.refundedLineTax = addMoney(state.refundedLineTax, sliceTax, currency)
-
-                  remainingQty -= takeQty
-                  remTotal = subMoney(remTotal, sliceTotal, currency)
-                  remDiscount = subMoney(remDiscount, sliceDiscount, currency)
-                  remTax = subMoney(remTax, sliceTax, currency)
-                }
-              }
-
-              for (const eri of existingReturnItems) {
-                const matchesItem = (s: SaleLineRefundState) =>
-                  (eri.itemId && s.item.itemId === eri.itemId) || s.item.itemName === eri.itemName
-                const exactPrice = lineStates.filter(
-                  (s) => matchesItem(s) && compareMoney(s.item.unitPrice, eri.unitPrice, currency) === 0 && s.origQty - s.returnedQty > 0
-                )
-                const fallback = lineStates.filter(
-                  (s) => matchesItem(s) && s.origQty - s.returnedQty > 0
-                )
-                attributeExistingReturnItem(eri, exactPrice.length > 0 ? exactPrice : fallback)
-              }
-
-              const storedSaleSubtotalText = absMoneyText(moneyText(originalSale.subtotal, currency), currency)
-              const storedSaleDiscountText = absMoneyText(moneyText(originalSale.discountAmount || '0', currency), currency)
-              const saleHasExclusiveTaxFallback = compareMoney(
-                originalTotalText,
-                subMoney(storedSaleSubtotalText, storedSaleDiscountText, currency),
+              // Station 3.4 (decision D4): the amount of the return is the
+              // amount the server computes: the discount of the invoice and
+              // the tax of the lines are prorated over the quantity that is
+              // returned, and the last return settles the balance that is
+              // left of the original sale. The screen of the return runs the
+              // same function over the same data, so the two never disagree.
+              const computedReturn = computeReturnAmount({
+                originalTotal: moneyText(originalSale.total, currency),
+                originalSubtotal: moneyText(originalSale.subtotal, currency),
+                originalDiscount: moneyText(originalSale.discountAmount || '0', currency),
+                originalLines: originalSaleItems,
+                existingReturns: existingReturns.map((returned) => ({
+                  total: moneyText(returned.total, currency),
+                  discountAmount: returned.discountAmount
+                    ? moneyText(returned.discountAmount, currency)
+                    : null,
+                })),
+                existingReturnLines: existingReturnItems,
+                cartLines: cartItems,
+                costPriceOf: (itemId) =>
+                  tenantItems.find((item) => item.id === itemId)?.costPrice ?? 0,
                 currency,
-              ) > 0
+              })
 
-              const resolvedLines: Array<{
-                expanded: ExpandedCartItem
-                lineTotalRefund: string
-                lineTaxRefund: string
-                exclusiveLineTaxRefund: string
-                taxBreakdown: TaxBreakdownItem[]
-              }> = []
-
-              for (const [cartIndex, cartItem] of cartItems.entries()) {
-                const returnQty = Math.abs(cartItem.quantity)
-                const matchesItem = (s: SaleLineRefundState) =>
-                  (cartItem.itemId && s.item.itemId === cartItem.itemId) || s.item.itemName === cartItem.name
-
-                const candidateExact = lineStates.find(
-                  (s) => matchesItem(s) && compareMoney(s.item.unitPrice, cartItem.unitPrice, currency) === 0 && s.origQty - s.returnedQty > 0
-                )
-                const candidateFallback = lineStates.find(
-                  (s) => matchesItem(s) && s.origQty - s.returnedQty > 0
-                )
-                const anyMatch = lineStates.find(matchesItem)
-                const matchedState = candidateExact || candidateFallback || anyMatch
-
-                if (!matchedState) {
-                  return {
-                    errorResponse: NextResponse.json({
-                      error: `Item "${cartItem.name}" was not in the original sale`,
-                    }, { status: 400 }),
-                  }
-                }
-
-                const maxReturnable = matchedState.origQty - matchedState.returnedQty
-                if (returnQty > maxReturnable) {
-                  if (maxReturnable <= 0) {
-                    return {
-                      errorResponse: NextResponse.json({
-                        error: `Item "${cartItem.name}" has already been fully returned`,
-                      }, { status: 400 }),
-                    }
-                  }
-                  return {
-                    errorResponse: NextResponse.json({
-                      error: `Cannot return ${returnQty} of "${cartItem.name}". Only ${maxReturnable} remaining (${matchedState.returnedQty} already returned)`,
-                    }, { status: 400 }),
-                  }
-                }
-
-                const lineTotalRefund = proratedRefund(
-                  matchedState.storedLineTotal,
-                  matchedState.origQty,
-                  returnQty,
-                  matchedState.refundedLineTotal,
-                  matchedState.returnedQty,
-                  currency,
-                )
-                const lineDiscountRefund = proratedRefund(
-                  matchedState.storedLineDiscount,
-                  matchedState.origQty,
-                  returnQty,
-                  matchedState.refundedLineDiscount,
-                  matchedState.returnedQty,
-                  currency,
-                )
-                const lineTaxRefund = proratedRefund(
-                  matchedState.storedLineTax,
-                  matchedState.origQty,
-                  returnQty,
-                  matchedState.refundedLineTax,
-                  matchedState.returnedQty,
-                  currency,
-                )
-
-                matchedState.returnedQty += returnQty
-                matchedState.refundedLineTotal = addMoney(matchedState.refundedLineTotal, lineTotalRefund, currency)
-                matchedState.refundedLineDiscount = addMoney(matchedState.refundedLineDiscount, lineDiscountRefund, currency)
-                matchedState.refundedLineTax = addMoney(matchedState.refundedLineTax, lineTaxRefund, currency)
-
-                const lineTaxBreakdown: TaxBreakdownItem[] = matchedState.storedBreakdown.map((component) => ({
-                  ...component,
-                  amount: Number(component.amount),
-                }))
-                if (lineTaxBreakdown.length > 0) {
-                  const componentAmounts = lineTaxBreakdown.map((component) => moneyText(component.amount, currency))
-                  const allocated = allocate(lineTaxRefund, componentAmounts, currency)
-                  lineTaxBreakdown.forEach((component, index) => {
-                    component.amount = Number(allocated[index])
-                  })
-                }
-
-                const exclusiveLineTaxRefund = lineTaxBreakdown.length > 0
-                  ? sumMoney(
-                      lineTaxBreakdown
-                        .filter((b) => !b.includedInPrice)
-                        .map((b) => moneyText(b.amount, currency)),
-                      currency,
-                    )
-                  : (saleHasExclusiveTaxFallback ? lineTaxRefund : roundMoney('0', currency))
-
-                const tenantItem = tenantItems.find((i) => i.id === (matchedState.item.itemId || cartItem.itemId))
-                resolvedLines.push({
-                  expanded: {
-                    cartIndex,
-                    itemId: matchedState.item.itemId || '',
-                    name: matchedState.item.itemName || cartItem.name || '',
-                    quantity: -returnQty,
-                    unitPrice: moneyNumber(matchedState.item.unitPrice, currency),
-                    discount: moneyNumber(lineDiscountRefund, currency),
-                    total: moneyNumber(subMoney('0', lineTotalRefund, currency), currency),
-                    costPrice: tenantItem ? moneyNumber(tenantItem.costPrice, currency) : 0,
-                    serialNumberIds: cartItem.serialNumberIds || undefined,
-                    taxRate: parseFloat(matchedState.item.taxRate || '0'),
-                    taxAmount: moneyNumber(lineTaxRefund, currency),
-                    taxTemplateId: matchedState.item.taxTemplateId || null,
-                    taxBreakdown: lineTaxBreakdown.length > 0 ? lineTaxBreakdown : null,
-                  },
-                  lineTotalRefund,
-                  lineTaxRefund,
-                  exclusiveLineTaxRefund,
-                  taxBreakdown: lineTaxBreakdown,
-                })
-              }
-
-              const returnSubtotalText = sumMoney(resolvedLines.map((l) => l.lineTotalRefund), currency)
-              const returnTaxText = sumMoney(resolvedLines.map((l) => l.lineTaxRefund), currency)
-              const returnExclusiveTaxText = sumMoney(resolvedLines.map((l) => l.exclusiveLineTaxRefund), currency)
-              const aggregatedReturnTaxBreakdown = aggregateTaxBreakdownForCurrency(
-                resolvedLines.map((l) => l.taxBreakdown),
-                currency,
-              )
-
-              const alreadyRefundedSaleDiscountText = sumMoney(
-                existingReturns.map((r) => absMoneyText(moneyText(r.discountAmount || '0', currency), currency)),
-                currency,
-              )
-              const remainingSaleDiscountRaw = subMoney(storedSaleDiscountText, alreadyRefundedSaleDiscountText, currency)
-              const remainingSaleDiscountText = compareMoney(remainingSaleDiscountRaw, '0', currency) > 0
-                ? remainingSaleDiscountRaw
-                : roundMoney('0', currency)
-
-              const allOriginalLinesReturned = lineStates.every((s) => s.returnedQty >= s.origQty)
-              let returnSaleDiscountText = roundMoney('0', currency)
-              if (allOriginalLinesReturned) {
-                returnSaleDiscountText = remainingSaleDiscountText
-              } else if (
-                compareMoney(storedSaleSubtotalText, '0', currency) > 0 &&
-                compareMoney(storedSaleDiscountText, '0', currency) > 0
-              ) {
-                const proratedDiscount = mulDivMoney(
-                  storedSaleDiscountText,
-                  returnSubtotalText,
-                  storedSaleSubtotalText,
-                  currency,
-                )
-                returnSaleDiscountText = compareMoney(proratedDiscount, remainingSaleDiscountText, currency) > 0
-                  ? remainingSaleDiscountText
-                  : proratedDiscount
-              }
-
-              const remainingOriginalTotalRaw = subMoney(originalTotalText, totalAlreadyReturnedText, currency)
-              const remainingOriginalTotalText = compareMoney(remainingOriginalTotalRaw, '0', currency) > 0
-                ? remainingOriginalTotalRaw
-                : roundMoney('0', currency)
-
-              let returnTotalText: string
-              if (allOriginalLinesReturned) {
-                // The final return settles the exact remaining balance of the original sale.
-                returnTotalText = remainingOriginalTotalText
-              } else {
-                const computedReturnTotal = addMoney(
-                  subMoney(returnSubtotalText, returnSaleDiscountText, currency),
-                  returnExclusiveTaxText,
-                  currency,
-                )
-                if (compareMoney(computedReturnTotal, '0', currency) <= 0) {
-                  returnTotalText = roundMoney('0', currency)
-                } else if (compareMoney(computedReturnTotal, remainingOriginalTotalText, currency) > 0) {
-                  returnTotalText = remainingOriginalTotalText
-                } else {
-                  returnTotalText = computedReturnTotal
+              if (!computedReturn.ok) {
+                return {
+                  errorResponse: NextResponse.json(
+                    { error: computedReturn.error.message, code: computedReturn.error.code },
+                    { status: 400 },
+                  ),
                 }
               }
 
-              txSubtotal = moneyNumber(returnSubtotalText, currency)
-              txDiscount = moneyNumber(returnSaleDiscountText, currency)
-              txTax = moneyNumber(returnTaxText, currency)
+              const returnTotalText = computedReturn.amount.total
+
+              txSubtotal = moneyNumber(computedReturn.amount.subtotal, currency)
+              txDiscount = moneyNumber(computedReturn.amount.discount, currency)
+              txTax = moneyNumber(computedReturn.amount.tax, currency)
               txTotal = moneyNumber(returnTotalText, currency)
-              txTaxBreakdown = aggregatedReturnTaxBreakdown.length > 0 ? aggregatedReturnTaxBreakdown : null
+              txTaxBreakdown = computedReturn.amount.taxBreakdown
               txRefundAmountText = returnTotalText
-              txCartItems = resolvedLines.map((l) => l.expanded)
-              txOriginalSaleTotal = moneyNumber(originalTotalText, currency)
+
+              // Station 3.4 (decision D4): the plan of the return with the
+              // amount that is returned. The money that is paid back is the
+              // smaller of the amount of the return and the money that is
+              // still refundable over the tenders of the sale; the rest
+              // reduces what the customer still owes, and what is left of it
+              // goes to the store credit of the customer.
+              const planned = computeReturnRefundPlan({
+                ...basis,
+                returnTotal: returnTotalText,
+                currency,
+              })
+
+              if (!planned.ok) {
+                return {
+                  errorResponse: NextResponse.json(
+                    {
+                      error: 'The payments of the original sale do not add up',
+                      code: 'SALE_PAYMENTS_INCONSISTENT',
+                    },
+                    { status: 400 },
+                  ),
+                }
+              }
+
+              returnPlan = planned.plan
+              txCartItems = computedReturn.amount.lines.map((line) => line.expanded)
+              txOriginalSaleTotal = moneyNumber(computedReturn.amount.originalTotal, currency)
             }
 
             // Gift card redemption: the card is locked and checked before the
@@ -1937,13 +2030,61 @@ export async function POST(request: NextRequest) {
             // reload, an activation or a redemption of the same card waits
             // for this transaction to finish. This is on purpose: the
             // balance of the card is checked once, under the lock.
-            let giftCardRedemption: {
+            const giftCardRedemptions: {
               giftCardId: string
+              /** The money the card is redeemed for, in total. */
+              amount: string
+              /** The balance of the card after the redemption. */
               newBalance: number
               newStatus: 'used' | 'active'
-            } | null = null
+              /**
+               * The tenders of the card, each with the balance that was left
+               * after it: the row of the transaction carries it.
+               */
+              tenders: { amount: string; balanceAfter: string }[]
+            }[] = []
 
-            if (paymentMethod === 'gift_card' && giftCardId && cashCardAmount > 0) {
+            // The tenders that are paid with a gift card. A sale may carry
+            // several cards (station 3.4): every one of them is a tender of its
+            // own with its own balance check.
+            const giftCardTenders: { giftCardId: string; amount: string }[] = tenderPlan
+              ? tenderPlan.tenders
+                  .filter((tender) => tender.method === 'gift_card')
+                  .map((tender) => ({
+                    giftCardId: tender.giftCardId ?? '',
+                    amount: tender.amount,
+                  }))
+              : (paymentMethod === 'gift_card' && giftCardId && cashCardAmount > 0
+                  ? [{ giftCardId, amount: moneyText(cashCardAmount, currency) }]
+                  : [])
+
+            // A gift card tender without a card is refused: the money of the
+            // tender would never be taken from a card.
+            for (const tender of giftCardTenders) {
+              if (!tender.giftCardId) {
+                throw new Error('GIFT_CARD_REQUIRED')
+              }
+            }
+
+            // Station 3.4: the tenders of every card, in the order the
+            // cashier gave them. A card that is given twice is redeemed once,
+            // for the sum of its tenders: the balance of the card is taken off
+            // once, and the card is locked once. Two tenders of the same card
+            // never spend the balance of the card twice.
+            const giftCardTendersByCard = new Map<string, string[]>()
+            for (const tender of giftCardTenders) {
+              const list = giftCardTendersByCard.get(tender.giftCardId) ?? []
+              list.push(tender.amount)
+              giftCardTendersByCard.set(tender.giftCardId, list)
+            }
+
+            // The cards are locked in the order of their ids, so two sales that
+            // use the same cards cannot deadlock on each other.
+            const lockedGiftCardIds = [...giftCardTendersByCard.keys()].sort((left, right) =>
+              left < right ? -1 : left > right ? 1 : 0,
+            )
+
+            for (const giftCardId of lockedGiftCardIds) {
               const [currentCard] = await tx
                 .select()
                 .from(giftCards)
@@ -1968,21 +2109,40 @@ export async function POST(request: NextRequest) {
                 }
               }
 
-              const cardBalance = moneyNumber(currentCard.currentBalance, currency)
-              // The tolerance is a money amount, not a percentage.
-              if (cardBalance < cashCardAmount - 0.01) {
+              const cardBalance = moneyText(currentCard.currentBalance, currency)
+              const tenderAmounts = giftCardTendersByCard.get(giftCardId)!
+              const totalAmount = sumMoney(tenderAmounts, currency)
+              // The balance is compared as money, at the decimals of the
+              // currency: no tolerance, no lost fil. The balance has to carry
+              // every tender of the card, not one of them.
+              if (compareMoney(cardBalance, totalAmount, currency) < 0) {
                 throw new Error('GIFT_CARD_INSUFFICIENT_BALANCE')
               }
 
-              const newBalance = moneyNumber(
-                compareMoney(cardBalance, cashCardAmount, currency) > 0
-                  ? subMoney(cardBalance, cashCardAmount, currency)
-                  : '0',
-                currency,
-              )
-              const newStatus = newBalance < 0.01 ? 'used' as const : 'active' as const
+              const newBalanceText = compareMoney(cardBalance, totalAmount, currency) > 0
+                ? subMoney(cardBalance, totalAmount, currency)
+                : roundMoney('0', currency)
+              const newBalance = moneyNumber(newBalanceText, currency)
+              // A card that still carries a balance is still a card.
+              const newStatus = compareMoney(newBalance, '0', currency) <= 0 ? 'used' as const : 'active' as const
 
-              giftCardRedemption = { giftCardId, newBalance, newStatus }
+              // The balance that is left after every tender of the card: the
+              // row of the transaction of a tender carries it.
+              let runningText = cardBalance
+              const cardTenders = tenderAmounts.map((amount) => {
+                runningText = compareMoney(runningText, amount, currency) < 0
+                  ? roundMoney('0', currency)
+                  : subMoney(runningText, amount, currency)
+                return { amount, balanceAfter: runningText }
+              })
+
+              giftCardRedemptions.push({
+                giftCardId,
+                amount: totalAmount,
+                newBalance,
+                newStatus,
+                tenders: cardTenders,
+              })
             }
 
             // The invoice/return number comes from the per-tenant counter. It is taken right
@@ -2016,7 +2176,24 @@ export async function POST(request: NextRequest) {
               taxBreakdown: toTaxBreakdownJson(txTaxBreakdown),
               total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
               paidAmount: toDbAmount(isReturn ? 0 : actualPaidAmount, currency, { integerDigits: 11 }), // Returns don't have payments received
-              paymentMethod: isReturn ? 'cash' : (creditUsed > 0 && cashCardAmount === 0 ? 'credit' : (paymentMethod || 'cash')),
+              // Station 3.4: the method of the sale is the method of its
+              // largest tender. The reports do not rely on it: they read the
+              // payment rows, one per tender.
+              paymentMethod: isReturn
+                ? 'cash'
+                : tenderPlan
+                  ? (creditUsed > 0 && tenderPlan.moneyTotal === '0.000'
+                      ? 'credit'
+                      : (tenderPlan.largestMethod as PaymentMethod))
+                  : (creditUsed > 0 && cashCardAmount === 0 ? 'credit' : (paymentMethod || 'cash')),
+              // The cash the cashier handed over and the change he gave back
+              // (decision D2): for the audit and for the receipt.
+              cashTendered: cashTenderedText === null
+                ? null
+                : toDbAmount(cashTenderedText, currency, { integerDigits: 11 }),
+              changeAmount: changeText === null
+                ? null
+                : toDbAmount(changeText, currency, { integerDigits: 11 }),
               // Issue #13: Differentiate between pending (no payment) and partial payment
               status: isReturn ? 'completed' : (actualPaidAmount >= totalAmount ? 'completed' : actualPaidAmount > 0 ? 'partial' : 'pending'),
               isReturn: isReturn || false,
@@ -2112,8 +2289,29 @@ export async function POST(request: NextRequest) {
               }
             }
 
-          // Create payment record for cash/card payment
-          if (cashCardAmount > 0) {
+          // Station 3.4: one payment row per tender. The cash row stays
+          // gross: it holds the cash the cashier handed over, the change is
+          // taken out of it by the shift engine.
+          // Station 3.4: the order of the tenders inside the sale, the
+          // order the cashier gave them in. The sale screen and the return of
+          // the sale read the tenders in this order.
+          let tenderOrder = 0
+          if (tenderPlan) {
+            for (const tender of tenderPlan.moneyTenders) {
+              await tx.insert(payments).values(paymentInsert({
+                tenantId: session.user.tenantId,
+                saleId: newSale.id,
+                branchId: newSale.branchId,
+                amount: toDbAmount(tender.amount, currency, { integerDigits: 11 }),
+                method: tender.method as PaymentMethod,
+                reference: tender.reference ?? null,
+                receivedBy: userId,
+                sortOrder: tenderOrder,
+              }))
+              tenderOrder += 1
+            }
+          } else if (cashCardAmount > 0) {
+            // Create payment record for cash/card payment
             await tx.insert(payments).values(paymentInsert({
               tenantId: session.user.tenantId,
               saleId: newSale.id,
@@ -2133,27 +2331,35 @@ export async function POST(request: NextRequest) {
               amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
               method: 'credit',
               receivedBy: userId,
+              // The credit of the customer comes after the tenders of the
+              // sale, in the order of the tenders.
+              sortOrder: tenderOrder,
             }))
           }
 
-          // Gift card redemption: the card was locked and checked before the
-          // counter (station 1.10, D2). Its balance is deducted here, and the
-          // transaction row is written here too, because it points at the sale
-          // that the insert above created.
-          if (giftCardRedemption) {
+          // Gift card redemption: the cards were locked and checked before the
+          // counter (station 1.10, D2). Their balances are deducted here, and
+          // the transaction rows are written here too, because they point at
+          // the sale that the insert above created.
+          for (const redemption of giftCardRedemptions) {
             await tx.update(giftCards)
-              .set({ currentBalance: toDbAmount(giftCardRedemption.newBalance, currency, { integerDigits: 11 }), status: giftCardRedemption.newStatus })
-              .where(eq(giftCards.id, giftCardRedemption.giftCardId))
+              .set({ currentBalance: toDbAmount(redemption.newBalance, currency, { integerDigits: 11 }), status: redemption.newStatus })
+              .where(eq(giftCards.id, redemption.giftCardId))
 
-            await tx.insert(giftCardTransactions).values({
-              tenantId: session.user.tenantId,
-              giftCardId: giftCardRedemption.giftCardId,
-              type: 'redemption',
-              amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
-              balanceAfter: toDbAmount(giftCardRedemption.newBalance, currency, { integerDigits: 11 }),
-              saleId: newSale.id,
-              createdBy: userId,
-            })
+            // One row of the transaction per tender of the card: the balance
+            // that is left after the tender is the balance of the row, so the
+            // history of the card shows every tender of the sale.
+            for (const tender of redemption.tenders) {
+              await tx.insert(giftCardTransactions).values({
+                tenantId: session.user.tenantId,
+                giftCardId: redemption.giftCardId,
+                type: 'redemption',
+                amount: toDbAmount(tender.amount, currency, { integerDigits: 11 }),
+                balanceAfter: toDbAmount(tender.balanceAfter, currency, { integerDigits: 11 }),
+                saleId: newSale.id,
+                createdBy: userId,
+              })
+            }
           }
 
             // Handle customer credit transactions (RLS scopes inside transaction)
@@ -2433,65 +2639,332 @@ export async function POST(request: NextRequest) {
               }
             }
 
-            // For returns, handle refund based on method using server-derived txRefundAmountText
+            // Station 3.4 (decision D3): the split of the refund, one share
+            // per method of the original sale.
+            const refundShares: { method: string; amount: string }[] = []
+
+            // Station 3.4 (decision D4): the money that is paid back and the
+            // part of the return that is not money. The plan of the return
+            // holds both: the money that was never handed over is never paid
+            // back, and the rest of the return reduces what the customer still
+            // owes (or goes to the store credit of the customer).
+            // A refund to the credit of the customer keeps its own path
+            // (decision D3): the whole refund goes to the credit of the
+            // customer, that is where the money goes, not a split.
+            const zeroText = roundMoney('0', currency)
+            const moneyPartText = returnPlan?.moneyTotal ?? zeroText
+            // Station 3.4 (decision D4): a refund that goes to the store credit
+            // of the customer never pays out money. The part of the return
+            // that was really paid for becomes store credit, and the part the
+            // customer never paid reduces what the customer still owes on the
+            // sale: the debt of the customer is never turned into spendable
+            // money. The screen of the return runs the same function over the
+            // same plan, so the two never disagree.
+            const storeCreditPlan = effectiveRefundMethod === 'credit' && returnPlan
+              ? computeStoreCreditRefundPlan({
+                  plan: returnPlan,
+                  returnTotal: txRefundAmountText,
+                  saleTotal: returnSaleTotalText,
+                  currency,
+                })
+              : null
+            // The part of the return that reduces what the customer still owes.
+            const receivablePartText = storeCreditPlan
+              ? storeCreditPlan.receivableTotal
+              : returnPlan?.receivableTotal ?? zeroText
+            // The part of the return that goes to the store credit of the
+            // customer. On the classic path (a sale that was paid in money)
+            // the store credit is written with the share of the refund, so
+            // this part stays empty there.
+            const storeCreditPartText = storeCreditPlan
+              ? (storeCreditPlan.classic ? zeroText : storeCreditPlan.storeCreditTotal)
+              : returnPlan?.storeCreditTotal ?? zeroText
+
+            // Station 3.4 (decision D3): the cashier chooses the split of the
+            // refund and the server enforces it. When the request carries no
+            // split, the server spreads the money that is paid back over the
+            // tenders of the original sale in the proportion each of them paid.
             if (isReturn && compareMoney(txRefundAmountText, '0', currency) > 0) {
-              if (effectiveRefundMethod === 'credit' && customerId) {
-                // Add refund amount to customer credit
-                // Use row lock to prevent race conditions on credit balance update - RLS scopes
-                const [customer] = await tx
+              let shares: { method: string; amount: string }[] = []
+
+              if (effectiveRefundMethod === 'credit') {
+                // The classic path (decision D3): the whole refund goes to the
+                // store credit of the customer, as it did before D4. On the
+                // D4 path the store credit is written below, with the part
+                // that was really paid, and the unpaid part of the return
+                // reduces the receivable of the customer.
+                shares = storeCreditPlan?.classic
+                  ? [{ method: 'credit', amount: txRefundAmountText }]
+                  : []
+              } else if (bodyRefundTenders && bodyRefundTenders.length > 0) {
+                const checked = validateRefundSplit({
+                  shares: bodyRefundTenders.map((share) => ({
+                    method: share.method,
+                    amount: moneyText(share.amount, currency),
+                  })),
+                  refundableTenders,
+                  // Station 3.4 (decision D4): the split adds up to the money
+                  // that is paid back, not to the whole return. The rest of
+                  // the return is not money: it reduces what the customer
+                  // still owes.
+                  refundAmount: moneyPartText,
+                  currency,
+                })
+
+                if (!checked.ok) {
+                  return {
+                    errorResponse: NextResponse.json(
+                      { error: checked.error.message, code: checked.error.code },
+                      { status: 400 },
+                    ),
+                  }
+                }
+
+                shares = checked.shares
+              } else if (compareMoney(moneyPartText, '0', currency) > 0 && refundChannels.length > 0) {
+                // The proportional split of the money that is paid back. The
+                // split the server makes on its own goes through the same
+                // check as the split the cashier makes: a share is never more
+                // than what is left of the tender it belongs to, and the
+                // shares add up exactly to the money that is paid back.
+                const checked = validateRefundSplit({
+                  shares: splitRefundByTender(moneyPartText, refundChannels, currency),
+                  refundableTenders,
+                  refundAmount: moneyPartText,
+                  currency,
+                })
+
+                if (!checked.ok) {
+                  return {
+                    errorResponse: NextResponse.json(
+                      { error: checked.error.message, code: checked.error.code },
+                      { status: 400 },
+                    ),
+                  }
+                }
+
+                shares = checked.shares
+              } else {
+                // Station 3.4 (decision D4): the sale was paid with money that
+                // was never handed over (a sale that was put on the account of
+                // a customer, or a sale that was paid with the store credit of
+                // the customer). Nothing is paid back in money: the whole
+                // return reduces what the customer still owes, or goes to the
+                // store credit of the customer.
+                shares = []
+              }
+
+              // Station 3.4 (decision D3): a cash refund has to fit the cash
+              // that is in the drawer of the shift. The drawer is read with the
+              // engine of the shift, fed the same way as the close of the
+              // shift feeds it, so the figure of the close and the figure of
+              // this check can never drift. The shift row is locked FOR
+              // UPDATE before this point (the shift is the first lock of this
+              // write), so no sale of the shift can slip in between the
+              // reading of the drawer and the writing of the refund.
+              if (posOpeningEntryId) {
+                const cashShare = sumMoney(
+                  shares
+                    .filter((share) => share.method === 'cash')
+                    .map((share) => share.amount),
+                  currency,
+                )
+
+                if (compareMoney(cashShare, '0', currency) > 0) {
+                  const shiftEntry = await loadShiftDrawerEntry(
+                    tx,
+                    session.user.tenantId,
+                    posOpeningEntryId,
+                  )
+
+                  if (shiftEntry) {
+                    const drawer = await computeShiftDrawerSummary({
+                      db: tx,
+                      tenantId: session.user.tenantId,
+                      entry: shiftEntry,
+                      currency,
+                      // The return of this transaction is not part of the
+                      // drawer yet: its payment rows and its refund rows are
+                      // written below.
+                      excludeSaleId: newSale.id,
+                    })
+
+                    if (compareMoney(cashShare, drawer.expectedCash, currency) > 0) {
+                      // The return is refused as a whole: the write is rolled
+                      // back, so nothing of this return is kept (the sale
+                      // row, the payment rows and the refund rows).
+                      throw new AbortWrite(
+                        NextResponse.json(
+                          {
+                            error: 'The cash refund is more than the cash in the drawer of the shift',
+                            code: 'REFUND_CASH_EXCEEDS_DRAWER',
+                            requestedCash: cashShare,
+                            availableCash: drawer.expectedCash,
+                          },
+                          { status: 400 },
+                        ),
+                      )
+                    }
+                  }
+                }
+              }
+
+              // Station 3.4 (decision D3): one share per method. The shares of
+              // the same method are added up, so a method is written once: one
+              // negative payment row and one refund row per method.
+              const sharesByMethod = new Map<string, string>()
+              for (const share of shares) {
+                if (compareMoney(share.amount, '0', currency) <= 0) continue
+                sharesByMethod.set(
+                  share.method,
+                  addMoney(
+                    sharesByMethod.get(share.method) ?? roundMoney('0', currency),
+                    share.amount,
+                    currency,
+                  ),
+                )
+              }
+
+              for (const [shareIndex, [shareMethod, shareAmount]] of [...sharesByMethod.entries()].entries()) {
+                const share = { method: shareMethod, amount: shareAmount }
+
+                if (share.method === 'credit') {
+                  // The store credit of the customer is restored.
+                  if (!customerId) {
+                    return {
+                      errorResponse: NextResponse.json(
+                        { error: 'A customer is required to restore the store credit', code: 'REFUND_CREDIT_NEEDS_CUSTOMER' },
+                        { status: 400 },
+                      ),
+                    }
+                  }
+
+                  // Use row lock to prevent race conditions on credit balance update - RLS scopes
+                  const [refundCustomer] = await tx
+                    .select()
+                    .from(customers)
+                    .where(eq(customers.id, customerId))
+                    .for('update')
+
+                  if (refundCustomer) {
+                    const newBalance = moneyNumber(
+                      addMoney(refundCustomer.balance || '0', share.amount, currency),
+                      currency,
+                    )
+                    await tx.insert(customerCreditTransactions).values({
+                      tenantId: session.user.tenantId,
+                      customerId,
+                      type: 'refund',
+                      amount: toDbAmount(share.amount, currency, { integerDigits: 11 }),
+                      balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+                      referenceType: 'return',
+                      referenceId: newSale.id,
+                      notes: `Refund from ${invoiceNo}`,
+                      createdBy: userId,
+                    })
+
+                    await tx.update(customers)
+                      .set({
+                        balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+                        updatedAt: new Date(),
+                      })
+                      .where(eq(customers.id, customerId))
+                  }
+                } else {
+                  // Issue 7: Create payment record for cash/card refunds (negative amount for audit trail)
+                  await tx.insert(payments).values(paymentInsert({
+                    tenantId: session.user.tenantId,
+                    saleId: newSale.id,
+                    branchId: newSale.branchId,
+                    // Negative to indicate money out
+                    amount: toDbAmount(subMoney('0', share.amount, currency), currency, { integerDigits: 11 }),
+                    method: share.method as PaymentMethod,
+                    receivedBy: userId,
+                    // The order of the shares, so the tenders of the return
+                    // are read in the order they were paid back in.
+                    sortOrder: shareIndex,
+                  }))
+                }
+
+                // 8K: Insert refund audit record, one per method
+                await tx.insert(refunds).values(refundInsert({
+                  tenantId: session.user.tenantId,
+                  saleId: newSale.id,
+                  branchId: newSale.branchId,
+                  originalSaleId: returnAgainst || null,
+                  amount: toDbAmount(share.amount, currency, { integerDigits: 11 }),
+                  method: share.method,
+                  processedBy: userId,
+                  reason: `Return ${newSale.invoiceNo}${returnAgainst ? ' against original sale' : ''}`,
+                }))
+
+                refundShares.push(share)
+              }
+
+              // Station 3.4 (decision D4): the part of the return that is not
+              // money and that goes to the store credit of the customer. It
+              // is written like a refund to the credit: the balance of the
+              // customer grows and the row of the history says where it comes
+              // from. The part that reduces what the customer still owes is
+              // not money either, but it never touches the balance of the
+              // customer: it is the receivable of the sale that goes down.
+              if (compareMoney(storeCreditPartText, '0', currency) > 0) {
+                if (!customerId) {
+                  return {
+                    errorResponse: NextResponse.json(
+                      { error: 'A customer is required to restore the store credit', code: 'REFUND_CREDIT_NEEDS_CUSTOMER' },
+                      { status: 400 },
+                    ),
+                  }
+                }
+
+                // The row of the customer is already locked by this
+                // transaction, so the balance cannot change under it.
+                const [creditCustomer] = await tx
                   .select()
                   .from(customers)
                   .where(eq(customers.id, customerId))
                   .for('update')
 
-              if (customer) {
-                const newBalance = moneyNumber(
-                  addMoney(customer.balance || '0', txRefundAmountText, currency),
-                  currency,
-                )
-                await tx.insert(customerCreditTransactions).values({
-                  tenantId: session.user.tenantId,
-                  customerId,
-                  type: 'refund',
-                  amount: toDbAmount(txRefundAmountText, currency, { integerDigits: 11 }),
-                  balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                  referenceType: 'return',
-                  referenceId: newSale.id,
-                  notes: `Refund from ${invoiceNo}`,
-                  createdBy: userId,
-                })
-
-                await tx.update(customers)
-                  .set({
-                    balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                    updatedAt: new Date(),
+                if (creditCustomer) {
+                  const newBalance = moneyNumber(
+                    addMoney(creditCustomer.balance || '0', storeCreditPartText, currency),
+                    currency,
+                  )
+                  await tx.insert(customerCreditTransactions).values({
+                    tenantId: session.user.tenantId,
+                    customerId,
+                    type: 'refund',
+                    amount: toDbAmount(storeCreditPartText, currency, { integerDigits: 11 }),
+                    balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+                    referenceType: 'return',
+                    referenceId: newSale.id,
+                    notes: `Refund from ${invoiceNo}`,
+                    createdBy: userId,
                   })
-                  .where(eq(customers.id, customerId))
-              }
-            } else if (effectiveRefundMethod === 'cash' || effectiveRefundMethod === 'card') {
-              // Issue 7: Create payment record for cash/card refunds (negative amount for audit trail)
-              await tx.insert(payments).values(paymentInsert({
-                tenantId: session.user.tenantId,
-                saleId: newSale.id,
-                branchId: newSale.branchId,
-                // Negative to indicate money out
-                amount: toDbAmount(subMoney('0', txRefundAmountText, currency), currency, { integerDigits: 11 }),
-                method: effectiveRefundMethod,
-                receivedBy: userId,
-              }))
-            }
 
-              // 8K: Insert refund audit record
-              await tx.insert(refunds).values(refundInsert({
-                tenantId: session.user.tenantId,
-                saleId: newSale.id,
-                branchId: newSale.branchId,
-                originalSaleId: returnAgainst || null,
-                amount: toDbAmount(txRefundAmountText, currency, { integerDigits: 11 }),
-                method: effectiveRefundMethod,
-                processedBy: userId,
-                reason: `Return ${newSale.invoiceNo}${returnAgainst ? ' against original sale' : ''}`,
-              }))
+                  await tx.update(customers)
+                    .set({
+                      balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+                      updatedAt: new Date(),
+                    })
+                    .where(eq(customers.id, customerId))
+                }
+
+                // The audit row of the part that went to the credit of the
+                // customer. The store credit is not money of the drawer, so
+                // the engine of the shift keeps it out of the drawer.
+                await tx.insert(refunds).values(refundInsert({
+                  tenantId: session.user.tenantId,
+                  saleId: newSale.id,
+                  branchId: newSale.branchId,
+                  originalSaleId: returnAgainst || null,
+                  amount: toDbAmount(storeCreditPartText, currency, { integerDigits: 11 }),
+                  method: 'credit',
+                  processedBy: userId,
+                  reason: `Return ${newSale.invoiceNo}${returnAgainst ? ' against original sale' : ''}`,
+                }))
+              }
           }
 
             // === LOYALTY PROGRAM INTEGRATION ===
@@ -2679,8 +3152,52 @@ export async function POST(request: NextRequest) {
                 return mulMoney(ci.costPrice, Math.abs(ci.quantity), currency)
               }), currency), currency)
 
-              // Post regular items as normal sale
-              if (regularTotal > 0 || isReturn) {
+              // Station 3.4: a sale that is paid with several tenders is one
+              // voucher. The tenders are debited on the account of their own
+              // method, the change leaves the cash account, and the money of
+              // the gift card items of the sale is credited to the liability
+              // of the gift cards instead of the revenue. The tenders are
+              // never taken off the amount of the gift card items: the money
+              // of the gift card items is paid by the tenders of the sale,
+              // and the liability of the gift cards is what the sale creates.
+              if (tenderPlan) {
+                if (txTotal > 0 || tenderPlan.moneyTenders.length > 0) {
+                  await postSaleToGL(tx, session.user.tenantId, {
+                    saleId: newSale.id,
+                    invoiceNumber: newSale.invoiceNo,
+                    saleDate: new Date().toISOString().split('T')[0],
+                    subtotal: txSubtotal,
+                    tax: txTax,
+                    discount: txDiscount,
+                    total: txTotal,
+                    amountPaid: moneyNumber(tenderPlan.netMoneyReceived, currency),
+                    creditAmount: creditUsed,
+                    overpaymentCredit: undefined,
+                    costOfGoodsSold: totalCOGS,
+                    paymentMethod: tenderPlan.largestMethod,
+                    tenders: tenderPlan.moneyTenders.map((tender) => ({
+                      method: tender.method,
+                      amount: moneyNumber(tender.amount, currency),
+                    })),
+                    changeAmount: moneyNumber(tenderPlan.change, currency),
+                    // The liability of the gift cards the sale creates.
+                    giftCardItemAmount: giftCardItemTotal,
+                    customerId: customerId || null,
+                    isReturn,
+                    costCenterId: costCenterId || null,
+                    taxBreakdown: txTaxBreakdown ?? undefined,
+                  })
+                }
+              } else if (regularTotal > 0 || isReturn) {
+                // The money of the gift card items is posted by the voucher
+                // of the gift cards, so it is taken off the amount the
+                // tenders settle. It never goes below zero.
+                const netAfterGiftCards = subMoney(cashCardAmount, giftCardItemTotal, currency)
+                const glAmountPaid = moneyNumber(
+                  compareMoney(netAfterGiftCards, '0', currency) < 0 ? '0' : netAfterGiftCards,
+                  currency,
+                )
+
                 await postSaleToGL(tx, session.user.tenantId, {
                   saleId: newSale.id,
                   invoiceNumber: newSale.invoiceNo,
@@ -2689,14 +3206,34 @@ export async function POST(request: NextRequest) {
                   tax: txTax,
                   discount: txDiscount,
                   total: regularTotal,
-                  amountPaid: moneyNumber(subMoney(cashCardAmount, giftCardItemTotal, currency), currency),
+                  amountPaid: glAmountPaid,
                   creditAmount: creditUsed,
                   overpaymentCredit: !isReturn && giftCardItems.length === 0 && overpaymentCredited > 0
                     ? overpaymentCredited
                     : undefined,
                   costOfGoodsSold: totalCOGS,
                   paymentMethod: paymentMethod || 'cash',
+                  changeAmount: undefined,
                   refundMethod: isReturn ? effectiveRefundMethod : undefined,
+                  // Station 3.4 (decision D3): the refund of a sale that was
+                  // paid with several tenders is split, and every method gets
+                  // its own credit line.
+                  refundTenders: isReturn && refundShares.length > 0
+                    ? refundShares.map((share) => ({
+                        method: share.method,
+                        amount: moneyNumber(share.amount, currency),
+                      }))
+                    : undefined,
+                  // Station 3.4 (decision D4): the part of the return that is
+                  // not money: the part that reduces what the customer still
+                  // owes and the part that goes to the store credit of the
+                  // customer.
+                  refundReceivableAmount: isReturn
+                    ? moneyNumber(receivablePartText, currency)
+                    : undefined,
+                  refundStoreCreditAmount: isReturn
+                    ? moneyNumber(storeCreditPartText, currency)
+                    : undefined,
                   customerId: customerId || null,
                   isReturn,
                   costCenterId: costCenterId || null,
@@ -2704,8 +3241,10 @@ export async function POST(request: NextRequest) {
                 })
               }
 
-              // Post gift card items as liability (not revenue)
-              if (giftCardItemTotal > 0 && !isReturn) {
+              // Post gift card items as liability (not revenue). A sale that
+              // is paid with several tenders carries the liability of its
+              // gift card items in the voucher of the sale itself.
+              if (!tenderPlan && giftCardItemTotal > 0 && !isReturn) {
                 await postGiftCardSaleToGL(tx, session.user.tenantId, {
                   saleId: newSale.id,
                   invoiceNumber: newSale.invoiceNo,
@@ -2854,6 +3393,19 @@ export async function POST(request: NextRequest) {
     }
 
     // Handle insufficient stock error from inside transaction
+    // Station 3.4: the accounts of the ledger are missing. The sale is
+    // refused because of the settings of the company, not because of the
+    // request: the cashier reads the message and fixes the settings.
+    if (message.startsWith('GL_ACCOUNTS_MISSING:')) {
+      return NextResponse.json(
+        {
+          error: message.replace('GL_ACCOUNTS_MISSING: ', ''),
+          code: 'GL_ACCOUNTS_MISSING',
+        },
+        { status: 400 },
+      )
+    }
+
     if (message.startsWith('INSUFFICIENT_STOCK:')) {
       return NextResponse.json({
         error: `Insufficient stock: ${message.replace('INSUFFICIENT_STOCK:', '')}`,
@@ -2876,6 +3428,9 @@ export async function POST(request: NextRequest) {
     }
     if (message === 'GIFT_CARD_INSUFFICIENT_BALANCE') {
       return NextResponse.json({ error: 'Insufficient gift card balance' }, { status: 400 })
+    }
+    if (message === 'GIFT_CARD_REQUIRED') {
+      return NextResponse.json({ error: 'A gift card payment needs the card' }, { status: 400 })
     }
     if (message === 'INSUFFICIENT_CREDIT') {
       return NextResponse.json({ error: 'Insufficient customer credit balance' }, { status: 400 })

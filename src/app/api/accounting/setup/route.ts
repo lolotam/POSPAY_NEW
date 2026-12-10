@@ -106,10 +106,15 @@ export async function POST(_request: NextRequest) {
 
       // Seed default modes of payment
       const defaultModes = [
-        { name: 'Cash', type: 'cash' as const, sortOrder: 1 },
-        { name: 'Bank Transfer', type: 'bank' as const, sortOrder: 2 },
-        { name: 'Credit Card', type: 'bank' as const, sortOrder: 3 },
-        { name: 'Cheque', type: 'bank' as const, sortOrder: 4 },
+        { name: 'Cash', type: 'cash' as const, methodKey: undefined as string | undefined, sortOrder: 1 },
+        { name: 'Bank Transfer', type: 'bank' as const, methodKey: undefined as string | undefined, sortOrder: 2 },
+        { name: 'Credit Card', type: 'bank' as const, methodKey: undefined as string | undefined, sortOrder: 3 },
+        { name: 'Cheque', type: 'bank' as const, methodKey: undefined as string | undefined, sortOrder: 4 },
+        // Station 3.4 (decision D1): KNET is a payment method of its own and
+        // its money is money of the bank. It is the only mode of payment of
+        // the setup that carries a key, so the posting of a KNET tender finds
+        // its account.
+        { name: 'KNET', type: 'bank' as const, methodKey: 'knet', sortOrder: 5 },
       ]
 
       // Map modes to default accounts where possible
@@ -121,6 +126,7 @@ export async function POST(_request: NextRequest) {
           tenantId,
           name: mode.name,
           type: mode.type,
+          methodKey: mode.methodKey,
           defaultAccountId: mode.type === 'cash' ? cashAccountId : bankAccountId,
           isEnabled: true,
           sortOrder: mode.sortOrder,

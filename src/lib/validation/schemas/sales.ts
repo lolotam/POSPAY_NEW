@@ -2,7 +2,8 @@ import { z } from 'zod'
 import {
   uuidSchema, optionalUuid, paginatedSearchSchema,
   cartItemSchema, recordablePaymentMethodSchema, discountTypeSchema,
-  salesOrderStatusSchema, optimisticLockSchema,
+  salesOrderStatusSchema, optimisticLockSchema, positiveCurrencySchema,
+  currencyAmountSchema,
 } from './common'
 
 // ==================== SALES ====================
@@ -40,6 +41,36 @@ const saleCartItemSchema = cartItemSchema.extend({
   notes: z.string().max(500).optional(),
 })
 
+/**
+ * One tender of a sale that is paid with several methods (station 3.4).
+ *
+ * The amount is money: it is read as an exact decimal text at the decimals of
+ * the currency of the company, and the route refuses an amount that does not
+ * fit them. A card or a KNET tender carries the reference of the terminal.
+ */
+const saleTenderSchema = z.object({
+  method: recordablePaymentMethodSchema,
+  amount: positiveCurrencySchema,
+  reference: z.string().max(255).optional(),
+  giftCardId: optionalUuid,
+})
+
+/**
+ * One share of a refund (station 3.4, decision D3).
+ *
+ * The cashier chooses how the refund of a sale that was paid with several
+ * tenders is spread over them. The server checks the split against what is
+ * left of every tender.
+ *
+ * A share may be zero: the cashier zeroes a tender of the original sale to
+ * pay the whole refund on another one. The server drops the share that
+ * carries no money, so the split it writes is one share per tender.
+ */
+const refundTenderSchema = z.object({
+  method: recordablePaymentMethodSchema,
+  amount: currencyAmountSchema,
+})
+
 export const createSaleSchema = z.object({
   customerId: optionalUuid,
   vehicleId: optionalUuid,
@@ -48,6 +79,10 @@ export const createSaleSchema = z.object({
   vehicleDescription: z.string().max(500).optional(),
   cartItems: z.array(saleCartItemSchema).min(1, 'Cart cannot be empty').max(200, 'Maximum 200 items'),
   paymentMethod: recordablePaymentMethodSchema.optional(),
+  // Station 3.4: the list of tenders of the sale. When it is there, it is the
+  // list the server works with; the single `paymentMethod` above is the way
+  // the older clients pay in one method.
+  payments: z.array(saleTenderSchema).min(1).max(20).optional(),
   subtotal: z.coerce.number(),
   discount: z.coerce.number().min(0).default(0),
   discountType: discountTypeSchema.optional(),
@@ -63,7 +98,12 @@ export const createSaleSchema = z.object({
   isReturn: z.boolean().default(false),
   returnAgainst: optionalUuid,
   refundAmount: z.coerce.number().min(0).optional(),
-  refundMethod: z.enum(['cash', 'card', 'credit']).optional(),
+  // Station 3.4: KNET is a method of return as well.
+  refundMethod: z.enum(['cash', 'card', 'knet', 'credit']).optional(),
+  // Station 3.4 (decision D3): the split of the refund, chosen by the cashier.
+  // When it is not there, the server splits the refund over the tenders of the
+  // original sale in proportion to what each of them paid.
+  refundTenders: z.array(refundTenderSchema).min(1).max(20).optional(),
   warehouseId: optionalUuid,
   posOpeningEntryId: optionalUuid,
   costCenterId: optionalUuid,

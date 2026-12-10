@@ -580,7 +580,10 @@ describe('POS receipt i18n', () => {
       ([url, init]) => url === '/api/sales' && init?.method === 'POST',
     )
     expect(postCall).toBeDefined()
-    expect(JSON.parse(String((postCall as [string, RequestInit])[1].body)).paymentMethod).toBe('card')
+    // Station 3.4: the request carries the list of the tenders, and the raw
+    // code of the tender travels with it.
+    const body = JSON.parse(String((postCall as [string, RequestInit])[1].body))
+    expect(body.payments.map((tender: { method: string }) => tender.method)).toEqual(['card'])
   })
 
   it('enforces Arabic gift card return guards for gift-card-only and mixed sales', async () => {
@@ -606,5 +609,46 @@ describe('POS receipt i18n', () => {
 
     errorSpy.mockRestore()
     warningSpy.mockRestore()
+  })
+
+  it('prints a KNET tender and the change the cashier gave back', async () => {
+    const knetSale = {
+      ...SALE,
+      invoiceNo: 'INV-KNET-001',
+      subtotal: '12.000',
+      discountAmount: '0.000',
+      taxAmount: '0.000',
+      total: '12.000',
+      items: [
+        {
+          id: 'line-1',
+          itemName: 'Espresso Beans',
+          quantity: '1',
+          unitPrice: '12.000',
+          discount: '0.000',
+          total: '12.000',
+          serialNumberIds: [],
+        },
+      ],
+      payments: [
+        { id: 'pay-1', method: 'knet', amount: '12.000' },
+        { id: 'pay-2', method: 'cash', amount: '5.000' },
+      ],
+      changeAmount: '5.000',
+    }
+
+    const user = await completeSale('en', makeShift(), { sale: knetSale })
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+    const html = lastPrintCall().html
+
+    // Station 3.4: the receipt names the KNET tender and prints the change
+    // the cashier gave back.
+    expect(html).toContain('KNET')
+    expect(html).toContain('12.000')
+    expect(html).toContain('Change Due')
+    expect(html).toContain('5.000')
+    expect(html).toContain('Cash')
   })
 })

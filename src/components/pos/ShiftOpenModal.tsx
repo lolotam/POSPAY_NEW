@@ -10,7 +10,7 @@ import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
-import { Loader2, DollarSign, CreditCard, Banknote, Settings } from 'lucide-react'
+import { Loader2, DollarSign, CreditCard, Banknote, Landmark, Settings } from 'lucide-react'
 
 interface POSProfile {
   id: string
@@ -46,6 +46,7 @@ const SHIFT_PAYMENT_METHODS = [
   'credit',
   'gift_card',
   'mobile_payment',
+  'knet',
 ] as const
 
 const PAYMENT_METHOD_ICONS: Record<string, React.ReactNode> = {
@@ -55,6 +56,7 @@ const PAYMENT_METHOD_ICONS: Record<string, React.ReactNode> = {
   credit: <DollarSign size={18} />,
   gift_card: <CreditCard size={18} />,
   mobile_payment: <CreditCard size={18} />,
+  knet: <Landmark size={18} />,
 }
 
 export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModalProps) {

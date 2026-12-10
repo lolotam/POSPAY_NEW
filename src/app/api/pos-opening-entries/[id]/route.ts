@@ -30,6 +30,7 @@ import {
   computeShiftKeptByMethod,
   groupPaymentsBySaleId,
   groupRefundsBySaleId,
+  resolveShiftBreakdownMethods,
   resolveShiftOpeningBalances,
   sumCreditedOverpaymentsBySaleId,
 } from '@/lib/utils/pos-calculations'
@@ -94,8 +95,6 @@ export async function GET(
         .orderBy(desc(posClosingEntries.closingTime), desc(posClosingEntries.createdAt))
         .limit(1)
 
-      // Initialize with all possible payment methods from the schema
-      const allPaymentMethods: PaymentMethod[] = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card']
       const zeroText = roundMoney('0', currency)
 
       // Get opening balances by payment method (summing duplicate rows of the same method);
@@ -241,6 +240,28 @@ export async function GET(
         }),
       })
 
+      // The reconciliation of a closed shift: the methods the cashier
+      // counted are part of what the shift knows.
+      const reconciliationRows = closedSnapshot
+        ? await db
+            .select()
+            .from(posClosingReconciliation)
+            .where(and(
+              eq(posClosingReconciliation.tenantId, session.user.tenantId),
+              eq(posClosingReconciliation.closingEntryId, closedSnapshot.id),
+            ))
+        : []
+
+      // Every payment method a shift knows (station 3.4, decision D1): the
+      // methods of the drawer, and the methods the shift was actually paid
+      // with (KNET, for example).
+      const allPaymentMethods: PaymentMethod[] = resolveShiftBreakdownMethods([
+        ...entry.balances.map((balance) => balance.paymentMethod),
+        ...paymentRows.map((row) => row.method),
+        ...refundRows.map((row) => row.method),
+        ...reconciliationRows.map((row) => row.paymentMethod),
+      ])
+
       allPaymentMethods.forEach((method) => {
         const mt = shiftResult.methodTotals[method]
         paymentMethodBreakdown[method] = mt
@@ -266,14 +287,6 @@ export async function GET(
       }
 
       if (closedSnapshot) {
-        const reconciliationRows = await db
-          .select()
-          .from(posClosingReconciliation)
-          .where(and(
-            eq(posClosingReconciliation.tenantId, session.user.tenantId),
-            eq(posClosingReconciliation.closingEntryId, closedSnapshot.id),
-          ))
-
         const recByMethod = new Map(
           reconciliationRows.map((rec) => [rec.paymentMethod, rec])
         )

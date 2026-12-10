@@ -7,6 +7,7 @@ import { eq, and } from 'drizzle-orm'
 import { addMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { ensureKnetModeOfPayment } from '@/lib/accounting/modes-of-payment'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 
 // Accept any drizzle DB instance (PgTransaction or NodePgDatabase)
@@ -91,7 +92,101 @@ async function resolvePaymentAccountFromMode(
     ))
     .limit(1)
 
-  return mode?.defaultAccountId || null
+  if (mode?.defaultAccountId) return mode.defaultAccountId
+
+  // Station 3.4 (D1): a company that was set up before KNET existed has no
+  // mode of payment for it. The row is written here, the first time a KNET
+  // tender is posted, so the money of a KNET tender never lands in the cash
+  // account of the company.
+  if (paymentMethod === 'knet') {
+    return ensureKnetModeOfPayment(tx, tenantId)
+  }
+
+  return null
+}
+
+/**
+ * The GL account of a tender of a sale (station 3.4).
+ *
+ * A tender is posted to the account of its own mode of payment: a gift card
+ * to the liability of the gift cards, a card or a KNET tender to the bank
+ * account of the company, and the cash to the cash account. A method without a
+ * mode of payment falls back to the cash account of the company.
+ */
+async function resolveTenderAccount(
+  tx: DbOrTx,
+  tenantId: string,
+  method: string,
+  config: AccountingConfig
+): Promise<string> {
+  const cashAccountId = config.defaultCashAccountId
+  if (!cashAccountId) {
+    throw new Error('GL_ACCOUNTS_MISSING: Cannot post a payment — missing Cash account. Configure in Settings → Accounting.')
+  }
+
+  if (method === 'gift_card' && config.defaultGiftCardLiabilityAccountId) {
+    return config.defaultGiftCardLiabilityAccountId
+  }
+
+  const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, method)
+  if (modeAccount) return modeAccount
+
+  if (method === 'cash') return cashAccountId
+  if (method === 'knet') {
+    // Station 3.4 (decision D1): the money of a KNET tender is money of the
+    // bank, never money of the drawer. A company without a bank account
+    // cannot post a KNET tender: the sale is refused instead of posting the
+    // money of the bank to the cash account of the company.
+    throw new Error('GL_ACCOUNTS_MISSING: Cannot post a KNET payment — missing Bank account. Configure in Settings → Accounting.')
+  }
+  if (
+    method === 'bank_transfer' ||
+    method === 'card' ||
+    method === 'online'
+  ) {
+    return config.defaultBankAccountId || cashAccountId
+  }
+
+  console.warn(`[GL] No Mode of Payment found for method "${method}" (tenant: ${tenantId}). Falling back to default Cash account.`)
+  return cashAccountId
+}
+
+/**
+ * The GL account a refund of a tender is paid from (station 3.4, decision D3).
+ *
+ * A refund that a company cannot place falls back to the receivable of the
+ * customer, exactly like the refund of a single method does.
+ */
+async function resolveRefundAccount(
+  tx: DbOrTx,
+  tenantId: string,
+  method: string,
+  config: AccountingConfig
+): Promise<string> {
+  const cashAccountId = config.defaultCashAccountId
+  const receivableAccountId = config.defaultReceivableAccountId
+  if (!cashAccountId || !receivableAccountId) {
+    throw new Error('GL_ACCOUNTS_MISSING: Cannot post a refund — missing Cash or Accounts Receivable account. Configure in Settings → Accounting.')
+  }
+
+  const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, method)
+  if (modeAccount) return modeAccount
+
+  if (method === 'cash') return cashAccountId
+  if (method === 'knet') {
+    // Station 3.4 (decision D1): a KNET refund is paid out of the bank, never
+    // out of the drawer. A company without a bank account cannot pay a KNET
+    // refund back.
+    throw new Error('GL_ACCOUNTS_MISSING: Cannot post a KNET refund — missing Bank account. Configure in Settings → Accounting.')
+  }
+  if (method === 'bank_transfer' || method === 'card') {
+    return config.defaultBankAccountId || cashAccountId
+  }
+
+  if (method !== 'credit') {
+    console.warn(`[GL] No Mode of Payment found for method "${method}" (tenant: ${tenantId}). Using Accounts Receivable for refund.`)
+  }
+  return receivableAccountId
 }
 
 interface SalePostingData {
@@ -112,6 +207,46 @@ interface SalePostingData {
   refundMethod?: string // For returns: the actual method used for refund
   costCenterId?: string | null
   taxBreakdown?: TaxBreakdownItem[]
+  /**
+   * The tenders of a sale that is paid with several methods (station 3.4).
+   *
+   * The voucher keeps its receivable line and gets one debit line per tender,
+   * each on the account of the mode of payment of that tender. The amounts are
+   * the gross amounts the customer handed over.
+   */
+  tenders?: { method: string; amount: number }[]
+  /**
+   * The change that is given back out of the cash (station 3.4, decision D2).
+   * It leaves the cash account, so the cash that stays in the drawer is the
+   * net of the cash tender.
+   */
+  changeAmount?: number
+  /**
+   * The tenders of a refund (station 3.4, decision D3): the voucher gets one
+   * credit line per method, in the proportion the original tenders paid.
+   */
+  refundTenders?: { method: string; amount: number }[]
+  /**
+   * The part of a refund that reduces the receivable of the customer
+   * (station 3.4, decision D4): the return of a sale that was put on the
+   * account of a customer. It is not money: the customer owes less.
+   */
+  refundReceivableAmount?: number
+  /**
+   * The part of a refund that goes to the store credit of the customer
+   * (station 3.4, decision D4): the return of a sale that is settled. It is
+   * not money either: it is the liability of the customer that grows.
+   */
+  refundStoreCreditAmount?: number
+  /**
+   * The money of the gift card items of the sale (station 3.4).
+   *
+   * A gift card item is not revenue: the sale creates a liability of the gift
+   * cards, and that liability is credited in the voucher of the sale instead
+   * of the revenue. The tenders of the sale are posted once, on the account of
+   * their own method, so a KNET tender is never posted to the cash account.
+   */
+  giftCardItemAmount?: number
 }
 
 /**
@@ -178,9 +313,18 @@ export async function postSaleToGL(
   }
 
   const totalTaxPosted = sumMoney(taxEntries.map((e) => e.amount), currency)
-  // Revenue = total - all tax entries (ensures debits = credits)
+  // Station 3.4: the money of the gift card items of the sale is the liability
+  // of the gift cards the sale creates, not revenue. It leaves the revenue and
+  // is credited to the liability account of the gift cards, in the voucher of
+  // the sale itself.
+  const giftCardItemAmount = moneyNumber(data.giftCardItemAmount ?? 0, currency)
+  // Revenue = total - all tax entries - the gift card items (ensures debits = credits)
   const adjustedNetRevenue = moneyNumber(
-    subMoney(moneyText(data.total, currency), totalTaxPosted, currency),
+    subMoney(
+      subMoney(moneyText(data.total, currency), totalTaxPosted, currency),
+      moneyText(giftCardItemAmount, currency),
+      currency,
+    ),
     currency
   )
 
@@ -207,29 +351,74 @@ export async function postSaleToGL(
     // Cr Accounts Receivable / Cash (refund) — resolve from Modes of Payment
     // Use refundMethod (actual refund method) instead of paymentMethod (original sale method)
     const refundPaymentMethod = data.refundMethod || data.paymentMethod
-    const refundModeAccount = await resolvePaymentAccountFromMode(tx, tenantId, refundPaymentMethod)
-    let refundAccountId: string
-    if (refundModeAccount) {
-      refundAccountId = refundModeAccount
-    } else if (refundPaymentMethod === 'cash') {
-      refundAccountId = config.defaultCashAccountId
-    } else if (refundPaymentMethod === 'bank_transfer' || refundPaymentMethod === 'card') {
-      refundAccountId = config.defaultBankAccountId || config.defaultCashAccountId
-    } else {
-      if (refundPaymentMethod !== 'credit') {
-        console.warn(`[GL] No Mode of Payment found for method "${refundPaymentMethod}" (tenant: ${tenantId}). Using Accounts Receivable for refund.`)
+
+    // Station 3.4 (decision D4): the part of the return that is not money.
+    // The money that was handed over is paid back over the tenders of the
+    // original sale; the rest of the return reduces what the customer still
+    // owes, or goes to the store credit of the customer.
+    const refundReceivable = moneyNumber(data.refundReceivableAmount ?? 0, currency)
+    const refundStoreCredit = moneyNumber(data.refundStoreCreditAmount ?? 0, currency)
+
+    if (data.refundTenders && data.refundTenders.length > 0) {
+      // Station 3.4 (decision D3): the refund of a sale that was paid with
+      // several tenders is split by the server. Every method of the original
+      // sale gets its own credit line, on the account of its own mode of
+      // payment.
+      for (const tender of data.refundTenders) {
+        const refundAccountId = await resolveRefundAccount(tx, tenantId, tender.method, config)
+        entries.push({
+          accountId: refundAccountId,
+          credit: tender.amount,
+          partyType: data.customerId ? 'customer' : null,
+          partyId: data.customerId || null,
+          costCenterId,
+          remarks: `Refund to customer (${tender.method})`,
+        })
       }
-      refundAccountId = config.defaultReceivableAccountId
+    } else if (refundReceivable === 0 && refundStoreCredit === 0) {
+      // The refund of a sale that was paid with one method: the whole
+      // return is paid back on the account of that method.
+      const refundAccountId = await resolveRefundAccount(tx, tenantId, refundPaymentMethod, config)
+      entries.push({
+        accountId: refundAccountId,
+        credit: data.total,
+        partyType: data.customerId ? 'customer' : null,
+        partyId: data.customerId || null,
+        costCenterId,
+        remarks: 'Refund to customer',
+      })
     }
 
-    entries.push({
-      accountId: refundAccountId,
-      credit: data.total,
-      partyType: data.customerId ? 'customer' : null,
-      partyId: data.customerId || null,
-      costCenterId,
-      remarks: 'Refund to customer',
-    })
+    // Station 3.4 (decision D4): the part of the return that reduces what
+    // the customer still owes on the sale. The receivable of the customer
+    // goes down, so the sale is settled by its own return.
+    if (refundReceivable > 0) {
+      entries.push({
+        accountId: config.defaultReceivableAccountId,
+        credit: refundReceivable,
+        partyType: data.customerId ? 'customer' : null,
+        partyId: data.customerId || null,
+        costCenterId,
+        remarks: 'Return reduces the receivable of the customer',
+      })
+    }
+
+    // Station 3.4 (decision D4): the part of the return that goes to the
+    // store credit of the customer. The liability of the customer grows.
+    if (refundStoreCredit > 0) {
+      const advanceAccountId = config.defaultAdvanceReceivedAccountId
+      if (!advanceAccountId) {
+        throw new Error('GL_ACCOUNTS_MISSING: Cannot post a return to the store credit \u2014 missing Customer Advances account. Configure in Settings \u2192 Accounting.')
+      }
+      entries.push({
+        accountId: advanceAccountId,
+        credit: refundStoreCredit,
+        partyType: data.customerId ? 'customer' : null,
+        partyId: data.customerId || null,
+        costCenterId,
+        remarks: 'Return credited to the store credit of the customer',
+      })
+    }
 
     // COGS reversal: Dr Stock/Inventory, Cr COGS (returns goods to stock)
     if (data.costOfGoodsSold > 0 && config.defaultCOGSAccountId && config.defaultStockAccountId
@@ -267,6 +456,22 @@ export async function postSaleToGL(
       remarks: 'Sales revenue',
     })
 
+    // Station 3.4: the gift card items of the sale create a liability of the
+    // gift cards. The liability is credited in the voucher of the sale, so
+    // the tenders of the sale are posted once, on the account of their own
+    // method.
+    if (giftCardItemAmount > 0) {
+      if (!config.defaultGiftCardLiabilityAccountId) {
+        throw new Error('GL_ACCOUNTS_MISSING: Cannot post a sale with gift card items — missing Gift Card Liability account. Configure in Settings → Accounting.')
+      }
+      entries.push({
+        accountId: config.defaultGiftCardLiabilityAccountId,
+        credit: giftCardItemAmount,
+        costCenterId,
+        remarks: 'Gift card liability created',
+      })
+    }
+
     // Cr Tax Payable — per-account entries
     for (const te of taxEntries) {
       entries.push({
@@ -284,8 +489,49 @@ export async function postSaleToGL(
       : 0
     const cashOverpayment = Math.min(overpayment, Math.max(data.amountPaid, 0))
 
-    // If payment received immediately (cash/card/gift_card), settle the receivable
-    if (data.amountPaid > 0) {
+    if (data.tenders && data.tenders.length > 0) {
+      // Station 3.4: a sale that is paid with several tenders keeps one debit
+      // line per tender, each on the account of the mode of payment of that
+      // tender. The amount of a tender is the gross amount the customer
+      // handed over.
+      let cashAccountId: string | null = null
+      for (const tender of data.tenders) {
+        const tenderAccountId = await resolveTenderAccount(tx, tenantId, tender.method, config)
+        if (tender.method === 'cash') cashAccountId = tenderAccountId
+        entries.push({
+          accountId: tenderAccountId,
+          debit: tender.amount,
+          costCenterId,
+          remarks: `Payment received (${tender.method})`,
+        })
+      }
+
+      // The change the cashier gave back leaves the cash account: the cash that
+      // stays in the drawer is the net of the cash tender.
+      const change = moneyNumber(data.changeAmount ?? 0, currency)
+      if (change > 0) {
+        const changeAccountId = cashAccountId ?? await resolveTenderAccount(tx, tenantId, 'cash', config)
+        entries.push({
+          accountId: changeAccountId,
+          credit: change,
+          costCenterId,
+          remarks: 'Change given to the customer',
+        })
+      }
+
+      const tenderReceivableCredit = moneyNumber(subMoney(data.amountPaid, cashOverpayment, currency), currency)
+      if (tenderReceivableCredit > 0) {
+        entries.push({
+          accountId: config.defaultReceivableAccountId,
+          credit: tenderReceivableCredit,
+          partyType: data.customerId ? 'customer' : null,
+          partyId: data.customerId || null,
+          costCenterId,
+          remarks: 'Payment against sale',
+        })
+      }
+    } else if (data.amountPaid > 0) {
+      // If payment received immediately (cash/card/gift_card), settle the receivable
       let resolvedPaymentAccountId: string
 
       if (data.paymentMethod === 'gift_card' && config.defaultGiftCardLiabilityAccountId) {
@@ -298,7 +544,14 @@ export async function postSaleToGL(
           resolvedPaymentAccountId = modeAccount
         } else if (data.paymentMethod === 'cash') {
           resolvedPaymentAccountId = config.defaultCashAccountId
-        } else if (data.paymentMethod === 'bank_transfer' || data.paymentMethod === 'card') {
+        } else if (data.paymentMethod === 'knet') {
+          // Station 3.4 (decision D1): the money of a KNET tender is money of
+          // the bank, never money of the drawer.
+          throw new Error('GL_ACCOUNTS_MISSING: Cannot post a KNET payment — missing Bank account. Configure in Settings → Accounting.')
+        } else if (
+          data.paymentMethod === 'bank_transfer' ||
+          data.paymentMethod === 'card'
+        ) {
           resolvedPaymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
         } else {
           console.warn(`[GL] No Mode of Payment found for method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
@@ -652,6 +905,7 @@ export async function postPaymentToGL(
   } else if (
     data.paymentMethod === 'bank_transfer' ||
     data.paymentMethod === 'card' ||
+    data.paymentMethod === 'knet' ||
     data.paymentMethod === 'online'
   ) {
     // The money of an online payment arrives on the account of the company,
@@ -1152,7 +1406,11 @@ export async function postGiftCardSaleToGL(
     paymentAccountId = modeAccount
   } else if (data.paymentMethod === 'cash') {
     paymentAccountId = config.defaultCashAccountId
-  } else if (data.paymentMethod === 'bank_transfer' || data.paymentMethod === 'card') {
+  } else if (
+    data.paymentMethod === 'bank_transfer' ||
+    data.paymentMethod === 'card' ||
+    data.paymentMethod === 'knet'
+  ) {
     paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
   } else {
     console.warn(`[GL] No Mode of Payment found for method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
@@ -1691,7 +1949,11 @@ export async function postLayawayPaymentToGL(
     paymentAccountId = modeAccount
   } else if (data.paymentMethod === 'cash') {
     paymentAccountId = config.defaultCashAccountId
-  } else if (data.paymentMethod === 'bank_transfer' || data.paymentMethod === 'card') {
+  } else if (
+    data.paymentMethod === 'bank_transfer' ||
+    data.paymentMethod === 'card' ||
+    data.paymentMethod === 'knet'
+  ) {
     paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
   } else {
     console.warn(`[GL] No Mode of Payment found for layaway method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
@@ -1839,7 +2101,11 @@ export async function postCommissionPayoutToGL(
     paymentAccountId = modeAccount
   } else if (data.paymentMethod === 'cash') {
     paymentAccountId = config.defaultCashAccountId
-  } else if (data.paymentMethod === 'bank_transfer' || data.paymentMethod === 'card') {
+  } else if (
+    data.paymentMethod === 'bank_transfer' ||
+    data.paymentMethod === 'card' ||
+    data.paymentMethod === 'knet'
+  ) {
     paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
   } else {
     console.warn(`[GL] No Mode of Payment found for commission payout method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)

@@ -58,13 +58,48 @@ export interface ShiftKeptResult {
   transactionCount: number
 }
 
-const ALL_SHIFT_PAYMENT_METHODS: readonly PaymentMethod[] = [
+/**
+ * The payment methods the drawer of a shift reconciles, whatever the shift
+ * was paid with.
+ */
+export const SHIFT_DRAWER_PAYMENT_METHODS: readonly PaymentMethod[] = [
   'cash',
   'card',
   'bank_transfer',
   'credit',
   'gift_card',
 ]
+
+/**
+ * Every payment method a shift can carry (station 3.4, decision D1): the
+ * methods of the drawer plus KNET, the money of the bank.
+ *
+ * The list is shared, so a screen and a report can never disagree on which
+ * methods a shift knows.
+ */
+export const ALL_SHIFT_PAYMENT_METHODS: readonly PaymentMethod[] = [
+  ...SHIFT_DRAWER_PAYMENT_METHODS,
+  'knet',
+]
+
+/**
+ * The payment methods the breakdown of a shift shows.
+ *
+ * The methods of the drawer are always there, so the shape of the breakdown
+ * does not change with the shift. A method the shift was actually paid with
+ * is there as well: a shift that was paid with KNET shows it next to the cash
+ * and the card, a shift that was not paid with KNET does not carry an empty
+ * KNET line.
+ *
+ * `usedMethods` are the methods the shift has rows of: its opening
+ * balances, its payments, its refunds and its reconciliation.
+ */
+export function resolveShiftBreakdownMethods(usedMethods: readonly string[]): PaymentMethod[] {
+  const used = new Set(usedMethods)
+  return ALL_SHIFT_PAYMENT_METHODS.filter(
+    (method) => SHIFT_DRAWER_PAYMENT_METHODS.includes(method) || used.has(method),
+  )
+}
 
 /**
  * Compute the money actually kept in the drawer per payment method for a POS shift,
@@ -254,11 +289,42 @@ export function sumOpeningBalancesByMethod(
 }
 
 /**
- * Reconciled payment methods for a shift: the shift's opening-balance methods,
- * or `['cash']` when no opening balances were recorded (a POS shift always has a cash drawer).
+ * The methods that reconcile at the close of a shift when the shift was paid
+ * with them, even when the shift was opened without a float for them
+ * (station 3.4, decision D1).
+ *
+ * The cash drawer reconciles when the shift holds cash or took cash. A card
+ * terminal and a KNET terminal hold money the cashier counts at the close: a
+ * shift that was opened with them at zero still has to give that money back.
+ * A bank transfer has no float to count, and the store credit and the gift
+ * cards are not money of the drawer: they reconcile only when the shift was
+ * opened with them.
  */
-export function resolveReconciledMethods(openingMethods: readonly string[]): string[] {
-  return openingMethods.length > 0 ? [...openingMethods] : ['cash']
+export const RECONCILED_ACTIVITY_METHODS: readonly string[] = ['cash', 'card', 'knet']
+
+/**
+ * Reconciled payment methods for a shift: the methods the shift was opened
+ * with and the methods of the drawers and terminals the shift was actually
+ * paid with (station 3.4, decision D1).
+ *
+ * A card or a KNET terminal that starts the shift at zero has no opening
+ * balance row, but the money it took is money the shift has to give back at
+ * the close, so it reconciles too.
+ *
+ * A shift that was opened without any opening balance still reconciles the
+ * cash drawer, because a POS shift always has one.
+ */
+export function resolveReconciledMethods(
+  openingMethods: readonly string[],
+  activityMethods: readonly string[] = [],
+): string[] {
+  const methods: string[] = openingMethods.length > 0 ? [...openingMethods] : ['cash']
+  for (const method of activityMethods) {
+    if (!method) continue
+    if (!RECONCILED_ACTIVITY_METHODS.includes(method)) continue
+    if (!methods.includes(method)) methods.push(method)
+  }
+  return methods
 }
 
 /**
@@ -498,7 +564,7 @@ export function validatePaymentBreakdown(
  * Type guard to check if a string is a valid PaymentMethod
  */
 export function isValidPaymentMethod(method: string): method is PaymentMethod {
-  const validMethods: PaymentMethod[] = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card', 'online']
+  const validMethods: PaymentMethod[] = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card', 'online', 'knet']
   return validMethods.includes(method as PaymentMethod)
 }
 
@@ -514,6 +580,7 @@ export function getPaymentMethodLabel(method: PaymentMethod): string {
     credit: 'Store Credit',
     gift_card: 'Gift Card',
     online: 'Online',
+    knet: 'KNET',
   }
   return labels[method] || method
 }

@@ -106,6 +106,7 @@ export function PurchaseInvoiceTemplate({
     const labels: Record<string, string> = {
       cash: 'Cash',
       bank_transfer: 'Bank Transfer',
+  knet: 'KNET',
       cheque: 'Cheque',
       credit: 'Credit'
     }

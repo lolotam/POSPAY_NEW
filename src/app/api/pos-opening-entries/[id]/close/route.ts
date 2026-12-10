@@ -7,22 +7,19 @@ import {
   posOpeningEntries,
   posClosingEntries,
   posClosingReconciliation,
-  refunds,
-  customerCreditTransactions,
 } from '@/lib/db/schema'
-import { eq, and, inArray } from 'drizzle-orm'
+import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { postPosShiftVarianceToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import type { PaymentMethod } from '@/lib/db/schema'
 import {
-  computeShiftKeptByMethod,
   getPaymentMethodLabel,
-  groupRefundsBySaleId,
+  resolveReconciledMethods,
   resolveShiftOpeningBalances,
-  sumCreditedOverpaymentsBySaleId,
 } from '@/lib/utils/pos-calculations'
+import { computeShiftDrawerSummary } from '@/lib/pos/shift-drawer-cash'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation'
 import { closePosShiftSchema } from '@/lib/validation/schemas/pos'
@@ -205,8 +202,34 @@ export async function POST(
         }
       }
 
+      // The drawer of the shift (station 3.4, decision D3): the engine of the
+      // shift, fed the same way as the close of the shift feeds it. The return
+      // path reads the drawer through the same module, so the figure the shift
+      // is closed with and the figure a cash refund is checked against can
+      // never drift.
+      const shiftResult = await computeShiftDrawerSummary({
+        db,
+        tenantId: session.user.tenantId,
+        entry: openingEntry,
+        currency,
+      })
+
+      // Station 3.4 (decision D1): the methods the shift reconciles are the
+      // methods it was opened with and the methods it was actually paid with.
+      // A card or a KNET terminal that starts the shift at zero has no
+      // opening balance, but the money it took is money the shift has to
+      // give back at the close. The cash drawer reconciles when the shift
+      // holds cash or took cash.
+      const activityMethods = Object.entries(shiftResult.methodTotals)
+        .filter(([, totals]) => totals.transactionCount > 0)
+        .map(([method]) => method)
+      const reconciledPaymentMethods = resolveReconciledMethods(
+        openingPaymentMethods,
+        activityMethods,
+      ) as PaymentMethod[]
+
       // Check for missing payment methods
-      const missingMethods = openingPaymentMethods.filter(method => !closingPaymentMethods.includes(method))
+      const missingMethods = reconciledPaymentMethods.filter(method => !closingPaymentMethods.includes(method))
       if (missingMethods.length > 0) {
         return NextResponse.json({
           error: `Missing actual amounts for payment methods: ${missingMethods.join(', ')}`,
@@ -216,69 +239,6 @@ export async function POST(
           })),
         }, { status: 400 })
       }
-
-      // Load refunds and credited overpayments for this shift's sales (tenant-scoped, same transaction)
-      const saleIds = openingEntry.sales.map((s) => s.id)
-      const returnSaleIds = openingEntry.sales
-        .filter((s) => s.isReturn && s.status !== 'void')
-        .map((s) => s.id)
-
-      const [refundRows, overpaymentRows] = await Promise.all([
-        returnSaleIds.length > 0
-          ? db
-              .select({
-                saleId: refunds.saleId,
-                method: refunds.method,
-                amount: refunds.amount,
-              })
-              .from(refunds)
-              .where(and(
-                eq(refunds.tenantId, session.user.tenantId),
-                inArray(refunds.saleId, returnSaleIds),
-              ))
-          : Promise.resolve([]),
-        saleIds.length > 0
-          ? db
-              .select({
-                referenceId: customerCreditTransactions.referenceId,
-                customerId: customerCreditTransactions.customerId,
-                amount: customerCreditTransactions.amount,
-              })
-              .from(customerCreditTransactions)
-              .where(and(
-                eq(customerCreditTransactions.tenantId, session.user.tenantId),
-                eq(customerCreditTransactions.type, 'overpayment'),
-                eq(customerCreditTransactions.referenceType, 'sale'),
-                inArray(customerCreditTransactions.referenceId, saleIds),
-              ))
-          : Promise.resolve([]),
-      ])
-
-      const refundsBySaleId = groupRefundsBySaleId(refundRows)
-      const saleCustomerById = new Map(openingEntry.sales.map((s) => [s.id, s.customerId ?? null]))
-      const overpaymentBySaleId = sumCreditedOverpaymentsBySaleId(
-        overpaymentRows,
-        currency,
-        saleCustomerById,
-      )
-
-      const shiftResult = computeShiftKeptByMethod({
-        currency,
-        sales: openingEntry.sales.map((sale) => ({
-          status: sale.status,
-          isReturn: sale.isReturn,
-          total: toAmountText(sale.total),
-          paidAmount: toAmountText(sale.paidAmount),
-          paymentMethod: sale.paymentMethod,
-          payments: (sale.payments ?? []).map((payment) => ({
-            method: payment.method,
-            amount: toAmountText(payment.amount),
-            voidedAt: payment.voidedAt,
-          })),
-          refunds: refundsBySaleId.get(sale.id) ?? [],
-          creditedOverpayment: overpaymentBySaleId.get(sale.id) ?? null,
-        })),
-      })
 
       const salesByPaymentMethod = Object.fromEntries(
         Object.entries(shiftResult.methodTotals).map(([method, data]) => [
@@ -304,7 +264,7 @@ export async function POST(
 
       // Calculate expected amounts and variances for opening payment methods
       const zeroText = roundMoney('0', currency)
-      const reconciliationValues = openingPaymentMethods.map(method => {
+      const reconciliationValues = reconciledPaymentMethods.map(method => {
         const openingText = openingBalanceTextMap[method] ?? zeroText
         const keptText = shiftResult.keptByMethod[method] ?? zeroText
         const expectedText = addMoney(openingText, keptText, currency)

@@ -113,6 +113,7 @@ export default function SalesPage() {
     credit: t('paymentMethods.credit'),
     gift_card: t('paymentMethods.giftCard'),
     online: t('paymentMethods.online'),
+    knet: t('paymentMethods.knet'),
   }
   const { fDateTime } = useDateFormat()
   const { showExportDialog, openExport, closeExport } = useExport()
@@ -272,7 +273,13 @@ export default function SalesPage() {
         fetchSales()
       } else {
         const data = await res.json()
-        setAlertModal({ open: true, title: t('salesList.error'), message: data.error || t('salesList.failedToVoidSale'), variant: 'error' })
+        // Station 3.4 (decision D5): a sale with an active return is never
+        // voided: the mistake is fixed with another return. The answer of the
+        // server says so, and the screen says it in the language of the user.
+        const message = data.code === 'SALE_HAS_ACTIVE_RETURN'
+          ? t('salesList.voidBlockedByReturn')
+          : (data.error || t('salesList.failedToVoidSale'))
+        setAlertModal({ open: true, title: t('salesList.error'), message, variant: 'error' })
       }
     } catch {
       setAlertModal({ open: true, title: t('salesList.error'), message: t('salesList.failedToVoidSale'), variant: 'error' })

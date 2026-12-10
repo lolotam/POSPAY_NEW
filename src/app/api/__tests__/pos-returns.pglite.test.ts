@@ -504,6 +504,13 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     async (refundMethod) => {
       const originalSale = await createOriginalSale(KWD_STORE)
 
+      // Station 3.4 (decision D3): the server derives the split of the refund
+      // from the tenders of the original sale, so a refund of a sale that was
+      // paid in cash is paid in cash whatever the cashier picked. A refund to
+      // the credit of the customer stays a refund to the credit: that is where
+      // the money goes, not a split.
+      const expectedRefundMethod = refundMethod === 'credit' ? 'credit' : 'cash'
+
       const response = await postSalesRoute(
         posReturnBody({
           store: KWD_STORE,
@@ -582,7 +589,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
 
       expect(refundRows).toHaveLength(1)
       expect(refundRows[0].amount).toBe('1.235')
-      expect(refundRows[0].method).toBe(refundMethod)
+      expect(refundRows[0].method).toBe(expectedRefundMethod)
 
       if (refundMethod === 'credit') {
         expect(returnPayments).toHaveLength(0)
@@ -595,7 +602,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       } else {
         expect(returnPayments).toHaveLength(1)
         expect(returnPayments[0].amount).toBe('-1.235')
-        expect(returnPayments[0].method).toBe(refundMethod)
+        expect(returnPayments[0].method).toBe(expectedRefundMethod)
         expect(customer.balance).toBe('5.000')
         expect(creditTxns).toHaveLength(0)
       }
@@ -614,7 +621,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       }
 
       const expectedRefundAccount =
-        refundMethod === 'cash' ? 'cash' : refundMethod === 'card' ? 'bank' : 'receivable'
+        expectedRefundMethod === 'cash' ? 'cash' : expectedRefundMethod === 'credit' ? 'receivable' : 'bank'
 
       expect(
         glRows.map((row) => `${accountNames.get(row.accountId)} ${row.debit}/${row.credit}`).sort()

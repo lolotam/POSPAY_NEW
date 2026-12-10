@@ -6,7 +6,8 @@
       "bank_transfer": "Transfer",
       "credit": "Credit",
       "gift_card": "Gift Card",
-      "mobile_payment": "Mobile"
+      "mobile_payment": "Mobile",
+      "knet": "KNET"
     },
     "shift": {
       "cash": "Cash",
@@ -14,7 +15,8 @@
       "bank_transfer": "Bank Transfer",
       "credit": "Store Credit",
       "gift_card": "Gift Card",
-      "mobile_payment": "Mobile Payment"
+      "mobile_payment": "Mobile Payment",
+      "knet": "KNET"
     },
     "dailySummary": {
       "cash": "Cash",
@@ -22,12 +24,16 @@
       "bank_transfer": "Bank Transfer",
       "credit": "Credit",
       "gift_card": "Gift Card",
-      "mobile_payment": "Mobile Payment"
+      "mobile_payment": "Mobile Payment",
+      "knet": "KNET"
     },
     "receipt": {
       "cash": "Cash",
       "card": "Card",
-      "credit": "Credit"
+      "credit": "Credit",
+      "knet": "KNET",
+      "bank_transfer": "Bank Transfer",
+      "gift_card": "Gift Card"
     }
   },
   "payment": {
@@ -63,7 +69,21 @@
     "customerWillOwe": "{name} will owe {currency} {amount}",
     "selectCustomerForCredit": "Please select a customer for credit sales",
     "changeDue": "Change Due",
-    "balanceDue": "Balance Due"
+    "balanceDue": "Balance Due",
+    "tenders": "Payment Methods Used",
+    "addTender": "Add another payment method",
+    "removeTender": "Remove this payment method",
+    "removeTenderNamed": "Remove {method}",
+    "reference": "Terminal Reference",
+    "referencePlaceholder": "Receipt or approval number",
+    "refundSplitTitle": "Refund Split",
+    "refundableAmount": "Still refundable",
+    "refundMoneyPart": "Paid back in money",
+    "refundReceivablePart": "Reduces what the customer owes",
+    "refundStoreCreditPart": "Goes to the store credit of the customer",
+    "refundSplitMismatch": "The split does not add up to the amount that is paid back",
+    "refundSplitOverCap": "A share of the split is more than what is left of its payment method",
+    "refundCashExceedsDrawer": "The cash refund ({amount}) is more than the cash in the drawer ({available})"
   },
   "shiftOpen": {
     "title": "Open Shift",

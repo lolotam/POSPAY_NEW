@@ -64,6 +64,37 @@ const mockRecalculateDocumentTax = recalculateDocumentTax as jest.Mock
 const BRANCH_ID = 'b1000000-0000-4000-8000-000000000001'
 const ACTIVITY_ID = 'a1000000-0000-4000-8000-000000000001'
 
+/**
+ * The chain of a select of a mocked transaction.
+ *
+ * The route of a payment reads the payments of the sale, the payment entries
+ * and the journal entries that were allocated to it, and the returns that
+ * already took its receivable down (station 3.4, decision D4). The chain
+ * therefore answers the joins as well as the lock of the sale: the awaited
+ * value of a where is the rows of the query (empty here), and the rows of
+ * the lock are the ones the test asked for.
+ */
+function mockSelectChain(rowsFor: (table: unknown) => unknown[]) {
+  return jest.fn(() => {
+    let table: unknown
+    const chain: Record<string, jest.Mock> = {}
+    chain.where = jest.fn(() => {
+      const rows: unknown[] = []
+      const locked = rows as unknown as { for: jest.Mock }
+      locked.for = jest.fn().mockResolvedValue(rowsFor(table))
+      return rows
+    })
+    chain.innerJoin = jest.fn(() => chain)
+    chain.leftJoin = jest.fn(() => chain)
+    return {
+      from: jest.fn((fromTable: unknown) => {
+        table = fromTable
+        return chain
+      }),
+    }
+  })
+}
+
 function buildSession() {
   return {
     user: {
@@ -238,10 +269,9 @@ describe('Sales and payment store-credit guards', () => {
       applyWithTenantMock({
         transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
           const tx = {
-            select: jest.fn(() => ({
-              from: jest.fn(() => ({
-                where: jest.fn(() => ({
-                  for: jest.fn().mockResolvedValue([
+            select: mockSelectChain((table) =>
+              table === sales
+                ? [
                     {
                       id: saleId,
                       customerId: null,
@@ -250,13 +280,19 @@ describe('Sales and payment store-credit guards', () => {
                       invoiceNo: 'INV-001',
                       costCenterId: null,
                     },
-                  ]),
-                })),
-              })),
-            })),
+                  ]
+                : []
+            ),
             query: {
               payments: { findMany: jest.fn().mockResolvedValue([]) },
+              // Station 3.4 (fix round 6): the balances of a sale that
+              // carries no payment row are read from the header of the sale.
+              sales: { findFirst: jest.fn().mockResolvedValue(undefined) },
             },
+            // Station 3.4 (decision D4, fix round 6): the route lifts the
+            // branch scope for the reads of the balances, so the mocked
+            // transaction answers the statements of the elevation.
+            execute: jest.fn().mockResolvedValue({ rows: [] }),
           }
           return txCb(tx)
         },
@@ -291,33 +327,34 @@ describe('Sales and payment store-credit guards', () => {
       applyWithTenantMock({
         transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
           const tx = {
-            select: jest.fn(() => ({
-              from: jest.fn((table: unknown) => ({
-                where: jest.fn(() => ({
-                  for: jest.fn().mockImplementation(async () => {
-                    if (table === sales) {
-                      return [
-                        {
-                          id: saleId,
-                          customerId,
-                          total: '100.00',
-                          status: 'pending',
-                          invoiceNo: 'INV-002',
-                          costCenterId: null,
-                        },
-                      ]
-                    }
-                    if (table === customers) {
-                      return [{ id: customerId, balance: '10.00' }]
-                    }
-                    return []
-                  }),
-                })),
-              })),
-            })),
+            select: mockSelectChain((table) => {
+              if (table === sales) {
+                return [
+                  {
+                    id: saleId,
+                    customerId,
+                    total: '100.00',
+                    status: 'pending',
+                    invoiceNo: 'INV-002',
+                    costCenterId: null,
+                  },
+                ]
+              }
+              if (table === customers) {
+                return [{ id: customerId, balance: '10.00' }]
+              }
+              return []
+            }),
             query: {
               payments: { findMany: jest.fn().mockResolvedValue([]) },
+              // Station 3.4 (fix round 6): the balances of a sale that
+              // carries no payment row are read from the header of the sale.
+              sales: { findFirst: jest.fn().mockResolvedValue(undefined) },
             },
+            // Station 3.4 (decision D4, fix round 6): the route lifts the
+            // branch scope for the reads of the balances, so the mocked
+            // transaction answers the statements of the elevation.
+            execute: jest.fn().mockResolvedValue({ rows: [] }),
           }
           return txCb(tx)
         },

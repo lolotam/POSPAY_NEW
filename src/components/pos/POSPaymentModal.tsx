@@ -1,17 +1,18 @@
 'use client'
 
-import { useCallback, useMemo } from 'react'
-import { addMoney, compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney } from '@/lib/money'
+import { useCallback } from 'react'
+import { addMoney, compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
-import { Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle } from 'lucide-react'
+import { Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle, Plus, X, Landmark } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { useCurrency } from '@/hooks/useCurrency'
 import { getCurrencyNotes } from '@/lib/utils/countries'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { useTranslations } from 'next-intl'
-import type { Customer, PaymentMethodConfig, LoyaltyProgram, GiftCardInfo } from './types'
+import type { Customer, PaymentMethodConfig, LoyaltyProgram, GiftCardInfo, PosTender, RefundableTender } from './types'
 
 // The checkout surface keeps its own tender names ("Transfer", "Mobile"); the
 // shift and the daily summary have their own maps.
@@ -22,6 +23,7 @@ const PAYMENT_METHOD_ICONS: Record<string, typeof Banknote> = {
   credit: Wallet,
   gift_card: Gift,
   mobile_payment: Smartphone,
+  knet: Landmark,
 }
 
 const CHECKOUT_PAYMENT_METHODS = [
@@ -31,6 +33,7 @@ const CHECKOUT_PAYMENT_METHODS = [
   'credit',
   'gift_card',
   'mobile_payment',
+  'knet',
 ] as const
 
 interface POSPaymentModalProps {
@@ -46,6 +49,42 @@ interface POSPaymentModalProps {
 
   paymentMethod: string
   setPaymentMethod: (method: string) => void
+  /**
+   * The tenders of the sale (station 3.4).
+   *
+   * The last tender of the list is the one the screen edits: the method
+   * buttons and the amount field belong to it. The list keeps its order, and
+   * that order travels with the request.
+   */
+  tenders: PosTender[]
+  onTendersChange: (tenders: PosTender[]) => void
+  /**
+   * The tenders of the original sale that can still be refunded (station 3.4,
+   * decision D3).
+   */
+  refundableTenders: RefundableTender[]
+  /** The split of the refund: the share of every tender of the original sale. */
+  refundSplit: { method: string; amount: string }[]
+  onRefundSplitChange: (split: { method: string; amount: string }[]) => void
+  /**
+   * The money that is paid back for this return (station 3.4, decision D4).
+   *
+   * It is the smaller of the amount of the return and the money that is still
+   * refundable over the tenders of the original sale: cash that was never
+   * handed over is never paid back. The split of the cashier adds up to this
+   * amount, not to the whole return.
+   */
+  refundMoneyTotal?: string
+  /**
+   * The part of the return that reduces what the customer still owes on the
+   * original sale (station 3.4, decision D4).
+   */
+  refundReceivableTotal?: string
+  /**
+   * The part of the return that goes to the store credit of the customer
+   * (station 3.4, decision D4).
+   */
+  refundStoreCreditTotal?: string
   refundMethod: string
   setRefundMethod: (method: string) => void
   amountPaid: string
@@ -96,6 +135,14 @@ export function POSPaymentModal({
   processing,
   paymentMethod,
   setPaymentMethod,
+  tenders,
+  onTendersChange,
+  refundableTenders,
+  refundSplit,
+  onRefundSplitChange,
+  refundMoneyTotal,
+  refundReceivableTotal,
+  refundStoreCreditTotal,
   refundMethod,
   setRefundMethod,
   amountPaid,
@@ -141,18 +188,73 @@ export function POSPaymentModal({
     ? zeroText
     : rawRemainingAfterCredit
   const cashCardPaidText = parseInputMoneyText(amountPaid, currencyCode)
-  const effectiveCashCardPaidText = paymentMethod === 'cash'
-    ? cashCardPaidText
-    : (compareMoney(cashCardPaidText, remainingAfterCreditText, currencyCode) < 0 ? cashCardPaidText : remainingAfterCreditText)
-  const totalPaidText = addMoney(effectiveCashCardPaidText, creditUsedText, currencyCode)
+
+  // Station 3.4: the tenders of the sale. The last one is the tender the
+  // screen edits, so the amount that is still due for it is what is left
+  // after the other tenders and the store credit.
+  const activeTender = tenders.length > 0 ? tenders[tenders.length - 1] : null
+  const tenderAmounts = tenders.map((tender) => parseInputMoneyText(tender.amount, currencyCode))
+  const tenderTotalText = sumMoney(tenderAmounts, currencyCode)
+  const otherTendersTotalText = sumMoney(tenderAmounts.slice(0, -1), currencyCode)
+  const rawActiveRemainingText = subMoney(
+    remainingAfterCreditText,
+    otherTendersTotalText,
+    currencyCode,
+  )
+  const activeRemainingText = compareMoney(rawActiveRemainingText, zeroText, currencyCode) > 0
+    ? rawActiveRemainingText
+    : zeroText
+
+  // Station 3.4 (decision D3): the split of the refund. The shares are
+  // prefilled in the proportion every tender of the original sale paid, and
+  // the cashier may edit them. The server checks that they add up.
+  const refundTotalText = isReturnMode ? roundMoney(toAmountText(Math.abs(total)), currencyCode) : zeroText
+  const refundSplitTotalText = sumMoney(
+    refundSplit.map((share) => parseInputMoneyText(share.amount, currencyCode)),
+    currencyCode,
+  )
+  // Station 3.4 (decision D3): every share of the split stays inside what is
+  // left of its tender, and the shares add up to the amount of the refund. A
+  // share of zero is allowed: the cashier zeroed that tender to pay the
+  // whole refund on another one, and the server drops the share that carries
+  // no money.
+  const refundSplitOverCap = refundSplit.some((share) => {
+    const tender = refundableTenders.find((row) => row.method === share.method)
+    if (!tender) return false
+    const amount = parseInputMoneyText(share.amount, currencyCode)
+    return (
+      compareMoney(amount, zeroText, currencyCode) < 0 ||
+      compareMoney(amount, tender.refundable, currencyCode) > 0
+    )
+  })
+  // Station 3.4 (decision D4): the money that is paid back for this return.
+  // The screen and the server read it from the same plan, so the split of
+  // the cashier adds up to the money and never to the whole return.
+  const refundMoneyText = isReturnMode
+    ? refundMoneyTotal && refundMoneyTotal.trim() !== ''
+      ? refundMoneyTotal
+      : refundTotalText
+    : zeroText
+  const refundReceivableText = refundReceivableTotal ?? zeroText
+  const refundStoreCreditText = refundStoreCreditTotal ?? zeroText
+  const refundSplitValid =
+    !refundSplitOverCap &&
+    compareMoney(refundSplitTotalText, refundMoneyText, currencyCode) === 0
+
+  const totalPaidText = addMoney(tenderTotalText, creditUsedText, currencyCode)
   const rawChangeText = subMoney(totalPaidText, payableTotalText, currencyCode)
-  const changeText = paymentMethod === 'cash' && compareMoney(rawChangeText, zeroText, currencyCode) > 0
+  // The change comes out of the cash only.
+  const changeText = compareMoney(rawChangeText, zeroText, currencyCode) > 0
     ? rawChangeText
     : zeroText
   const rawBalanceDueText = subMoney(payableTotalText, totalPaidText, currencyCode)
   const balanceDueText = compareMoney(rawBalanceDueText, zeroText, currencyCode) > 0
     ? rawBalanceDueText
     : zeroText
+
+  // A sale that is put on the account of a customer may keep a balance: the
+  // customer owes it.
+  const hasOnAccountTender = tenders.some((tender) => tender.method === 'credit')
 
   const loyaltyRedeemValueCalc = loyaltyProgram && loyaltyRedeemPoints > 0
     ? moneyNumber(
@@ -170,7 +272,8 @@ export function POSPaymentModal({
   const exactLabel = t('payment.exactAmount')
 
   // Smart quick amount buttons — suggest banknote combinations based on currency
-  const quickAmounts = useMemo(() => {
+  // The React compiler keeps this one cheap: it is computed on every render.
+  const quickAmounts = (() => {
     const zero = roundMoney('0', currencyCode)
     const rawPayable = addMoney(
       subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
@@ -180,7 +283,7 @@ export function POSPaymentModal({
     const payableText = compareMoney(rawPayable, zero, currencyCode) < 0 ? zero : rawPayable
     const rawRemaining = subMoney(payableText, parseInputMoneyText(creditAmount, currencyCode), currencyCode)
     const remainingText = compareMoney(rawRemaining, zero, currencyCode) < 0 ? zero : rawRemaining
-    const exactValue = moneyNumber(remainingText, currencyCode)
+    const exactValue = moneyNumber(activeRemainingText, currencyCode)
     const payableValue = moneyNumber(payableText, currencyCode)
     const amounts: { id: string; label: string; value: number }[] = [
       { id: 'exact', label: exactLabel, value: exactValue }
@@ -214,12 +317,57 @@ export function POSPaymentModal({
       amounts.unshift(...exact)
     }
     return amounts.slice(0, 5)
-  }, [total, loyaltyRedeemValue, tipAmount, creditAmount, currencyCode, paymentMethod, currency, exactLabel])
+  })()
 
   // A sale or refund in flight must not be dismissed: the old overlay disabled its close button while processing.
   const closeUnlessProcessing = useCallback(() => {
     if (!processing) onClose()
   }, [processing, onClose])
+
+  // Station 3.4: the list of tenders. A tender can be added and removed before
+  // the sale is confirmed, and the list keeps its order.
+  const addTender = () => {
+    if (tenders.length >= 10) return
+    const method =
+      enabledPaymentMethods.find((pm) => pm.isDefault)?.paymentMethod ??
+      enabledPaymentMethods[0]?.paymentMethod ??
+      'cash'
+    const amount = activeRemainingText
+    // The identity of the tender is the first free number: it is stable and
+    // it never repeats, so a tender can be removed by it.
+    const used = new Set(tenders.map((tender) => tender.id))
+    let index = tenders.length
+    while (used.has(`tender-${index}`)) index++
+    const tender: PosTender = {
+      id: `tender-${index}`,
+      method,
+      amount,
+    }
+    onTendersChange([...tenders, tender])
+    setPaymentMethod(method)
+    setAmountPaid(amount)
+  }
+
+  const removeTender = (id: string) => {
+    // The sale always keeps one tender: a sale without a tender has nothing
+    // to pay with.
+    if (tenders.length <= 1) return
+    const remaining = tenders.filter((tender) => tender.id !== id)
+    onTendersChange(remaining)
+    const last = remaining[remaining.length - 1]
+    if (last) {
+      setPaymentMethod(last.method)
+      setAmountPaid(last.amount)
+    }
+  }
+
+  const setActiveTenderReference = (reference: string) => {
+    onTendersChange(
+      tenders.map((tender, index) =>
+        index === tenders.length - 1 ? { ...tender, reference } : tender,
+      ),
+    )
+  }
 
   return (
     <Modal
@@ -242,7 +390,20 @@ export function POSPaymentModal({
           <button
             type="button"
             onClick={onCompleteSale}
-            disabled={processing || (isReturnMode && refundMethod === 'credit' && !selectedCustomer) || (!isReturnMode && paymentMethod === 'credit' && !selectedCustomer) || (!isReturnMode && paymentMethod === 'gift_card' && (!giftCardInfo || giftCardInfo.status !== 'active'))}
+            disabled={
+              processing ||
+              (isReturnMode && refundMethod === 'credit' && !selectedCustomer) ||
+              (!isReturnMode && hasOnAccountTender && !selectedCustomer) ||
+              (!isReturnMode && paymentMethod === 'credit' && !selectedCustomer) ||
+              (!isReturnMode && paymentMethod === 'gift_card' && (!giftCardInfo || giftCardInfo.status !== 'active')) ||
+              // Station 3.4: the sale is confirmed when nothing remains due. A
+              // sale that is put on the account of a customer may keep a
+              // balance: the customer owes it.
+              (!isReturnMode && !hasOnAccountTender && compareMoney(balanceDueText, zeroText, currencyCode) > 0) ||
+              // Station 3.4 (decision D3): the split of the refund has to add
+              // up to the amount of the refund.
+              (isReturnMode && refundMethod !== 'credit' && refundableTenders.length > 0 && !refundSplitValid)
+            }
             className={`min-h-[44px] flex-1 py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
                 ? 'bg-pp-danger hover:bg-pp-danger active:bg-pp-danger'
@@ -287,6 +448,37 @@ export function POSPaymentModal({
           </p>
         </div>
 
+        {/* Station 3.4 (decision D4): the money that is paid back for this
+            return, and the part of the return that is not money: it reduces
+            what the customer still owes, or it goes to the store credit of
+            the customer. */}
+        {isReturnMode && (
+          <div className="rounded-2xl border-2 border-pp-border p-4 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm text-pp-fg-soft">{t('payment.refundMoneyPart')}</span>
+              <span className="text-sm font-semibold text-pp-fg">
+                {currencyCode} {displayMoney(refundMoneyText, currencyCode)}
+              </span>
+            </div>
+            {compareMoney(refundReceivableText, zeroText, currencyCode) > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-pp-fg-soft">{t('payment.refundReceivablePart')}</span>
+                <span className="text-sm font-semibold text-pp-fg">
+                  {currencyCode} {displayMoney(refundReceivableText, currencyCode)}
+                </span>
+              </div>
+            )}
+            {compareMoney(refundStoreCreditText, zeroText, currencyCode) > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-pp-fg-soft">{t('payment.refundStoreCreditPart')}</span>
+                <span className="text-sm font-semibold text-pp-fg">
+                  {currencyCode} {displayMoney(refundStoreCreditText, currencyCode)}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Refund Method */}
         {isReturnMode && (
           <div>
@@ -323,6 +515,62 @@ export function POSPaymentModal({
           </div>
         )}
 
+        {/* Station 3.4 (decision D3): the split of the refund. Every tender
+            of the original sale that can still be refunded has a share, and
+            the cashier may edit it. */}
+        {isReturnMode && refundMethod !== 'credit' && refundableTenders.length > 0 && (
+          <div>
+            <label className="block text-sm font-semibold text-pp-fg-soft mb-3">
+              {t('payment.refundSplitTitle')}
+            </label>
+            <div className="space-y-3">
+              {refundableTenders.map((tender) => {
+                const Icon = PAYMENT_METHOD_ICONS[tender.method] || Banknote
+                const share = refundSplit.find((row) => row.method === tender.method)
+                return (
+                  <Field
+                    key={tender.method}
+                    name={`refund-${tender.method}`}
+                    className="flex flex-col gap-2 rounded-2xl border-2 border-pp-border p-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Icon size={20} className="text-pp-fg-muted" aria-hidden="true" />
+                      <FieldLabel className="text-sm font-medium text-pp-fg">
+                        {tenderLabel(tender.method)}
+                      </FieldLabel>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <FieldDescription className="text-xs text-pp-fg-muted">
+                        {t('payment.refundableAmount')}: {currencyCode} {displayMoney(tender.refundable, currencyCode)}
+                      </FieldDescription>
+                      <Input
+                        type="number"
+                        size="default"
+                        min={0}
+                        step={moneyInputStep(currencyCode)}
+                        value={share?.amount ?? ''}
+                        onChange={(e) => {
+                          const next = refundableTenders.map((row) => {
+                            if (row.method !== tender.method) return { method: row.method, amount: refundSplit.find((s) => s.method === row.method)?.amount ?? '' }
+                            return { method: row.method, amount: e.target.value }
+                          })
+                          onRefundSplitChange(next)
+                        }}
+                        aria-label={tenderLabel(tender.method)}
+                        className="w-32 min-h-[44px] xl:min-h-0"
+                      />
+                    </div>
+                  </Field>
+                )
+              })}
+            </div>
+            {!refundSplitValid && (
+              <p className="mt-2 text-sm text-pp-danger">
+                {refundSplitOverCap ? t('payment.refundSplitOverCap') : t('payment.refundSplitMismatch')}
+              </p>
+            )}
+          </div>
+        )}
         {/* Loyalty Points Redemption */}
         {!isReturnMode && selectedCustomer && loyaltyProgram && (selectedCustomer.loyaltyPoints || 0) >= loyaltyProgram.minRedemptionPoints && (
           <div className="bg-pp-accent-soft border-2 border-pp-accent rounded-2xl p-4">
@@ -487,8 +735,16 @@ export function POSPaymentModal({
                     type="button"
                     onClick={() => {
                       setPaymentMethod(pm.paymentMethod)
-                      if (pm.paymentMethod !== 'cash' && compareMoney(cashCardPaidText, remainingAfterCreditText, currencyCode) > 0) {
-                        setAmountPaid(remainingAfterCreditText)
+                      if (pm.paymentMethod === 'credit') {
+                        // The part of the sale that goes on the account of the
+                        // customer is what is still due.
+                        setAmountPaid(activeRemainingText)
+                      } else if (
+                        pm.paymentMethod !== 'cash' &&
+                        compareMoney(cashCardPaidText, activeRemainingText, currencyCode) > 0
+                      ) {
+                        // Only the cash may be handed over too much.
+                        setAmountPaid(activeRemainingText)
                       }
                     }}
                     className={`min-h-[44px] flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
@@ -507,6 +763,85 @@ export function POSPaymentModal({
                 )
               })}
             </div>
+          </div>
+        )}
+
+        {/* The tenders of the sale (station 3.4) */}
+        {!isReturnMode && (
+          <div>
+            <label className="block text-sm font-semibold text-pp-fg-soft mb-3">
+              {t('payment.tenders')}
+            </label>
+            <ul className="space-y-2">
+              {tenders.map((tender) => {
+                const Icon = PAYMENT_METHOD_ICONS[tender.method] || Banknote
+                const isActive = activeTender?.id === tender.id
+                return (
+                  <li
+                    key={tender.id}
+                    className={`flex items-center gap-3 rounded-xl border-2 p-3 ${
+                      isActive ? 'border-pp-primary bg-pp-info-soft' : 'border-pp-border bg-pp-surface-2'
+                    }`}
+                  >
+                    <Icon
+                      size={18}
+                      className={isActive ? 'text-pp-primary' : 'text-pp-fg-muted'}
+                      aria-hidden="true"
+                    />
+                    <span className={`text-sm font-medium ${isActive ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
+                      {tenderLabel(tender.method)}
+                    </span>
+                    <span className="ms-auto flex items-baseline gap-1 text-sm font-bold text-pp-fg">
+                      <span className="text-[10px] font-normal text-pp-fg-muted">{currencyCode}</span>
+                      <span>{displayMoney(tender.amount, currencyCode)}</span>
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => removeTender(tender.id)}
+                      disabled={tenders.length <= 1}
+                      // The control names the tender it removes: every row of
+                      // the list carries its own tender.
+                      aria-label={t('payment.removeTenderNamed', { method: tenderLabel(tender.method) })}
+                      title={t('payment.removeTender')}
+                      className="min-h-[44px] min-w-[44px] text-pp-fg-muted hover:text-pp-danger disabled:opacity-40"
+                    >
+                      <X size={16} aria-hidden="true" />
+                    </Button>
+                  </li>
+                )
+              })}
+            </ul>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={addTender}
+              disabled={tenders.length >= 10}
+              className="mt-3 w-full min-h-[44px] xl:min-h-0 gap-2"
+            >
+              <Plus size={16} aria-hidden="true" />
+              {t('payment.addTender')}
+            </Button>
+          </div>
+        )}
+
+        {/* The reference of the terminal, for a card or a KNET tender */}
+        {!isReturnMode && (paymentMethod === 'card' || paymentMethod === 'knet') && (
+          <div>
+            <label htmlFor="payment-terminal-reference" className="block text-sm font-semibold text-pp-fg-soft mb-2">
+              {t('payment.reference')}
+            </label>
+            <Input
+              id="payment-terminal-reference"
+              type="text"
+              size="default"
+              value={activeTender?.reference ?? ''}
+              onChange={(e) => setActiveTenderReference(e.target.value)}
+              placeholder={t('payment.referencePlaceholder')}
+              className="min-h-[44px] xl:min-h-0"
+            />
           </div>
         )}
 
@@ -595,10 +930,10 @@ export function POSPaymentModal({
                 const nonNegativeText = compareMoney(parsedText, zeroText, currencyCode) < 0
                   ? zeroText
                   : parsedText
-                const clampedText = paymentMethod !== 'cash' && compareMoney(nonNegativeText, remainingAfterCreditText, currencyCode) > 0
-                  ? remainingAfterCreditText
+                const clampedText = paymentMethod !== 'cash' && compareMoney(nonNegativeText, activeRemainingText, currencyCode) > 0
+                  ? activeRemainingText
                   : nonNegativeText
-                setAmountPaid(compareMoney(clampedText, zeroText, currencyCode) > 0 ? String(Number(clampedText)) : '0')
+                setAmountPaid(moneyText(clampedText, currencyCode))
               }}
               className="min-h-[44px] xl:min-h-0 text-xl sm:text-xl font-bold"
             />

@@ -2,13 +2,145 @@
 // All reports query from sales, sale_items, payments tables
 
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
-import { sales, saleItems, payments, items, glEntries, chartOfAccounts, paymentEntryReferences } from '@/lib/db/schema'
+import { sales, saleItems, payments, refunds, items, glEntries, chartOfAccounts, paymentEntries, paymentEntryReferences } from '@/lib/db/schema'
 import { branchFilter, type BranchScope } from '@/lib/branches/scope'
-import { mulDivMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getChangeByDay, getTenderAmountsByMethod, type TenderAmountsByMethod } from '@/lib/reports/tender-amounts'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbInstance = any
+
+/**
+ * The group of the report that carries the money that was not collected: the
+ * part of the sales that is on the account of the customer and the part of
+ * the returns that took the receivable down (station 3.4, decision D4).
+ */
+export const ON_ACCOUNT_GROUP = 'on_account'
+
+/**
+ * The money of the sales that was not collected, and the part of the returns
+ * that took the receivable down (station 3.4, decision D4).
+ *
+ * A sale that carries a tender that puts it on the account of the customer
+ * has no payment row for that part: the money was never handed over. The
+ * report shows it in a row of its own, so the rows of the report add up to
+ * the totals of the summary.
+ *
+ * A return that reduces what the customer still owes does not pay money back
+ * and does not go to the store credit of the customer: it is the receivable
+ * of the sale that goes down. It belongs to the same row.
+ */
+async function getUncollectedAmounts(
+  db: DbInstance,
+  tenantId: string,
+  filters: { fromDate: string; toDate: string },
+  currency: string,
+  scope: BranchScope,
+): Promise<{ salesAmount: string; returnsAmount: string; orderCount: number }> {
+  const zero = roundMoney('0', currency)
+
+  // The sales of the period and the part of every one of them that was not
+  // collected.
+  const saleRows = await db
+    .select({
+      amount: sql<string>`COALESCE(SUM(GREATEST(CAST(${sales.total} AS numeric) - CAST(${sales.paidAmount} AS numeric), 0)), 0)`,
+      orderCount: sql<number>`CAST(COUNT(*) FILTER (WHERE CAST(${sales.total} AS numeric) > CAST(${sales.paidAmount} AS numeric)) AS int)`,
+    })
+    .from(sales)
+    .where(and(
+      eq(sales.tenantId, tenantId),
+      gte(sales.createdAt, new Date(filters.fromDate)),
+      lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+      sql`${sales.status} != 'void'`,
+      eq(sales.isReturn, false),
+      // The branch of the sale itself narrows the rows (station 1.9b, B2).
+      branchFilter(scope, sales.branchId),
+    ))
+
+  // The returns of the period: the part of every one of them that reduced the
+  // receivable of the sale it was posted against.
+  const returnRows = await db
+    .select({
+      total: sql<string>`CAST(${sales.total} AS numeric)`,
+      money: sql<string>`COALESCE(SUM(CASE WHEN ${refunds.method} <> 'credit' THEN CAST(${refunds.amount} AS numeric) ELSE 0 END), 0)`,
+      credit: sql<string>`COALESCE(SUM(CASE WHEN ${refunds.method} = 'credit' THEN CAST(${refunds.amount} AS numeric) ELSE 0 END), 0)`,
+    })
+    .from(sales)
+    .leftJoin(
+      refunds,
+      and(eq(refunds.saleId, sales.id), eq(refunds.tenantId, tenantId)),
+    )
+    .where(and(
+      eq(sales.tenantId, tenantId),
+      gte(sales.createdAt, new Date(filters.fromDate)),
+      lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+      sql`${sales.status} != 'void'`,
+      eq(sales.isReturn, true),
+      // The branch of the sale itself narrows the rows (station 1.9b, B2).
+      branchFilter(scope, sales.branchId),
+    ))
+    .groupBy(sales.id, sales.total)
+
+  let returnsAmount = zero
+  for (const row of returnRows) {
+    const reduced = subMoney(
+      subMoney(
+        moneyText(row.total, currency),
+        moneyText(row.money, currency),
+        currency,
+      ),
+      moneyText(row.credit, currency),
+      currency,
+    )
+    if (compareMoney(reduced, zero, currency) > 0) {
+      returnsAmount = addMoney(returnsAmount, reduced, currency)
+    }
+  }
+
+  return {
+    salesAmount: moneyText(saleRows[0]?.amount ?? 0, currency),
+    returnsAmount,
+    orderCount: saleRows[0]?.orderCount ?? 0,
+  }
+}
+
+/**
+ * The money of the tenders of a period, per method, for the branches of the
+ * scope of the person (station 1.9b and station 3.4).
+ *
+ * The helper of the tenders reads one branch at a time, so a scoped person
+ * gets the tenders of every branch of their scope: the money of the branches
+ * is added together and the change of every branch is taken off the cash of
+ * that branch. A company-wide person gets the tenders of every branch at
+ * once, as before.
+ */
+async function tenderAmountsByMethodForScope(
+  db: DbInstance,
+  tenantId: string,
+  filters: { fromDate: string; toDate: string },
+  currency: string,
+  scope: BranchScope,
+): Promise<TenderAmountsByMethod[]> {
+  if (scope.mode === 'company') {
+    return getTenderAmountsByMethod(db, tenantId, filters, currency)
+  }
+
+  const byDayAndMethod = new Map<string, TenderAmountsByMethod>()
+  for (const branchId of scope.branchIds) {
+    const rows = await getTenderAmountsByMethod(db, tenantId, { ...filters, branchId }, currency)
+    for (const row of rows) {
+      const key = `${row.date}|${row.method}`
+      const current = byDayAndMethod.get(key)
+      byDayAndMethod.set(key, current ? {
+        ...current,
+        amount: addMoney(current.amount, row.amount, currency),
+        orderCount: current.orderCount + row.orderCount,
+      } : row)
+    }
+  }
+  return [...byDayAndMethod.values()]
+}
 
 export async function getSalesSummary(
   db: DbInstance,
@@ -54,6 +186,120 @@ export async function getSalesSummary(
     ? moneyNumber(mulDivMoney(netSales, 1, totals.orderCount, currency), currency)
     : 0
 
+  // Station 3.4: the group of a sale that is paid with several tenders is the
+  // method of its payment rows, not the method on the header of the sale: the
+  // other tenders of the sale would be left out. The header carries the
+  // method of its largest tender only.
+  if (groupBy === 'payment_method') {
+    const tenderAmounts = await tenderAmountsByMethodForScope(
+      db,
+      tenantId,
+      { fromDate, toDate },
+      currency,
+      scope,
+    )
+
+    const byMethod = new Map<string, { amount: string; orderCount: number }>()
+    for (const row of tenderAmounts) {
+      const current = byMethod.get(row.method) ?? {
+        amount: roundMoney('0', currency),
+        orderCount: 0,
+      }
+      byMethod.set(row.method, {
+        amount: addMoney(current.amount, row.amount, currency),
+        orderCount: current.orderCount + row.orderCount,
+      })
+    }
+
+    // Station 3.4: the returns of the period are attributed to the method they
+    // were paid back on, so the net of every row is the money the method
+    // really kept.
+    const returnRows = await db
+      .select({
+        method: refunds.method,
+        amount: sql<string>`COALESCE(SUM(CAST(${refunds.amount} AS numeric)), 0)`,
+      })
+      .from(refunds)
+      .innerJoin(sales, eq(refunds.saleId, sales.id))
+      .where(and(
+        eq(refunds.tenantId, tenantId),
+        gte(refunds.createdAt, new Date(fromDate)),
+        lte(refunds.createdAt, new Date(toDate + 'T23:59:59')),
+        // A return that was voided paid nothing back.
+        sql`${sales.status} != 'void'`,
+        // The branch the refund was paid at, which is the stamp of the refund
+        // itself (station 1.8). The scope of the person narrows it
+        // (station 1.9b, B2).
+        branchFilter(scope, refunds.branchId),
+      ))
+      .groupBy(refunds.method)
+
+    const returnsByMethod = new Map<string, string>()
+    for (const row of returnRows) {
+      returnsByMethod.set(
+        row.method,
+        addMoney(returnsByMethod.get(row.method) ?? roundMoney('0', currency), moneyText(row.amount, currency), currency),
+      )
+    }
+
+    // Station 3.4 (decision D4): the part of the sales that was not
+    // collected, and the part of the returns that took the receivable down,
+    // are a row of their own. Without that row the rows of the report do not
+    // add up to the totals of the summary: a sale that is put on the account
+    // of the customer has no payment row for that part.
+    const uncollected = await getUncollectedAmounts(
+      db,
+      tenantId,
+      { fromDate, toDate },
+      currency,
+      scope,
+    )
+
+    const rows = [...new Set([...byMethod.keys(), ...returnsByMethod.keys()])].map((method) => {
+      const value = byMethod.get(method) ?? { amount: roundMoney('0', currency), orderCount: 0 }
+      const returnsAmount = returnsByMethod.get(method) ?? roundMoney('0', currency)
+      return {
+        group: method,
+        totalSales: moneyNumber(value.amount, currency),
+        totalReturns: moneyNumber(returnsAmount, currency),
+        netSales: moneyNumber(subMoney(value.amount, returnsAmount, currency), currency),
+        orderCount: value.orderCount,
+      }
+    })
+
+    if (
+      compareMoney(uncollected.salesAmount, '0', currency) > 0 ||
+      compareMoney(uncollected.returnsAmount, '0', currency) > 0
+    ) {
+      rows.push({
+        group: ON_ACCOUNT_GROUP,
+        totalSales: moneyNumber(uncollected.salesAmount, currency),
+        totalReturns: moneyNumber(uncollected.returnsAmount, currency),
+        netSales: moneyNumber(
+          subMoney(uncollected.salesAmount, uncollected.returnsAmount, currency),
+          currency,
+        ),
+        orderCount: uncollected.orderCount,
+      })
+    }
+
+    return {
+      summary: {
+        totalSales,
+        totalReturns,
+        netSales,
+        avgOrderValue,
+        orderCount: totals.orderCount,
+        returnCount: totals.returnCount,
+      },
+      groupLabel: 'Payment Method',
+      // Station 3.4: a method that only has returns in the period is a row
+      // of its own: the net of the row is the money the method really kept,
+      // and the sum of the rows has to agree with the totals of the summary.
+      data: rows,
+    }
+  }
+
   // Grouped data
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let groupExpr: any
@@ -75,10 +321,6 @@ export async function getSalesSummary(
     case 'salesperson':
       groupExpr = sql`COALESCE((SELECT full_name FROM users WHERE id = ${sales.createdBy}), 'Unknown')`
       groupLabel = 'Salesperson'
-      break
-    case 'payment_method':
-      groupExpr = sql`COALESCE(${sales.paymentMethod}, 'mixed')`
-      groupLabel = 'Payment Method'
       break
     default:
       groupExpr = sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`
@@ -267,6 +509,16 @@ export async function getDailySales(
     map[row.method] = moneyNumber(row.amount, currency)
   }
 
+  // Station 3.4: the cash of a day is counted without the change the sales of
+  // that day gave back, with the rule of the shift engine.
+  const changeByDay = await getChangeByDay(db, tenantId, filters, currency)
+  for (const [date, change] of changeByDay) {
+    const map = paymentMap.get(date)
+    if (!map) continue
+    const net = subMoney(moneyText(map.cash ?? 0, currency), change, currency)
+    map.cash = moneyNumber(compareMoney(net, '0', currency) < 0 ? 0 : net, currency)
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return data.map((row: any) => ({
     date: row.date,
@@ -325,16 +577,45 @@ export async function getPaymentCollection(
       )`
     : undefined
 
+  // Station 3.4: only the money the company collected counts. The sale
+  // vouchers of the sales that were not voided, and the payment entries
+  // that received money from a customer. A payment to a supplier ('pay')
+  // and an internal transfer are not a collection: they must never take
+  // the collection of the sales down. A payment entry that was cancelled
+  // is not a collection either: the money it carried was never received.
+  const collectionCondition = sql`(
+    (${glEntries.voucherType} = 'sale' AND EXISTS (
+      SELECT 1 FROM ${sales}
+      WHERE ${sales}.id = ${glEntries.voucherId}
+        AND ${sales}.tenant_id = ${tenantId}
+        AND ${sales.status} != 'void'
+    ))
+    OR (${glEntries.voucherType} = 'payment_entry' AND EXISTS (
+      SELECT 1 FROM ${paymentEntries}
+      WHERE ${paymentEntries}.id = ${glEntries.voucherId}
+        AND ${paymentEntries}.tenant_id = ${tenantId}
+        AND ${paymentEntries.paymentType} = 'receive'
+        AND ${paymentEntries.status} != 'cancelled'
+    ))
+  )`
+
+  // Station 3.4: the collection is the NET of the lines of the voucher: the
+  // cash the cashier handed over is debited and the change he gave back is
+  // credited on the same voucher, so the money that stays in the drawer is
+  // the difference. A void reverses the voucher, so a voided sale collects
+  // nothing.
+  const netAmount = sql`CAST(${glEntries.debit} AS numeric) - CAST(${glEntries.credit} AS numeric)`
+
   // Station 1.9b, Codex final review P0 #2 (report part): a payment entry may
   // settle sales of several branches, and its ledger row carries the whole
   // amount of the entry. A branch-limited person counts the allocations of the
   // entry that settle a sale inside their scope, and never more than the
   // amount of the ledger row itself; a company-wide person keeps the whole
-  // amount, as today.
+  // amount, as today. The net of the lines is what the branch sees.
   const amountExpression = saleBranch
     ? sql`CASE
         WHEN ${glEntries.voucherType} = 'payment_entry' THEN LEAST(
-          CAST(${glEntries.debit} AS numeric),
+          ${netAmount},
           COALESCE((
             SELECT SUM(CAST(r.allocated_amount AS numeric))
             FROM ${paymentEntryReferences} r
@@ -345,13 +626,16 @@ export async function getPaymentCollection(
               AND ${saleBranch}
           ), 0)
         )
-        ELSE CAST(${glEntries.debit} AS numeric) END`
-    : sql`CAST(${glEntries.debit} AS numeric)`
+        ELSE ${netAmount} END`
+    : netAmount
 
   const glData = await db.select({
     accountType: chartOfAccounts.accountType,
+    // The net of the lines of the vouchers, and the count of the lines that
+    // carry a debit: a line that only carries the credit of the change is
+    // not a collection of its own.
     totalAmount: sql<string>`COALESCE(SUM(${amountExpression}), 0)`,
-    transactionCount: sql<number>`COUNT(*)::int`,
+    transactionCount: sql<number>`COUNT(*) FILTER (WHERE CAST(${glEntries.debit} AS numeric) > 0)::int`,
   })
     .from(glEntries)
     .innerJoin(chartOfAccounts, eq(glEntries.accountId, chartOfAccounts.id))
@@ -360,8 +644,14 @@ export async function getPaymentCollection(
       gte(glEntries.postingDate, filters.fromDate),
       lte(glEntries.postingDate, filters.toDate),
       sql`${chartOfAccounts.accountType} IN ('cash', 'bank')`,
-      sql`CAST(${glEntries.debit} AS numeric) > 0`,
+      // A line that carries nothing is not a collection: the credit of the
+      // change is the line that is read here.
+      sql`(CAST(${glEntries.debit} AS numeric) <> 0 OR CAST(${glEntries.credit} AS numeric) <> 0)`,
+      // Station 3.4: only the money the company collected counts.
+      collectionCondition,
       sql`${glEntries.voucherType} IN ('sale', 'payment_entry')`,
+      // Station 1.9b, B2: the branch of the scope of the person narrows the
+      // rows of the report.
       branchCondition,
     ))
     .groupBy(chartOfAccounts.accountType)

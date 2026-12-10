@@ -81,6 +81,22 @@ describe('the method of a payment that is written by hand', () => {
     ).toBe(true)
   })
 
+  it('accepts a KNET payment that is written by hand', () => {
+    // Station 3.4 (decision D1): KNET is a method of its own, like the card.
+    expect(
+      addSalePaymentSchema.safeParse({ amount: 10, method: 'knet' }).success,
+    ).toBe(true)
+    expect(
+      posProfilePaymentMethodsSchema.safeParse({ paymentMethods: ['knet'] }).success,
+    ).toBe(true)
+    expect(
+      createPosOpeningSchema.safeParse({
+        posProfileId: PROFILE_ID,
+        openingBalances: [{ paymentMethod: 'knet', amount: 10 }],
+      }).success,
+    ).toBe(true)
+  });
+
   it('names the online method in the paths that only read a payment', () => {
     // The report of the payments of a company shows the online payments: the
     // method is named there.

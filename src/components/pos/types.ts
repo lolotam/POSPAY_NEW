@@ -121,6 +121,80 @@ export interface SaleForReturn {
   }>
 }
 
+/**
+ * One tender of a sale that is paid with several methods (station 3.4).
+ *
+ * A tender is a method and an amount: the order of the tenders is the order
+ * the cashier built them in, and it travels with the request.
+ */
+export interface PosTender {
+  /** The identity of the tender on the screen. */
+  id: string
+  /** The method of the tender: cash, card, knet, bank_transfer, gift_card. */
+  method: string
+  /** The amount of the tender, as decimal text. */
+  amount: string
+  /** The reference of the terminal, for a card or a KNET tender. */
+  reference?: string
+  /** The gift card the tender is paid with. */
+  giftCardId?: string
+}
+
+/**
+ * One line of the original sale of a return, or of a return that was already
+ * posted against it (station 3.4, decision D4).
+ */
+export interface ReturnLineData {
+  itemId: string | null
+  itemName: string
+  unitPrice: string
+  quantity: string
+  total: string
+  discount: string | null
+  taxAmount: string | null
+  taxBreakdown?: unknown
+}
+
+/**
+ * The original sale of a return, as the screen needs it to compute the amount
+ * of the return the way the server computes it (station 3.4, decision D4).
+ */
+export interface ReturnSaleData {
+  /** The total of the original sale. */
+  total: string
+  /** The subtotal of the original sale. */
+  subtotal: string
+  /** The discount of the invoice of the original sale. */
+  discountAmount: string | null
+  /** The lines of the original sale. */
+  items: ReturnLineData[]
+  /** The returns that were already posted against the original sale. */
+  returns: {
+    total: string
+    discountAmount: string | null
+    items: ReturnLineData[]
+  }[]
+}
+
+/**
+ * One tender of the original sale that can still be refunded (station 3.4,
+ * decision D3).
+ *
+ * The amount is the net amount of the tender: the cash without its change.
+ * The refunded amount is what was already paid back on this method, and the
+ * refundable amount is what is left of it.
+ */
+export interface RefundableTender {
+  /** The method of the tender: cash, card, knet, bank_transfer, gift_card. */
+  method: string
+  /** The net amount of the original tender, as decimal text. */
+  amount: string
+  /** The amount that was refunded on this method already. */
+  refunded: string
+  /** What is left to refund on this method, as decimal text. */
+  refundable: string
+}
+
 export interface PaymentMethodConfig {
   id?: string
   paymentMethod: string

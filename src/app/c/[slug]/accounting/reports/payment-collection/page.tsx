@@ -27,6 +27,7 @@ const METHOD_LABELS: Record<string, string> = {
   credit: 'Credit',
   gift_card: 'Gift Card',
   online: 'Online',
+  knet: 'KNET',
 }
 
 const exportColumns: ExportColumn[] = [

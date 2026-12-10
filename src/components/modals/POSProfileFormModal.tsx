@@ -86,6 +86,7 @@ const PAYMENT_METHOD_OPTIONS = [
   { value: 'credit', label: 'Store Credit' },
   { value: 'gift_card', label: 'Gift Card' },
   { value: 'mobile_payment', label: 'Mobile Payment' },
+  { value: 'knet', label: 'KNET' },
 ]
 
 const RECEIPT_FORMATS = [
