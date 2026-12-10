@@ -5,6 +5,9 @@ import { eq, and, desc } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { z } from 'zod'
+import { scopeOf } from '@/lib/branches/scope'
+import { documentBranches, documentInScope } from '@/lib/branches/document-scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const getActivitySchema = z.object({
   entityType: z.string().min(1).max(50), // e.g., 'purchase_order', 'work_order'
@@ -18,7 +21,14 @@ export async function GET(request: NextRequest) {
     if (!paramsParsed.success) return paramsParsed.response
     const { entityType, entityId } = paramsParsed.data
 
-    const result = await withAuthTenant(async (_session, db) => {
+    const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b, disposition P: the activity rows carry no branch, so the
+      // document is loaded first and a scoped person who may not see it gets
+      // the answer of a missing id (Carbon finding 1).
+      if (!documentInScope(scopeOf(session), await documentBranches(db, entityType, entityId))) {
+        return { error: NextResponse.json({ error: 'Document not found' }, { status: 404 }) }
+      }
+
       const logs = await db
         .select({
           id: activityLogs.id,
@@ -47,9 +57,17 @@ export async function GET(request: NextRequest) {
     if (!result) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    if ('error' in result) {
+      return result.error instanceof NextResponse ? result.error : NextResponse.json({ error: 'Failed' }, { status: 500 })
+    }
 
     return NextResponse.json(result.data)
   } catch (error) {
+    // Station 1.9b, B14: the refusal of the branch scope and the missing
+    // document are mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/document-activity/GET', error)
     return NextResponse.json({ error: 'Failed to fetch activity' }, { status: 500 })
   }

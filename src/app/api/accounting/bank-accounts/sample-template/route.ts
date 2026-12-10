@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
+import { withTenant } from '@/lib/db'
 import ExcelJS from 'exceljs'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET() {
   try {
@@ -8,6 +11,12 @@ export async function GET() {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
 
     const workbook = new ExcelJS.Workbook()
     const sheet = workbook.addWorksheet('Bank Statement')
@@ -62,7 +71,10 @@ export async function GET() {
         'Content-Disposition': 'attachment; filename="bank-statement-sample.xlsx"',
       },
     })
-  } catch {
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     return NextResponse.json({ error: 'Failed to generate template' }, { status: 500 })
   }
 }

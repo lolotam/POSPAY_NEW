@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { insuranceEstimates, insuranceEstimateItems } from '@/lib/db/schema'
+import { insuranceEstimates, insuranceEstimateItems, warehouses } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -14,6 +14,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // PUT record insurance review response
 export async function PUT(
@@ -59,6 +61,21 @@ export async function PUT(
       if (!lockedEstimate) {
         throw new Error('NOT_FOUND')
       }
+
+      // Station 1.9b: a scoped person may review only the estimates of the
+      // stock locations of their own branches. An estimate without a stock
+      // location belongs to no branch, so only a company-wide person may
+      // review it.
+      const [estimateWarehouse] = lockedEstimate.warehouseId
+        ? await db.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, lockedEstimate.warehouseId),
+              eq(warehouses.tenantId, session.user.tenantId)
+            ))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
       // Get items (they're locked implicitly via estimate lock for most operations)
       const estimateItems = await db.query.insuranceEstimateItems.findMany({
@@ -213,6 +230,10 @@ export async function PUT(
       return NextResponse.json(updatedEstimate)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]/review', error)
     const message = error instanceof Error ? error.message : ''
 

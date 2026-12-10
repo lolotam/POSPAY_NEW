@@ -5,6 +5,8 @@ import { withTenant } from '@/lib/db'
 import { eq, and, gte, sql } from 'drizzle-orm'
 import { notificationLogs, smsSettings, emailSettings } from '@/lib/db/schema'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET - Get usage statistics for current tenant
 export async function GET() {
@@ -23,6 +25,10 @@ export async function GET() {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Get settings for limits
       const [smsSettingsData] = await db
         .select()
@@ -98,6 +104,10 @@ export async function GET() {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/notification-usage', error)
     return NextResponse.json({ error: 'Failed to fetch usage' }, { status: 500 })
   }

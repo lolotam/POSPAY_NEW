@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateServiceTypeSchema } from '@/lib/validation/schemas/service-types'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single service type
 export async function GET(
@@ -56,15 +58,19 @@ export async function PUT(
     const permError = requirePermission(session, 'manageServiceTypes')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateServiceTypeSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, defaultHours, defaultRate, isActive, groupId } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateServiceTypeSchema)
+      if (!parsed.success) return parsed.response
+      const { name, description, defaultHours, defaultRate, isActive, groupId } = parsed.data
+
       // Check for duplicate service type name (excluding current service type) - RLS scopes
       const existingServiceType = await db.query.serviceTypes.findFirst({
         where: and(
@@ -98,6 +104,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/service-types/[id]', error)
     return NextResponse.json({ error: 'Failed to update service type' }, { status: 500 })
   }
@@ -113,12 +122,16 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageServiceTypes')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       const [deleted] = await db.delete(serviceTypes)
         .where(eq(serviceTypes.id, id))
         .returning()
@@ -133,6 +146,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/service-types/[id]', error)
     return NextResponse.json({ error: 'Failed to delete service type' }, { status: 500 })
   }

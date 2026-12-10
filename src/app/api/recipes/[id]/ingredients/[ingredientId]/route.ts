@@ -8,6 +8,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRecipeIngredientSchema } from '@/lib/validation/schemas/restaurant'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { z } from 'zod'
 
 // PUT update ingredient
@@ -20,15 +22,19 @@ export async function PUT(
     const permError = requirePermission(session, 'manageItems')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), ingredientId: z.string().uuid() }))
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: recipeId, ingredientId } = paramsParsed.data
-    const parsed = await validateBody(request, updateRecipeIngredientSchema)
-    if (!parsed.success) return parsed.response
-    const { ingredientItemId, quantity, unit, wastePercentage, notes, sortOrder } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), ingredientId: z.string().uuid() }))
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id: recipeId, ingredientId } = paramsParsed.data
+      const parsed = await validateBody(request, updateRecipeIngredientSchema)
+      if (!parsed.success) return parsed.response
+      const { ingredientItemId, quantity, unit, wastePercentage, notes, sortOrder } = parsed.data
+
       // Verify recipe exists (RLS scopes the query)
       const recipe = await db.query.recipes.findFirst({
         where: eq(recipes.id, recipeId),
@@ -82,6 +88,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/recipes/[id]/ingredients/[ingredientId]', error)
     return NextResponse.json({ error: 'Failed to update recipe ingredient' }, { status: 500 })
   }
@@ -97,13 +106,17 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageItems')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), ingredientId: z.string().uuid() }))
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: recipeId, ingredientId } = paramsParsed.data
-    const tenantId = session!.user.tenantId
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), ingredientId: z.string().uuid() }))
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id: recipeId, ingredientId } = paramsParsed.data
+      const tenantId = session!.user.tenantId
+
       // Verify recipe exists (RLS scopes the query)
       const recipe = await db.query.recipes.findFirst({
         where: eq(recipes.id, recipeId),
@@ -135,6 +148,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/recipes/[id]/ingredients/[ingredientId]', error)
     return NextResponse.json({ error: 'Failed to delete recipe ingredient' }, { status: 500 })
   }

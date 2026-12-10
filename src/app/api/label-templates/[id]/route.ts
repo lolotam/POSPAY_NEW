@@ -7,6 +7,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation'
 import { updateLabelTemplateSchema } from '@/lib/validation/schemas/label-templates'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(
   _request: NextRequest,
@@ -42,13 +44,16 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await params
-
   try {
-    const parsed = await validateBody(request, updateLabelTemplateSchema)
-    if (!parsed.success) return parsed.response
-
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const { id } = await params
+      const parsed = await validateBody(request, updateLabelTemplateSchema)
+      if (!parsed.success) return { _response: parsed.response }
+
       const permError = requirePermission(session, 'manageSettings')
       if (permError) return { _response: permError }
 
@@ -96,6 +101,9 @@ export async function PUT(
 
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/label-templates/[id]', error)
     return NextResponse.json({ error: 'Failed to update label template' }, { status: 500 })
   }
@@ -105,10 +113,13 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await params
-
   try {
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const { id } = await params
       const permError = requirePermission(session, 'manageSettings')
       if (permError) return { _response: permError }
 
@@ -134,6 +145,9 @@ export async function DELETE(
 
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/label-templates/[id]', error)
     return NextResponse.json({ error: 'Failed to delete label template' }, { status: 500 })
   }

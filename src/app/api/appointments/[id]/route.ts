@@ -3,7 +3,7 @@ import { resolveUserId } from '@/lib/auth/resolve-user'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { appointments, workOrders, workOrderServices, customers, vehicles, serviceTypes, warehouses, tenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextCounterNumber } from '@/lib/db/document-number'
 import { DEFAULT_TIMEZONE } from '@/lib/money/currencies'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
@@ -15,7 +15,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, branchOfDefault, assertStampsAgree } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 // A-C6: Helper to validate date/time is not in the past
 // 8L: Uses configurable tenant timezone instead of hardcoded offset
@@ -61,6 +61,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -76,11 +77,14 @@ export async function GET(
       },
     })
 
-    if (!appointment) {
+    // Station 1.9, K9: an appointment of another branch is answered like an
+    // appointment that does not exist.
+    const visible = visibleRow(scopeOf(session), appointment)
+    if (!visible) {
       return { error: NextResponse.json({ error: 'Appointment not found' }, { status: 404 }) }
     }
 
-    return { data: appointment }
+    return { data: visible }
   })
 
   if (!result) {
@@ -90,6 +94,13 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }
 
 // PUT update appointment
@@ -126,13 +137,8 @@ export async function PUT(
         ))
         .for('update')
 
-      if (!lockedAppointment) {
-        return { error: NextResponse.json({ error: 'Appointment not found' }, { status: 404 }) }
-      }
-
-      // Station 1.9, K6: the appointment is a row of a branch, so the branch it
-      // carries has to be inside the scope of the person before it is written.
-      assertRowInScope(scopeOf(session), lockedAppointment)
+      // Station 1.9b, B27: fail when RLS hides the appointment.
+      assertRowFoundInScope(scopeOf(session), lockedAppointment)
 
       if (lockedAppointment.workOrderId) {
         return { error: NextResponse.json({ error: 'Work order already exists for this appointment' }, { status: 400 }) }
@@ -232,7 +238,7 @@ export async function PUT(
       const defaultRate = serviceToAdd?.defaultRate ? parseFloat(serviceToAdd.defaultRate) : 0
       const initialAmount = defaultHours * defaultRate
 
-      const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.workOrder)
+      const orderNo = await nextCounterNumber(tx, session.user.tenantId, 'WO')
 
       // Station 1.9, K6: the work order lands in the branch of the
       // appointment, so that branch has to be inside the scope of the person.
@@ -274,8 +280,8 @@ export async function PUT(
         .set({ workOrderId: newWorkOrder.id, status: newStatus, updatedAt: new Date() })
         .where(eq(appointments.id, id))
 
-      logAndBroadcast(session.user.tenantId, 'appointment', 'updated', id)
-      logAndBroadcast(session.user.tenantId, 'work-order', 'created', newWorkOrder.id)
+      logAndBroadcast(session.user.tenantId, 'appointment', 'updated', id, { branchIds: [appointmentBranchId] })
+      logAndBroadcast(session.user.tenantId, 'work-order', 'created', newWorkOrder.id, { branchIds: [newWorkOrder.branchId] })
 
       return {
         data: {
@@ -301,9 +307,9 @@ export async function PUT(
       where: eq(appointments.id, id),
     })
 
-    if (!currentAppointment) {
-      return { error: NextResponse.json({ error: 'Appointment not found' }, { status: 404 }) }
-    }
+    // Station 1.9b, B27: the appointment must exist and be in scope before
+    // any other read or write.
+    assertRowFoundInScope(scopeOf(session), currentAppointment)
 
     // 8L: Fetch tenant timezone for past-date validation
     const tenant = await db.query.tenants.findFirst({
@@ -425,12 +431,8 @@ export async function PUT(
           eq(workOrders.tenantId, session.user.tenantId)
         ),
       })
-      if (!linkedWorkOrder) {
-        // A work order of another tenant does not exist for this company:
-        // the resource is not exposed (404), the same answer as a work order
-        // that does not exist at all.
-        return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
-      }
+      // Station 1.9b, B27: a linked work order hidden by RLS fails as missing.
+      assertRowFoundInScope(scopeOf(session), linkedWorkOrder)
 
       // Station 1.8 (K5): the work order and the appointment have to belong
       // to the same branch. Two different branches are a conflict, not a
@@ -455,10 +457,6 @@ export async function PUT(
         if (linkedWorkOrder.customerComplaint) {
           newComplaint = `${linkedWorkOrder.customerComplaint}\n\n[From Appointment ${currentAppointment.scheduledDate}]\n${currentAppointment.notes}`
         }
-        // Station 1.9, K6: the linked work order is a row of a branch too, so
-        // its branch has to be inside the scope of the person.
-        assertRowInScope(scopeOf(session), linkedWorkOrder)
-
         await db.update(workOrders)
           .set({ customerComplaint: newComplaint, updatedAt: new Date() })
           .where(and(
@@ -487,10 +485,6 @@ export async function PUT(
       updateData.cancellationReason = cancellationReason || null
       updateData.cancelledAt = new Date()
     }
-
-    // Station 1.9, K6: the appointment is a row of a branch, so the branch it
-    // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), currentAppointment)
 
     const [updated] = await db.update(appointments)
       .set(updateData)
@@ -532,13 +526,14 @@ export async function PUT(
     }
 
     logAndBroadcast(session.user.tenantId, 'appointment', 'updated', id, {
+      branchIds: [updated.branchId],
       userId: userId || undefined,
       activityAction: status === 'cancelled' ? 'cancel' : 'update',
       entityName: appointmentLabel,
       description: actionDescription,
     })
     if (workOrderId && !currentAppointment.workOrderId && currentAppointment.notes) {
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { branchIds: [currentAppointment.branchId] })
     }
 
     // Fire-and-forget notification triggers for status changes
@@ -586,9 +581,8 @@ export async function DELETE(
       where: eq(appointments.id, id),
     })
 
-    if (!existingAppointment) {
-      return { error: NextResponse.json({ error: 'Appointment not found' }, { status: 404 }) }
-    }
+    // Station 1.9b, B27: fail when RLS hides the appointment before child reads/writes.
+    assertRowFoundInScope(scopeOf(session), existingAppointment)
 
     if (existingAppointment.status === 'arrived') {
       return { error: NextResponse.json({
@@ -649,10 +643,6 @@ export async function DELETE(
       }
     }
 
-    // Station 1.9, K6: the appointment and its recurring children are rows of
-    // a branch, so the branch has to be inside the scope of the person.
-    assertRowInScope(scopeOf(session), existingAppointment)
-
     // Delete all child appointments first
     if (childAppointments.length > 0) {
       await tx.delete(appointments)
@@ -671,6 +661,7 @@ export async function DELETE(
     // Broadcast + log activity
     const appointmentLabel = `${existingAppointment.scheduledDate} at ${existingAppointment.scheduledTime}`
     logAndBroadcast(session.user.tenantId, 'appointment', 'deleted', id, {
+      branchIds: [existingAppointment.branchId],
       userId: userId || undefined,
       entityName: appointmentLabel,
       description: childAppointments.length > 0

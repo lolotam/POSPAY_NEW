@@ -9,6 +9,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation'
 import { updatePrintSettingsSchema } from '@/lib/validation/schemas/users'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const PRINT_SETTINGS_KEY = 'print_settings'
 const SETTINGS_UPDATED_AT_HEADER = 'X-Settings-Updated-At'
@@ -118,13 +120,17 @@ export async function PUT(request: NextRequest) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const parsed = await validateBody(request, updatePrintSettingsSchema)
-    if (!parsed.success) return parsed.response
-    const { expectedUpdatedAt, ...rawBody } = parsed.data
-    const body = rawBody as PartialDocumentPrintSettings
-
     // withTenant runs inside a single transaction, so the advisory lock and FOR UPDATE hold until commit
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, updatePrintSettingsSchema)
+      if (!parsed.success) return parsed.response
+      const { expectedUpdatedAt, ...rawBody } = parsed.data
+      const body = rawBody as PartialDocumentPrintSettings
+
       // Serialize concurrent first-save inserts for this tenant before checking existing row
       await db.execute(
         sql`SELECT pg_advisory_xact_lock(hashtext('print_settings_' || ${session.user.tenantId}))`
@@ -213,6 +219,9 @@ export async function PUT(request: NextRequest) {
       return jsonWithUpdatedAt(newSettings, savedUpdatedAt)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/print-settings', error)
     return NextResponse.json({ error: 'Failed to update print settings' }, { status: 500 })
   }

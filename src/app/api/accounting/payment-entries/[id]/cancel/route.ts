@@ -11,18 +11,9 @@ import { validateBody } from '@/lib/validation'
 import { cancelPaymentEntrySchema } from '@/lib/validation/schemas/accounting'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-  // Validate body before auth/quota checks
-  const parsed = await validateBody(request, cancelPaymentEntrySchema)
-  if (!parsed.success) return parsed.response
-  const { cancellationReason } = parsed.data
 
   // Check quota before starting transaction
   const preSession = await authWithCompany()
@@ -33,6 +24,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   let result
   try {
   result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b, review round 2 (finding 1 and section 3b): an accounting
+    // screen has no branch dimension, so a scoped person is refused before any
+    // read (B7, OD-3). Without this guard a scoped accountant could cancel a
+    // company-wide payment entry: an unallocated advance or an entry linked to
+    // a journal entry runs no scope check at all in the loop below.
+    requireCompanyScreen(scopeOf(session))
+    const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+    const parsed = await validateBody(request, cancelPaymentEntrySchema)
+    if (!parsed.success) return parsed.response
+    const { cancellationReason } = parsed.data
     const denied = requirePermission(session, 'manageAccounting')
     if (denied) return denied
 
@@ -64,6 +67,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // (station 1.9, fix round 1, item 4). A thrown error rolls the whole
     // transaction back and is mapped to its answer outside.
     const branchScope = scopeOf(session)
+    // The branch of every invoice the entry is allocated to, so the broadcast
+    // of the invoice carries the branch of the row it is about.
+    const branchByReference = new Map<string, string>()
     for (const ref of references) {
       if (ref.referenceType === 'sale') {
         const [targetSale] = await tx
@@ -76,6 +82,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           .limit(1)
 
         assertRowFoundInScope(branchScope, targetSale)
+
+        branchByReference.set(ref.referenceId, targetSale.branchId)
 
         await tx.update(sales).set({
           paidAmount: sql`CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3))`,
@@ -96,6 +104,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           .limit(1)
 
         assertRowFoundInScope(branchScope, targetPurchase)
+
+        branchByReference.set(ref.referenceId, targetPurchase.branchId)
 
         await tx.update(purchases).set({
           paidAmount: sql`CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3))`,
@@ -138,11 +148,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }).where(eq(paymentEntries.id, id)).returning()
 
     logAndBroadcast(tenantId, 'payment-entry', 'updated', id)
+    // Station 1.9b, review round 2: the invoice event is published only when
+    // the branch of the invoice is known. An event without branch ids is
+    // dropped for every scoped listener (B17), and the branch of a sale or of
+    // a purchase is NOT NULL, so the guard never skips a real event.
     for (const ref of references) {
+      const branchId = branchByReference.get(ref.referenceId)
+      if (!branchId) continue
       if (ref.referenceType === 'sale') {
-        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId)
+        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, { branchIds: [branchId] })
       } else if (ref.referenceType === 'purchase') {
-        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId)
+        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, { branchIds: [branchId] })
       }
     }
 

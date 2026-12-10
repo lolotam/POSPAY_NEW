@@ -9,12 +9,15 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { formatMoneyPlain, subMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
 
 // GET - Supplier performance metrics
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -36,8 +39,15 @@ export async function GET(
 
     if (!supplier) return { notFound: true }
 
+    // Station 1.9b, disposition F: the metrics are counted over the orders and
+    // the invoices of the branches of the person only, on the totals as well
+    // as on the rows (B10).
+    const scope = scopeOf(session)
+
     // Build date conditions for POs
     const poConditions = [eq(purchaseOrders.supplierId, id)]
+    const scopedOrders = branchFilter(scope, purchaseOrders.branchId)
+    if (scopedOrders) poConditions.push(scopedOrders)
     if (fromDate) poConditions.push(gte(purchaseOrders.createdAt, new Date(fromDate)))
     if (toDate) poConditions.push(lte(purchaseOrders.createdAt, new Date(toDate)))
 
@@ -53,6 +63,8 @@ export async function GET(
 
     // Purchase invoices
     const purchaseConditions = [eq(purchases.supplierId, id)]
+    const scopedPurchases = branchFilter(scope, purchases.branchId)
+    if (scopedPurchases) purchaseConditions.push(scopedPurchases)
     if (fromDate) purchaseConditions.push(gte(purchases.createdAt, new Date(fromDate)))
     if (toDate) purchaseConditions.push(lte(purchases.createdAt, new Date(toDate)))
 
@@ -114,4 +126,10 @@ export async function GET(
   if ('error' in result) return result.error
   if ('notFound' in result) return NextResponse.json({ error: 'Supplier not found' }, { status: 404 })
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

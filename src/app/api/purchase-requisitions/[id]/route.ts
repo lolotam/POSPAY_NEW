@@ -7,16 +7,24 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseRequisitionSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
+  try {
+  const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b, disposition C: this screen has no branch dimension, so it
+    // is reserved for company-wide users (OD-3). The check runs before any
+    // read and before any cache lookup (B7).
+    requireCompanyScreen(scopeOf(session))
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return { error: paramsParsed.response }
     const { id } = paramsParsed.data
 
-  const result = await withAuthTenant(async (session, db) => {
     const [requisition] = await db.select({
       id: purchaseRequisitions.id,
       requisitionNo: purchaseRequisitions.requisitionNo,
@@ -46,7 +54,7 @@ export async function GET(
       .leftJoin(costCenters, eq(purchaseRequisitions.costCenterId, costCenters.id))
       .where(eq(purchaseRequisitions.id, id))
 
-    if (!requisition) return { notFound: true }
+    if (!requisition) return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) }
 
     const reqItems = await db.select({
       id: purchaseRequisitionItems.id,
@@ -76,23 +84,34 @@ export async function GET(
   })
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if ('notFound' in result) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if ('error' in result) return result.error
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
+  try {
+  const result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return { error: paramsParsed.response }
     const { id } = paramsParsed.data
 
-  const parsed = await validateBody(request, updatePurchaseRequisitionSchema)
-  if (!parsed.success) return parsed.response
-  const body = parsed.data
+    const parsed = await validateBody(request, updatePurchaseRequisitionSchema)
+    if (!parsed.success) return { error: parsed.response }
+    const body = parsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
     const permError = requirePermission(session, 'createRequisitions')
     if (permError) return { error: permError }
 
@@ -126,17 +145,28 @@ export async function PUT(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
+  try {
+  const result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return { error: paramsParsed.response }
     const { id } = paramsParsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
     const permError = requirePermission(session, 'createRequisitions')
     if (permError) return { error: permError }
 
@@ -157,4 +187,10 @@ export async function DELETE(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json({ success: true })
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

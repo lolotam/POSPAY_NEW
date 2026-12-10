@@ -18,7 +18,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
@@ -78,13 +78,22 @@ export async function GET(
         },
       })
 
-      if (!order) {
+      // Station 1.9b: an order of a branch outside the scope of the person
+      // is answered like an order that does not exist.
+      const visibleOrder = visibleRow(scopeOf(session), order)
+
+      if (!visibleOrder) {
         return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })
       }
 
-      return NextResponse.json(order)
+      return NextResponse.json(visibleOrder)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch restaurant order' }, { status: 500 })
   }
@@ -155,9 +164,8 @@ export async function PUT(
           ))
           .for('update')
 
-        if (!currentOrder) {
-          throw new Error('NOT_FOUND')
-        }
+        // Station 1.9b, B27: fail when RLS hides the restaurant order.
+        assertRowFoundInScope(scopeOf(session), currentOrder)
 
         // Optimistic locking check
         if (expectedUpdatedAt) {
@@ -174,10 +182,6 @@ export async function PUT(
         // the stamp of the site the order was taken at. The invoice of the
         // order and the stock movements of its recipes carry that branch.
         const orderBranchId = currentOrder.branchId
-
-        // Station 1.9, K6: the order is a row of a branch, so the branch it
-        // carries has to be inside the scope of the person before it is written.
-        assertRowInScope(scopeOf(session), currentOrder)
 
         // ── The sale that invoices the order (station 1.10, R3) ──────────────────
         // The POS pays the sale and completes the order afterwards. The totals of the
@@ -508,7 +512,7 @@ export async function PUT(
               updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
 
               // Broadcast sale creation
-              logAndBroadcast(session.user.tenantId, 'sale', 'created', sale.id)
+              logAndBroadcast(session.user.tenantId, 'sale', 'created', sale.id, { branchIds: [sale.branchId] })
             }
 
             // Set table back to available (WSR-012)
@@ -645,7 +649,7 @@ export async function PUT(
       })
 
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', id)
+      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', id, { branchIds: [result.branchId] })
 
       // Fire-and-forget notification triggers for delivery status changes
       if (deliveryStatus === 'dispatched') {
@@ -724,7 +728,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
-      await db.transaction(async (tx) => {
+      const deletedBranchId = await db.transaction(async (tx) => {
         // Lock and get current order
         const [currentOrder] = await tx
           .select()
@@ -735,9 +739,8 @@ export async function DELETE(
           ))
           .for('update')
 
-        if (!currentOrder) {
-          throw new Error('NOT_FOUND')
-        }
+        // Station 1.9b, B27: fail when RLS hides the restaurant order before any read/write.
+        assertRowFoundInScope(scopeOf(session), currentOrder)
 
         // Only allow deletion if status is 'open' and no items
         if (currentOrder.status !== 'open') {
@@ -756,12 +759,6 @@ export async function DELETE(
         if (items.length > 0) {
           throw new Error('CANNOT_DELETE_WITH_ITEMS')
         }
-
-        // Station 1.9, K6: the order is a row of a branch, so the branch it
-        // carries has to be inside the scope of the person BEFORE the
-        // kitchen order, the table and the order itself are touched
-        // (station 1.9, fix round 2, item 4).
-        assertRowInScope(scopeOf(session), currentOrder)
 
         // Delete kitchen order first (cascade)
         const kitchenOrder = await tx.query.kitchenOrders.findFirst({
@@ -805,21 +802,24 @@ export async function DELETE(
             eq(restaurantOrders.id, id),
             eq(restaurantOrders.tenantId, session.user.tenantId),
           ))
+
+        return currentOrder.branchId
       })
 
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'deleted', id)
+      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'deleted', id, { branchIds: [deletedBranchId] })
 
       return NextResponse.json({ success: true })
     })
   } catch (error) {
-    logError('api/restaurant-orders/[id]', error)
-    const message = error instanceof Error ? error.message : ''
-
     // Station 1.9: a refusal of the branch scope and a missing row are
-    // answered with their own status, never with a 500.
+    // answered with their own status, never with a 500. The mapping comes
+    // before the log (B14, station 1.9b backlog item 4).
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
+
+    logError('api/restaurant-orders/[id]', error)
+    const message = error instanceof Error ? error.message : ''
 
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })

@@ -45,6 +45,7 @@ jest.mock('@/lib/db/storage-quota', () => ({
 jest.mock('@/lib/websocket/broadcast', () => ({
   broadcastChange: jest.fn(),
   logAndBroadcast: jest.fn(),
+  notifyUserScopeChanged: jest.fn(),
 }))
 
 jest.mock('@/lib/ai/error-logger', () => ({
@@ -75,9 +76,11 @@ import { POST as openPosShift } from '@/app/api/pos-opening-entries/route'
 import { POST as createSale } from '@/app/api/sales/route'
 import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { GET as getUserScope, PUT as putUserScope } from '@/app/api/users/[id]/scope/route'
+import { notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
+const mockNotifyUserScopeChanged = notifyUserScopeChanged as jest.Mock
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111'
 const USER_OWNER = '22222222-2222-4222-8222-222222222221'
@@ -865,7 +868,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       expect(ownerBody.accessMode).toBe('company')
     })
 
-    it('PUT by a non-company user returns 403 SCOPE_EDIT_REQUIRES_COMPANY', async () => {
+    it('PUT by a non-company user returns 403 COMPANY_SCOPE_REQUIRED (OD-3)', async () => {
       actAs(USER_SCOPED_MGR, 'manager')
 
       const res = await putUserScope(
@@ -877,7 +880,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         idParams(USER_SCOPED_NO_ORIGIN_REG)
       )
       expect(res.status).toBe(403)
-      expect(await res.json()).toMatchObject({ reason: 'SCOPE_EDIT_REQUIRES_COMPANY' })
+      expect(await res.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
     })
 
     it('PUT on owner returns 409 OWNER_ALWAYS_COMPANY', async () => {
@@ -895,19 +898,66 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       expect(await res.json()).toMatchObject({ reason: 'OWNER_ALWAYS_COMPANY' })
     })
 
-    it('PUT with accessMode scoped while SCOPED_MODE_AVAILABLE is false returns 409 SCOPED_MODE_UNAVAILABLE', async () => {
+    it('PUT with accessMode scoped saves the grants, writes the audit row and notifies the live connections (B30)', async () => {
+      // Station 1.9b part iii opened the gate: the scoped mode is no longer
+      // refused, so the write of the grants, the audit row and the notice to
+      // the live connections of the person all have to happen.
       actAs(USER_OWNER, 'owner')
+      mockNotifyUserScopeChanged.mockClear()
 
       const res = await putUserScope(
         makeRequest(`http://localhost/api/users/${USER_SCOPED_MGR}/scope`, 'PUT', {
           accessMode: 'scoped',
-          activityIds: [],
-          branchIds: [BRANCH_A],
+          activityIds: [ACT_1],
+          branchIds: [BRANCH_B],
         }),
         idParams(USER_SCOPED_MGR)
       )
-      expect(res.status).toBe(409)
-      expect(await res.json()).toMatchObject({ reason: 'SCOPED_MODE_UNAVAILABLE' })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        accessMode: 'scoped',
+        grants: [{ activityId: ACT_1 }, { branchId: BRANCH_B }],
+      })
+
+      const [updatedUser, grants, auditRows] = await withoutTenant((tx) =>
+        Promise.all([
+          tx.select({ accessMode: schema.users.accessMode }).from(schema.users).where(eq(schema.users.id, USER_SCOPED_MGR)),
+          tx.select().from(schema.userScopes).where(eq(schema.userScopes.userId, USER_SCOPED_MGR)),
+          tx
+            .select()
+            .from(schema.activityLogs)
+            .where(and(eq(schema.activityLogs.tenantId, TENANT_ID), eq(schema.activityLogs.entityType, 'user_scope')))
+            .orderBy(desc(schema.activityLogs.createdAt)),
+        ])
+      )
+
+      expect(updatedUser[0].accessMode).toBe('scoped')
+      // The grants of the seed are replaced by the grants of the request.
+      expect(
+        grants.map((grant) => ({ activityId: grant.activityId, branchId: grant.branchId }))
+      ).toEqual(
+        expect.arrayContaining([
+          { activityId: ACT_1, branchId: null },
+          { activityId: null, branchId: BRANCH_B },
+        ])
+      )
+      expect(grants).toHaveLength(2)
+
+      expect(auditRows.length).toBeGreaterThanOrEqual(1)
+      expect(auditRows[0]).toMatchObject({
+        tenantId: TENANT_ID,
+        userId: USER_OWNER,
+        action: 'update',
+        entityType: 'user_scope',
+        entityId: USER_SCOPED_MGR,
+      })
+      expect(auditRows[0].metadata).toEqual({
+        accessMode: 'scoped',
+        activityIds: [ACT_1],
+        branchIds: [BRANCH_B],
+      })
+
+      expect(mockNotifyUserScopeChanged).toHaveBeenCalledWith(TENANT_ID, USER_SCOPED_MGR, 'refresh')
     })
 
     it('PUT scope change to company succeeds, clears grants, and writes a non-empty activity_logs audit record', async () => {
@@ -954,7 +1004,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       })
     })
 
-    it('GET by a scoped actor returns 403 SCOPE_EDIT_REQUIRES_COMPANY', async () => {
+    it('GET by a scoped actor returns 403 COMPANY_SCOPE_REQUIRED (OD-3)', async () => {
       actAs(USER_SCOPED_MGR, 'manager')
 
       const res = await getUserScope(
@@ -962,7 +1012,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         idParams(USER_CASHIER)
       )
       expect(res.status).toBe(403)
-      expect(await res.json()).toMatchObject({ reason: 'SCOPE_EDIT_REQUIRES_COMPANY' })
+      expect(await res.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
     })
 
     it('PUT gives the company scope back to a non-owner manageTenant holder and refuses to limit it', async () => {

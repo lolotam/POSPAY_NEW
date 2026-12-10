@@ -10,6 +10,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createDiagramViewSchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET diagram views for a vehicle type
 export async function GET(
@@ -72,15 +74,19 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'file')
     if (quotaError) return quotaError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, createDiagramViewSchema)
-    if (!parsed.success) return parsed.response
-    const { viewName, imageUrl, imageWidth, imageHeight, sortOrder } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, createDiagramViewSchema)
+      if (!parsed.success) return parsed.response
+      const { viewName, imageUrl, imageWidth, imageHeight, sortOrder } = parsed.data
+
       // Verify ownership - can only add to tenant's own vehicle types
       const vehicleType = await db.query.vehicleTypes.findFirst({
         where: and(
@@ -118,6 +124,9 @@ export async function POST(
       return NextResponse.json(newView)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicle-types/[id]/diagram-views', error)
     return NextResponse.json({ error: 'Failed to create diagram view' }, { status: 500 })
   }

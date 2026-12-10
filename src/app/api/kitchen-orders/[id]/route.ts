@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { kitchenOrders, kitchenOrderItems } from '@/lib/db/schema'
+import { kitchenOrders, kitchenOrderItems, restaurantOrders } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -49,6 +51,14 @@ export async function GET(
 
       // Transform the result
       const restaurantOrder = Array.isArray(kitchenOrder.restaurantOrder) ? kitchenOrder.restaurantOrder[0] : kitchenOrder.restaurantOrder
+
+      // Station 1.9, K9: a kitchen order belongs to the branch of its
+      // restaurant order. A kitchen order of another branch is answered like a
+      // kitchen order that does not exist.
+      if (!visibleRow(scopeOf(session), restaurantOrder)) {
+        return NextResponse.json({ error: 'Kitchen order not found' }, { status: 404 })
+      }
+
       const table = restaurantOrder ? (Array.isArray(restaurantOrder.table) ? restaurantOrder.table[0] : restaurantOrder.table) : null
       const customer = restaurantOrder ? (Array.isArray(restaurantOrder.customer) ? restaurantOrder.customer[0] : restaurantOrder.customer) : null
       const transformedResult = {
@@ -79,6 +89,11 @@ export async function GET(
       return NextResponse.json(transformedResult)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/kitchen-orders/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch kitchen order' }, { status: 500 })
   }
@@ -118,6 +133,14 @@ export async function PUT(
           throw new Error('NOT_FOUND')
         }
 
+        // Station 1.9, K9: a kitchen order belongs to the branch of its
+        // restaurant order, so the branch of that order has to be inside the
+        // scope of the person before anything is written.
+        const parentOrder = await tx.query.restaurantOrders.findFirst({
+          where: eq(restaurantOrders.id, currentKitchenOrder.restaurantOrderId),
+        })
+        assertRowFoundInScope(scopeOf(session), parentOrder)
+
         // Validate status transitions - cancelled is a terminal state
         const validStatusTransitions: Record<string, string[]> = {
           pending: ['preparing', 'cancelled'],
@@ -149,13 +172,18 @@ export async function PUT(
         }
 
         // Broadcast changes
-        logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', id)
-        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', currentKitchenOrder.restaurantOrderId)
+        logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', id, { branchIds: [parentOrder.branchId] })
+        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', currentKitchenOrder.restaurantOrderId, { branchIds: [parentOrder.branchId] })
 
         return NextResponse.json(updated)
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/kitchen-orders/[id]', error)
     const message = error instanceof Error ? error.message : ''
 

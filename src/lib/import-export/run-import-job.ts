@@ -543,6 +543,10 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
       logAndBroadcast(tenantId, broadcastType, 'created', '', {
         userId,
         activityAction: 'import',
+        // Station 1.9b, review round 2: a bulk import spans every branch of
+        // the company, so the event carries no branch and the scoped listeners
+        // do not get it (B17, B18); their lists refetch on navigation.
+        branchIds: [],
         description: `Imported ${imported} ${entityConfig.label.toLowerCase()} records (${skipped} skipped${autoCreated > 0 ? `, ${autoCreated} lookups auto-created` : ''})`,
         metadata: { mode, imported, skipped, autoCreated },
       })

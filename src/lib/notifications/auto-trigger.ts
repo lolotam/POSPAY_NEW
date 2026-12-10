@@ -3,6 +3,7 @@ import { eq, and, gte } from 'drizzle-orm'
 import { notificationTemplates, notificationLogs, customers } from '@/lib/db/schema'
 import { toGccCountryCode } from '@/lib/utils/countries'
 import { renderTemplate, type RenderContext } from './templates/renderer'
+import { COMPANY_SCOPE } from '@/lib/branches/scope'
 import { sendSmsWithLogging, companyCountry } from './sms/send'
 import { sendEmailWithLogging } from './email/send'
 
@@ -110,7 +111,7 @@ export async function triggerNotification(
 
       // Send via appropriate channel
       if ((template.channel === 'sms' || template.channel === 'both') && phone && template.smsContent) {
-        const renderedSms = await renderTemplate(template.smsContent, renderContext)
+        const renderedSms = await renderTemplate(COMPANY_SCOPE, template.smsContent, renderContext)
         await sendSmsWithLogging({
           to: phone,
           message: renderedSms,
@@ -121,8 +122,8 @@ export async function triggerNotification(
       }
 
       if ((template.channel === 'email' || template.channel === 'both') && email && template.emailSubject && template.emailBody) {
-        const renderedSubject = await renderTemplate(template.emailSubject, renderContext)
-        const renderedBody = await renderTemplate(template.emailBody, renderContext)
+        const renderedSubject = await renderTemplate(COMPANY_SCOPE, template.emailSubject, renderContext)
+        const renderedBody = await renderTemplate(COMPANY_SCOPE, template.emailBody, renderContext)
         await sendEmailWithLogging({
           to: email,
           subject: renderedSubject,

@@ -12,8 +12,9 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { stockTransfersListSchema, createStockTransferSchema } from '@/lib/validation/schemas/stock'
 import { resolveBranch } from '@/lib/branches/operations'
 import { stockTransferInsert } from '@/lib/branches/inserts'
+import { nextYearlyCounterNumber } from '@/lib/db/document-number'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilterAny, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET all stock transfers (with pagination)
@@ -32,6 +33,14 @@ export async function GET(request: NextRequest) {
     return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
+
+      // Station 1.9b, B3: a transfer belongs to the branch it leaves from and
+      // to the branch it goes to, so it is visible when ONE of the two ends is
+      // inside the scope of the person. A company-wide person sees every
+      // transfer: the filter is empty for them, so the answer stays exactly
+      // the same as before.
+      const scoped = branchFilterAny(scopeOf(session), stockTransfers.fromBranchId, stockTransfers.toBranchId)
+      if (scoped) conditions.push(scoped)
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -91,6 +100,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/stock-transfers', error)
     return NextResponse.json({ error: 'Failed to fetch stock transfers' }, { status: 500 })
   }
@@ -165,7 +179,10 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Invalid transfer source' }, { status: 400 })
       }
 
-      // Validate items and stock availability (RLS scopes all queries)
+      // Validate the items themselves (RLS scopes all queries). The service
+      // check of Salon 4.2 stays first: a service is refused with 400 whatever
+      // the branch of the person is.
+      const itemNames = new Map<string, string>()
       for (const item of transferItems) {
         // Check item exists
         const itemExists = await db.query.items.findFirst({
@@ -175,6 +192,7 @@ export async function POST(request: NextRequest) {
         if (!itemExists) {
           return NextResponse.json({ error: `Item ${item.itemId} not found` }, { status: 404 })
         }
+        itemNames.set(item.itemId, itemExists.name)
 
         // Salon 4.2: services carry no stock.
         const serviceItems = await findServiceItems(db, session.user.tenantId, [item.itemId])
@@ -183,8 +201,18 @@ export async function POST(request: NextRequest) {
             `"${serviceItems[0].name}" is a service and cannot be moved between stock locations.`
           ), { status: 400 })
         }
+      }
 
-        // Check stock availability in source warehouse (FOR UPDATE to prevent over-commit)
+      // Station 1.9, K6: the transfer leaves the source, so the branch of the
+      // source has to be inside the scope of the person. Station 1.9b, review
+      // round 1 (Carbon finding 5): the check runs BEFORE the first lock or
+      // read of the stock of the source and before the counter is written, so
+      // a scoped person cannot read the stock of another branch through the
+      // "Insufficient stock" answer and no number is consumed by a refusal.
+      requireBranchAccess(scopeOf(session), transferEnds.fromBranchId)
+
+      // Check stock availability in source warehouse (FOR UPDATE to prevent over-commit)
+      for (const item of transferItems) {
         const [stock] = await db
           .select()
           .from(warehouseStock)
@@ -198,36 +226,13 @@ export async function POST(request: NextRequest) {
 
         if (available < item.quantity) {
           return NextResponse.json({
-            error: `Insufficient stock for ${itemExists.name}. Available: ${available}, Requested: ${item.quantity}`
+            error: `Insufficient stock for ${itemNames.get(item.itemId)}. Available: ${available}, Requested: ${item.quantity}`
           }, { status: 400 })
         }
       }
 
-      // Generate transfer number with advisory lock to prevent duplicates
-      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('stock_transfer_' || ${session.user.tenantId}))`)
-      const year = new Date().getFullYear()
-      const [lastTransfer] = await db
-        .select({ transferNo: stockTransfers.transferNo })
-        .from(stockTransfers)
-        .where(and(
-          eq(stockTransfers.tenantId, session.user.tenantId),
-          ilike(stockTransfers.transferNo, `ST${year}%`)
-        ))
-        .orderBy(desc(stockTransfers.transferNo))
-        .limit(1)
-
-      let nextNum = 1
-      if (lastTransfer?.transferNo) {
-        const match = lastTransfer.transferNo.match(/ST\d{4}(\d+)/)
-        if (match) {
-          nextNum = parseInt(match[1], 10) + 1
-        }
-      }
-      const transferNo = `ST${year}${String(nextNum).padStart(5, '0')}`
-
-      // Station 1.9, K6: the transfer leaves the source, so the branch of the
-      // source has to be inside the scope of the person.
-      requireBranchAccess(scopeOf(session), transferEnds.fromBranchId)
+      // Generate transfer number from per-tenant yearly counter (safe under branch RLS, B26)
+      const transferNo = await nextYearlyCounterNumber(db, session.user.tenantId, 'ST', new Date())
 
       // Create the transfer
       const [newTransfer] = await db.insert(stockTransfers).values(stockTransferInsert({
@@ -270,8 +275,8 @@ export async function POST(request: NextRequest) {
       })
 
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'stock-transfer', 'created', newTransfer.id)
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id })
+      logAndBroadcast(session.user.tenantId, 'stock-transfer', 'created', newTransfer.id, { branchIds: [transferEnds.fromBranchId, transferEnds.toBranchId].filter(Boolean) })
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: [transferEnds.fromBranchId, transferEnds.toBranchId].filter(Boolean) })
 
       return NextResponse.json(completeTransfer)
     })

@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateReservationSchema, deleteReservationSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Valid status transitions
 const validStatusTransitions: Record<string, string[]> = {
@@ -31,11 +33,15 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company
+      // screen: a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       const reservation = await db.query.reservations.findFirst({
         where: eq(reservations.id, id),
         with: {
@@ -52,6 +58,11 @@ export async function GET(
       return NextResponse.json(reservation)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reservations/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch reservation' }, { status: 500 })
   }
@@ -71,29 +82,33 @@ export async function PUT(
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateReservationSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      customerName,
-      customerPhone,
-      customerEmail,
-      tableId,
-      reservationDate,
-      reservationTime,
-      partySize,
-      estimatedDuration,
-      status,
-      notes,
-      specialRequests,
-      source,
-      cancellationReason,
-      expectedUpdatedAt,
-    } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company
+      // screen: a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateReservationSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        customerName,
+        customerPhone,
+        customerEmail,
+        tableId,
+        reservationDate,
+        reservationTime,
+        partySize,
+        estimatedDuration,
+        status,
+        notes,
+        specialRequests,
+        source,
+        cancellationReason,
+        expectedUpdatedAt,
+      } = parsed.data
+
       const result = await db.transaction(async (tx) => {
         // Lock and get current reservation
         const [current] = await tx
@@ -169,6 +184,11 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reservations/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -206,15 +226,19 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    // Get cancellation reason from body (optional)
-    const parsed = await validateBody(request, deleteReservationSchema)
-    const cancellationReason = parsed.success ? (parsed.data?.cancellationReason || null) : null
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company
+      // screen: a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      // Get cancellation reason from body (optional)
+      const parsed = await validateBody(request, deleteReservationSchema)
+      const cancellationReason = parsed.success ? (parsed.data?.cancellationReason || null) : null
+
       const result = await db.transaction(async (tx) => {
         // Lock and get current reservation
         const [current] = await tx
@@ -253,6 +277,11 @@ export async function DELETE(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reservations/[id]', error)
     const message = error instanceof Error ? error.message : ''
 

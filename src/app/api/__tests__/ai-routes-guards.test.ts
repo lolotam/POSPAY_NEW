@@ -13,6 +13,29 @@ jest.mock('@/lib/auth', () => ({
       aiEnabled: mockAiEnabled,
     },
   })),
+  // Station 1.9b: the rewrite route asks for the company session, because the
+  // branch scope of the request is loaded by a tenant transaction.
+  authWithCompany: jest.fn(async () => ({
+    user: {
+      id: 'user-1',
+      tenantId: 'tenant-1',
+      role: 'owner',
+      aiEnabled: mockAiEnabled,
+    },
+  })),
+}))
+
+// Station 1.9b: the rewrite route opens a tenant transaction to load the
+// branch scope of the request. This test has no database, and a company user
+// is the answer the route needs.
+jest.mock('@/lib/db', () => ({
+  ...jest.requireActual('@/lib/db'),
+  withTenant: jest.fn(async (_session: unknown, cb: (db: unknown) => Promise<unknown>) => cb({})),
+}))
+
+jest.mock('@/lib/branches/scope', () => ({
+  ...jest.requireActual('@/lib/branches/scope'),
+  scopeOf: jest.fn(() => ({ mode: 'company' })),
 }))
 
 const mockGenerateText = jest.fn(async () => ({ text: mockAiText }))

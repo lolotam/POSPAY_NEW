@@ -16,15 +16,21 @@ import { cn } from '@/lib/utils'
 interface WarehouseOption {
   id: string
   name: string
-  code: string
-  isDefault: boolean
-  isActive: boolean
+  // The purpose branch of the endpoint answers with the name and the branch
+  // only (OD-7), so the code and the flags are optional here.
+  code?: string
+  isDefault?: boolean
+  isActive?: boolean
 }
 
 interface WarehouseSelectorProps {
   value: string | null
   onChange: (warehouseId: string | null) => void
   userOnly?: boolean // Only show warehouses assigned to current user
+  // Station 1.9b, OD-7: a named read of the endpoint. A purpose answers with
+  // the active warehouses of every branch of the company, so the dropdown
+  // parameters (all, activeOnly) are not sent with it.
+  purpose?: 'transfer-destination'
   className?: string
   placeholder?: string
   disabled?: boolean
@@ -39,6 +45,7 @@ export function WarehouseSelector({
   value,
   onChange,
   userOnly = false,
+  purpose,
   className = '',
   placeholder,
   disabled = false,
@@ -62,9 +69,16 @@ export function WarehouseSelector({
     setLoading(true)
     try {
       const params = new URLSearchParams()
-      params.set('all', 'true')
-      params.set('activeOnly', 'true')
-      if (userOnly) params.set('userOnly', 'true')
+      if (purpose) {
+        // A purpose read answers with its own list, so the dropdown
+        // parameters do not go with it (and userOnly does not apply to it:
+        // the answer is every active warehouse of the company).
+        params.set('purpose', purpose)
+      } else {
+        params.set('all', 'true')
+        params.set('activeOnly', 'true')
+        if (userOnly) params.set('userOnly', 'true')
+      }
 
       const res = await fetch(`/api/warehouses?${params}`)
       if (requestId !== fetchIdRef.current) return
@@ -86,7 +100,7 @@ export function WarehouseSelector({
         setLoading(false)
       }
     }
-  }, [userOnly])
+  }, [purpose, userOnly])
 
   useEffect(() => {
     fetchWarehouses()
@@ -127,7 +141,7 @@ export function WarehouseSelector({
         <Warehouse size={size === 'sm' ? 14 : size === 'lg' ? 20 : 16} aria-hidden="true" />
         <span className={size === 'sm' ? 'text-pp-sm' : undefined}>
           {warehouse.name}
-          {showCode && (
+          {showCode && warehouse.code && (
             <span className="text-pp-fg-muted ms-1">
               <bdi dir="ltr">({warehouse.code})</bdi>
             </span>
@@ -182,7 +196,7 @@ export function WarehouseSelector({
                 selectedWarehouse ? (
                   <span className="truncate">
                     {selectedWarehouse.name}
-                    {showCode && (
+                    {showCode && selectedWarehouse.code && (
                       <span className="text-pp-fg-muted ms-1">
                         <bdi dir="ltr">({selectedWarehouse.code})</bdi>
                       </span>
@@ -253,7 +267,7 @@ export function WarehouseSelector({
               <Warehouse size={16} className="text-pp-fg-muted flex-shrink-0" aria-hidden="true" />
               <span className="flex-1 truncate">
                 {warehouse.name}
-                {showCode && (
+                {showCode && warehouse.code && (
                   <span className="text-pp-fg-muted ms-1">
                     <bdi dir="ltr">({warehouse.code})</bdi>
                   </span>

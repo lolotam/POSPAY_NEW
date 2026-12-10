@@ -12,14 +12,20 @@ import { purchaseRequisitionsListSchema, createPurchaseRequisitionSchema } from 
 import { mulMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
-    const parsed = validateSearchParams(request, purchaseRequisitionsListSchema)
-    if (!parsed.success) return parsed.response
-    const { page, pageSize, search, all, status, sortBy, sortOrder: sortOrderParam } = parsed.data
-
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, purchaseRequisitionsListSchema)
+      if (!parsed.success) return parsed.response
+      const { page, pageSize, search, all, status, sortBy, sortOrder: sortOrderParam } = parsed.data
+
       const conditions: ReturnType<typeof eq>[] = []
 
       if (search) {
@@ -105,8 +111,13 @@ export async function GET(request: NextRequest) {
     })
 
     if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (result instanceof NextResponse) return result
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     console.error('Error fetching purchase requisitions:', error)
     return NextResponse.json({ error: 'Failed to fetch purchase requisitions' }, { status: 500 })
   }
@@ -114,11 +125,16 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const parsed = await validateBody(request, createPurchaseRequisitionSchema)
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
-
     const result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b, disposition C: this screen has no branch dimension, so it
+      // is reserved for company-wide users (OD-3). The check runs before any
+      // read and before any cache lookup (B7).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createPurchaseRequisitionSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const body = parsed.data
+
       const permError = requirePermission(session, 'createRequisitions')
       if (permError) return { error: permError }
 
@@ -171,6 +187,10 @@ export async function POST(request: NextRequest) {
     if ('error' in result) return result.error
     return NextResponse.json(result.data, { status: 201 })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     console.error('Error creating purchase requisition:', error)
     return NextResponse.json({ error: 'Failed to create purchase requisition' }, { status: 500 })
   }

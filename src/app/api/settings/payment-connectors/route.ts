@@ -16,6 +16,8 @@ import {
   readTenantCurrency,
 } from '@/lib/payments/tenant-connectors/service'
 import { createConnectionSchema } from '@/lib/payments/tenant-connectors/validation'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 /**
  * The payment connectors of a company.
@@ -34,7 +36,16 @@ export async function GET() {
   try {
     const auth = await requireConnectorOwner()
     if (!auth.ok) return auth.response
-    const tenantId = auth.session.user.tenantId
+    const session = auth.session
+    const tenantId = session.user.tenantId
+
+    const connections = await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      return listConnectors(db, tenantId)
+    })
 
     // The visibility is read outside the tenant scope: the setting is a
     // setting of the platform. It fails closed for the company: a visibility
@@ -45,8 +56,6 @@ export async function GET() {
         state: await readConnectorVisibility(provider),
       })),
     )
-
-    const connections = await withTenant(auth.session, (db) => listConnectors(db, tenantId))
 
     return NextResponse.json({
       visibilityUnknown: visibility.some((entry) => entry.state.unknown),
@@ -62,6 +71,9 @@ export async function GET() {
       }),
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/settings/payment-connectors', error)
     return NextResponse.json({ error: 'Failed to fetch the payment connectors' }, { status: 500 })
   }
@@ -72,12 +84,21 @@ export async function POST(request: NextRequest) {
   try {
     const auth = await requireConnectorOwner()
     if (!auth.ok) return auth.response
-    const tenantId = auth.session.user.tenantId
+    const session = auth.session
+    const tenantId = session.user.tenantId
 
-    const parsed = await validateBody(request, createConnectionSchema)
-    if (!parsed.success) return parsed.response
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before the body is read (B7, OD-3).
+    const body = await withTenantTransaction(session, async () => {
+      requireCompanyScreen(scopeOf(session))
 
-    const provider = parsed.data.provider as GatewayProvider
+      const parsed = await validateBody(request, createConnectionSchema)
+      if (!parsed.success) return parsed.response
+      return parsed.data
+    })
+    if (body instanceof NextResponse) return body
+
+    const provider = body.provider as GatewayProvider
 
     // A provider the super admin hid takes no new connection. A visibility
     // that cannot be read is no permission either: the company is told that
@@ -99,7 +120,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const created = await withTenantTransaction(auth.session, async (tx) => {
+    const created = await withTenantTransaction(session, async (tx) => {
       const existing = await tx
         .select({ id: paymentConnections.id })
         .from(paymentConnections)
@@ -132,14 +153,17 @@ export async function POST(request: NextRequest) {
       return createConnector(tx, {
         tenantId,
         provider,
-        label: parsed.data.label,
-        userId: auth.session.user.id,
+        label: body.label,
+        userId: session.user.id,
         baseCurrency: currency,
       })
     })
 
     return NextResponse.json(created, { status: 201 })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     const known = connectorErrorResponse(error)
     if (known) return known
     logError('api/settings/payment-connectors', error)

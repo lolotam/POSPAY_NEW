@@ -5,13 +5,15 @@ import { withTenant } from '@/lib/db'
 import { users, accountTenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { requirePermission, canModifyUser } from '@/lib/auth/roles'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validatePasswordStrength } from '@/lib/utils/validation'
 import { validateBody } from '@/lib/validation'
 import { updateUserSchema } from '@/lib/validation/schemas/users'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET single user by ID
 export async function GET(
@@ -24,12 +26,16 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       const user = await db.query.users.findFirst({
         where: eq(users.id, id),
         columns: {
@@ -51,6 +57,10 @@ export async function GET(
       return NextResponse.json(user)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch user' }, { status: 500 })
   }
@@ -71,15 +81,20 @@ export async function PUT(
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateUserSchema)
-    if (!parsed.success) return parsed.response
-    const { fullName, email, role, isActive, password, expectedUpdatedAt } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      const parsed = await validateBody(request, updateUserSchema)
+      if (!parsed.success) return parsed.response
+      const { fullName, email, role, isActive, password, expectedUpdatedAt } = parsed.data
+
       // Use transaction with FOR UPDATE lock for optimistic locking
       const result = await db.transaction(async (tx) => {
         // Get current user with lock (RLS scopes the query)
@@ -184,9 +199,18 @@ export async function PUT(
       // Broadcast the change
       logAndBroadcast(session.user.tenantId, 'user', 'updated', id)
 
+      // B22: a deactivated person loses its live connections at once.
+      if (isActive === false) {
+        notifyUserScopeChanged(session.user.tenantId, id, 'disconnect')
+      }
+
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const message = error instanceof Error ? error.message : ''
     logError('api/users/[id]', error)
 
@@ -240,17 +264,21 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    // Cannot delete self
-    if (id === session.user.id) {
-      return NextResponse.json({ error: 'You cannot deactivate your own account' }, { status: 400 })
-    }
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      // Cannot delete self
+      if (id === session.user.id) {
+        return NextResponse.json({ error: 'You cannot deactivate your own account' }, { status: 400 })
+      }
+
       // Check user exists (RLS scopes the query)
       const user = await db.query.users.findFirst({
         where: eq(users.id, id),
@@ -283,9 +311,16 @@ export async function DELETE(
       // Broadcast the change
       logAndBroadcast(session.user.tenantId, 'user', 'deleted', id)
 
+      // B22: a deactivated person loses its live connections at once.
+      notifyUserScopeChanged(session.user.tenantId, id, 'disconnect')
+
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users/[id]', error)
     return NextResponse.json({ error: 'Failed to delete user' }, { status: 500 })
   }

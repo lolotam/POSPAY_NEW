@@ -72,7 +72,10 @@ export class BranchAccessError extends Error {
  * A scoped person may not act on a branch outside their scope. The reason is stable,
  * so the UI can translate it; it is an access refusal (403), not a hierarchy conflict.
  */
-export type BranchScopeReason = 'BRANCH_OUT_OF_SCOPE' | 'RETURN_ORIGIN_NOT_ASSIGNED'
+export type BranchScopeReason =
+  | 'BRANCH_OUT_OF_SCOPE'
+  | 'RETURN_ORIGIN_NOT_ASSIGNED'
+  | 'COMPANY_SCOPE_REQUIRED'
 
 /**
  * The branch is outside the scope of the person: the write names a branch the person

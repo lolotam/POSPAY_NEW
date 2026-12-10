@@ -1,7 +1,7 @@
 import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
 import { withTenantTransaction, type TenantContext } from '@/lib/db/tenant-context'
 import { isSystemTenant, systemTenant } from '@/lib/db/system-tenant'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { COMPANY_SCOPE, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { gatewayTransactions, payments, sales, tenants } from '@/lib/db/schema'
 import { addMoney, compareMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
@@ -69,7 +69,7 @@ export type TenantPaymentOutcome =
   | { kind: 'already_final'; status: string }
   | { kind: 'duplicate' }
   | { kind: 'needs_review'; reason: string }
-  | { kind: 'applied'; saleId: string; paymentId: string }
+  | { kind: 'applied'; saleId: string; paymentId: string; branchId: string }
 
 /**
  * What the caller of the apply may allow.
@@ -305,7 +305,11 @@ export async function applyTenantSalePayment(
       return { kind: 'needs_review' as const, reason }
     }
 
-    const allocations = await readSalePaymentAllocations(tx, tenantId, saleId, currency)
+    // The system (the webhook of the provider) sees every branch of the
+    // company, so it reads the money of the sale with the company scope. A
+    // person reads it with the scope of that person.
+    const scope = isSystemTenant(context) ? COMPANY_SCOPE : scopeOf(context)
+    const allocations = await readSalePaymentAllocations(scope, tx, tenantId, saleId, currency)
     const { outstanding } = saleOutstanding(moneyText(sale.total, currency), allocations, currency)
 
     // The sale is already paid in full: the money of this payment is a
@@ -441,7 +445,7 @@ export async function applyTenantSalePayment(
       throw new RowAlreadyFinalError(locked.status)
     }
 
-    return { kind: 'applied' as const, saleId, paymentId: paymentId as unknown as string }
+    return { kind: 'applied' as const, saleId, paymentId: paymentId as unknown as string, branchId: sale.branchId }
     })
   } catch (error) {
     if (error instanceof RowAlreadyFinalError) {
@@ -451,7 +455,7 @@ export async function applyTenantSalePayment(
   }
 
   if (outcome.kind === 'applied') {
-    logAndBroadcast(tenantId, 'sale', 'updated', outcome.saleId)
+    logAndBroadcast(tenantId, 'sale', 'updated', outcome.saleId, { branchIds: [outcome.branchId] })
   }
 
   if (outcome.kind === 'duplicate') {

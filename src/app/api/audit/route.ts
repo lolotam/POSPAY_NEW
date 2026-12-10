@@ -5,30 +5,48 @@ import { aiAlerts } from '@/lib/db/schema'
 import { desc, and, sql, isNull, eq } from 'drizzle-orm'
 import { startFullAudit, isAuditRunning } from '@/lib/audit/runner'
 import { requirePermission } from '@/lib/auth/roles'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST — start a full audit
 export async function POST() {
-  const session = await authWithCompany()
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  try {
+    const session = await authWithCompany()
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const denied = requirePermission(session, 'manageSettings')
+    if (denied) return denied
+
+    // Station 1.9b: the audit reads the whole company, so it is a company
+    // screen: a scoped person is refused before anything is read or started
+    // (B7, OD-3). The check opens its own tenant transaction, because this
+    // handler runs no transaction of its own.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
+    const tenantId = session.user.tenantId
+
+    if (isAuditRunning(tenantId)) {
+      return NextResponse.json({ error: 'Audit already running' }, { status: 409 })
+    }
+
+    startFullAudit(tenantId)
+
+    return NextResponse.json({ success: true, message: 'Audit started' })
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
   }
-
-  const denied = requirePermission(session, 'manageSettings')
-  if (denied) return denied
-
-  const tenantId = session.user.tenantId
-
-  if (isAuditRunning(tenantId)) {
-    return NextResponse.json({ error: 'Audit already running' }, { status: 409 })
-  }
-
-  startFullAudit(tenantId)
-
-  return NextResponse.json({ success: true, message: 'Audit started' })
 }
 
 // GET — fetch audit results (paginated, with category filter)
 export async function GET(request: NextRequest) {
+  try {
   const session = await authWithCompany()
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -41,6 +59,10 @@ export async function GET(request: NextRequest) {
   const severity = searchParams.get('severity')
 
   return await withTenant(session, async (db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const conditions = [
       sql`${aiAlerts.metadata}->>'auditId' IS NOT NULL`,
       isNull(aiAlerts.dismissedAt),
@@ -89,4 +111,10 @@ export async function GET(request: NextRequest) {
       },
     })
   })
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

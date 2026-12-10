@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
-import { db } from '@/lib/db'
+import { db, withTenant } from '@/lib/db'
 import { staffInvites, tenants } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
@@ -8,6 +8,8 @@ import { sendStaffInviteEmail } from '@/lib/email/system-email'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST /api/users/invites/[id]/resend - Resend invite email and extend expiry
 export async function POST(
@@ -22,6 +24,14 @@ export async function POST(
 
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
+
+    // Station 1.9b: the invitations are the administration of the company, so
+    // the screen is a company screen: a scoped person is refused before any
+    // read (B7, OD-3). The check opens its own tenant transaction, because
+    // this handler reads through the privileged connection.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
 
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
@@ -80,6 +90,10 @@ export async function POST(
       expiresAt: newExpiry,
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users/invites/[id]/resend', error)
     return NextResponse.json({ error: 'Failed to resend invite' }, { status: 500 })
   }

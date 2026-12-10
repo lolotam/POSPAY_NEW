@@ -7,6 +7,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateParams, validateSearchParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { z } from 'zod'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 const searchParamsSchema = z.object({
   page: z.coerce.number().min(1).default(1),
@@ -34,12 +36,18 @@ export async function GET(
     const { page, pageSize, search } = qsParsed.data
 
     return await withTenant(session, async (db) => {
-      const whereClause = search
-        ? and(
-            eq(itemSupplierCosts.supplierId, supplierId),
-            or(ilike(items.name, `%${search}%`), ilike(items.sku, `%${search}%`))
-          )
-        : eq(itemSupplierCosts.supplierId, supplierId)
+      // Station 1.9b, Codex final review P0 #4: the totals of a cost row are
+      // the purchases of every branch of the company, so the summary is a
+      // company screen and a branch-limited person is refused before any read
+      // (B7).
+      requireCompanyScreen(scopeOf(session))
+
+      const conditions = [eq(itemSupplierCosts.supplierId, supplierId)]
+      if (search) {
+        conditions.push(or(ilike(items.name, `%${search}%`), ilike(items.sku, `%${search}%`))!)
+      }
+
+      const whereClause = and(...conditions)
 
       const [countResult] = await db
         .select({ count: sql<number>`count(*)::int` })
@@ -78,6 +86,10 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/suppliers/[id]/item-costs', error)
     return NextResponse.json({ error: 'Failed to fetch supplier item costs' }, { status: 500 })
   }

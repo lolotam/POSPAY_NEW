@@ -20,6 +20,8 @@ import {
   deriveVehicleImportAmounts,
   verifyVehicleImportReferences,
 } from '@/lib/dealership/vehicle-imports-server'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(
   request: NextRequest,
@@ -30,11 +32,16 @@ export async function GET(
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the vehicle imports have no branch dimension, so
+      // a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       const [record] = await db
         .select()
         .from(vehicleImports)
@@ -45,6 +52,9 @@ export async function GET(
       return NextResponse.json(record)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicle-imports/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch vehicle import' }, { status: 500 })
   }
@@ -61,14 +71,18 @@ export async function PUT(
     }
     const permError = requirePermission(session, 'manageVehicles')
     if (permError) return permError
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateVehicleImportSchema, { keepNulls: true })
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the vehicle imports have no branch dimension, so
+      // a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateVehicleImportSchema, { keepNulls: true })
+      if (!parsed.success) return parsed.response
+      const body = parsed.data
+
       const [record] = await db
         .select()
         .from(vehicleImports)
@@ -77,7 +91,7 @@ export async function PUT(
         return NextResponse.json({ error: 'Not found' }, { status: 404 })
       }
 
-      await verifyVehicleImportReferences(db, session.user.tenantId, {
+      await verifyVehicleImportReferences(scopeOf(session), db, session.user.tenantId, {
         vehicleInventoryId: body.vehicleInventoryId,
         supplierId: body.supplierId,
         purchaseOrderId: body.purchaseOrderId,
@@ -247,6 +261,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     if (
       error instanceof ImportTaxValidationError ||
       error instanceof MoneyRangeError ||
@@ -270,11 +287,16 @@ export async function DELETE(
     }
     const permError = requirePermission(session, 'manageVehicles')
     if (permError) return permError
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the vehicle imports have no branch dimension, so
+      // a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       const [record] = await db
         .select()
         .from(vehicleImports)
@@ -299,6 +321,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicle-imports/[id]', error)
     return NextResponse.json({ error: 'Failed to delete vehicle import' }, { status: 500 })
   }

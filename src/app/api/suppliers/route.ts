@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { suppliersListSchema, createSupplierSchema } from '@/lib/validation/schemas/suppliers'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all suppliers for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -81,12 +83,16 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createSupplierSchema)
-    if (!parsed.success) return parsed.response
-    const { name, email, phone, address, taxId, taxInclusive, paymentTermsTemplateId } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before the body is read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createSupplierSchema)
+      if (!parsed.success) return parsed.response
+      const { name, email, phone, address, taxId, taxInclusive, paymentTermsTemplateId } = parsed.data
+
       // Check for duplicate supplier name within tenant (RLS scopes the query)
       const existingSupplier = await db.query.suppliers.findFirst({
         where: ilike(suppliers.name, name),
@@ -112,6 +118,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newSupplier)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/suppliers', error)
     return NextResponse.json({ error: 'Failed to create supplier' }, { status: 500 })
   }

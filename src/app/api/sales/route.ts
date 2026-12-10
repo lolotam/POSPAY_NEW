@@ -29,7 +29,8 @@ import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sale
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf, withScopeElevated } from '@/lib/branches/scope'
+import { branchFilter, COMPANY_SCOPE, isRowInScope, requireBranchAccess, scopeOf, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import { BranchScopeError } from '@/lib/branches/errors'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { paymentInsert, refundInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
@@ -98,8 +99,15 @@ export async function GET(request: NextRequest) {
       // The currency of the tenant decides the decimals of the amounts compared below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
+      // Station 1.9b, disposition F: the list is filtered by the branches of the
+      // person, on the count as well as on the rows (B10).
+      const scope = scopeOf(session)
+
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
+
+      const scopedSales = branchFilter(scope, sales.branchId)
+      if (scopedSales) conditions.push(scopedSales)
 
       // Filter by customer
       if (customerId) {
@@ -155,31 +163,7 @@ export async function GET(request: NextRequest) {
         .filter((s: { isReturn: boolean | null }) => !s.isReturn)
         .map((s: { id: string }) => s.id)
 
-      const returnsBySaleId = new Map<string, Array<typeof result[0]>>()
-      if (originalSaleIds.length > 0) {
-        const pageReturns = await db.query.sales.findMany({
-          where: and(
-            eq(sales.isReturn, true),
-            inArray(sales.returnAgainst, originalSaleIds)
-          ),
-          with: {
-            customer: true,
-            user: { columns: { id: true, fullName: true, email: true, role: true } },
-            items: {
-              with: {
-                item: true,
-              },
-            },
-          },
-        })
-        for (const ret of pageReturns) {
-          if (ret.returnAgainst) {
-            const existing = returnsBySaleId.get(ret.returnAgainst) || []
-            existing.push(ret)
-            returnsBySaleId.set(ret.returnAgainst, existing)
-          }
-        }
-      }
+      const returnsBySaleId = await pageReturns(db, originalSaleIds)
 
       // Add return information to each sale
       const salesWithReturnInfo = result.map((sale: typeof result[0]) => {
@@ -202,11 +186,15 @@ export async function GET(request: NextRequest) {
         if (!sale.isReturn) {
           const returns = returnsBySaleId.get(sale.id) || []
           if (returns.length > 0) {
-            linkedReturns = returns.map(r => ({
-              id: r.id,
-              invoiceNo: r.invoiceNo,
-              total: r.total,
-            }))
+            // A return of another branch counts in the status of the sale (B12) but
+            // is never handed out as a row: the list only shows what the person may see.
+            linkedReturns = returns
+              .filter(r => isRowInScope(scope, r))
+              .map(r => ({
+                id: r.id,
+                invoiceNo: r.invoiceNo,
+                total: r.total,
+              }))
 
             // Calculate total returned amount (handle both positive and legacy negative return totals).
             const totalReturned = sumMoney(
@@ -270,9 +258,65 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/sales', error)
     return NextResponse.json({ error: 'Failed to fetch sales' }, { status: 500 })
   }
+}
+
+/**
+ * The returns posted against the sales of the current page (station 1.9b, B12).
+ *
+ * The branch policies of `sales` hide the returns of the other branches from a
+ * scoped person, but the list still has to say that a sale of the person was
+ * returned: the read runs under `withScopeElevated` and is restricted to the
+ * ids of the sales the page already filtered by scope, so it never widens the
+ * list. Only the columns the answer needs are read, and a return outside the
+ * scope of the person is counted in `returnStatus` without being handed out
+ * as a row.
+ *
+ * This is the second allowed caller of the elevation; the ratchet pins it by
+ * name.
+ */
+async function pageReturns(
+  db: TenantDb,
+  originalSaleIds: string[]
+): Promise<Map<string, Array<{ id: string; invoiceNo: string; total: string; branchId: string | null }>>> {
+  const bySaleId = new Map<
+    string,
+    Array<{ id: string; invoiceNo: string; total: string; branchId: string | null }>
+  >()
+  if (originalSaleIds.length === 0) return bySaleId
+
+  const rows = await withScopeElevated(db as unknown as ScopeElevationClient, () =>
+    db
+      .select({
+        id: sales.id,
+        invoiceNo: sales.invoiceNo,
+        total: sales.total,
+        returnAgainst: sales.returnAgainst,
+        branchId: sales.branchId,
+      })
+      .from(sales)
+      .where(and(eq(sales.isReturn, true), inArray(sales.returnAgainst, originalSaleIds)))
+  )
+
+  for (const row of rows) {
+    if (!row.returnAgainst) continue
+    const existing = bySaleId.get(row.returnAgainst) ?? []
+    existing.push({
+      id: row.id,
+      invoiceNo: row.invoiceNo,
+      total: row.total,
+      branchId: row.branchId,
+    })
+    bySaleId.set(row.returnAgainst, existing)
+  }
+
+  return bySaleId
 }
 
 // POST create new sale
@@ -2009,7 +2053,12 @@ export async function POST(request: NextRequest) {
 
               // The broadcast waits for the commit: a client must never see a hold that
               // was rolled back.
-              broadcastChange(session.user.tenantId, 'held-sale', 'deleted', heldSaleId)
+              // Station 1.9b, review round 2: the hold event is published only when
+              // the branch of the hold is known, so no event of a branch-bound
+              // type is ever sent with an empty branch list (B17).
+              if (holdBranchId) {
+                broadcastChange(session.user.tenantId, 'held-sale', 'deleted', heldSaleId, undefined, { branchIds: [holdBranchId] })
+              }
             }
 
             // The activity row of the sale belongs to the write: it is written through the
@@ -2297,8 +2346,8 @@ export async function POST(request: NextRequest) {
                     throw new Error(`SERIAL_MISMATCH:${cartItem.name} requires ${cartItem.quantity} serial number(s), but ${cartItem.serialNumberIds.length} provided`)
                   }
                   // Validate availability + allocate as 'sold'
-                  await validateSerialAvailability(tx, cartItem.serialNumberIds, cartItem.itemId, warehouseId)
-                  await allocateSerials(tx, {
+                  await validateSerialAvailability(scopeOf(session), tx, cartItem.serialNumberIds, cartItem.itemId, warehouseId)
+                  await allocateSerials(scopeOf(session), tx, {
                     tenantId: session.user.tenantId,
                     serialNumberIds: cartItem.serialNumberIds,
                     newStatus: 'sold',
@@ -2308,7 +2357,7 @@ export async function POST(request: NextRequest) {
                   })
                 } else {
                   // For returns: mark serials as 'returned' and move back to warehouse
-                  await allocateSerials(tx, {
+                  await allocateSerials(scopeOf(session), tx, {
                     tenantId: session.user.tenantId,
                     serialNumberIds: cartItem.serialNumberIds,
                     newStatus: 'returned',
@@ -2684,14 +2733,14 @@ export async function POST(request: NextRequest) {
 
           // The activity row of the sale is written inside the transaction (R15), so only
           // the broadcast is left here. It waits for the commit of the write.
-          broadcastChange(session.user.tenantId, 'sale', 'created', result.id)
+          broadcastChange(session.user.tenantId, 'sale', 'created', result.id, undefined, { branchIds: [result.branchId] })
           // WS-3: Broadcast specific item stock updates (not 'all')
           for (const itemId of txResult.affectedItemIds) {
             logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId)
           }
           // WS-2: Broadcast warehouse-stock updates
           if (warehouseId) {
-            logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', warehouseId)
+            logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds: [warehouseBranchId] })
           }
           // Broadcast gift card update (payment with gift card)
           if (giftCardId && paymentMethod === 'gift_card') {
@@ -2703,8 +2752,8 @@ export async function POST(request: NextRequest) {
           }
 
           // The work order was invoiced inside the transaction; only its broadcast is left.
-          if (workOrderId) {
-            logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId })
+          if (workOrderId && workOrderBranchId) {
+            logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId, branchIds: [workOrderBranchId] })
           }
 
           // The anomaly and the audit checks run after the commit: they read a sale that
@@ -2712,7 +2761,7 @@ export async function POST(request: NextRequest) {
           afterCommit.effect = () => {
             // AI: Anomaly detection (fire-and-forget)
             if (!isReturn) {
-              checkSaleAnomalies(session.user.tenantId, {
+              checkSaleAnomalies(COMPANY_SCOPE, session.user.tenantId, {
                 id: result.id,
                 invoiceNo: result.invoiceNo,
                 subtotal: finalSubtotal,
@@ -2752,7 +2801,7 @@ export async function POST(request: NextRequest) {
               })
 
               // AI: Duplicate transaction detection (fire-and-forget)
-              checkDuplicateTransaction(session.user.tenantId, {
+              checkDuplicateTransaction(COMPANY_SCOPE, session.user.tenantId, {
                 id: result.id,
                 invoiceNo: result.invoiceNo,
                 customerId: customerId || null,
@@ -2762,7 +2811,7 @@ export async function POST(request: NextRequest) {
             } else {
               // AI: Refund anomaly detection (fire-and-forget)
               if (txResult.refundAmount > 0 && returnAgainst) {
-                checkRefundAnomalies(session.user.tenantId, {
+                checkRefundAnomalies(COMPANY_SCOPE, session.user.tenantId, {
                   id: result.id,
                   saleId: result.id,
                   invoiceNo: result.invoiceNo,

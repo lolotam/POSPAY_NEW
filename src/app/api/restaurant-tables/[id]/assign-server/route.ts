@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { assignServerSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // PUT assign or unassign a server to a table
 export async function PUT(
@@ -24,14 +26,19 @@ export async function PUT(
     const permError = requirePermission(session, 'manageTables')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, assignServerSchema)
-    if (!parsed.success) return parsed.response
-    const { serverId } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      const parsed = await validateBody(request, assignServerSchema)
+      if (!parsed.success) return parsed.response
+      const { serverId } = parsed.data
+
       // Verify table exists
       const table = await db.query.restaurantTables.findFirst({
         where: eq(restaurantTables.id, id),
@@ -72,6 +79,10 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-tables/[id]/assign-server', error)
     return NextResponse.json(
       { error: 'Failed to assign server' },

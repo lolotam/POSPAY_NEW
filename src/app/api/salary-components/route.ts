@@ -11,6 +11,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { salaryComponentsListSchema, createSalaryComponentSchema } from '@/lib/validation/schemas/hr'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET all salary components for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -19,12 +21,16 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'manageSalaryComponents')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, salaryComponentsListSchema)
-    if (!parsed.success) return parsed.response
-    const { all, page, pageSize, search, type, active } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const parsed = validateSearchParams(request, salaryComponentsListSchema)
+      if (!parsed.success) return parsed.response
+      const { all, page, pageSize, search, type, active } = parsed.data
+
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
 
@@ -85,6 +91,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/salary-components', error)
     return NextResponse.json({ error: 'Failed to fetch salary components' }, { status: 500 })
   }
@@ -97,38 +107,50 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageSalaryComponents')
     if (permError) return permError
 
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The quota lookup
+    // reads the pool outside the transaction, so the refusal opens a short
+    // transaction of its own.
+    await withTenant(session!, async () => {
+      requireCompanyScreen(scopeOf(session!))
+    })
+
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createSalaryComponentSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name,
-      abbreviation,
-      componentType,
-      formulaExpression,
-      defaultAmount,
-      isStatutory,
-      isFlexibleBenefit,
-      dependsOnPaymentDays,
-      doNotIncludeInTotal,
-      isPayableByEmployer,
-      expenseAccountId,
-      payableAccountId,
-      description,
-      sortOrder,
-    } = parsed.data
-
-    // Validate formula if provided
-    if (formulaExpression) {
-      const formulaError = validateFormula(formulaExpression)
-      if (formulaError) {
-        return NextResponse.json({ error: `Invalid formula: ${formulaError}` }, { status: 400 })
-      }
-    }
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const parsed = await validateBody(request, createSalaryComponentSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name,
+        abbreviation,
+        componentType,
+        formulaExpression,
+        defaultAmount,
+        isStatutory,
+        isFlexibleBenefit,
+        dependsOnPaymentDays,
+        doNotIncludeInTotal,
+        isPayableByEmployer,
+        expenseAccountId,
+        payableAccountId,
+        description,
+        sortOrder,
+      } = parsed.data
+
+      // Validate formula if provided
+      if (formulaExpression) {
+        const formulaError = validateFormula(formulaExpression)
+        if (formulaError) {
+          return NextResponse.json({ error: `Invalid formula: ${formulaError}` }, { status: 400 })
+        }
+      }
+
       // Check for duplicate abbreviation within tenant (case-insensitive) - RLS scopes
       const existing = await db.query.salaryComponents.findFirst({
         where: ilike(salaryComponents.abbreviation, abbreviation.trim()),
@@ -165,6 +187,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newComponent)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/salary-components', error)
     return NextResponse.json({ error: 'Failed to create salary component' }, { status: 500 })
   }

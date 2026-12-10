@@ -10,6 +10,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { collectionsListSchema, createCollectionSchema } from '@/lib/validation/schemas/files'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET list collections
 export async function GET(request: NextRequest) {
@@ -24,6 +26,10 @@ export async function GET(request: NextRequest) {
     const { search } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = []
 
       if (search) {
@@ -55,6 +61,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/collections', error)
     return NextResponse.json({ error: 'Failed to list collections' }, { status: 500 })
   }
@@ -74,11 +84,14 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createCollectionSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, color, icon } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, createCollectionSchema)
+      if (!parsed.success) return parsed.response
+      const { name, description, color, icon } = parsed.data
+
       const [newCollection] = await db.insert(collections).values({
         tenantId: session.user.tenantId,
         name: name.trim(),
@@ -93,6 +106,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newCollection)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/collections', error)
     return NextResponse.json({ error: 'Failed to create collection' }, { status: 500 })
   }

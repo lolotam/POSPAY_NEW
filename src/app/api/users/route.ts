@@ -11,6 +11,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation'
 import { createInviteSchema } from '@/lib/validation/schemas/users'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET all users for the tenant with optional role filter
 // Query params:
@@ -61,6 +63,19 @@ export async function GET(request: NextRequest) {
       // Include warehouse assignments if requested (RLS scopes the query)
       if (includeWarehouses && result.length > 0) {
         const userIds = result.map(u => u.id)
+
+        // Station 1.9b, B13: the stock locations of a person reach a branch
+        // through the warehouse, so a scoped person only reads the stock
+        // locations of their own branches. A company-wide person reads every
+        // stock location: the filter is empty for them, so the answer stays
+        // exactly the same as before.
+        const assignmentConditions: ReturnType<typeof eq>[] = [
+          eq(userWarehouses.isActive, true),
+          inArray(userWarehouses.userId, userIds),
+        ]
+        const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+        if (scoped) assignmentConditions.push(scoped)
+
         const warehouseAssignments = await db
           .select({
             userId: userWarehouses.userId,
@@ -71,12 +86,7 @@ export async function GET(request: NextRequest) {
           })
           .from(userWarehouses)
           .innerJoin(warehouses, eq(userWarehouses.warehouseId, warehouses.id))
-          .where(
-            and(
-              eq(userWarehouses.isActive, true),
-              inArray(userWarehouses.userId, userIds)
-            )
-          )
+          .where(and(...assignmentConditions))
 
         // Group by user
         const assignmentsByUser = new Map<string, Array<{ warehouseId: string; warehouse: { id: string; name: string; code: string; isDefault: boolean } }>>()
@@ -107,6 +117,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/users', error)
     return NextResponse.json({ error: 'Failed to fetch users' }, { status: 500 })
   }
@@ -116,7 +131,7 @@ export async function GET(request: NextRequest) {
 // Only requires email + role. Always creates a staff invite and sends an email,
 // regardless of whether the email already has an account. warehouseIds is
 // accepted by the schema but not applied (no user row exists until acceptance).
-export async function POST(request: NextRequest) {
+export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const session = await authWithCompany()
     if (!session) {
@@ -127,41 +142,65 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
 
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The quota lookup
+    // reads the pool outside the transaction, so the refusal opens a short
+    // transaction of its own.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createInviteSchema)
-    if (!parsed.success) return parsed.response
-    const { email, role } = parsed.data
-
-    // email is already normalized (lowercased + trimmed) by Zod emailSchema
-    const normalizedEmail = email
-
-    // Business rule: 'owner' cannot be created via POS, only through account dashboard
-    if (role === 'owner') {
-      return NextResponse.json({ error: 'Invalid role. Owner role can only be assigned through account management.' }, { status: 400 })
-    }
-
-    // Role hierarchy: cannot create users at or above your own level
-    if (!canModifyUser(session.user.role, role, role)) {
-      return NextResponse.json({ error: 'You cannot create users with this role' }, { status: 403 })
-    }
-
     // Check if email already exists as a user in this tenant (RLS scopes the query)
-    const existingUser = await withTenant(session, async (tenantDb) => {
-      return tenantDb.query.users.findFirst({
+    const outcome = await withTenant(session, async (tenantDb) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createInviteSchema)
+      if (!parsed.success) return { error: parsed.response }
+
+      const { email, role } = parsed.data
+
+      // email is already normalized (lowercased + trimmed) by Zod emailSchema
+      const normalizedEmail = email
+
+      // Business rule: 'owner' cannot be created via POS, only through account dashboard
+      if (role === 'owner') {
+        return { error: NextResponse.json({ error: 'Invalid role. Owner role can only be assigned through account management.' }, { status: 400 }) }
+      }
+
+      // Role hierarchy: cannot create users at or above your own level
+      if (!canModifyUser(session.user.role, role, role)) {
+        return { error: NextResponse.json({ error: 'You cannot create users with this role' }, { status: 403 }) }
+      }
+
+      const existingUser = await tenantDb.query.users.findFirst({
         where: eq(users.email, normalizedEmail),
       })
+
+      if (existingUser) {
+        return { error: NextResponse.json({ error: 'A user with this email already exists in this company' }, { status: 400 }) }
+      }
+
+      return { normalizedEmail, role }
     })
 
-    if (existingUser) {
-      return NextResponse.json({ error: 'A user with this email already exists in this company' }, { status: 400 })
-    }
+    // The callback answers `{ error }` for a refusal and `{ normalizedEmail, role }`
+    // otherwise; the member without `error` carries `error?: undefined`.
+    if ('error' in outcome && outcome.error) return outcome.error
+
+    const { normalizedEmail, role } = outcome
 
     // Every email goes through the invite flow, whether or not a global account
     // exists. This keeps the response identical (no account enumeration) and
     // means nobody is added to a tenant without the invitee's own consent.
-    // Check for an existing pending invite to the same email for this tenant
+    // Check for an existing pending invite to the same email for this tenant.
+    // Station 1.9b, B6: the privileged handle reads the global invite table
+    // (staff_invites). That table has no branch dimension and no tenant
+    // column, so it cannot be read through the tenant handle of the request.
     const existingInvite = await db.query.staffInvites.findFirst({
       where: and(
         eq(staffInvites.email, normalizedEmail),
@@ -175,7 +214,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'An invitation has already been sent to this email' }, { status: 400 })
     }
 
-    // Get tenant name for the email
+    // Get tenant name for the email.
+    // Station 1.9b, B6: the privileged handle reads the company row itself
+    // (tenants), a table without a branch dimension.
     const tenant = await db.query.tenants.findFirst({
       where: eq(tenants.id, session.user.tenantId),
     })
@@ -185,6 +226,9 @@ export async function POST(request: NextRequest) {
     const expiresAt = new Date()
     expiresAt.setDate(expiresAt.getDate() + 7)
 
+    // Station 1.9b, B6: the privileged handle writes the global invite table
+    // (staff_invites), a table without a branch dimension and without a
+    // tenant column.
     const [invite] = await db.insert(staffInvites).values({
       email: normalizedEmail,
       token,
@@ -218,6 +262,10 @@ export async function POST(request: NextRequest) {
       },
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users', error)
     return NextResponse.json({ error: 'Failed to create user' }, { status: 500 })
   }

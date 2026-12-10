@@ -9,6 +9,8 @@ import { validateBody } from '@/lib/validation'
 import { z } from 'zod'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const updateCancellationReasonSchema = z.object({
   reason: z.string().trim().min(1).max(500).optional(),
@@ -30,13 +32,17 @@ export async function PUT(
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateCancellationReasonSchema)
-    if (!parsed.success) return parsed.response
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateCancellationReasonSchema)
+      if (!parsed.success) return parsed.response
+
       const existing = await db.query.cancellationReasons.findFirst({
         where: eq(cancellationReasons.id, id),
       })
@@ -54,6 +60,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/cancellation-reasons/[id]', error)
     return NextResponse.json({ error: 'Failed to update cancellation reason' }, { status: 500 })
   }
@@ -73,11 +82,15 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       const existing = await db.query.cancellationReasons.findFirst({
         where: eq(cancellationReasons.id, id),
       })
@@ -91,6 +104,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/cancellation-reasons/[id]', error)
     return NextResponse.json({ error: 'Failed to delete cancellation reason' }, { status: 500 })
   }

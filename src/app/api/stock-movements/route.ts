@@ -7,6 +7,8 @@ import { escapeLikePattern } from '@/lib/utils/sql'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { stockMovementsListSchema } from '@/lib/validation/schemas/stock'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
 
 // GET stock movements for the tenant (paginated)
 export async function GET(request: NextRequest) {
@@ -21,6 +23,13 @@ export async function GET(request: NextRequest) {
 
       // Build where conditions - RLS handles tenant filtering
       const conditions: ReturnType<typeof eq>[] = []
+
+      // Station 1.9b: the movements are stamped with the branch they happened
+      // at, so a scoped person only reads the movements of their own branches.
+      // A company-wide person reads every movement: the filter is empty for
+      // them, so the answer stays exactly the same as before.
+      const scoped = branchFilter(scopeOf(session), stockMovements.branchId)
+      if (scoped) conditions.push(scoped)
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -109,6 +118,11 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ data: result.data, pagination: result.pagination })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/stock-movements', error)
     return NextResponse.json(
       { error: 'Failed to fetch stock movements' },

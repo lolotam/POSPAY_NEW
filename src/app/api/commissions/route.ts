@@ -8,6 +8,8 @@ import { escapeLikePattern } from '@/lib/utils/sql'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { commissionsListSchema } from '@/lib/validation/schemas/commissions'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all commissions for the tenant (with pagination and filters)
 export async function GET(request: NextRequest) {
@@ -28,6 +30,17 @@ export async function GET(request: NextRequest) {
     return await withTenant(session, async (db) => {
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
+
+      // Station 1.9b: a commission is a child of the sale or of the work
+      // order it was earned on, so the list keeps the rows of the parents
+      // inside the scope of the person (P). The filter goes into the
+      // conditions, so the count and the totals carry the same filter (B10).
+      const scope = scopeOf(session)
+      const scoped = or(
+        branchFilter(scope, sales.branchId),
+        branchFilter(scope, workOrders.branchId)
+      )
+      if (scoped) conditions.push(scoped)
 
       if (userId) {
         conditions.push(eq(commissions.userId, userId))
@@ -103,6 +116,8 @@ export async function GET(request: NextRequest) {
       const [{ count }] = await db
         .select({ count: sql<number>`count(*)` })
         .from(commissions)
+        .leftJoin(sales, eq(commissions.saleId, sales.id))
+        .leftJoin(workOrders, eq(commissions.workOrderId, workOrders.id))
         .where(whereClause)
 
       const total = Number(count)
@@ -148,6 +163,8 @@ export async function GET(request: NextRequest) {
           count: sql<number>`count(*)`,
         })
         .from(commissions)
+        .leftJoin(sales, eq(commissions.saleId, sales.id))
+        .leftJoin(workOrders, eq(commissions.workOrderId, workOrders.id))
         .where(whereClause)
 
       return NextResponse.json({
@@ -161,6 +178,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/commissions', error)
     return NextResponse.json({ error: 'Failed to fetch commissions' }, { status: 500 })
   }

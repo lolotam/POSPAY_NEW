@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { createCustomRoleSchema } from '@/lib/validation/schemas/role-permissions'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET /api/custom-roles — List custom roles for tenant
 export async function GET() {
@@ -20,6 +22,10 @@ export async function GET() {
     }
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const roles = await db.select().from(customRoles)
 
       // Fetch permissions for each custom role
@@ -43,6 +49,10 @@ export async function GET() {
       )
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/custom-roles', error)
     return NextResponse.json({ error: 'Failed to fetch custom roles' }, { status: 500 })
   }
@@ -62,22 +72,26 @@ export async function POST(request: Request) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createCustomRoleSchema)
-    if (!parsed.success) return parsed.response
-    const { name, baseRole, description, color, permissions } = parsed.data
 
-    // Cannot base on owner
-    if (baseRole === 'owner') {
-      return NextResponse.json({ error: 'Cannot create custom roles based on owner' }, { status: 400 })
-    }
-
-    // Generate slug from name
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 50)
-    if (!slug) {
-      return NextResponse.json({ error: 'Invalid role name' }, { status: 400 })
-    }
 
     const result = await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, createCustomRoleSchema)
+      if (!parsed.success) return parsed.response
+      const { name, baseRole, description, color, permissions } = parsed.data
+      // Cannot base on owner
+      if (baseRole === 'owner') {
+        return NextResponse.json({ error: 'Cannot create custom roles based on owner' }, { status: 400 })
+      }
+
+      // Generate slug from name
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 50)
+      if (!slug) {
+        return NextResponse.json({ error: 'Invalid role name' }, { status: 400 })
+      }
+
       // Check slug uniqueness (RLS scopes query)
       const existing = await db.query.customRoles.findFirst({
         where: eq(customRoles.slug, slug),
@@ -130,6 +144,7 @@ export async function POST(request: Request) {
       return { role }
     })
 
+    if (result instanceof NextResponse) return result
     if (!result) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -142,6 +157,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result.role, { status: 201 })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/custom-roles', error)
     return NextResponse.json({ error: 'Failed to create custom role' }, { status: 500 })
   }

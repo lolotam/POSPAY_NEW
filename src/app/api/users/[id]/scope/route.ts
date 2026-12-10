@@ -4,10 +4,10 @@ import { authWithCompany, type CompanySession } from '@/lib/auth'
 import { canModifyUser, hasPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction, type TenantDb } from '@/lib/db'
 import { activities, branches, userScopes, users } from '@/lib/db/schema'
-import { loadBranchScope } from '@/lib/branches/scope'
-import { SCOPED_MODE_AVAILABLE } from '@/lib/branches/scope-coverage'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { loadBranchScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { logActivityTx } from '@/lib/utils/activity-log'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -24,7 +24,7 @@ import { updateUserScopeSchema } from '@/lib/validation/schemas/users'
 // - the owner is always company scope (K12): its role is read in the
 //   transaction, not from the session;
 // - nobody changes their own scope;
-// - the scoped mode is refused while the coverage gate is closed (K10);
+// - the scoped mode is open since station 1.9b part iii (B30);
 // - every activity and every branch of a grant belongs to the tenant;
 // - the grants and the mode are written in one transaction, with an activity
 //   log row, and the change is broadcast after the commit.
@@ -50,7 +50,19 @@ type ScopeFailure = {
 }
 
 /** The answer of the transaction: either the payload or a refusal. */
-type ScopeOutcome = { kind: 'ok'; payload: ScopePayload } | ScopeFailure
+type ScopeOutcome =
+  | { kind: 'ok'; payload: ScopePayload }
+  | ScopeFailure
+  | { kind: 'response'; response: NextResponse }
+
+/**
+ * The answer of the write: the payload, a refusal, and the person whose scope
+ * changed (the broadcast that follows the commit needs it).
+ */
+type ScopeWriteOutcome =
+  | { kind: 'ok'; payload: ScopePayload; userId: string }
+  | ScopeFailure
+  | { kind: 'response'; response: NextResponse }
 
 /** The error of the route, with the stable reason of the refusal. */
 function failure(status: number, error: string, reason: string): ScopeFailure {
@@ -187,11 +199,15 @@ export async function GET(
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: userId } = paramsParsed.data
+    const outcome = await withTenantTransaction(session, async (db): Promise<ScopeOutcome> => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
 
-    const outcome = await withTenantTransaction(session, async (db) => {
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return { kind: 'response' as const, response: paramsParsed.response }
+      const { id: userId } = paramsParsed.data
+
       const tenantId = session.user.tenantId
 
       // The caller must be a company-wide person, exactly like the write.
@@ -226,6 +242,8 @@ export async function GET(
       }
     })
 
+    if (outcome.kind === 'response') return outcome.response
+
     if (outcome.kind === 'error') {
       return NextResponse.json(
         { error: outcome.error, reason: outcome.reason },
@@ -235,6 +253,10 @@ export async function GET(
 
     return NextResponse.json(outcome.payload)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users/[id]/scope', error)
     return NextResponse.json(
       { error: 'Failed to fetch the scope of the user', reason: 'SCOPE_READ_FAILED' },
@@ -257,20 +279,24 @@ export async function PUT(
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: userId } = paramsParsed.data
+    const outcome = await withTenantTransaction(session, async (db): Promise<ScopeWriteOutcome> => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
 
-    const parsed = await validateBody(request, updateUserScopeSchema)
-    if (!parsed.success) return parsed.response
-    const { accessMode } = parsed.data
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return { kind: 'response', response: paramsParsed.response }
+      const { id: userId } = paramsParsed.data
 
-    // The same grant twice is one grant: the list is compared with the rows
-    // of the table, so it is deduplicated before it is written.
-    const activityIds = [...new Set(parsed.data.activityIds)]
-    const branchIds = [...new Set(parsed.data.branchIds)]
+      const parsed = await validateBody(request, updateUserScopeSchema)
+      if (!parsed.success) return { kind: 'response', response: parsed.response }
+      const { accessMode } = parsed.data
 
-    const outcome = await withTenantTransaction(session, async (db): Promise<ScopeOutcome> => {
+      // The same grant twice is one grant: the list is compared with the rows
+      // of the table, so it is deduplicated before it is written.
+      const activityIds = [...new Set(parsed.data.activityIds)]
+      const branchIds = [...new Set(parsed.data.branchIds)]
+
       const tenantId = session.user.tenantId
 
       // The caller must be a company-wide person. Its scope is read from the
@@ -341,15 +367,6 @@ export async function PUT(
           409,
           'You cannot change the scope of your own account.',
           'CANNOT_CHANGE_OWN_SCOPE'
-        )
-      }
-
-      // The scoped mode is refused while the coverage gate is closed (K10).
-      if (accessMode === 'scoped' && !SCOPED_MODE_AVAILABLE) {
-        return failure(
-          409,
-          'Branch limits are not switched on yet.',
-          'SCOPED_MODE_UNAVAILABLE'
         )
       }
 
@@ -425,8 +442,11 @@ export async function PUT(
             ...grantedBranchIds.map((branchId): ScopeGrant => ({ branchId })),
           ],
         },
+        userId,
       }
     })
+
+    if (outcome.kind === 'response') return outcome.response
 
     if (outcome.kind === 'error') {
       return NextResponse.json(
@@ -436,10 +456,18 @@ export async function PUT(
     }
 
     // The broadcast comes after the commit.
-    logAndBroadcast(session.user.tenantId, 'user', 'updated', userId)
+    logAndBroadcast(session.user.tenantId, 'user', 'updated', outcome.userId)
+
+    // B22: the live connections of the person apply the new scope at once, without
+    // a reconnect. The call never fails the PUT: the scope is already committed.
+    notifyUserScopeChanged(session.user.tenantId, outcome.userId, 'refresh')
 
     return NextResponse.json(outcome.payload)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users/[id]/scope', error)
     return NextResponse.json(
       { error: 'Failed to update the scope of the user', reason: 'SCOPE_WRITE_FAILED' },

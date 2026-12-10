@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateLaborGuideSchema } from '@/lib/validation/schemas/service-types'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single labor guide
 export async function GET(
@@ -53,14 +55,18 @@ export async function PUT(
     const permError = requirePermission(session, 'manageServiceTypes')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateLaborGuideSchema)
-    if (!parsed.success) return parsed.response
-    const { serviceTypeId, makeId, modelId, yearFrom, yearTo, hours } = parsed.data
-
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateLaborGuideSchema)
+      if (!parsed.success) return parsed.response
+      const { serviceTypeId, makeId, modelId, yearFrom, yearTo, hours } = parsed.data
+
       // Build update data
       const updateData: Record<string, unknown> = {
         hours: String(hours),
@@ -94,6 +100,9 @@ export async function PUT(
       return NextResponse.json(fullGuide)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/labor-guides/[id]', error)
     return NextResponse.json({ error: 'Failed to update labor guide' }, { status: 500 })
   }
@@ -109,11 +118,15 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageServiceTypes')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       const [deleted] = await db.delete(laborGuides)
         .where(eq(laborGuides.id, id))
         .returning()
@@ -126,6 +139,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/labor-guides/[id]', error)
     return NextResponse.json({ error: 'Failed to delete labor guide' }, { status: 500 })
   }

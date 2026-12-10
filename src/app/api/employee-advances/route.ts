@@ -14,6 +14,8 @@ import { employeeAdvancesListSchema, createEmployeeAdvanceSchema } from '@/lib/v
 import { mulDivMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -30,6 +32,10 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, search, status, employeeProfileId } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = []
       if (search) conditions.push(ilike(employeeAdvances.employeeName, `%${escapeLikePattern(search)}%`))
       if (status) conditions.push(eq(employeeAdvances.status, status))
@@ -58,6 +64,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/employee-advances', error)
     return NextResponse.json({ error: 'Failed to fetch employee advances' }, { status: 500 })
   }
@@ -76,14 +86,17 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createEmployeeAdvanceSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      employeeProfileId, requestedAmount, recoveryMethod, recoveryInstallments,
-      purpose, reason, notes,
-    } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, createEmployeeAdvanceSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        employeeProfileId, requestedAmount, recoveryMethod, recoveryInstallments,
+        purpose, reason, notes,
+      } = parsed.data
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const profile = await db.query.employeeProfiles.findFirst({
         where: eq(employeeProfiles.id, employeeProfileId),
@@ -127,6 +140,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(advance)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/employee-advances', error)
     return NextResponse.json({ error: 'Failed to create employee advance' }, { status: 500 })
   }

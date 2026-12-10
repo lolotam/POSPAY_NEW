@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { vehiclesListSchema, createVehicleSchema } from '@/lib/validation/schemas/vehicles'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all vehicles for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -100,12 +102,16 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createVehicleSchema)
-    if (!parsed.success) return parsed.response
-    const { customerId, vehicleTypeId, make, model, year, vin, licensePlate, color, currentMileage, notes } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before the body is read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createVehicleSchema)
+      if (!parsed.success) return parsed.response
+      const { customerId, vehicleTypeId, make, model, year, vin, licensePlate, color, currentMileage, notes } = parsed.data
+
       // Validate customerId belongs to tenant (RLS scopes the query)
       if (customerId) {
         const customer = await db.query.customers.findFirst({
@@ -172,6 +178,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newVehicle)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicles', error)
     return NextResponse.json({ error: 'Failed to create vehicle' }, { status: 500 })
   }

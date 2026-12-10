@@ -9,7 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { activitiesListSchema, createActivitySchema } from '@/lib/validation/schemas/branches'
 import { hierarchyConflictResponse, isUniqueViolation, lockHierarchy } from '@/lib/branches'
-import { scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET the activities of the tenant (active ones unless includeInactive=true)
 export async function GET(request: NextRequest) {
@@ -46,6 +47,10 @@ export async function GET(request: NextRequest) {
         )
       }
 
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = [eq(activities.tenantId, tenantId)]
       if (!parsed.data.includeInactive) {
         conditions.push(eq(activities.isActive, true))
@@ -70,6 +75,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(rows)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/activities', error)
     return NextResponse.json({ error: 'Failed to fetch activities' }, { status: 500 })
   }
@@ -86,14 +95,18 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageTenant')
     if (permError) return permError
 
-    const parsed = await validateBody(request, createActivitySchema)
-    if (!parsed.success) return parsed.response
-    const { name, nameAr, businessType } = parsed.data
     const tenantId = session.user.tenantId
 
     let created: typeof activities.$inferSelect
     try {
       const outcome = await withTenantTransaction(session, async (db) => {
+        // Station 1.9b: a screen with no branch dimension is a company screen:
+        // a scoped person is refused before any read (B7, OD-3).
+        requireCompanyScreen(scopeOf(session))
+        const parsed = await validateBody(request, createActivitySchema)
+        if (!parsed.success) return { kind: 'invalid' as const, response: parsed.response }
+        const { name, nameAr, businessType } = parsed.data
+
         // The hierarchy lock comes first: the default of the tenant and the
         // uniqueness of the name are read under it.
         await lockHierarchy(db, tenantId)
@@ -126,6 +139,8 @@ export async function POST(request: NextRequest) {
         return { kind: 'created' as const, row: created }
       })
 
+      if (outcome.kind === 'invalid') return outcome.response
+
       if (outcome.kind === 'conflict') {
         return hierarchyConflictResponse(outcome.reason, outcome.message)
       }
@@ -145,6 +160,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(created, { status: 201 })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/activities', error)
     return NextResponse.json({ error: 'Failed to create activity' }, { status: 500 })
   }

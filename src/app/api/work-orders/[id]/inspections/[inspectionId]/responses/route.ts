@@ -10,6 +10,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { upsertInspectionResponseSchema } from '@/lib/validation/schemas/work-orders'
 import { z } from 'zod'
+import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET responses for an inspection
 export async function GET(
@@ -33,7 +35,9 @@ export async function GET(
         where: eq(workOrders.id, workOrderId),
       })
 
-      if (!workOrder) {
+      // Station 1.9, K9: the responses of a work order of another branch are
+      // answered like the responses of a work order that does not exist.
+      if (!visibleRow(scopeOf(session), workOrder)) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
 
@@ -60,6 +64,11 @@ export async function GET(
       return NextResponse.json(responses)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/work-orders/[id]/inspections/[inspectionId]/responses', error)
     return NextResponse.json({ error: 'Failed to fetch responses' }, { status: 500 })
   }
@@ -101,6 +110,11 @@ export async function POST(
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
 
+      // Station 1.9, K9: the response is a child of the work order, so the
+      // branch of that work order has to be inside the scope of the person
+      // before the response is written.
+      assertRowFoundInScope(scopeOf(session), workOrder)
+
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
           eq(vehicleInspections.id, inspectionId),
@@ -141,7 +155,9 @@ export async function POST(
             .returning()
 
           // Broadcast work order update for inspection response change
-          logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+          logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
           return NextResponse.json(updated)
         } else {
@@ -156,7 +172,9 @@ export async function POST(
           }).returning()
 
           // Broadcast work order update for inspection response change
-          logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+          logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
           return NextResponse.json(created)
         }
@@ -194,7 +212,9 @@ export async function POST(
         }
 
         // Broadcast work order update for bulk inspection response change
-        logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+        logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
         return NextResponse.json({ success: true })
       }
@@ -203,6 +223,11 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/work-orders/[id]/inspections/[inspectionId]/responses', error)
     return NextResponse.json({ error: 'Failed to update responses' }, { status: 500 })
   }

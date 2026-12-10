@@ -1,9 +1,9 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core'
 import {
-  commissionPayouts, dealerPayments, employeeAdvances, layaways, payrollRuns, purchaseOrders,
-  purchaseReceipts, purchaseRequisitions, purchases, salarySlips, salesOrders, supplierQuotations,
-  vehicleImports, workOrders,
+  commissionPayouts, dealerPayments, employeeAdvances, layaways, payrollRuns,
+  purchaseReceipts, purchaseRequisitions, salarySlips, salesOrders, supplierQuotations,
+  vehicleImports,
 } from './schema'
 import type { TenantDb } from './tenant-context'
 
@@ -21,48 +21,15 @@ interface DocumentSeries {
 }
 
 // Writers of the same column and prefix MUST share one entry (same lock key, same formula).
+// Series on tables with branch RLS (WO, PO, PI, PR, HOLD, RO, ST, POS, CLOSE) are not here:
+// they use document_counters via nextCounterNumber / nextDailyCounterNumber / nextYearlyCounterNumber (B26).
 export const DOCUMENT_SERIES = {
-  workOrder: {
-    lockKey: 'work_order_',
-    table: workOrders,
-    numberColumn: workOrders.orderNo,
-    tenantColumn: workOrders.tenantId,
-    pad: 6,
-    prefix: 'WO-',
-  },
-  // Caller passes `PO-YYYYMMDD-`
-  purchaseOrder: {
-    lockKey: 'purchase_order_',
-    table: purchaseOrders,
-    numberColumn: purchaseOrders.orderNo,
-    tenantColumn: purchaseOrders.tenantId,
-    pad: 3,
-  },
-  // The closing entries are not here: they take their number from the counter of the
-  // day (station 1.9, K5), because a MAX() over the shifts depends on the rows the
-  // session can see.
   // Caller passes `SO-YYYYMMDD-`
   salesOrder: {
     lockKey: 'sales_order_',
     table: salesOrders,
     numberColumn: salesOrders.orderNo,
     tenantColumn: salesOrders.tenantId,
-    pad: 3,
-  },
-  // Caller passes `PI-YYYYMMDD-`
-  purchaseInvoice: {
-    lockKey: 'purchase_invoice_',
-    table: purchases,
-    numberColumn: purchases.purchaseNo,
-    tenantColumn: purchases.tenantId,
-    pad: 3,
-  },
-  // Caller passes `PR-YYYYMMDD-`. Same lock key as purchaseInvoice on purpose: both write purchases.purchaseNo.
-  purchaseReturn: {
-    lockKey: 'purchase_invoice_',
-    table: purchases,
-    numberColumn: purchases.purchaseNo,
-    tenantColumn: purchases.tenantId,
     pad: 3,
   },
   // Caller passes `PR-YYYYMMDD-`
@@ -182,10 +149,10 @@ export async function nextDocumentNumber(
 }
 
 /**
- * The invoice series that take their number from a counter row instead of a MAX() over the
- * documents themselves (station 1.10).
+ * Series that take their number from a per-tenant counter row instead of a MAX() over the
+ * documents themselves (station 1.10, station 1.9b B26).
  */
-export type CounterSeries = 'INV' | 'RTN' | 'VS'
+export type CounterSeries = 'INV' | 'RTN' | 'VS' | 'WO' | 'HOLD' | 'RO'
 
 interface CounterSeriesConfig {
   lockKey: string
@@ -195,50 +162,47 @@ interface CounterSeriesConfig {
 
 /**
  * INV and VS share the `sales_invoice_` lock on purpose: both write sales.invoice_no. RTN has
- * its own lock, like the old numbering did.
+ * its own lock, like the old numbering did. WO, HOLD and RO keep the lock keys their old
+ * MAX() numbering used.
  */
 const COUNTER_SERIES: Record<CounterSeries, CounterSeriesConfig> = {
   INV: { lockKey: 'sales_invoice_', prefix: 'INV-', pad: 6 },
   RTN: { lockKey: 'sales_return_', prefix: 'RTN-', pad: 6 },
   VS: { lockKey: 'sales_invoice_', prefix: 'VS-', pad: 6 },
+  WO: { lockKey: 'work_order_', prefix: 'WO-', pad: 6 },
+  HOLD: { lockKey: 'held_sale_', prefix: 'HOLD-', pad: 4 },
+  RO: { lockKey: 'restaurant_order_', prefix: 'RO-', pad: 6 },
 }
 
 /**
- * Next invoice number of the series, taken from the per-tenant counter row.
- *
- * The advisory lock serialises the writers of the series (the same per-tenant key the old
- * MAX() based numbering used), then the counter row is bumped inside the same transaction:
- * `INSERT ... ON CONFLICT DO UPDATE SET last_value = document_counters.last_value + 1`.
- * The returned suffix is padded as text, so a number beyond the safe integer range stays
- * exact (no Number conversion).
- *
- * Pass the handle of the enclosing transaction and call this right before the INSERT of the
- * document, so a number is taken only when the write really happens.
+ * Daily series that take their number from a counter row per tenant and day instead of
+ * MAX() over branch-RLS-protected rows (station 1.9 K5, station 1.9b B26).
  */
-/**
- * The shift series that take their number from a counter row instead of a MAX() over
- * the shifts themselves (station 1.9, K5).
- *
- * The old numbering counted the rows the session could see, so a scoped session would
- * have counted only the shifts of its own branches and taken a number another branch
- * already has. The counter is taken per tenant and per day, and the number keeps the
- * format of today: the prefix, the day and the number.
- */
-export type DailyCounterSeries = 'POS' | 'CLOSE'
+export type DailyCounterSeries = 'POS' | 'CLOSE' | 'PO' | 'PI' | 'PR'
 
-interface DailyCounterSeriesConfig {
-  lockKey: string
-  prefix: string
-  pad: number
+interface DailyCounterSeriesConfig extends CounterSeriesConfig {
+  dayMode: 'local' | 'utc'
 }
 
 /**
- * POS and CLOSE keep the lock key of the numbering they replace, so the writers of a
- * series stay serialised the same way.
+ * POS and CLOSE keep local server calendar day (K5); PO, PI and PR keep UTC YYYYMMDD
+ * matching their existing callers. PI and PR share `purchase_invoice_` lock on purchases.purchaseNo.
  */
 const DAILY_COUNTER_SERIES: Record<DailyCounterSeries, DailyCounterSeriesConfig> = {
-  POS: { lockKey: 'pos_opening_entry_', prefix: 'POS-', pad: 3 },
-  CLOSE: { lockKey: 'pos_closing_entry_', prefix: 'CLOSE-', pad: 3 },
+  POS: { lockKey: 'pos_opening_entry_', prefix: 'POS-', pad: 3, dayMode: 'local' },
+  CLOSE: { lockKey: 'pos_closing_entry_', prefix: 'CLOSE-', pad: 3, dayMode: 'local' },
+  PO: { lockKey: 'purchase_order_', prefix: 'PO-', pad: 3, dayMode: 'utc' },
+  PI: { lockKey: 'purchase_invoice_', prefix: 'PI-', pad: 3, dayMode: 'utc' },
+  PR: { lockKey: 'purchase_invoice_', prefix: 'PR-', pad: 3, dayMode: 'utc' },
+}
+
+/**
+ * Yearly series that take their number from a counter row per tenant and year (B26).
+ */
+export type YearlyCounterSeries = 'ST'
+
+const YEARLY_COUNTER_SERIES: Record<YearlyCounterSeries, CounterSeriesConfig> = {
+  ST: { lockKey: 'stock_transfer_', prefix: 'ST', pad: 5 },
 }
 
 /** The day of a date as YYYYMMDD, in the local time of the server (the format of today). */
@@ -248,30 +212,14 @@ export function counterDayStamp(date: Date): string {
   return `${date.getFullYear()}${month}${day}`
 }
 
-/**
- * Next shift number of the series, taken from the per-tenant counter row of the day.
- *
- * The advisory lock serialises the writers of the series, then the counter row of the
- * day is bumped inside the same transaction: `INSERT ... ON CONFLICT DO UPDATE SET
- * last_value = document_counters.last_value + 1`. The returned suffix is padded as
- * text, so a number beyond the safe integer range stays exact.
- *
- * Pass the handle of the enclosing transaction and call this right before the INSERT
- * of the shift, so a number is taken only when the write really happens.
- */
-export async function nextDailyCounterNumber(
+async function incrementCounter(
   tx: Pick<TenantDb, 'execute'>,
   tenantId: string,
-  series: DailyCounterSeries,
-  date: Date
+  lockKey: string,
+  counterSeries: string,
+  label: string
 ): Promise<string> {
-  const config = DAILY_COUNTER_SERIES[series]
-  if (!config) throw new Error('Unknown counter series')
-
-  const day = counterDayStamp(date)
-  const counterSeries = `${series}-${day}`
-
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${config.lockKey}::text || ${tenantId}))`)
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}::text || ${tenantId}))`)
 
   const result = await tx.execute(sql`
     INSERT INTO document_counters (tenant_id, series, last_value)
@@ -283,10 +231,44 @@ export async function nextDailyCounterNumber(
   const rows = (result as { rows?: Array<Record<string, unknown>> } | undefined)?.rows ?? []
   const value = rows[0]?.last_value
   if (value === undefined || value === null) {
-    throw new Error(`Could not take the next ${series} number`)
+    throw new Error(`Could not take the next ${label} number`)
   }
+  return String(value)
+}
 
-  return `${config.prefix}${day}-${String(value).padStart(config.pad, '0')}`
+export async function nextDailyCounterNumber(
+  tx: Pick<TenantDb, 'execute'>,
+  tenantId: string,
+  series: DailyCounterSeries,
+  date: Date
+): Promise<string> {
+  const config = DAILY_COUNTER_SERIES[series]
+  if (!config) throw new Error('Unknown counter series')
+
+  const day =
+    config.dayMode === 'utc'
+      ? date.toISOString().slice(0, 10).replace(/-/g, '')
+      : counterDayStamp(date)
+  const counterSeries = `${series}-${day}`
+  const value = await incrementCounter(tx, tenantId, config.lockKey, counterSeries, series)
+
+  return `${config.prefix}${day}-${value.padStart(config.pad, '0')}`
+}
+
+export async function nextYearlyCounterNumber(
+  tx: Pick<TenantDb, 'execute'>,
+  tenantId: string,
+  series: YearlyCounterSeries,
+  date: Date
+): Promise<string> {
+  const config = YEARLY_COUNTER_SERIES[series]
+  if (!config) throw new Error('Unknown counter series')
+
+  const year = String(date.getFullYear())
+  const counterSeries = `${config.prefix}${year}`
+  const value = await incrementCounter(tx, tenantId, config.lockKey, counterSeries, series)
+
+  return `${config.prefix}${year}${value.padStart(config.pad, '0')}`
 }
 
 export async function nextCounterNumber(
@@ -297,20 +279,7 @@ export async function nextCounterNumber(
   const config = COUNTER_SERIES[series]
   if (!config) throw new Error('Unknown counter series')
 
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${config.lockKey}::text || ${tenantId}))`)
+  const value = await incrementCounter(tx, tenantId, config.lockKey, series, series)
 
-  const result = await tx.execute(sql`
-    INSERT INTO document_counters (tenant_id, series, last_value)
-    VALUES (${tenantId}, ${series}, 1)
-    ON CONFLICT (tenant_id, series) DO UPDATE SET last_value = document_counters.last_value + 1
-    RETURNING last_value::text
-  `)
-
-  const rows = (result as { rows?: Array<Record<string, unknown>> } | undefined)?.rows ?? []
-  const value = rows[0]?.last_value
-  if (value === undefined || value === null) {
-    throw new Error(`Could not take the next ${series} number`)
-  }
-
-  return `${config.prefix}${String(value).padStart(config.pad, '0')}`
+  return `${config.prefix}${value.padStart(config.pad, '0')}`
 }

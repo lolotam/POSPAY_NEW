@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { appointments, workOrders, insuranceEstimates, warehouseStock, items } from '@/lib/db/schema'
+import { appointments, workOrders, insuranceEstimates, warehouseStock, items, warehouses } from '@/lib/db/schema'
 import { eq, and, or, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { branchFilter, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { BranchScopeError } from '@/lib/branches/errors'
 
 export async function GET() {
   try {
@@ -17,6 +20,11 @@ export async function GET() {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: the counters of the dashboard are the counters of the
+      // branches of the person. The scope is read here, inside the
+      // transaction that loaded it.
+      const scope = scopeOf(session)
+
       // Today's appointments count (RLS scopes to tenant)
       const [todayAppointmentsResult] = await db
         .select({ count: sql<number>`COUNT(*)` })
@@ -27,31 +35,47 @@ export async function GET() {
             eq(appointments.status, 'scheduled'),
             eq(appointments.status, 'confirmed'),
             eq(appointments.status, 'arrived')
-          )
+          ),
+          branchFilter(scope, appointments.branchId),
         ))
 
       // Draft work orders count (RLS scopes to tenant)
       const [draftWorkOrdersResult] = await db
         .select({ count: sql<number>`COUNT(*)` })
         .from(workOrders)
-        .where(eq(workOrders.status, 'draft'))
+        .where(and(
+          eq(workOrders.status, 'draft'),
+          branchFilter(scope, workOrders.branchId),
+        ))
 
       // Pending work orders count - in_progress or confirmed (RLS scopes to tenant)
       const [pendingWorkOrdersResult] = await db
         .select({ count: sql<number>`COUNT(*)` })
         .from(workOrders)
-        .where(or(
-          eq(workOrders.status, 'in_progress'),
-          eq(workOrders.status, 'confirmed')
+        .where(and(
+          or(
+            eq(workOrders.status, 'in_progress'),
+            eq(workOrders.status, 'confirmed')
+          ),
+          branchFilter(scope, workOrders.branchId),
         ))
 
       // Pending estimates count - submitted or under_review (RLS scopes to tenant)
+      //
+      // An estimate reaches its branch through its stock location, so the
+      // branch of the stock location is the filter. The join is a left join,
+      // so a company-wide person keeps every estimate; the helper turns it
+      // into an inner join for a scoped person (B1a).
       const [pendingEstimatesResult] = await db
         .select({ count: sql<number>`COUNT(*)` })
         .from(insuranceEstimates)
-        .where(or(
-          eq(insuranceEstimates.status, 'submitted'),
-          eq(insuranceEstimates.status, 'under_review')
+        .leftJoin(warehouses, eq(warehouses.id, insuranceEstimates.warehouseId))
+        .where(and(
+          or(
+            eq(insuranceEstimates.status, 'submitted'),
+            eq(insuranceEstimates.status, 'under_review')
+          ),
+          warehouseBranchFilter(scope, warehouses.branchId),
         ))
 
       // Low stock items count (RLS scopes to tenant)
@@ -61,13 +85,18 @@ export async function GET() {
           .select({ count: sql<number>`COUNT(DISTINCT ${warehouseStock.itemId})` })
           .from(warehouseStock)
           .innerJoin(items, eq(items.id, warehouseStock.itemId))
+          .leftJoin(warehouses, eq(warehouses.id, warehouseStock.warehouseId))
           .where(and(
             eq(items.isActive, true),
             eq(items.trackStock, true),
-            sql`CAST(${warehouseStock.currentStock} AS DECIMAL) <= CAST(${warehouseStock.minStock} AS DECIMAL)`
+            sql`CAST(${warehouseStock.currentStock} AS DECIMAL) <= CAST(${warehouseStock.minStock} AS DECIMAL)`,
+            // The stock of a location of another branch is not counted.
+            warehouseBranchFilter(scope, warehouses.branchId),
           ))
         if (result) lowStockCount = Number(result.count)
-      } catch {
+      } catch (error) {
+        // A refusal of the branch scope is never swallowed (B14).
+        if (error instanceof BranchScopeError) throw error
         // warehouse_stock table may not exist yet
       }
 
@@ -83,6 +112,11 @@ export async function GET() {
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/dashboard/stats', error)
     return NextResponse.json({ error: 'Failed to fetch stats' }, { status: 500 })
   }

@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantTableSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single restaurant table
 export async function GET(
@@ -21,11 +23,15 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       const table = await db.query.restaurantTables.findFirst({
         where: eq(restaurantTables.id, id),
       })
@@ -37,6 +43,10 @@ export async function GET(
       return NextResponse.json(table)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-tables/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch restaurant table' }, { status: 500 })
   }
@@ -56,14 +66,19 @@ export async function PUT(
     const permError = requirePermission(session, 'manageTables')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateRestaurantTableSchema)
-    if (!parsed.success) return parsed.response
-    const { name, area, capacity, status, positionX, positionY, width, height, shape, rotation } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      const parsed = await validateBody(request, updateRestaurantTableSchema)
+      if (!parsed.success) return parsed.response
+      const { name, area, capacity, status, positionX, positionY, width, height, shape, rotation } = parsed.data
+
       // Verify table exists
       const existing = await db.query.restaurantTables.findFirst({
         where: eq(restaurantTables.id, id),
@@ -113,6 +128,10 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-tables/[id]', error)
     return NextResponse.json({ error: 'Failed to update restaurant table' }, { status: 500 })
   }
@@ -132,11 +151,15 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageTables')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       // Verify table exists
       const existing = await db.query.restaurantTables.findFirst({
         where: eq(restaurantTables.id, id),
@@ -157,6 +180,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-tables/[id]', error)
     return NextResponse.json({ error: 'Failed to delete restaurant table' }, { status: 500 })
   }

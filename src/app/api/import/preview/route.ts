@@ -8,6 +8,8 @@ import { withTenant } from '@/lib/db'
 import { sql } from 'drizzle-orm'
 import * as schema from '@/lib/db/schema'
 import { logError } from '@/lib/ai/error-logger'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,6 +17,14 @@ export async function POST(request: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    // Station 1.9b: a company screen refuses a branch-limited person before
+    // the request is read (B7). The file is read and parsed outside the tenant
+    // transaction, so the refusal opens a short transaction that loads the
+    // scope and nothing else.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
 
     const formData = await request.formData()
     const file = formData.get('file') as File
@@ -111,6 +121,10 @@ export async function POST(request: NextRequest) {
     const duplicateWarnings: { row: number; column: string; message: string }[] = []
 
     await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Initialize LookupCache with schema resolver
       const lookupCache = new LookupCache(
         getSchemaTable,
@@ -330,6 +344,10 @@ export async function POST(request: NextRequest) {
       warnings: [...validation.warnings, ...lookupWarnings, ...duplicateWarnings],
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/import/preview', error)
     return NextResponse.json({ error: 'Import preview failed' }, { status: 500 })
   }

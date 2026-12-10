@@ -11,6 +11,8 @@ import { updateCustomerSchema } from '@/lib/validation/schemas/customers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET single customer
@@ -56,22 +58,26 @@ export async function PUT(
     const permError = requirePermission(session, 'manageCustomers')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateCustomerSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name, firstName, lastName, companyName, email, phone, mobilePhone, alternatePhone,
-      addressLine1, addressLine2, city, state, postalCode, country,
-      useSameBillingAddress, billingAddressLine1, billingAddressLine2, billingCity, billingState, billingPostalCode, billingCountry,
-      taxId, taxExempt, businessType, creditLimit, paymentTerms, defaultPaymentMethod,
-      customerType, referralSource, marketingOptIn, birthday, notes, specialInstructions, driverLicenseNumber,
-      paymentTermsTemplateId, expectedUpdatedAt
-    } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateCustomerSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name, firstName, lastName, companyName, email, phone, mobilePhone, alternatePhone,
+        addressLine1, addressLine2, city, state, postalCode, country,
+        useSameBillingAddress, billingAddressLine1, billingAddressLine2, billingCity, billingState, billingPostalCode, billingCountry,
+        taxId, taxExempt, businessType, creditLimit, paymentTerms, defaultPaymentMethod,
+        customerType, referralSource, marketingOptIn, birthday, notes, specialInstructions, driverLicenseNumber,
+        paymentTermsTemplateId, expectedUpdatedAt
+      } = parsed.data
+
       const currency = creditLimit ? await getTenantCurrency(db, session!.user.tenantId) : null
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {
@@ -160,6 +166,9 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/customers/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -197,6 +206,12 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b, disposition C (B11): the check for the dependencies of
+      // the customer spans the work orders, the layaways, the appointments and
+      // the sales of every branch. A scoped person cannot see the references
+      // of the other branches, so it must not delete the customer at all.
+      requireCompanyScreen(scopeOf(session!))
+
       // Check for dependencies before deletion (RLS scopes all queries)
       const dependencies: string[] = []
 
@@ -277,6 +292,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/customers/[id]', error)
     return NextResponse.json({ error: 'Failed to delete customer' }, { status: 500 })
   }

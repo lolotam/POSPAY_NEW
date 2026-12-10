@@ -14,6 +14,8 @@ import { postCustomerCreditToGL } from '@/lib/accounting/auto-post'
 import { absMoney, addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET credit history for a customer
 export async function GET(
@@ -32,6 +34,13 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, Codex final review P0 #5: the snapshots of the credit of
+      // a customer are the balance of the company, and the difference of two
+      // visible snapshots tells the net of the hidden movements, so the screen
+      // is company-only and a branch-limited person is refused before any read
+      // (B7).
+      requireCompanyScreen(scopeOf(session))
+
       // Get customer with balance (RLS scopes to tenant)
       const customer = await db.query.customers.findFirst({
         where: eq(customers.id, customerId),
@@ -41,7 +50,6 @@ export async function GET(
         return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
       }
 
-      // Get credit transactions (RLS scopes to tenant)
       const transactions = await db.query.customerCreditTransactions.findMany({
         where: eq(customerCreditTransactions.customerId, customerId),
         with: {
@@ -51,12 +59,14 @@ export async function GET(
         limit: 50,
       })
 
+      const visibleTransactions = transactions
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
       return NextResponse.json({
         customerId: customer.id,
         customerName: customer.name,
         balance: customer.balance,
-        transactions: transactions.map(t => {
+        transactions: visibleTransactions.map(t => {
           const createdByUser = Array.isArray(t.createdByUser) ? t.createdByUser[0] : t.createdByUser
           return {
             id: t.id,
@@ -73,6 +83,9 @@ export async function GET(
       })
     })
   } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/customers/[id]/credit', error)
     return NextResponse.json({ error: 'Failed to fetch credit history' }, { status: 500 })
   }
@@ -91,15 +104,19 @@ export async function POST(
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: customerId } = paramsParsed.data
-    const parsed = await validateBody(request, customerCreditSchema)
-    if (!parsed.success) return parsed.response
-    const { amount, type, notes } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b, disposition C (Carbon finding 1): the write changes the
+      // credit of a customer and posts a ledger entry for the company as a
+      // whole, so a scoped person is refused before anything is read.
+      requireCompanyScreen(scopeOf(session!))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id: customerId } = paramsParsed.data
+      const parsed = await validateBody(request, customerCreditSchema)
+      if (!parsed.success) return parsed.response
+      const { amount, type, notes } = parsed.data
+
       const currency = await getTenantCurrency(db, session!.user.tenantId)
       const parsedAmount = parseMoneyInput(toAmountText(amount), currency)
       if (!parsedAmount.ok) {
@@ -188,6 +205,9 @@ export async function POST(
       })
     })
   } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/customers/[id]/credit', error)
     const message = error instanceof Error ? error.message : 'Failed to add credit'
     // Return specific error messages for known errors

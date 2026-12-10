@@ -11,7 +11,7 @@ import { validateBody } from '@/lib/validation'
 import { posProfileUsersSchema, posProfileAddUserSchema } from '@/lib/validation/schemas/pos'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET users assigned to a POS profile
@@ -39,6 +39,15 @@ export async function GET(
       })
 
       if (!profile) {
+        return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
+      }
+
+      // Station 1.9b (P): the assignments of a register are read through the
+      // register. A register of another branch is invisible to a scoped
+      // person, so it is answered like a register that does not exist: the
+      // same body as a missing id.
+      const visible = visibleRow(scopeOf(session), profile)
+      if (!visible) {
         return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
       }
 
@@ -150,7 +159,7 @@ export async function POST(
         },
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id)
+      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id, { branchIds: [profile.branchId] })
 
       return NextResponse.json(updated)
     })
@@ -253,7 +262,7 @@ export async function PUT(
         isDefault,
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id)
+      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id, { branchIds: [profile.branchId] })
 
       return NextResponse.json({ success: true })
     })
@@ -327,7 +336,7 @@ export async function DELETE(
           eq(posProfileUsers.tenantId, session.user.tenantId),
         ))
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id)
+      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id, { branchIds: [profile.branchId] })
 
       return NextResponse.json({ success: true })
     })

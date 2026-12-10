@@ -11,15 +11,14 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { disburseAdvanceSchema } from '@/lib/validation/schemas/hr'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
     const session = await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -31,12 +30,19 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'essential')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, disburseAdvanceSchema)
-    if (!parsed.success) return parsed.response
-    const { disbursementMethod, disbursementReference } = parsed.data
     const tenantId = session.user.tenantId
 
     const result = await withTenantTransaction(session, async (tx) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, disburseAdvanceSchema)
+      if (!parsed.success) return parsed.response
+      const { disbursementMethod, disbursementReference } = parsed.data
+
       const advance = await tx.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),
       })
@@ -107,11 +113,16 @@ export async function POST(
       return updated
     })
 
-    logAndBroadcast(tenantId, 'employee-advance', 'updated', id)
-    logAndBroadcast(tenantId, 'gl-entry', 'created', id)
+    if (result instanceof NextResponse) return result
+    logAndBroadcast(tenantId, 'employee-advance', 'updated', result.id)
+    logAndBroadcast(tenantId, 'gl-entry', 'created', result.id)
 
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const err = error as Error
     if (err?.message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Employee advance not found' }, { status: 404 })

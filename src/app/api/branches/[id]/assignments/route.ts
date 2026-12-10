@@ -9,7 +9,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchAssignmentsSchema } from '@/lib/validation/schemas/branches'
-import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, requireCompanyScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import {
   assertAssignmentAgreement,
   assertBranchActive,
@@ -45,6 +45,13 @@ export async function GET(
         return NextResponse.json({ error: 'Branch not found' }, { status: 404 })
       }
 
+      // Station 1.9b (F): the branch of the request has to be inside the
+      // scope of the person (the branch parameter is a branch of the
+      // company), and the stock locations and the registers of the other
+      // branches are absent from the answer.
+      const scope = scopeOf(session)
+      requireBranchAccess(scope, id.toLowerCase())
+
       const warehouseRows = await db
         .select({
           id: warehouses.id,
@@ -54,7 +61,10 @@ export async function GET(
           isActive: warehouses.isActive,
         })
         .from(warehouses)
-        .where(eq(warehouses.tenantId, tenantId))
+        .where(and(
+          eq(warehouses.tenantId, tenantId),
+          branchFilter(scope, warehouses.branchId),
+        ))
         .orderBy(asc(warehouses.name), asc(warehouses.id))
 
       const profileRows = await db
@@ -67,7 +77,10 @@ export async function GET(
           status: posProfiles.status,
         })
         .from(posProfiles)
-        .where(eq(posProfiles.tenantId, tenantId))
+        .where(and(
+          eq(posProfiles.tenantId, tenantId),
+          branchFilter(scope, posProfiles.branchId),
+        ))
         .orderBy(asc(posProfiles.name), asc(posProfiles.id))
 
       const branchNames = new Map<string, string>()
@@ -115,6 +128,11 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/branches/[id]/assignments', error)
     return NextResponse.json({ error: 'Failed to fetch assignments' }, { status: 500 })
   }
@@ -134,22 +152,14 @@ export async function PATCH(
     const permError = requirePermission(session, 'manageTenant')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    // The branch id is lowercased, so a link written in upper case names the
-    // same branch as the one written in lower case.
-    const branchId = paramsParsed.data.id.toLowerCase()
-
-    const parsed = await validateBody(request, branchAssignmentsSchema)
-    if (!parsed.success) return parsed.response
-    const warehouseIds = parsed.data.warehouseIds ?? []
-    const posProfileIds = parsed.data.posProfileIds ?? []
     const tenantId = session.user.tenantId
 
     let outcome:
+      | { kind: 'invalid'; response: NextResponse }
       | { kind: 'notFound' }
       | {
           kind: 'moved'
+          branchId: string
           warehouseIds: string[]
           posProfileIds: string[]
           movedWarehouseIds: string[]
@@ -158,6 +168,21 @@ export async function PATCH(
 
     try {
       outcome = await withTenantTransaction(session, async (db) => {
+        // Station 1.9b: a screen with no branch dimension is a company screen:
+        // a scoped person is refused before any read (B7, OD-3).
+        requireCompanyScreen(scopeOf(session))
+
+        const paramsParsed = validateParams(await params, idParamSchema)
+        if (!paramsParsed.success) return { kind: 'invalid' as const, response: paramsParsed.response }
+        // The branch id is lowercased, so a link written in upper case names the
+        // same branch as the one written in lower case.
+        const branchId = paramsParsed.data.id.toLowerCase()
+
+        const parsed = await validateBody(request, branchAssignmentsSchema)
+        if (!parsed.success) return { kind: 'invalid' as const, response: parsed.response }
+        const warehouseIds = parsed.data.warehouseIds ?? []
+        const posProfileIds = parsed.data.posProfileIds ?? []
+
         // The lock is taken before anything mutable is read.
         await lockHierarchy(db, tenantId)
 
@@ -255,6 +280,7 @@ export async function PATCH(
 
         return {
           kind: 'moved' as const,
+          branchId,
           warehouseIds,
           posProfileIds,
           movedWarehouseIds,
@@ -267,19 +293,23 @@ export async function PATCH(
       throw error
     }
 
+    if (outcome.kind === 'invalid') {
+      return outcome.response
+    }
+
     if (outcome.kind === 'notFound') {
       return NextResponse.json({ error: 'Branch or selection not found' }, { status: 404 })
     }
 
     for (const warehouseId of outcome.movedWarehouseIds) {
-      logAndBroadcast(tenantId, 'warehouse', 'updated', warehouseId)
+      logAndBroadcast(tenantId, 'warehouse', 'updated', warehouseId, { branchIds: [outcome.branchId] })
     }
     for (const profileId of outcome.movedPosProfileIds) {
-      logAndBroadcast(tenantId, 'pos-profile', 'updated', profileId)
+      logAndBroadcast(tenantId, 'pos-profile', 'updated', profileId, { branchIds: [outcome.branchId] })
     }
 
     return NextResponse.json({
-      branchId,
+      branchId: outcome.branchId,
       warehouseIds: outcome.warehouseIds,
       posProfileIds: outcome.posProfileIds,
     })

@@ -12,6 +12,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { reconcileBankAccountSchema } from '@/lib/validation/schemas/accounting'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(
   request: NextRequest,
@@ -28,6 +30,10 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // The currency of the tenant decides the decimals of every amount.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -94,6 +100,9 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/bank-accounts/[id]/reconciliation', error)
     return NextResponse.json({ error: 'Failed to fetch reconciliation summary' }, { status: 500 })
   }
@@ -111,16 +120,19 @@ export async function POST(
     const quotaError = await requireQuota(session!.user.tenantId, 'essential')
     if (quotaError) return quotaError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, reconcileBankAccountSchema)
-    if (!parsed.success) return parsed.response
-    const { fromDate, toDate } = parsed.data
-
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, reconcileBankAccountSchema)
+      if (!parsed.success) return parsed.response
+      const { fromDate, toDate } = parsed.data
+
       // Verify bank account exists
       const account = await db.query.bankAccounts.findFirst({
         where: eq(bankAccounts.id, id),
@@ -151,6 +163,9 @@ export async function POST(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/bank-accounts/[id]/reconciliation', error)
     return NextResponse.json({ error: 'Failed to reconcile transactions' }, { status: 500 })
   }

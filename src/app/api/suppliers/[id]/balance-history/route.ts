@@ -2,16 +2,19 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { supplierBalanceAudit, suppliers, users, purchases, purchasePayments } from '@/lib/db/schema'
-import { eq, desc, sql, inArray } from 'drizzle-orm'
+import { and, eq, desc, sql, inArray } from 'drizzle-orm'
 import { validateSearchParams, validateParams } from '@/lib/validation/helpers'
 import { supplierBalanceHistorySchema } from '@/lib/validation/schemas/suppliers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET balance audit history for a supplier with pagination
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -25,6 +28,13 @@ export async function GET(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
+    // Station 1.9b, Codex final review P0 #5: the snapshots of the balance of
+    // a supplier are the balance of the company, and the difference of two
+    // visible snapshots tells the net of the hidden movements, so the screen
+    // is company-only and a branch-limited person is refused before any read
+    // (B7).
+    requireCompanyScreen(scopeOf(session))
+
     // Verify supplier exists (RLS filters by tenant)
     const [supplier] = await db
       .select({ id: suppliers.id, name: suppliers.name, balance: suppliers.balance })
@@ -35,11 +45,17 @@ export async function GET(
       return { error: NextResponse.json({ error: 'Supplier not found' }, { status: 404 }) }
     }
 
+    // The audit rows of the supplier: the screen is company-only, so the
+    // rows and the count carry no branch filter (the count carries the same
+    // filter as the rows, B10).
+    const auditConditions = [eq(supplierBalanceAudit.supplierId, id)]
+    const auditWhere = and(...auditConditions)
+
     // Get total count
     const [countResult] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(supplierBalanceAudit)
-      .where(eq(supplierBalanceAudit.supplierId, id))
+      .where(auditWhere)
 
     const total = countResult?.count || 0
     const totalPages = Math.ceil(total / pageSize)
@@ -61,7 +77,7 @@ export async function GET(
       })
       .from(supplierBalanceAudit)
       .leftJoin(users, eq(supplierBalanceAudit.createdBy, users.id))
-      .where(eq(supplierBalanceAudit.supplierId, id))
+      .where(auditWhere)
       .orderBy(desc(supplierBalanceAudit.createdAt))
       .limit(pageSize)
       .offset(offset)
@@ -141,4 +157,10 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateSupplierSchema } from '@/lib/validation/schemas/suppliers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET single supplier
 export async function GET(
@@ -57,15 +59,19 @@ export async function PUT(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateSupplierSchema)
-    if (!parsed.success) return parsed.response
-    const { name, email, phone, address, taxId, taxInclusive, isActive, paymentTermsTemplateId } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateSupplierSchema)
+      if (!parsed.success) return parsed.response
+      const { name, email, phone, address, taxId, taxInclusive, isActive, paymentTermsTemplateId } = parsed.data
+
       // Check for duplicate supplier name (excluding current supplier) - RLS scopes
       const existingSupplier = await db.query.suppliers.findFirst({
         where: and(
@@ -101,6 +107,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/suppliers/[id]', error)
     return NextResponse.json({ error: 'Failed to update supplier' }, { status: 500 })
   }
@@ -120,12 +129,19 @@ export async function DELETE(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B11): the checks below look for the
+      // references of the supplier in the whole company, and a scoped person
+      // cannot see the references of the other branches. Deleting master
+      // data therefore stays a company-wide action (OD-4): the check runs
+      // before any read and before the delete.
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       // Check if supplier has items (RLS scopes the query)
       const itemsFromSupplier = await db.query.items.findFirst({
         where: eq(items.supplierId, id),
@@ -182,6 +198,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/suppliers/[id]', error)
     return NextResponse.json({ error: 'Failed to delete supplier' }, { status: 500 })
   }

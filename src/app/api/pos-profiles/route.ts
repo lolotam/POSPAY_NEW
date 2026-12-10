@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { posProfiles, posProfileUsers, posProfilePaymentMethods, warehouses } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -15,7 +15,7 @@ import {
   resolveBranchForNewProfile,
 } from '@/lib/branches'
 import { posProfileInsert } from '@/lib/branches/inserts'
-import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, requireCompanyScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET current user's POS profiles (profiles they have access to)
 export async function GET(request: NextRequest) {
@@ -30,11 +30,17 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b (F): a register belongs to a branch, so a scoped person
+      // sees only the registers of their own branches. The scope is read
+      // inside the transaction that loaded it.
+      const scope = scopeOf(session)
+
       // For settings page (all=true), managers/owners see ALL tenant profiles
       if (all) {
         const canManage = ['owner', 'manager', 'system_manager'].includes(session.user.role)
         if (canManage) {
           const allProfiles = await db.query.posProfiles.findMany({
+            where: branchFilter(scope, posProfiles.branchId),
             with: {
               warehouse: true,
               paymentMethods: true,
@@ -48,9 +54,23 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      // The registers of the branches of the person, read first so the
+      // assignments of a register of another branch are never read (B2).
+      const scopedProfiles = await db
+        .select({ id: posProfiles.id })
+        .from(posProfiles)
+        .where(and(
+          eq(posProfiles.tenantId, session.user.tenantId),
+          branchFilter(scope, posProfiles.branchId),
+        ))
+
       // Get all profiles the user has access to
       const userProfiles = await db.query.posProfileUsers.findMany({
-        where: eq(posProfileUsers.userId, session.user.id),
+        where: and(
+          eq(posProfileUsers.userId, session.user.id),
+          eq(posProfileUsers.tenantId, session.user.tenantId),
+          inArray(posProfileUsers.posProfileId, scopedProfiles.map((row) => row.id)),
+        ),
         with: {
           posProfile: {
             with: {
@@ -93,6 +113,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/pos-profiles', error)
     return NextResponse.json({ error: 'Failed to fetch POS profiles' }, { status: 500 })
   }
@@ -112,43 +137,47 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createPosProfileSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name,
-      code,
-      warehouseId,
-      costCenterId,
-      isDefault,
-      applyDiscountOn,
-      // Permissions
-      allowRateChange,
-      allowDiscountChange,
-      maxDiscountPercent,
-      allowNegativeStock,
-      validateStockOnSave,
-      // Display
-      hideUnavailableItems,
-      autoAddItemToCart,
-      // Print
-      printReceiptOnComplete,
-      skipPrintPreview,
-      receiptPrintFormat,
-      showLogoOnReceipt,
-      receiptHeader,
-      receiptFooter,
-      // Payment
-      defaultPaymentMethod,
-      allowCreditSale,
-      // Payment methods to enable
-      paymentMethods,
-      // Users to assign
-      userIds,
-      userAssignments,
-    } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createPosProfileSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name,
+        code,
+        warehouseId,
+        costCenterId,
+        isDefault,
+        applyDiscountOn,
+        // Permissions
+        allowRateChange,
+        allowDiscountChange,
+        maxDiscountPercent,
+        allowNegativeStock,
+        validateStockOnSave,
+        // Display
+        hideUnavailableItems,
+        autoAddItemToCart,
+        // Print
+        printReceiptOnComplete,
+        skipPrintPreview,
+        receiptPrintFormat,
+        showLogoOnReceipt,
+        receiptHeader,
+        receiptFooter,
+        // Payment
+        defaultPaymentMethod,
+        allowCreditSale,
+        // Payment methods to enable
+        paymentMethods,
+        // Users to assign
+        userIds,
+        userAssignments,
+      } = parsed.data
+
       // The hierarchy lock comes first: the branch of the register is read
       // under it, so a branch edit cannot slip in between.
       await lockHierarchy(db, session.user.tenantId)
@@ -267,7 +296,12 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'created', profile.id)
+      // Station 1.9b, review round 2: the register event is published only
+      // when the branch of the register is known, so no event of a
+      // branch-bound type is ever sent with an empty branch list (B17).
+      if (branchId) {
+        logAndBroadcast(session.user.tenantId, 'pos-profile', 'created', profile.id, { branchIds: [branchId] })
+      }
 
       return NextResponse.json(completeProfile)
     })

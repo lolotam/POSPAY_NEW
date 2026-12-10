@@ -54,7 +54,9 @@ export async function GET(
         },
       })
 
-      if (!sale) {
+      // Station 1.9b, disposition D: a sale of a branch outside the scope of the
+      // person answers like a sale that does not exist.
+      if (!sale || !visibleRow(scopeOf(session), sale)) {
         return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
       }
 
@@ -77,6 +79,7 @@ export async function GET(
         () => DEFAULT_CURRENCY_CODE,
       )
       const allocations = await readSalePaymentAllocations(
+        scopeOf(session),
         db,
         session.user.tenantId,
         id,
@@ -96,6 +99,10 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/sales/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch sale' }, { status: 500 })
   }
@@ -192,7 +199,7 @@ export async function PUT(
           }
         }
 
-        const { customer, creditReversal } = await prepareSaleVoid(tx, sale, currency)
+        const { customer, creditReversal } = await prepareSaleVoid(scopeOf(session), tx, sale, currency)
 
         // Get sale items to restore stock (RLS scopes the query)
         const saleItemsList = await tx.query.saleItems.findMany({
@@ -294,7 +301,7 @@ export async function PUT(
           // Restore serial numbers to 'available' status
           const serialIds = saleItem.serialNumberIds as string[] | null
           if (serialIds?.length) {
-            await allocateSerials(tx, {
+            await allocateSerials(scopeOf(session), tx, {
               tenantId: session.user.tenantId,
               serialNumberIds: serialIds,
               newStatus: 'available',
@@ -514,6 +521,7 @@ export async function PUT(
       // Broadcast the change to connected clients
       logAndBroadcast(session.user.tenantId, 'sale', 'updated', id, {
         userId,
+        branchIds: [result.voidedSale.branchId],
         activityAction: 'cancel',
         entityName: result.voidedSale.invoiceNo,
         description: `Voided sale ${result.voidedSale.invoiceNo}${voidReason ? `: ${voidReason}` : ''}`,
@@ -524,7 +532,7 @@ export async function PUT(
       }
       // WS-2: Broadcast warehouse-stock updates
       if (result.warehouseId) {
-        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', result.warehouseId)
+        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', result.warehouseId, { branchIds: [result.voidedSale.branchId] })
       }
       // Broadcast SO update if we restored its state
       if (result.restoredSalesOrderId) {

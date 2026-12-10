@@ -67,6 +67,14 @@ export async function GET(
         return NextResponse.json({ error: 'Closing entry not found' }, { status: 404 })
       }
 
+      // Station 1.9b (D): a closing of another branch is invisible to a
+      // scoped person, so it is answered like a closing that does not exist:
+      // the same body as a missing id.
+      const visible = visibleRow(scopeOf(session), entry)
+      if (!visible) {
+        return NextResponse.json({ error: 'Closing entry not found' }, { status: 404 })
+      }
+
       // Read reconciliation rows directly instead of through a JSON relation so wide
       // numeric(16,3) amounts keep every fil without float truncation.
       const reconciliationRows = await db
@@ -74,7 +82,7 @@ export async function GET(
         .from(posClosingReconciliation)
         .where(and(
           eq(posClosingReconciliation.tenantId, session.user.tenantId),
-          eq(posClosingReconciliation.closingEntryId, entry.id),
+          eq(posClosingReconciliation.closingEntryId, visible.id),
         ))
 
       // Add variance calculations. The difference is exact: the counted cash and the
@@ -92,7 +100,7 @@ export async function GET(
       )
 
       return NextResponse.json({
-        ...entry,
+        ...visible,
         reconciliation: reconciliationWithVariance,
         totalVariance,
       })
@@ -291,14 +299,26 @@ export async function PUT(
       return { ...entry, reconciliation }
     })
 
-    logAndBroadcast(result.tenantId, 'pos-closing', 'updated', id)
+    // Station 1.9b, review round 2: the shift events are published only when
+    // the branch of the entry is known, so no event of a branch-bound type is
+    // ever sent with an empty branch list (B17).
+    if (updated?.branchId) {
+      logAndBroadcast(result.tenantId, 'pos-closing', 'updated', id, { branchIds: [updated.branchId] })
+    }
     if (result.wasCancelled) {
-      logAndBroadcast(result.tenantId, 'pos-shift', 'updated', result.data.openingEntryId)
+      if (updated?.openingEntry?.branchId) {
+        logAndBroadcast(result.tenantId, 'pos-shift', 'updated', result.data.openingEntryId, { branchIds: [updated.openingEntry.branchId] })
+      }
       logAndBroadcast(result.tenantId, 'gl-entry', 'updated', id)
     }
 
     return NextResponse.json(updated)
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/pos-closing-entries/[id]', error)
     return NextResponse.json({ error: 'Failed to update closing entry' }, { status: 500 })
   }

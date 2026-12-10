@@ -10,6 +10,8 @@ import { cashFlowQuerySchema } from '@/lib/validation/schemas/accounting'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { addMoney, compareMoney, subMoney } from '@/lib/money'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Human-readable labels for voucher types
 const VOUCHER_TYPE_LABELS: Record<string, string> = {
@@ -31,11 +33,15 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'viewAccounting')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, cashFlowQuerySchema)
-    if (!parsed.success) return parsed.response
-    const { fromDate, toDate } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, cashFlowQuerySchema)
+      if (!parsed.success) return parsed.response
+      const { fromDate, toDate } = parsed.data
+
       const tenantId = session.user.tenantId
       const currency = await getTenantCurrency(db, tenantId)
 
@@ -267,6 +273,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/reports/cash-flow', error)
     return NextResponse.json({ error: 'Failed to generate cash flow report' }, { status: 500 })
   }

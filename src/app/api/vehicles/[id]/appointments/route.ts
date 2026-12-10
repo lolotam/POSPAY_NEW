@@ -7,6 +7,8 @@ import { eq, and, isNull, notInArray } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
 
 // GET pending appointments for a vehicle (not yet converted to work order)
 export async function GET(
@@ -34,7 +36,10 @@ export async function GET(
         where: and(
           eq(appointments.vehicleId, vehicleId),
           isNull(appointments.workOrderId),
-          notInArray(appointments.status, ['cancelled', 'no_show', 'completed'])
+          notInArray(appointments.status, ['cancelled', 'no_show', 'completed']),
+          // Station 1.9b, disposition F: the appointments of the branches
+          // outside the scope of the person are not read.
+          branchFilter(scopeOf(session), appointments.branchId)
         ),
         with: {
           customer: true,
@@ -46,6 +51,9 @@ export async function GET(
       return NextResponse.json(pendingAppointments)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicles/[id]/appointments', error)
     return NextResponse.json({ error: 'Failed to fetch appointments' }, { status: 500 })
   }

@@ -24,7 +24,7 @@ import {
   resolveBranch,
 } from '@/lib/branches'
 import { posOpeningEntryInsert } from '@/lib/branches/inserts'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowInScope, branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 
 // GET list of opening entries (shifts)
@@ -40,12 +40,17 @@ export async function GET(request: NextRequest) {
     const { status, userId, current } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b (F): a shift belongs to the branch it was opened at, so
+      // a scoped person sees only the shifts of their own branches.
+      const scope = scopeOf(session)
+
       // If requesting current user's open shift
       if (current) {
         const openShift = await db.query.posOpeningEntries.findFirst({
           where: and(
             eq(posOpeningEntries.userId, session.user.id),
-            eq(posOpeningEntries.status, 'open')
+            eq(posOpeningEntries.status, 'open'),
+            branchFilter(scope, posOpeningEntries.branchId),
           ),
           with: {
             posProfile: {
@@ -75,6 +80,11 @@ export async function GET(request: NextRequest) {
         where = where
           ? and(where, eq(posOpeningEntries.userId, userId))
           : eq(posOpeningEntries.userId, userId)
+      }
+      // The shifts of the branches outside the scope of the person are absent.
+      const scoped = branchFilter(scope, posOpeningEntries.branchId)
+      if (scoped) {
+        where = where ? and(where, scoped) : scoped
       }
 
       const entries = await db.query.posOpeningEntries.findMany({
@@ -265,12 +275,12 @@ export async function POST(request: NextRequest) {
       // take a number another branch already has.
       // withTenant already wraps in a transaction — no nested db.transaction()
       // (nested transactions reset SET LOCAL RLS context on commit).
-      const entryNumber = await nextDailyCounterNumber(db, session.user.tenantId, 'POS', new Date())
-
       // Station 1.9, K6: the shift lands in this branch, so the branch has to
-      // be inside the scope of the person. The check runs before the insert,
-      // so the answer of a scoped person is a 403.
+      // be inside the scope of the person. The check runs before the counter
+      // and before the insert, so a refusal of the scope writes nothing (B15).
       requireBranchAccess(scopeOf(session), shiftBranchId)
+
+      const entryNumber = await nextDailyCounterNumber(db, session.user.tenantId, 'POS', new Date())
 
       // Create opening entry
       const [openingEntry] = await db.insert(posOpeningEntries).values(posOpeningEntryInsert({
@@ -313,7 +323,12 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-shift', 'created', openingEntry.id)
+      // Station 1.9b, review round 2: the shift event is published only when
+      // the branch of the shift is known, so no event of a branch-bound type
+      // is ever sent with an empty branch list (B17).
+      if (shiftBranchId) {
+        logAndBroadcast(session.user.tenantId, 'pos-shift', 'created', openingEntry.id, { branchIds: [shiftBranchId] })
+      }
 
       return NextResponse.json(completeEntry)
     })

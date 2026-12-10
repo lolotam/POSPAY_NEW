@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { warehouses } from '@/lib/db/schema'
+import { warehouseBranchFilter, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { sql } from 'drizzle-orm'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
@@ -27,7 +30,16 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session, async (db) => {
+      // The scope of the person decides the branches of the report
+      // (station 1.9b, B2).
+      const scope = scopeOf(session)
       const currency = await getTenantCurrency(db, session.user.tenantId)
+
+      // The stock location of the stock take carries its branch, so the scope
+      // of the person is the filter of the rows (station 1.9b, B2 and B1a).
+      // The condition is always true for a company-wide person, so their
+      // answer stays the same.
+      const warehouseScope = warehouseBranchFilter(scope, warehouses.branchId) ?? sql`true`
 
       // Stock take items with non-zero variance, joined with stock takes for date filtering
       const rows = await db.execute(sql`
@@ -45,6 +57,7 @@ export async function GET(request: NextRequest) {
           sti.notes
         FROM stock_take_items sti
         JOIN stock_takes st ON st.id = sti.stock_take_id
+        LEFT JOIN warehouses ON warehouses.id = st.warehouse_id
         WHERE sti.tenant_id = ${session.user.tenantId}
           AND st.tenant_id = ${session.user.tenantId}
           AND st.status IN ('completed', 'pending_review')
@@ -52,6 +65,7 @@ export async function GET(request: NextRequest) {
           AND st.created_at < (${toDate}::date + interval '1 day')
           AND sti.variance IS NOT NULL
           AND CAST(sti.variance AS numeric) != 0
+          AND ${warehouseScope}
         ORDER BY CAST(sti.variance_value AS numeric) ASC
       `)
 
@@ -103,6 +117,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reports/shrinkage-report', error)
     return NextResponse.json({ error: 'Failed to generate report' }, { status: 500 })
   }

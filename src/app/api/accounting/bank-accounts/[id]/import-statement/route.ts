@@ -13,6 +13,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { importBankStatementSchema } from '@/lib/validation/schemas/accounting'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(
   request: NextRequest,
@@ -26,16 +28,19 @@ export async function POST(
     const quotaError = await requireQuota(session!.user.tenantId, 'file')
     if (quotaError) return quotaError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, importBankStatementSchema)
-    if (!parsed.success) return parsed.response
-    const { rows } = parsed.data
-
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, importBankStatementSchema)
+      if (!parsed.success) return parsed.response
+      const { rows } = parsed.data
+
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(db, tenantId)
 
@@ -93,6 +98,9 @@ export async function POST(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     const err = error as Error
     if (err.message?.startsWith('MONEY_INPUT:')) {
       return NextResponse.json(

@@ -9,13 +9,101 @@ import type { EntityType } from '@/lib/websocket/events'
 import { validateFile, storeFile, computeFileHash, deleteStoredFile } from '@/lib/files'
 import { invalidateStorageCache, requireQuota } from '@/lib/db/storage-quota'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
+import { requireCompanyScreen, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { BranchScopeError } from '@/lib/branches/errors'
+
+/**
+ * What the validator of the parent answers.
+ *
+ * A validator that only knows whether the parent exists answers `true` or
+ * `false`. A validator that also knows the branch of the parent answers it
+ * with `branchId`, so the event of the attachment reaches the listeners of
+ * that branch (B16). A parent with no branch answers no branch, and the event
+ * carries no branch id (fail closed, as today).
+ */
+export interface AttachmentParent {
+  /** False when the parent does not exist. */
+  exists: boolean
+  /** The branch of the parent, when it has one. */
+  branchId?: string | null
+}
 
 interface AttachmentHandlerOptions {
   entityType: string // The attachedToType value in files table
   broadcastEntityType: EntityType
   permission: Permission
-  // Validator to confirm the parent entity exists
-  validateEntity: (db: Parameters<Parameters<typeof withTenant>[1]>[0], entityId: string) => Promise<boolean>
+  /**
+   * Confirms the parent entity exists and that the person may reach it.
+   *
+   * Returns false for an entity that does not exist, and throws a
+   * BranchScopeError for one the person may not reach. Station 1.9b: the
+   * parent carries the branch, so the check of the parent is the check of
+   * the attachment.
+   *
+   * A validator that knows the branch of the parent answers it with
+   * `branchId`, so the event of the attachment carries the branch of the row
+   * it is about (B16).
+   */
+  validateEntity: (
+    db: Parameters<Parameters<typeof withTenant>[1]>[0],
+    entityId: string,
+    scope: BranchScope
+  ) => Promise<boolean | AttachmentParent>
+  /**
+   * What a parent the person may not reach answers on a read.
+   *
+   * A row hidden by the branch scope answers like a missing id (disposition
+   * P); a screen with no branch dimension answers 403 (disposition C).
+   */
+  hiddenParentOnRead: 'not-found' | 'forbidden'
+  /**
+   * True when the screen has no branch dimension at all (disposition C).
+   *
+   * The person is then refused before the request is read: before the query
+   * string, before the body and before the storage quota is touched. The
+   * validator still refuses the person, so a caller that forgets the flag
+   * stays refused; the flag only moves the refusal to the front of the
+   * handler (B7).
+   */
+  companyOnly?: boolean
+}
+
+/** The parent a validator answered, in one shape. */
+function parentOf(answer: boolean | AttachmentParent): AttachmentParent {
+  return typeof answer === 'boolean' ? { exists: answer } : answer
+}
+
+/**
+ * The branch ids of the event of an attachment: the branch of the parent, or
+ * none when the parent has no branch (fail closed, as today).
+ */
+/**
+ * The refusal of a company-only attachment route, or null when the person may
+ * use the screen.
+ *
+ * The scope of a person is loaded inside a tenant transaction, so the refusal
+ * opens a short transaction that loads the scope and nothing else. The scope
+ * is then kept on the session, so the transaction of the handler itself does
+ * not load it a second time.
+ */
+async function refuseCompanyOnly(
+  session: NonNullable<Awaited<ReturnType<typeof authWithCompany>>>
+): Promise<Response | null> {
+  try {
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+    return null
+  } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
+}
+
+function branchIdsOf(parent: AttachmentParent): string[] | undefined {
+  return parent.branchId ? [parent.branchId] : undefined
 }
 
 export function createAttachmentHandler(options: AttachmentHandlerOptions) {
@@ -30,11 +118,29 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
       const permError = requirePermission(session, options.permission)
       if (permError) return permError
 
+      // Disposition C: a company-only screen refuses a branch-limited person
+      // before the request is read, before the quota is consumed and before
+      // anything is written (B7).
+      if (options.companyOnly) {
+        const refusal = await refuseCompanyOnly(session)
+        if (refusal) return refusal
+      }
+
       const { id } = await params
 
       return await withTenant(session, async (db) => {
-        const exists = await options.validateEntity(db, id)
-        if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+        const scope = scopeOf(session)
+        let parent: AttachmentParent
+        try {
+          parent = parentOf(await options.validateEntity(db, id, scope))
+        } catch (error) {
+          // A parent outside the scope answers like a missing id on a read.
+          if (error instanceof BranchScopeError && options.hiddenParentOnRead === 'not-found') {
+            return NextResponse.json({ error: 'Not found' }, { status: 404 })
+          }
+          throw error
+        }
+        if (!parent.exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
         const fileRecords = await db.query.files.findMany({
           where: and(
@@ -60,6 +166,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         })))
       })
     } catch (error) {
+      const refusal = hierarchyErrorResponse(error)
+      if (refusal) return refusal
       console.error(`Error fetching ${options.entityType} attachments:`, error)
       return NextResponse.json({ error: 'Failed to fetch attachments' }, { status: 500 })
     }
@@ -75,6 +183,14 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
       const permError = requirePermission(session, options.permission)
       if (permError) return permError
+
+      // Disposition C: a company-only screen refuses a branch-limited person
+      // before the request is read, before the quota is consumed and before
+      // anything is written (B7).
+      if (options.companyOnly) {
+        const refusal = await refuseCompanyOnly(session)
+        if (refusal) return refusal
+      }
 
       const { id } = await params
 
@@ -108,8 +224,9 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
       }
 
       return await withTenant(session, async (db) => {
-        const exists = await options.validateEntity(db, id)
-        if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+        const scope = scopeOf(session)
+        const parent = parentOf(await options.validateEntity(db, id, scope))
+        if (!parent.exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
         const contentHash = computeFileHash(buffer)
 
@@ -156,7 +273,11 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
           uploadedBy: session.user.id,
         }).returning()
 
-        broadcastChange(session.user.tenantId, options.broadcastEntityType, 'updated', id)
+        // The event carries the branch of the parent, so the listeners of that
+        // branch see the attachment (B16).
+        broadcastChange(session.user.tenantId, options.broadcastEntityType, 'updated', id, undefined, {
+          branchIds: branchIdsOf(parent),
+        })
         invalidateStorageCache(session.user.tenantId)
 
         return NextResponse.json({
@@ -169,6 +290,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         })
       })
     } catch (error) {
+      const refusal = hierarchyErrorResponse(error)
+      if (refusal) return refusal
       console.error(`Error uploading ${options.entityType} attachment:`, error)
       return NextResponse.json({ error: 'Failed to upload attachment' }, { status: 500 })
     }
@@ -185,6 +308,14 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
       const permError = requirePermission(session, options.permission)
       if (permError) return permError
 
+      // Disposition C: a company-only screen refuses a branch-limited person
+      // before the request is read, before the quota is consumed and before
+      // anything is written (B7).
+      if (options.companyOnly) {
+        const refusal = await refuseCompanyOnly(session)
+        if (refusal) return refusal
+      }
+
       const { id: entityId } = await params
       const { searchParams } = new URL(request.url)
       const attachmentId = searchParams.get('attachmentId')
@@ -192,6 +323,12 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
       if (!attachmentId) return NextResponse.json({ error: 'Attachment ID required' }, { status: 400 })
 
       return await withTenant(session, async (db) => {
+        // B15: the parent is checked before the attachment is read and before
+        // any write, so a refusal leaves nothing behind.
+        const scope = scopeOf(session)
+        const parent = parentOf(await options.validateEntity(db, entityId, scope))
+        if (!parent.exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+
         const attachment = await db.query.files.findFirst({
           where: and(
             eq(files.id, attachmentId),
@@ -213,12 +350,18 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
           }
         }
 
-        broadcastChange(session.user.tenantId, options.broadcastEntityType, 'updated', entityId)
+        // The event carries the branch of the parent, so the listeners of that
+        // branch see the attachment (B16).
+        broadcastChange(session.user.tenantId, options.broadcastEntityType, 'updated', entityId, undefined, {
+          branchIds: branchIdsOf(parent),
+        })
         invalidateStorageCache(session.user.tenantId)
 
         return NextResponse.json({ success: true })
       })
     } catch (error) {
+      const refusal = hierarchyErrorResponse(error)
+      if (refusal) return refusal
       console.error(`Error deleting ${options.entityType} attachment:`, error)
       return NextResponse.json({ error: 'Failed to delete attachment' }, { status: 500 })
     }

@@ -13,6 +13,8 @@ import {
   setCredentialsSchema,
 } from '@/lib/payments/tenant-connectors/validation'
 import { z } from 'zod'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 /**
  * The credentials of one mode of one connection of the company.
@@ -33,16 +35,21 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
   try {
     const auth = await requireConnectorOwner()
     if (!auth.ok) return auth.response
-    const tenantId = auth.session.user.tenantId
+    const session = auth.session
+    const tenantId = session.user.tenantId
 
-    const params = await validateParams(await context.params, idParamSchema)
-    if (!params.success) return params.response
+    const response = await withTenantTransaction(session, async (tx) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
 
-    const parsed = await validateBody(request, setCredentialsSchema)
-    if (!parsed.success) return parsed.response
+      const params = await validateParams(await context.params, idParamSchema)
+      if (!params.success) return params.response
 
-    const updated = await withTenantTransaction(auth.session, (tx) =>
-      setConnectorCredentials(tx, {
+      const parsed = await validateBody(request, setCredentialsSchema)
+      if (!parsed.success) return parsed.response
+
+      const updated = await setConnectorCredentials(tx, {
         tenantId,
         connectionId: params.data.id,
         mode: parsed.data.mode,
@@ -51,12 +58,17 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
           webhookSecret: parsed.data.webhookSecret,
           merchantId: parsed.data.merchantId,
         },
-        userId: auth.session.user.id,
-      }),
-    )
+        userId: session.user.id,
+      })
 
-    return NextResponse.json(updated)
+      return NextResponse.json(updated)
+    })
+
+    return response
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     const known = connectorErrorResponse(error)
     if (known) return known
     logError('api/settings/payment-connectors/credentials', error)
@@ -69,25 +81,35 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
   try {
     const auth = await requireConnectorOwner()
     if (!auth.ok) return auth.response
-    const tenantId = auth.session.user.tenantId
+    const session = auth.session
+    const tenantId = session.user.tenantId
 
-    const params = await validateParams(await context.params, idParamSchema)
-    if (!params.success) return params.response
+    const response = await withTenantTransaction(session, async (tx) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
 
-    const parsed = validateSearchParams(request, clearCredentialsQuerySchema)
-    if (!parsed.success) return parsed.response
+      const params = await validateParams(await context.params, idParamSchema)
+      if (!params.success) return params.response
 
-    const updated = await withTenantTransaction(auth.session, (tx) =>
-      clearConnectorCredentials(tx, {
+      const parsed = validateSearchParams(request, clearCredentialsQuerySchema)
+      if (!parsed.success) return parsed.response
+
+      const updated = await clearConnectorCredentials(tx, {
         tenantId,
         connectionId: params.data.id,
         mode: parsed.data.mode,
-        userId: auth.session.user.id,
-      }),
-    )
+        userId: session.user.id,
+      })
 
-    return NextResponse.json(updated)
+      return NextResponse.json(updated)
+    })
+
+    return response
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     const known = connectorErrorResponse(error)
     if (known) return known
     logError('api/settings/payment-connectors/credentials', error)

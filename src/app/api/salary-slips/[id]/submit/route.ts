@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function POST(
   request: NextRequest,
@@ -33,6 +35,10 @@ export async function POST(
     const tenantId = session.user.tenantId
 
     const result = await withTenantTransaction(session, async (tx) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Lock the salary slip with FOR UPDATE to prevent concurrent double-submission
       const [slip] = await tx
         .select()
@@ -142,6 +148,10 @@ export async function POST(
 
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const err = error as Error
     if (err?.message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Salary slip not found' }, { status: 404 })

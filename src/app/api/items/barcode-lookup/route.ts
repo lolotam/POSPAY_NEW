@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { items, warehouseStock } from '@/lib/db/schema'
+import { items, warehouseStock, warehouses } from '@/lib/db/schema'
 import { eq, or, and } from 'drizzle-orm'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { barcodeLookupSchema } from '@/lib/validation/schemas/items'
 
@@ -44,6 +46,15 @@ export async function GET(request: NextRequest) {
       let availableStockVal = '0'
 
       if (warehouseId) {
+        // Station 1.9b: the stock that is read belongs to the stock location
+        // of the request, so that location has to be inside the scope of the
+        // person. A location of another branch is refused.
+        const [warehouse] = await db.select({ branchId: warehouses.branchId })
+          .from(warehouses)
+          .where(and(eq(warehouses.id, warehouseId), eq(warehouses.tenantId, session.user.tenantId)))
+          .limit(1)
+        requireBranchAccess(scopeOf(session), warehouse?.branchId ?? null)
+
         const stock = await db.query.warehouseStock.findFirst({
           where: and(
             eq(warehouseStock.itemId, result.id),
@@ -81,6 +92,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     console.error('Barcode lookup error:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }

@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { serialNumberMovements } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { serialNumberMovements, itemSerialNumbers, warehouses } from '@/lib/db/schema'
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams, validateParams } from '@/lib/validation/helpers'
 import { serialNumberMovementsListSchema } from '@/lib/validation/schemas/items'
@@ -31,11 +33,24 @@ export async function GET(
     const { page, pageSize } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: the movements belong to a serial number, and a serial
+      // number belongs to the branch of its stock location. The helper holds
+      // the rule, so it is never written by hand here or in the SQL below.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      const visibleSerials = () => db
+        .select({ id: itemSerialNumbers.id })
+        .from(itemSerialNumbers)
+        .leftJoin(warehouses, eq(itemSerialNumbers.warehouseId, warehouses.id))
+        .where(scoped)
+
       // Get total count
       const [{ count: totalCount }] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(serialNumberMovements)
-        .where(eq(serialNumberMovements.serialNumberId, serialNumberId))
+        .where(and(
+          eq(serialNumberMovements.serialNumberId, serialNumberId),
+          scoped ? inArray(serialNumberMovements.serialNumberId, visibleSerials()) : undefined
+        ))
 
       const limit = Math.min(pageSize, 100)
       const offset = (page - 1) * pageSize
@@ -63,6 +78,7 @@ export async function GET(
         LEFT JOIN warehouses fw ON m.from_warehouse_id = fw.id
         LEFT JOIN warehouses tw ON m.to_warehouse_id = tw.id
         WHERE m.serial_number_id = ${serialNumberId}
+        ${scoped ? sql`AND m.serial_number_id IN (${visibleSerials()})` : sql``}
         ORDER BY m.created_at DESC
         LIMIT ${limit} OFFSET ${offset}
       `)
@@ -78,6 +94,10 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/serial-numbers/[id]/movements', error)
     return NextResponse.json(
       { error: 'Failed to fetch serial number movements' },

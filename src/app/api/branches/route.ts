@@ -12,11 +12,12 @@ import {
   checkBranchAllowance,
   getActivity,
   hierarchyConflictResponse,
+  hierarchyErrorResponse,
   isUniqueViolation,
   isValidTimeZone,
   lockHierarchy,
 } from '@/lib/branches'
-import { scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET the branches of the tenant with their activity and their assignment counts
 export async function GET(request: NextRequest) {
@@ -53,7 +54,18 @@ export async function GET(request: NextRequest) {
         )
       }
 
+      // The scope of the caller, read inside the transaction that loaded
+      // it (station 1.9b).
+      const scope = scopeOf(session)
+
       const conditions = [eq(branches.tenantId, tenantId)]
+
+      // Station 1.9b (F): a branch belongs to itself, so the branch of a row
+      // of the branch list is its own id. A scoped person reads only the
+      // branches of their scope; the rows of the other branches are absent.
+      const scopedBranches = branchFilter(scope, branches.id)
+      if (scopedBranches) conditions.push(scopedBranches)
+
       if (!parsed.data.includeInactive) {
         conditions.push(eq(branches.isActive, true))
       }
@@ -85,15 +97,26 @@ export async function GET(request: NextRequest) {
         .where(and(...conditions))
         .orderBy(desc(branches.isDefault), asc(branches.name), asc(branches.id))
 
+      // The counts carry the same filter as the rows they belong to (B10):
+      // the counter of a stock location or of a register of another branch
+      // is never read by a scoped person.
       const warehouseCounts = await db
         .select({ branchId: warehouses.branchId, count: sql<number>`count(*)::int` })
         .from(warehouses)
-        .where(and(eq(warehouses.tenantId, tenantId), isNotNull(warehouses.branchId)))
+        .where(and(
+          eq(warehouses.tenantId, tenantId),
+          isNotNull(warehouses.branchId),
+          branchFilter(scope, warehouses.branchId),
+        ))
         .groupBy(warehouses.branchId)
       const profileCounts = await db
         .select({ branchId: posProfiles.branchId, count: sql<number>`count(*)::int` })
         .from(posProfiles)
-        .where(and(eq(posProfiles.tenantId, tenantId), isNotNull(posProfiles.branchId)))
+        .where(and(
+          eq(posProfiles.tenantId, tenantId),
+          isNotNull(posProfiles.branchId),
+          branchFilter(scope, posProfiles.branchId),
+        ))
         .groupBy(posProfiles.branchId)
 
       const warehouseCountByBranch = new Map(
@@ -112,6 +135,11 @@ export async function GET(request: NextRequest) {
       )
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/branches', error)
     return NextResponse.json({ error: 'Failed to fetch branches' }, { status: 500 })
   }
@@ -128,18 +156,21 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageTenant')
     if (permError) return permError
 
-    const parsed = await validateBody(request, createBranchSchema)
-    if (!parsed.success) return parsed.response
-    const { activityId, name, nameAr, code, address, phone, timezone } = parsed.data
     const tenantId = session.user.tenantId
-
-    if (timezone && !isValidTimeZone(timezone)) {
-      return NextResponse.json({ error: 'Invalid timezone' }, { status: 400 })
-    }
 
     let created: typeof branches.$inferSelect
     try {
       const outcome = await withTenantTransaction(session, async (db) => {
+        // Station 1.9b: a screen with no branch dimension is a company screen:
+        // a scoped person is refused before any read (B7, OD-3).
+        requireCompanyScreen(scopeOf(session))
+        const parsed = await validateBody(request, createBranchSchema)
+        if (!parsed.success) return { kind: 'invalid' as const, response: parsed.response }
+        const { activityId, name, nameAr, code, address, phone, timezone } = parsed.data
+        if (timezone && !isValidTimeZone(timezone)) {
+          return { kind: 'invalid' as const, response: NextResponse.json({ error: 'Invalid timezone' }, { status: 400 }) }
+        }
+
         // The hierarchy lock comes first: the default of the tenant and the
         // code uniqueness are read under it.
         await lockHierarchy(db, tenantId)
@@ -190,6 +221,8 @@ export async function POST(request: NextRequest) {
         return { kind: 'created' as const, row }
       })
 
+      if (outcome.kind === 'invalid') return outcome.response
+
       if (outcome.kind === 'notFound') {
         return NextResponse.json({ error: 'Activity not found' }, { status: 404 })
       }
@@ -212,6 +245,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(created, { status: 201 })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/branches', error)
     return NextResponse.json({ error: 'Failed to create branch' }, { status: 500 })
   }

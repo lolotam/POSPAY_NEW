@@ -10,6 +10,8 @@ import { postCommissionPayoutToGL } from '@/lib/accounting/auto-post'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateCommissionPayoutSchema } from '@/lib/validation/schemas/commissions'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single commission payout with linked commissions
 export async function GET(
@@ -28,6 +30,10 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Get payout with user info
       const [payout] = await db
         .select({
@@ -87,6 +93,11 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/commission-payouts/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch commission payout' }, { status: 500 })
   }
@@ -104,15 +115,18 @@ export async function PUT(
 
     const currentUserId = await resolveUserIdRequired(session!)
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateCommissionPayoutSchema)
-    if (!parsed.success) return parsed.response
-    const { status, paymentMethod, paymentReference, notes } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateCommissionPayoutSchema)
+      if (!parsed.success) return parsed.response
+      const { status, paymentMethod, paymentReference, notes } = parsed.data
+
       // Get current payout
       const existingPayout = await db.query.commissionPayouts.findFirst({
         where: eq(commissionPayouts.id, id),
@@ -221,6 +235,11 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

@@ -12,7 +12,7 @@ import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addPurchasePaymentSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { addMoney, compareMoney, formatMoneyPlain, subMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
@@ -23,6 +23,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -30,11 +31,14 @@ export async function GET(
   const result = await withAuthTenant(async (session, db) => {
     // Verify purchase exists (RLS filters by tenant)
     const [purchase] = await db
-      .select({ id: purchases.id })
+      .select({ id: purchases.id, branchId: purchases.branchId })
       .from(purchases)
       .where(eq(purchases.id, id))
 
-    if (!purchase) {
+    // Station 1.9b, disposition P: the payments are the children of the
+    // invoice, so the parent is checked first and a hidden parent answers like
+    // a missing one.
+    if (!visibleRow(scopeOf(session), purchase)) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
     }
 
@@ -133,6 +137,12 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // POST record a payment
@@ -176,7 +186,7 @@ export async function POST(
 
     // Station 1.9, K6: the invoice is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), purchase)
+    assertRowFoundInScope(scopeOf(session), purchase)
 
     if (!purchase) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
@@ -297,6 +307,7 @@ export async function POST(
       },
       tenantId: session.user.tenantId,
       supplierId: purchase.supplierId,
+      branchId: purchase.branchId,
     }
   })
   } catch (error) {
@@ -315,7 +326,7 @@ export async function POST(
   }
 
   // Broadcast changes after transaction commits
-  logAndBroadcast(result.tenantId, 'purchase', 'updated', id)
+  logAndBroadcast(result.tenantId, 'purchase', 'updated', id, { branchIds: [result.branchId] })
   if (result.supplierId) {
     logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId)
   }

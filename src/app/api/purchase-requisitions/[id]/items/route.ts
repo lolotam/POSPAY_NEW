@@ -11,17 +11,25 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { mulMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+  try {
+    const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b, disposition C: this screen has no branch dimension, so it
+      // is reserved for company-wide users (OD-3). The check runs before any
+      // read and before any cache lookup (B7).
+      requireCompanyScreen(scopeOf(session))
 
-  const result = await withAuthTenant(async (session, db) => {
-    const data = await db.select({
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      const data = await db.select({
       id: purchaseRequisitionItems.id,
       itemId: purchaseRequisitionItems.itemId,
       itemName: purchaseRequisitionItems.itemName,
@@ -44,23 +52,36 @@ export async function GET(
   })
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (result instanceof NextResponse) return result
   return NextResponse.json(result)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+  try {
+    const result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b, disposition C: this screen has no branch dimension, so it
+      // is reserved for company-wide users (OD-3). The check runs before any
+      // read and before any cache lookup (B7).
+      requireCompanyScreen(scopeOf(session))
 
-  const parsed = await validateBody(request, addRequisitionItemSchema)
-  if (!parsed.success) return parsed.response
-  const body = parsed.data
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return { error: paramsParsed.response }
+      const { id } = paramsParsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
-    const permError = requirePermission(session, 'createRequisitions')
+      const parsed = await validateBody(request, addRequisitionItemSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const body = parsed.data
+
+      const permError = requirePermission(session, 'createRequisitions')
     if (permError) return { error: permError }
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
@@ -112,22 +133,34 @@ export async function POST(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data, { status: 201 })
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+  try {
+    const result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b, disposition C: this screen has no branch dimension, so it
+      // is reserved for company-wide users (OD-3). The check runs before any
+      // read and before any cache lookup (B7).
+      requireCompanyScreen(scopeOf(session))
 
-  const parsed = await validateBody(request, updateRequisitionItemsSchema)
-  if (!parsed.success) return parsed.response
-  const body = parsed.data
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return { error: paramsParsed.response }
+      const { id } = paramsParsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
-    const permError = requirePermission(session, 'createRequisitions')
+      const parsed = await validateBody(request, updateRequisitionItemsSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const body = parsed.data
+
+      const permError = requirePermission(session, 'createRequisitions')
     if (permError) return { error: permError }
 
     const currency = await getTenantCurrency(tx, session.user.tenantId)
@@ -192,4 +225,10 @@ export async function PUT(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json({ success: true })
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

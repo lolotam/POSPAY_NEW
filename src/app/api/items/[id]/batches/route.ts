@@ -3,6 +3,8 @@ import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { itemBatches, warehouses, suppliers, items } from '@/lib/db/schema'
 import { eq, and, desc } from 'drizzle-orm'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation'
@@ -25,6 +27,13 @@ export async function GET(
 
   const result = await withAuthTenant(async (session, db) => {
     const conditions = [eq(itemBatches.itemId, id)]
+
+    // Station 1.9b: a scoped person sees only the batches of the stock
+    // locations of their own branches. The helper holds the rule (a batch
+    // without a stock location belongs to no branch), so it is never
+    // written by hand here.
+    const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+    if (scoped) conditions.push(scoped)
 
     if (status) conditions.push(eq(itemBatches.status, status))
     if (warehouseId) conditions.push(eq(itemBatches.warehouseId, warehouseId))
@@ -63,6 +72,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -96,11 +106,24 @@ export async function POST(
       ), { status: 400 }) }
     }
 
+    // Station 1.9b: the batch lands in the stock location of the request, so
+    // that location has to be inside the scope of the person BEFORE the
+    // insert. A batch without a stock location belongs to no branch, so only
+    // a company-wide person may create one.
+    const batchWarehouseId = body.warehouseId || null
+    const [batchWarehouse] = batchWarehouseId
+      ? await tx.select({ branchId: warehouses.branchId })
+          .from(warehouses)
+          .where(and(eq(warehouses.id, batchWarehouseId), eq(warehouses.tenantId, session.user.tenantId)))
+          .limit(1)
+      : []
+    requireBranchAccess(scopeOf(session), batchWarehouse?.branchId ?? null)
+
     const [batch] = await tx.insert(itemBatches).values({
       tenantId: session.user.tenantId,
       itemId: id,
       batchNumber: body.batchNumber,
-      warehouseId: body.warehouseId || null,
+      warehouseId: batchWarehouseId,
       manufacturingDate: body.manufacturingDate || null,
       expiryDate: body.expiryDate || null,
       initialQuantity: body.initialQuantity.toString(),
@@ -117,4 +140,11 @@ export async function POST(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data, { status: 201 })
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }

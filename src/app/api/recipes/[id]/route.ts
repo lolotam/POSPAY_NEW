@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRecipeSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { mulMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
@@ -77,15 +79,19 @@ export async function PUT(
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateRecipeSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, itemId, yieldQuantity, yieldUnit, preparationTime, instructions, isActive } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateRecipeSchema)
+      if (!parsed.success) return parsed.response
+      const { name, description, itemId, yieldQuantity, yieldUnit, preparationTime, instructions, isActive } = parsed.data
+
       // Verify recipe exists (RLS scopes the query)
       const existing = await db.query.recipes.findFirst({
         where: eq(recipes.id, id),
@@ -120,6 +126,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/recipes/[id]', error)
     return NextResponse.json({ error: 'Failed to update recipe' }, { status: 500 })
   }
@@ -135,13 +144,17 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const tenantId = session!.user.tenantId
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const tenantId = session!.user.tenantId
+
       const [deleted] = await db.delete(recipes)
         .where(eq(recipes.id, id))
         .returning()
@@ -156,6 +169,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/recipes/[id]', error)
     return NextResponse.json({ error: 'Failed to delete recipe' }, { status: 500 })
   }

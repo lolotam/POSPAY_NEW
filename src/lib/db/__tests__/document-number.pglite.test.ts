@@ -29,6 +29,7 @@ let testDb: ReturnType<typeof drizzle<typeof schema>>
 
 const TENANT_A_ID = '11111111-1111-4111-8111-11111111111a'
 const TENANT_B_ID = '22222222-2222-4222-8222-22222222222b'
+const CUSTOMER_A_ID = '33333333-3333-4333-8333-33333333333a'
 
 beforeAll(async () => {
   pglite = new PGlite()
@@ -131,6 +132,12 @@ beforeAll(async () => {
     isActive: true,
   })
 
+  await testDb.insert(schema.customers).values({
+    id: CUSTOMER_A_ID,
+    tenantId: TENANT_A_ID,
+    name: 'DocNum Customer A',
+  })
+
 }, 240_000)
 
 afterAll(async () => {
@@ -142,7 +149,7 @@ afterAll(async () => {
 describe('nextDocumentNumber (PGlite)', () => {
   beforeEach(async () => {
     await testDb.delete(schema.purchaseRequisitions)
-    await testDb.delete(schema.workOrders)
+    await testDb.delete(schema.layaways)
   })
 
   test.each<{
@@ -221,17 +228,21 @@ describe('nextDocumentNumber (PGlite)', () => {
   })
 
   it('series with built-in prefix works when prefix argument is omitted', async () => {
-    await testDb.insert(schema.workOrders).values({
+    await testDb.insert(schema.layaways).values({
       tenantId: TENANT_A_ID,
-      branchId: BRANCH_A_ID,
-      orderNo: 'WO-000001',
+      customerId: CUSTOMER_A_ID,
+      layawayNo: 'LAY-000001',
+      subtotal: '10.000',
+      total: '10.000',
+      depositAmount: '2.000',
+      balanceDue: '8.000',
     })
 
     const next = await testDb.transaction((tx) =>
-      nextDocumentNumber(tx as never, TENANT_A_ID, DOCUMENT_SERIES.workOrder)
+      nextDocumentNumber(tx as never, TENANT_A_ID, DOCUMENT_SERIES.layaway)
     )
 
-    expect(next).toBe('WO-000002')
+    expect(next).toBe('LAY-000002')
   })
 })
 

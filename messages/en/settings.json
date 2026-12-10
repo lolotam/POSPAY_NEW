@@ -71,6 +71,7 @@
     "HELD_SHIFT_MISMATCH": "This hold belongs to another branch than the shift it was taken in.",
     "BRANCH_OUT_OF_SCOPE": "This record belongs to a branch outside your scope.",
     "RETURN_ORIGIN_NOT_ASSIGNED": "You are not assigned to an active register of the branch where this invoice was sold, so its return cannot be posted here.",
+    "COMPANY_SCOPE_REQUIRED": "This screen is only available to company-wide users.",
     "CASHIER_NOT_OWNER": "This shift was opened by another cashier.",
     "PROFILE_USER_MISSING": "You are not assigned to the register of this shift.",
     "unknown": "This action conflicts with a hierarchy rule."

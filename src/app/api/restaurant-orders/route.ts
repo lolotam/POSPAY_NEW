@@ -17,7 +17,8 @@ import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branche
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { restaurantOrderInsert } from '@/lib/branches/inserts'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { nextCounterNumber } from '@/lib/db/document-number'
+import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET all restaurant orders for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -35,6 +36,12 @@ export async function GET(request: NextRequest) {
       // Build where conditions (the tenant is filtered explicitly, WSR-012)
       const conditions = []
       conditions.push(eq(restaurantOrders.tenantId, session.user.tenantId))
+
+      // Station 1.9b: the orders of the branches outside the scope of the
+      // person are not visible. The filter goes into the conditions, so the
+      // count and the rows carry the same filter (B10).
+      const scoped = branchFilter(scopeOf(session), restaurantOrders.branchId)
+      if (scoped) conditions.push(scoped)
 
       if (status && status !== 'all') {
         conditions.push(eq(restaurantOrders.status, status))
@@ -121,6 +128,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-orders', error)
     return NextResponse.json({ error: 'Failed to fetch restaurant orders' }, { status: 500 })
   }
@@ -229,22 +240,13 @@ export async function POST(request: NextRequest) {
             : await resolveBranch(tenantDb, session.user.tenantId, { kind: 'default' })
         const orderBranchId = branchIdOf(orderBranch)
 
-        // Advisory lock to prevent duplicate order numbers under concurrency
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('restaurant_order_' || ${session.user.tenantId}))`)
-
-        // Generate order number atomically
-        const [maxResult] = await tx
-          .select({ maxNo: sql<string>`MAX(${restaurantOrders.orderNo})` })
-          .from(restaurantOrders)
-          .where(eq(restaurantOrders.tenantId, session.user.tenantId))
-
-        const lastOrderNo = maxResult?.maxNo
-        const nextNumber = lastOrderNo ? parseInt(lastOrderNo.replace(/\D/g, '')) + 1 : 1
-        const orderNo = `RO-${String(nextNumber).padStart(6, '0')}`
-
         // Station 1.9, K6: the order lands in this branch, so the branch has
-        // to be inside the scope of the person.
+        // to be inside the scope of the person. Station 1.9b, B15: the check
+        // runs before the counter is written, so a refused request consumes no number.
         requireBranchAccess(scopeOf(session), orderBranchId)
+
+        // Generate order number from per-tenant counter (safe under branch RLS, B26)
+        const orderNo = await nextCounterNumber(tx, session.user.tenantId, 'RO')
 
         // Create the restaurant order
         const orderResult = await tx.insert(restaurantOrders).values(restaurantOrderInsert({
@@ -300,8 +302,8 @@ export async function POST(request: NextRequest) {
       })
 
       // Broadcast the changes
-      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'created', result.order.id)
-      logAndBroadcast(session.user.tenantId, 'kitchen-order', 'created', result.kitchenOrder.id)
+      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'created', result.order.id, { branchIds: [result.order.branchId] })
+      logAndBroadcast(session.user.tenantId, 'kitchen-order', 'created', result.kitchenOrder.id, { branchIds: [result.order.branchId] })
 
       return NextResponse.json(result.order)
     })

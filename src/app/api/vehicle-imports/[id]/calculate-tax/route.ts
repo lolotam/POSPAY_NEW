@@ -19,6 +19,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, toDbAmount } from '@/lib/money'
 import { toImportDbAmount } from '@/lib/dealership/import-currencies'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // POST - Calculate GCC customs duty and save results to the import record
 export async function POST(
@@ -32,14 +34,19 @@ export async function POST(
     }
     const permError = requirePermission(session, 'manageVehicles')
     if (permError) return permError
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, calculateImportTaxSchema)
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the vehicle imports have no branch dimension, so
+      // a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, calculateImportTaxSchema)
+      if (!parsed.success) return parsed.response
+      const body = parsed.data
+
       const [record] = await db
         .select()
         .from(vehicleImports)
@@ -138,6 +145,9 @@ export async function POST(
       return NextResponse.json({ import: updated, breakdown })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     if (
       error instanceof ImportTaxValidationError ||
       error instanceof MoneyRangeError ||

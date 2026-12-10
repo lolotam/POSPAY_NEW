@@ -18,6 +18,7 @@ import {
   lockHierarchy,
   type HierarchyReason,
 } from '@/lib/branches'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // PATCH an activity: edit its fields or run one explicit action
 export async function PATCH(
@@ -33,22 +34,26 @@ export async function PATCH(
     const permError = requirePermission(session, 'manageTenant')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    const parsed = await validateBody(request, updateActivitySchema, { keepNulls: true })
-    if (!parsed.success) return parsed.response
-    const { name, nameAr, makeDefault, deactivate } = parsed.data
     const tenantId = session.user.tenantId
 
     let outcome:
       | { kind: 'notFound' }
       | { kind: 'conflict'; reason: HierarchyReason; message: string }
       | { kind: 'updated'; data: typeof activities.$inferSelect; changed: boolean }
+      | { kind: 'invalid'; response: NextResponse }
 
     try {
       outcome = await withTenantTransaction(session, async (db) => {
+        // Station 1.9b: a screen with no branch dimension is a company screen:
+        // a scoped person is refused before any read (B7, OD-3).
+        requireCompanyScreen(scopeOf(session))
+        const paramsParsed = validateParams(await params, idParamSchema)
+        if (!paramsParsed.success) return { kind: 'invalid' as const, response: paramsParsed.response }
+        const { id } = paramsParsed.data
+        const parsed = await validateBody(request, updateActivitySchema, { keepNulls: true })
+        if (!parsed.success) return { kind: 'invalid' as const, response: parsed.response }
+        const { name, nameAr, makeDefault, deactivate } = parsed.data
+
         // The lock is taken before anything mutable is read.
         await lockHierarchy(db, tenantId)
 
@@ -145,6 +150,8 @@ export async function PATCH(
       throw error
     }
 
+    if (outcome.kind === 'invalid') return outcome.response
+
     if (outcome.kind === 'notFound') {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 })
     }
@@ -153,11 +160,15 @@ export async function PATCH(
     }
 
     if (outcome.changed) {
-      logAndBroadcast(tenantId, 'activity', 'updated', id)
+      logAndBroadcast(tenantId, 'activity', 'updated', outcome.data.id)
     }
 
     return NextResponse.json(outcome.data)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/activities/[id]', error)
     return NextResponse.json({ error: 'Failed to update activity' }, { status: 500 })
   }

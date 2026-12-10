@@ -14,6 +14,8 @@ import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { supplierQuotationsListSchema, createSupplierQuotationSchema } from '@/lib/validation/schemas/purchases'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -27,11 +29,16 @@ function moneyError(name: string, value: number | string, currency: string): str
 
 export async function GET(request: NextRequest) {
   try {
-    const parsed = validateSearchParams(request, supplierQuotationsListSchema)
-    if (!parsed.success) return parsed.response
-    const { page, pageSize, search, all, status, supplierId, sortBy, sortOrder: sortOrderParam } = parsed.data
-
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b, disposition C: this screen has no branch dimension, so it
+      // is reserved for company-wide users (OD-3). The check runs before any
+      // read and before any cache lookup (B7).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, supplierQuotationsListSchema)
+      if (!parsed.success) return parsed.response
+      const { page, pageSize, search, all, status, supplierId, sortBy, sortOrder: sortOrderParam } = parsed.data
+
       const conditions: ReturnType<typeof eq>[] = []
 
       if (search) {
@@ -124,8 +131,13 @@ export async function GET(request: NextRequest) {
     })
 
     if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (result instanceof NextResponse) return result
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     console.error('Error fetching supplier quotations:', error)
     return NextResponse.json({ error: 'Failed to fetch supplier quotations' }, { status: 500 })
   }
@@ -133,11 +145,16 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const parsed = await validateBody(request, createSupplierQuotationSchema)
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
-
     const result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b, disposition C: this screen has no branch dimension, so it
+      // is reserved for company-wide users (OD-3). The check runs before any
+      // read and before any cache lookup (B7).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createSupplierQuotationSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const body = parsed.data
+
       const permError = requirePermission(session, 'managePurchases')
       if (permError) return { error: permError }
 
@@ -229,6 +246,10 @@ export async function POST(request: NextRequest) {
     if ('error' in result) return result.error
     return NextResponse.json(result.data, { status: 201 })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     console.error('Error creating supplier quotation:', error)
     return NextResponse.json({ error: 'Failed to create supplier quotation' }, { status: 500 })
   }

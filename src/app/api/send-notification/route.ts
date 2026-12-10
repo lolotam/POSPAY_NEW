@@ -5,6 +5,8 @@ import { withTenant } from '@/lib/db'
 import { eq, and } from 'drizzle-orm'
 import { notificationTemplates } from '@/lib/db/schema'
 import { sendSmsWithLogging, sendEmailWithLogging, renderTemplate, companyCountry, recipientCountry } from '@/lib/notifications'
+import { COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { GccCountryCode } from '@/lib/utils/countries'
 import type { SendNotificationResult } from '@/lib/notifications/types'
 import { logError } from '@/lib/ai/error-logger'
@@ -21,6 +23,14 @@ export async function POST(request: Request) {
 
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
+
+    // Station 1.9b: the notification screen has no branch dimension, so it is
+    // a company screen: a scoped person is refused before any read (B7, OD-3).
+    // The check runs for every request and not only when a template is named,
+    // so free content cannot skip it.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
 
     const parsed = await validateBody(request, sendNotificationSchema)
     if (!parsed.success) return parsed.response
@@ -41,6 +51,10 @@ export async function POST(request: Request) {
     let template: typeof notificationTemplates.$inferSelect | null = null
     if (templateId) {
       template = await withTenant(session, async (db) => {
+        // Station 1.9b: a screen with no branch dimension is a company screen:
+        // a scoped person is refused before any read (B7, OD-3).
+        requireCompanyScreen(scopeOf(session))
+
         const [t] = await db
           .select()
           .from(notificationTemplates)
@@ -65,15 +79,15 @@ export async function POST(request: Request) {
       }
 
       if (template.smsContent && (channel === 'sms' || channel === 'both')) {
-        finalSmsContent = await renderTemplate(template.smsContent, renderContext)
+        finalSmsContent = await renderTemplate(COMPANY_SCOPE, template.smsContent, renderContext)
       }
 
       if (template.emailSubject && (channel === 'email' || channel === 'both')) {
-        finalEmailSubject = await renderTemplate(template.emailSubject, renderContext)
+        finalEmailSubject = await renderTemplate(COMPANY_SCOPE, template.emailSubject, renderContext)
       }
 
       if (template.emailBody && (channel === 'email' || channel === 'both')) {
-        finalEmailBody = await renderTemplate(template.emailBody, renderContext)
+        finalEmailBody = await renderTemplate(COMPANY_SCOPE, template.emailBody, renderContext)
       }
     }
 
@@ -164,6 +178,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json(response)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/send-notification', error)
     return NextResponse.json({ error: 'Failed to send notification' }, { status: 500 })
   }

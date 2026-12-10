@@ -14,7 +14,7 @@ import { createAppointmentSchema } from '@/lib/validation/schemas/work-orders'
 import { branchOfDefault } from '@/lib/branches/writers'
 import { appointmentInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // A-C6: Helper to validate date/time is not in the past
 // 8L: Uses configurable tenant timezone instead of hardcoded offset
@@ -54,6 +54,7 @@ function isDateTimeInPast(dateStr: string, timeStr: string, timezone: string): b
 
 // GET all appointments for the tenant (with pagination)
 export async function GET(request: NextRequest) {
+  try {
   const { searchParams } = new URL(request.url)
   const startDate = searchParams.get('startDate')
   const endDate = searchParams.get('endDate')
@@ -77,6 +78,11 @@ export async function GET(request: NextRequest) {
 
     // Build where conditions - RLS handles tenant filtering
     const conditions: ReturnType<typeof eq>[] = []
+
+    // Station 1.9, K9: the appointments of the branches outside the scope of
+    // the person are not read. A company-wide person sees every appointment.
+    const scoped = branchFilter(scopeOf(session), appointments.branchId)
+    if (scoped) conditions.push(scoped)
     if (workOrderId) {
       conditions.push(eq(appointments.workOrderId, workOrderId))
     }
@@ -171,6 +177,13 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({ data: result.data, pagination: result.pagination })
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }
 
 // A17: Helper to calculate next date based on recurrence pattern
@@ -345,6 +358,7 @@ export async function POST(request: NextRequest) {
     // Broadcast + log activity
     const appointmentLabel = `${scheduledDate} at ${scheduledTime}`
     logAndBroadcast(session.user.tenantId, 'appointment', 'created', parent.id, {
+      branchIds: [parent.branchId],
       userId,
       entityName: appointmentLabel,
       description: generateActivityDescription('create', 'appointment', appointmentLabel),

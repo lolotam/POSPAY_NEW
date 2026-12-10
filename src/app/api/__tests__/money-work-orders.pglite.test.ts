@@ -817,9 +817,13 @@ describe('work order money at the currency decimals (PGlite)', () => {
     const secondId = await createInvoiceableOrder()
     await setAccounting(true, null)
     const beforeExistingCounter = await invoiceState()
-    expect(beforeExistingCounter.counters).toEqual([
-      { tenantId: KWD.tenantId, series: 'INV', lastValue: BigInt(1) },
-    ])
+    expect(beforeExistingCounter.counters).toHaveLength(2)
+    expect(beforeExistingCounter.counters).toEqual(
+      expect.arrayContaining([
+        { tenantId: KWD.tenantId, series: 'INV', lastValue: BigInt(1) },
+        { tenantId: KWD.tenantId, series: 'WO', lastValue: BigInt(2) },
+      ])
+    )
     const refusedWithExistingCounter = await invoice(secondId)
     expect(refusedWithExistingCounter.status).toBe(400)
     await expect(refusedWithExistingCounter.json()).resolves.toMatchObject({

@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { warehouses, userWarehouses } from '@/lib/db/schema'
-import { eq, and, ilike, sql, or } from 'drizzle-orm'
+import { eq, and, ilike, sql, or, asc, desc } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -12,7 +12,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { warehousesListSchema, createWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { getDefaultBranch, hierarchyConflictResponse, lockHierarchy } from '@/lib/branches'
 import { warehouseInsert } from '@/lib/branches/inserts'
-import { requireBranchAccess, requireCompanyScope, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, requireCompanyScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all warehouses for the tenant (with pagination support)
@@ -25,12 +25,52 @@ export async function GET(request: NextRequest) {
 
     const parsed = validateSearchParams(request, warehousesListSchema)
     if (!parsed.success) return parsed.response
-    const { page, pageSize, search, all, userOnly, activeOnly } = parsed.data
+    const { page, pageSize, search, all, userOnly, activeOnly, purpose } = parsed.data
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, OD-7 (option 1): transfer destination pickers need the
+      // names and branch ids of active warehouses across every branch, exposing
+      // only `{ id, name, branchId }`.
+      if (purpose === 'transfer-destination') {
+        const destConditions = [
+          eq(warehouses.tenantId, session.user.tenantId),
+          eq(warehouses.isActive, true),
+        ]
+        if (search) {
+          const escaped = escapeLikePattern(search)
+          // OD-7 allows the id, the name and the branch and nothing else, so
+          // the search matches the name only. Matching the code as well would
+          // tell a scoped person whether a code of another branch exists.
+          destConditions.push(ilike(warehouses.name, `%${escaped}%`))
+        }
+        const rows = await db
+          .select({
+            id: warehouses.id,
+            name: warehouses.name,
+            branchId: warehouses.branchId,
+          })
+          .from(warehouses)
+          .where(and(...destConditions))
+          .orderBy(desc(warehouses.isDefault), asc(warehouses.name))
+          // The answer of this branch is a bare array (the picker reads it as
+          // it is), so a truncation marker cannot be added to the body without
+          // breaking that reader. The cap is the same 1000 rows the dropdown
+          // branch uses; a tenant with more than 1000 active warehouses gets
+          // the first 1000 in the order below.
+          .limit(1000)
+
+        return NextResponse.json(rows)
+      }
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
+
+      // Station 1.9b: a stock location sits on a branch, so a scoped person
+      // only reads the stock locations of their own branches. A company-wide
+      // person reads every stock location: the filter is empty for them, so
+      // the answer stays exactly the same as before.
+      const scoped = branchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) conditions.push(scoped)
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -137,12 +177,16 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createWarehouseSchema)
-    if (!parsed.success) return parsed.response
-    const { name, code, address, phone, email, isDefault } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const parsed = await validateBody(request, createWarehouseSchema)
+      if (!parsed.success) return parsed.response
+      const { name, code, address, phone, email, isDefault } = parsed.data
+
       // The hierarchy lock comes first: the default branch is read under it.
       await lockHierarchy(db, session!.user.tenantId)
 
@@ -201,7 +245,7 @@ export async function POST(request: NextRequest) {
       })).returning()
 
       // Broadcast the change to connected clients
-      logAndBroadcast(session!.user.tenantId, 'warehouse', 'created', newWarehouse.id)
+      logAndBroadcast(session!.user.tenantId, 'warehouse', 'created', newWarehouse.id, { branchIds: [newWarehouse.branchId] })
 
       return NextResponse.json(newWarehouse)
     })

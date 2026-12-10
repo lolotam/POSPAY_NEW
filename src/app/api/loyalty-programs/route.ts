@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { upsertLoyaltyProgramSchema } from '@/lib/validation/schemas/loyalty'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET - fetch active loyalty program with tiers
 export async function GET() {
@@ -19,6 +21,10 @@ export async function GET() {
     }
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const program = await db.query.loyaltyPrograms.findFirst({
         where: eq(loyaltyPrograms.status, 'active'),
       })
@@ -34,6 +40,10 @@ export async function GET() {
       return NextResponse.json({ ...program, tiers })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/loyalty-programs', error)
     return NextResponse.json({ error: 'Failed to fetch loyalty program' }, { status: 500 })
   }
@@ -50,14 +60,26 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The quota lookup
+    // reads the pool outside the transaction, so the refusal opens a short
+    // transaction of its own.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, upsertLoyaltyProgramSchema)
-    if (!parsed.success) return parsed.response
-    const { name, collectionFactor, conversionFactor, minRedemptionPoints, pointsExpire, expiryDays, tiers: tierData } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, upsertLoyaltyProgramSchema)
+      if (!parsed.success) return parsed.response
+      const { name, collectionFactor, conversionFactor, minRedemptionPoints, pointsExpire, expiryDays, tiers: tierData } = parsed.data
+
       // Check if a program already exists
       const existing = await db.query.loyaltyPrograms.findFirst()
 
@@ -124,6 +146,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ...program, tiers })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/loyalty-programs', error)
     return NextResponse.json({ error: 'Failed to save loyalty program' }, { status: 500 })
   }

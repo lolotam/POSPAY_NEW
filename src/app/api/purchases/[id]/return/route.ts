@@ -3,7 +3,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { db as rawDb, withAuthTenantTransaction } from '@/lib/db'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import {
   purchases, purchaseItems, suppliers, warehouseStock, stockMovements, supplierBalanceAudit,
@@ -325,9 +325,8 @@ export async function POST(
         return { error: NextResponse.json({ error: `Invalid return reason. Valid values: ${validReturnReasons.join(', ')}` }, { status: 400 }) }
       }
 
-      // Generate return purchase number with lock, right before the insert
-      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-      const returnPurchaseNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseReturn, `PR-${dateStr}-`)
+      // Generate return purchase number from daily counter, right before the insert
+      const returnPurchaseNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PR', new Date())
 
       // Create the return purchase record with template tax breakdown
       // Station 1.9, K6: the return of an invoice belongs to the branch that
@@ -483,11 +482,11 @@ export async function POST(
       return result.error
     }
 
-    logAndBroadcast(result.tenantId, 'purchase', 'created', result.data.id)
+    logAndBroadcast(result.tenantId, 'purchase', 'created', result.data.id, { branchIds: [result.data.branchId] })
     if (result.supplierId) {
       logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId)
     }
-    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk')
+    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [result.data.branchId] })
 
     return NextResponse.json(result.data, { status: 201 })
   } catch (error) {

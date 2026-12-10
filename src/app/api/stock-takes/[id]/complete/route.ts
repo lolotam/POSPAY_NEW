@@ -56,6 +56,13 @@ export async function POST(
       throw error
     }
 
+    // Station 1.9, K6: the movements of this stock take land in the branch of
+    // its own stock location, so that branch has to be inside the scope of
+    // the person BEFORE anything is written. The check sits outside the
+    // loop, so a refusal can never be swallowed by the error list of the
+    // items, and no movement is written before the check.
+    requireBranchAccess(scopeOf(session), stockTakeBranchId)
+
     if (!['in_progress', 'pending_review'].includes(stockTake.status)) {
       return { error: NextResponse.json({
         error: 'Stock take must be in progress or pending review to complete'
@@ -126,10 +133,6 @@ export async function POST(
       }
 
       // Create stock movement record
-      // Station 1.9, K6: the movement lands in the branch of its own stock
-      // location, so that branch has to be inside the scope of the person.
-      requireBranchAccess(scopeOf(session), stockTakeBranchId)
-
       const [movement] = await tx.insert(stockMovements).values(stockMovementInsert({
         tenantId: session.user.tenantId,
         warehouseId: stockTake.warehouseId,
@@ -170,10 +173,14 @@ export async function POST(
       })
       .where(eq(stockTakes.id, id))
 
-    // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'stock-take', 'updated', id)
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', stockTake.warehouseId)
-    logAndBroadcast(session.user.tenantId, 'stock-movement', 'created', 'bulk')
+    // Broadcast changes. Station 1.9b, review round 2: the events are published
+    // only when the branch of the count is known, so no event of a
+    // branch-bound type is ever sent with an empty branch list (B17).
+    if (stockTakeBranchId) {
+      logAndBroadcast(session.user.tenantId, 'stock-take', 'updated', id, { branchIds: [stockTakeBranchId] })
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', stockTake.warehouseId, { branchIds: [stockTakeBranchId] })
+      logAndBroadcast(session.user.tenantId, 'stock-movement', 'created', 'bulk', { branchIds: [stockTakeBranchId] })
+    }
 
     return {
       data: {

@@ -8,7 +8,7 @@
  * 2. resolveUserIdRequired with an unlinked scoped users row and active membership
  *    -> links existing row, no second row, scope stays scoped.
  * 3. POST /api/accounting/payment-reconciliation/reconcile with [saleBranchA, saleBranchB]
- *    under app_user -> 404 ROW_NOT_FOUND, zero partial writes, zero broadcasts.
+ *    as a scoped person -> 403 COMPANY_SCOPE_REQUIRED, zero writes, zero broadcasts.
  * 4. POST /api/stock-adjustments/bulk and PUT /api/restaurant-orders/[id] as a branch-A
  *    scoped user against a branch-B warehouse -> 403 BRANCH_OUT_OF_SCOPE and
  *    warehouse_stock.current_stock unchanged.
@@ -65,6 +65,7 @@ jest.mock('@/lib/db/storage-quota', () => ({
 jest.mock('@/lib/websocket/broadcast', () => ({
   broadcastChange: jest.fn(),
   logAndBroadcast: jest.fn(),
+  notifyUserScopeChanged: jest.fn(),
 }))
 
 jest.mock('@/lib/ai/error-logger', () => ({
@@ -679,7 +680,7 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
   // ==================== 3. RECONCILE BATCH ROLLBACK ====================
 
   describe('3. POST /api/accounting/payment-reconciliation/reconcile batch rollback', () => {
-    it('returns 404 ROW_NOT_FOUND for [saleBranchA, saleBranchB] under app_user with zero changes and zero broadcasts', async () => {
+    it('returns 403 COMPANY_SCOPE_REQUIRED for [saleBranchA, saleBranchB] as a scoped person with zero changes and zero broadcasts', async () => {
       const saleAId = crypto.randomUUID()
       const saleBId = crypto.randomUUID()
       const peId = crypto.randomUUID()
@@ -750,8 +751,11 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
         })
       )
 
-      expect(res.status).toBe(404)
-      expect(await res.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
+      // Station 1.9b, review round 2 (finding 1 and section 3b): the route is a
+      // company-only screen, so a scoped person is refused before any read or
+      // write and nothing changes.
+      expect(res.status).toBe(403)
+      expect(await res.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
 
       const [saleARows, saleBRows, peRows, refs, ledgerRows] = await withoutTenant((tx) =>
@@ -812,7 +816,7 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
       expect(movements).toHaveLength(0)
     })
 
-    it('PUT /api/restaurant-orders/[id] returns 403 BRANCH_OUT_OF_SCOPE and leaves branch-B warehouse_stock.current_stock unchanged', async () => {
+    it('PUT /api/restaurant-orders/[id] returns 404 ROW_NOT_FOUND when RLS hides a branch-B order and leaves branch-B warehouse_stock.current_stock unchanged', async () => {
       const orderId = crypto.randomUUID()
       const recipeId = crypto.randomUUID()
 
@@ -871,8 +875,8 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
       )
 
       expect(res).toBeDefined()
-      expect(res!.status).toBe(403)
-      expect(await res!.json()).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+      expect(res!.status).toBe(404)
+      expect(await res!.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
 
       const [stockRows, orderRows, movements, salesRows] = await withoutTenant((tx) =>
         Promise.all([
@@ -935,7 +939,7 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
       expect(whRow.name).toBe('WH B')
     })
 
-    it('DELETE handler: DELETE /api/restaurant-orders/[id] returns 403 BRANCH_OUT_OF_SCOPE without touching kitchen order, table, or broadcasting', async () => {
+    it('DELETE handler: DELETE /api/restaurant-orders/[id] returns 404 ROW_NOT_FOUND when RLS hides a branch-B order without touching kitchen order, table, or broadcasting', async () => {
       const orderId = crypto.randomUUID()
       const tableId = crypto.randomUUID()
       const kitchenOrderId = crypto.randomUUID()
@@ -977,8 +981,8 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
       )
 
       expect(res).toBeDefined()
-      expect(res!.status).toBe(403)
-      expect(await res!.json()).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+      expect(res!.status).toBe(404)
+      expect(await res!.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
 
       const [orders, kitchens, tables] = await withoutTenant((tx) =>

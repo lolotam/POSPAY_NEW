@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { salaryStructuresListSchema, createSalaryStructureSchema } from '@/lib/validation/schemas/hr'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -21,11 +23,15 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'manageSalaryComponents')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, salaryStructuresListSchema)
-    if (!parsed.success) return parsed.response
-    const { all, page, pageSize, search, active } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, salaryStructuresListSchema)
+      if (!parsed.success) return parsed.response
+      const { all, page, pageSize, search, active } = parsed.data
+
       const conditions = []
       if (search) conditions.push(ilike(salaryStructures.name, `%${escapeLikePattern(search)}%`))
       if (active) conditions.push(eq(salaryStructures.isActive, true))
@@ -64,6 +70,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/salary-structures', error)
     return NextResponse.json({ error: 'Failed to fetch salary structures' }, { status: 500 })
   }
@@ -79,14 +89,26 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageSalaryComponents')
     if (permError) return permError
 
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The quota lookup
+    // reads the pool outside the transaction, so the refusal opens a short
+    // transaction of its own.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createSalaryStructureSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, components: componentEntries } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createSalaryStructureSchema)
+      if (!parsed.success) return parsed.response
+      const { name, description, components: componentEntries } = parsed.data
+
       // Create structure
       const [structure] = await db
         .insert(salaryStructures)
@@ -123,6 +145,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/salary-structures', error)
     return NextResponse.json({ error: 'Failed to create salary structure' }, { status: 500 })
   }

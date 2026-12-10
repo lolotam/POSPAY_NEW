@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { and, eq, isNotNull, type SQL } from 'drizzle-orm'
 import {
   journalEntries,
   journalEntryItems,
@@ -7,6 +7,7 @@ import {
   payments,
 } from '@/lib/db/schema'
 import { compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 
 /**
  * What a sale has been paid, and what is still due.
@@ -44,15 +45,28 @@ export interface SalePaymentTotals {
 
 /**
  * Reads the three sources of the money of a sale.
+ *
+ * Station 1.9b, B5: the reader takes the scope of the person and filters the
+ * payments by the branch they carry. The payment entries and the journal
+ * entries carry no branch at all (they are the accounting of the company), so
+ * there is nothing to filter on them.
  */
 export async function readSalePaymentAllocations(
+  scope: BranchScope,
   db: DbLike,
   tenantId: string,
   saleId: string,
   currency: string,
 ): Promise<SalePaymentAllocations> {
+  const paymentConditions: SQL[] = [
+    eq(payments.saleId, saleId),
+    eq(payments.tenantId, tenantId),
+  ]
+  const scopedPayments = branchFilter(scope, payments.branchId)
+  if (scopedPayments) paymentConditions.push(scopedPayments)
+
   const salePayments = await db.query.payments.findMany({
-    where: and(eq(payments.saleId, saleId), eq(payments.tenantId, tenantId)),
+    where: and(...paymentConditions),
   })
 
   const peRefs = await db

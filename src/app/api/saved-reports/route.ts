@@ -9,6 +9,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation'
 import { createSavedReportSchema } from '@/lib/validation/schemas/settings'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET() {
   try {
@@ -44,11 +46,15 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createSavedReportSchema)
-    if (!parsed.success) return parsed.response
-    const { name, reportType, filters, columns, isPublic } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createSavedReportSchema)
+      if (!parsed.success) return parsed.response
+      const { name, reportType, filters, columns, isPublic } = parsed.data
+
       const [saved] = await db.insert(savedReports).values({
         tenantId: session.user.tenantId,
         name,
@@ -63,6 +69,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(saved, { status: 201 })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/saved-reports', error)
     return NextResponse.json({ error: 'Failed to save report' }, { status: 500 })
   }

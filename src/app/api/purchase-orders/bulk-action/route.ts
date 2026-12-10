@@ -7,7 +7,8 @@ import { eq, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { purchaseOrderBulkActionSchema } from '@/lib/validation/schemas/purchases'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
+import { BranchRowNotFoundError, BranchScopeError } from '@/lib/branches/errors'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Valid status transitions (same as single PO route)
@@ -46,6 +47,15 @@ export async function POST(request: NextRequest) {
       .from(purchaseOrders)
       .where(inArray(purchaseOrders.id, orderIds))
 
+    // Station 1.9b (spec 4.6, backlog 2, B27): every requested order of the
+    // batch must exist (not hidden by RLS) and be in scope BEFORE any order is
+    // written or broadcast. A missing or out-of-scope row rolls the whole batch
+    // back and answers 404 ROW_NOT_FOUND / 403 without leaking any orderNo.
+    const ordersById = new Map(orders.map((order) => [order.id, order]))
+    for (const orderId of orderIds) {
+      assertRowFoundInScope(scopeOf(session), ordersById.get(orderId))
+    }
+
     let processed = 0
     const errors: string[] = []
     const skipped: string[] = []
@@ -55,7 +65,7 @@ export async function POST(request: NextRequest) {
         // Station 1.9, K6: every order of the batch is a row of a branch, so
         // its branch has to be inside the scope of the person before it is
         // written.
-        assertRowInScope(scopeOf(session), order)
+        assertRowFoundInScope(scopeOf(session), order)
 
         if (action === 'delete') {
           // Only draft orders can be deleted
@@ -69,7 +79,7 @@ export async function POST(request: NextRequest) {
           await tx.delete(purchaseOrders)
             .where(eq(purchaseOrders.id, order.id))
 
-          logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', order.id)
+          logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', order.id, { branchIds: [order.branchId] })
           processed++
           continue
         }
@@ -122,10 +132,17 @@ export async function POST(request: NextRequest) {
           entityName: order.orderNo,
           activityAction: action === 'cancel' ? 'cancel' : 'update',
           description: `Bulk ${action}: ${order.orderNo} → ${targetStatus}`,
+          branchIds: [order.branchId],
         })
 
         processed++
-      } catch {
+      } catch (error) {
+        // Station 1.9b (spec 4.6, backlog 2): a scope refusal is never a
+        // per-row message. It rolls the whole batch back and answers 403, so
+        // the order number of a row of another branch never leaks.
+        if (error instanceof BranchScopeError || error instanceof BranchRowNotFoundError) {
+          throw error
+        }
         errors.push(`${order.orderNo}: action failed`)
       }
     }

@@ -9,16 +9,20 @@ import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio'
 import { Check, Loader2 } from 'lucide-react'
 import { displayLocalizedName, hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import { toast } from '@/components/ui/toast'
-import { SCOPED_MODE_AVAILABLE } from '@/lib/branches/scope-coverage'
 import { cn } from '@/lib/utils'
 
 // The section "Where can this user work" of the staff page (station 1.9,
 // section 6 of the spec).
 //
 // The person of the company may work everywhere (the company mode), in the
-// branches of some activities, or in some branches. The server owns the rule:
-// it refuses a scoped mode while the coverage gate is closed, and the section
-// shows the scoped options as disabled until then.
+// branches of some activities, or in some branches. The server owns the rule
+// (the permissions, the owner, the hierarchy) and the section shows the three
+// choices.
+//
+// Station 1.9b part iii opened the scoped mode (B30): the read paths, the
+// realtime events and the branch policies of the operational tables are
+// covered, so the two scoped choices are selectable and the section no longer
+// shows them as disabled.
 
 interface ActivityOption {
   id: string
@@ -59,7 +63,6 @@ const KNOWN_REASONS = [
   'MANAGE_TENANT_ALWAYS_COMPANY',
   'SCOPE_TARGET_NOT_MODIFIABLE',
   'CANNOT_CHANGE_OWN_SCOPE',
-  'SCOPED_MODE_UNAVAILABLE',
   'SCOPE_GRANT_NOT_FOUND',
   'USER_NOT_FOUND',
 ] as const
@@ -242,9 +245,8 @@ export default function UserScopeSection({ userId }: UserScopeSectionProps) {
     }
   }
 
-  const scopedDisabled = !SCOPED_MODE_AVAILABLE
-  const showActivities = choice === 'activities' || scopedDisabled
-  const showBranches = choice === 'branches' || scopedDisabled
+  const showActivities = choice === 'activities'
+  const showBranches = choice === 'branches'
 
   const options: Array<{ value: ScopeChoice; label: string; hint: string }> = [
     { value: 'company', label: t('companyLabel'), hint: t('companyHint') },
@@ -298,7 +300,6 @@ export default function UserScopeSection({ userId }: UserScopeSectionProps) {
                 >
                   <Radio
                     value={option.value}
-                    disabled={option.value !== 'company' && scopedDisabled}
                     className={radioClass}
                   >
                     <RadioIndicator className={radioIndicatorClass} />
@@ -311,15 +312,6 @@ export default function UserScopeSection({ userId }: UserScopeSectionProps) {
               ))}
             </RadioGroup>
           </Field>
-
-          {scopedDisabled && (
-            <p
-              role="note"
-              className="m-0 rounded-[var(--pp-radius-sm)] border border-pp-info/30 bg-pp-info-soft px-3 py-2 text-pp-xs text-pp-info"
-            >
-              {t('unavailable')}
-            </p>
-          )}
 
           {optionsDenied && (
             <p className="m-0 text-pp-xs text-pp-fg-muted">{t('optionsUnavailable')}</p>
@@ -343,7 +335,6 @@ export default function UserScopeSection({ userId }: UserScopeSectionProps) {
                     >
                       <Checkbox
                         value={activity.id}
-                        disabled={scopedDisabled}
                         className={cn(hierarchyStyles.checkbox, 'mt-0.5')}
                       >
                         <CheckboxIndicator>
@@ -378,7 +369,6 @@ export default function UserScopeSection({ userId }: UserScopeSectionProps) {
                     >
                       <Checkbox
                         value={branch.id}
-                        disabled={scopedDisabled}
                         className={cn(hierarchyStyles.checkbox, 'mt-0.5')}
                       >
                         <CheckboxIndicator>

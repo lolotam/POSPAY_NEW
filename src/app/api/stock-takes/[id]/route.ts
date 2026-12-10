@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { stockTakes, stockTakeItems, warehouses, users, categories } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateStockTakeSchema } from '@/lib/validation/schemas/stock'
@@ -47,7 +49,12 @@ export async function GET(
       .leftJoin(warehouses, eq(stockTakes.warehouseId, warehouses.id))
       .leftJoin(users, eq(stockTakes.createdBy, users.id))
       .leftJoin(categories, eq(stockTakes.categoryId, categories.id))
-      .where(eq(stockTakes.id, id))
+      .where(and(
+        eq(stockTakes.id, id),
+        // Station 1.9b: a count of a stock location of another branch is
+        // answered like a count that does not exist.
+        warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      ))
 
     if (!stockTake) return { notFound: true }
 
@@ -68,6 +75,7 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -86,6 +94,14 @@ export async function PUT(
       .for('update')
 
     if (!stockTake) return { error: NextResponse.json({ error: 'Stock take not found' }, { status: 404 }) }
+
+    // Station 1.9b: a scoped person may change only the counts of the stock
+    // locations of their own branches.
+    const [countWarehouse] = await tx.select({ branchId: warehouses.branchId })
+      .from(warehouses)
+      .where(and(eq(warehouses.id, stockTake.warehouseId), eq(warehouses.tenantId, session.user.tenantId)))
+      .limit(1)
+    requireBranchAccess(scopeOf(session), countWarehouse?.branchId ?? null)
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const updates: Record<string, any> = { updatedAt: new Date() }
@@ -130,6 +146,13 @@ export async function PUT(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }
 
 // DELETE - Delete draft stock take
@@ -137,6 +160,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -150,6 +174,15 @@ export async function DELETE(
       .where(eq(stockTakes.id, id))
 
     if (!stockTake) return { error: NextResponse.json({ error: 'Stock take not found' }, { status: 404 }) }
+
+    // Station 1.9b: a scoped person may delete only the counts of the stock
+    // locations of their own branches.
+    const [countWarehouse] = await tx.select({ branchId: warehouses.branchId })
+      .from(warehouses)
+      .where(and(eq(warehouses.id, stockTake.warehouseId), eq(warehouses.tenantId, session.user.tenantId)))
+      .limit(1)
+    requireBranchAccess(scopeOf(session), countWarehouse?.branchId ?? null)
+
     if (stockTake.status !== 'draft') {
       return { error: NextResponse.json({ error: 'Only draft stock takes can be deleted' }, { status: 400 }) }
     }
@@ -163,4 +196,11 @@ export async function DELETE(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }

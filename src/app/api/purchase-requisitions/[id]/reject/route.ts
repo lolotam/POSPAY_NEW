@@ -8,22 +8,30 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { rejectRequisitionSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // POST - Reject requisition (pending_approval -> rejected)
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+  try {
+    const result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b, disposition C: the purchase requisition family has no
+      // branch link (OD-3), so this screen is reserved for company-wide users.
+      // The check runs before any read and before any cache lookup (B7).
+      requireCompanyScreen(scopeOf(session))
 
-  const parsed = await validateBody(request, rejectRequisitionSchema)
-  if (!parsed.success) return parsed.response
-  const body = parsed.data
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return { error: paramsParsed.response }
+      const { id } = paramsParsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
-    const permError = requirePermission(session, 'approveRequisitions')
+      const parsed = await validateBody(request, rejectRequisitionSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const body = parsed.data
+
+      const permError = requirePermission(session, 'approveRequisitions')
     if (permError) return { error: permError }
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
@@ -57,4 +65,10 @@ export async function POST(
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

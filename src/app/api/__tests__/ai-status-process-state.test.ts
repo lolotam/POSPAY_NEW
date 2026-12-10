@@ -88,6 +88,14 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
+// Station 1.9b: the AI chat route asks for the branch scope of the request
+// inside the tenant callback. This test mocks `withTenant`, so no scope is ever
+// loaded; the company scope is the answer of a company user.
+jest.mock('@/lib/branches/scope', () => ({
+  ...jest.requireActual('@/lib/branches/scope'),
+  scopeOf: jest.fn(() => ({ mode: 'company' })),
+}))
+
 import { GET as statusGet } from '@/app/api/ai/status/route'
 import { POST as chatPost } from '@/app/api/ai/chat/route'
 

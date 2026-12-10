@@ -10,6 +10,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { formatMoneyPlain, subMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET dealer balance summary
 export async function GET(
@@ -30,6 +32,11 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+      // dealers screen is company-only, so a scoped person is refused before
+      // the id is looked up.
+      requireCompanyScreen(scopeOf(session))
+
       // The currency of the tenant decides the number of decimals of the balances below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -67,6 +74,9 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/dealers/[id]/balance', error)
     return NextResponse.json({ error: 'Failed to fetch dealer balance' }, { status: 500 })
   }

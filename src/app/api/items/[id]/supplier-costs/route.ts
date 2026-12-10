@@ -3,6 +3,8 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { itemSupplierCosts, suppliers, purchases } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -27,7 +29,14 @@ export async function GET(
     const supplierId = searchParams.get('supplierId')
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, Codex final review P0 #4: the totals of a cost row are
+      // the purchases of every branch of the company, so the summary is a
+      // company screen and a branch-limited person is refused before any read
+      // (B7).
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = [eq(itemSupplierCosts.itemId, id)]
+
       if (supplierId) {
         conditions.push(eq(itemSupplierCosts.supplierId, supplierId))
       }
@@ -55,6 +64,10 @@ export async function GET(
       return NextResponse.json(costs)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/items/[id]/supplier-costs', error)
     return NextResponse.json({ error: 'Failed to fetch supplier costs' }, { status: 500 })
   }

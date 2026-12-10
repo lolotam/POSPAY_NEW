@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db'
 import { customerCreditTransactions, customers, sales } from '@/lib/db/schema'
 import { absMoney, addMoney, compareMoney, subMoney } from '@/lib/money'
+import { assertRowInScope, type BranchScope } from '@/lib/branches/scope'
 
 export class SpentOverpaymentError extends Error {
   constructor() {
@@ -9,13 +10,25 @@ export class SpentOverpaymentError extends Error {
   }
 }
 
-/** Lock the customer before stock so credit and loyalty reversals can share the same lock. */
+/**
+ * Lock the customer before stock so credit and loyalty reversals can share the same lock.
+ *
+ * Station 1.9b, B5: the reader takes the scope of the person. The customer and
+ * the credit transactions of the customer carry no branch at all, so there is
+ * no column to filter them on: the branch of the sale is what is checked, and
+ * a sale of another branch is refused before anything is read.
+ */
 export async function prepareSaleVoid(
+  scope: BranchScope,
   tx: Pick<TenantDb, 'query' | 'select'>,
-  sale: Pick<typeof sales.$inferSelect, 'id' | 'tenantId' | 'customerId'>,
+  sale: Pick<typeof sales.$inferSelect, 'id' | 'tenantId' | 'customerId' | 'branchId'>,
   currency: string
 ) {
   if (!sale.customerId) return { customer: undefined, creditReversal: null }
+
+  // The credit of a sale belongs to the branch of that sale: a scoped person
+  // never reverses the credit of an invoice of another branch.
+  assertRowInScope(scope, sale)
 
   const [customer] = await tx.select({ balance: customers.balance, loyaltyPoints: customers.loyaltyPoints })
     .from(customers)

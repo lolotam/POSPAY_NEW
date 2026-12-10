@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { updateDealerAllocationSchema } from '@/lib/validation/schemas/dealership'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET single dealer allocation
 export async function GET(
@@ -26,6 +28,10 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the dealer allocations have no branch dimension, so
+      // a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
       const allocation = await db.query.dealerAllocations.findFirst({
         where: eq(dealerAllocations.id, id),
         with: {
@@ -44,6 +50,9 @@ export async function GET(
       return NextResponse.json(allocation)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/dealer-allocations/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch dealer allocation' }, { status: 500 })
   }
@@ -63,14 +72,18 @@ export async function PUT(
     if (permError) return permError
 
     const userId = await resolveUserIdRequired(session)
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateDealerAllocationSchema)
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the dealer allocations have no branch dimension, so
+      // a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateDealerAllocationSchema)
+      if (!parsed.success) return parsed.response
+      const body = parsed.data
+
       const existing = await db.query.dealerAllocations.findFirst({
         where: eq(dealerAllocations.id, id),
         with: {
@@ -137,6 +150,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { purchases, purchaseItems, suppliers, warehouses, users, purchaseOrders } from '@/lib/db/schema'
 import { eq, and, ilike, sql, desc, asc, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -21,7 +21,7 @@ import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, COMPANY_SCOPE, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET all purchases for the tenant (with pagination support)
@@ -34,6 +34,12 @@ export async function GET(request: NextRequest) {
     const result = await withAuthTenant(async (session, db) => {
       // Build where conditions - RLS handles tenant filtering
       const conditions: ReturnType<typeof eq>[] = []
+
+      // Station 1.9b, disposition F: the list is filtered by the branches of
+      // the person, on the count as well as on the rows (B10).
+      const scope = scopeOf(session)
+      const scopedPurchases = branchFilter(scope, purchases.branchId)
+      if (scopedPurchases) conditions.push(scopedPurchases)
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -172,6 +178,10 @@ export async function GET(request: NextRequest) {
     }
     return NextResponse.json({ data: result.data, pagination: result.pagination })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/purchases', error)
     return NextResponse.json(
       { error: 'Failed to fetch purchases' },
@@ -287,14 +297,15 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      // Generate purchase number with lock
-      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-      const purchaseNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseInvoice, `PI-${dateStr}-`)
-
       // Create purchase invoice
       // Station 1.9, K6: the invoice lands in the branch of the receiving
       // stock location, so that branch has to be inside the scope of the person.
+      // Station 1.9b, B15: the check runs before the counter is written, so a
+      // refused request consumes no number.
       requireBranchAccess(scopeOf(session), purchaseBranchId)
+
+      // Generate purchase number from daily counter
+      const purchaseNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PI', new Date())
 
       const [newPurchase] = await tx.insert(purchases).values(purchaseInsert({
         tenantId: session.user.tenantId,
@@ -373,14 +384,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Broadcast the changes to connected clients
-    logAndBroadcast(result.tenantId, 'purchase', 'created', result.data.id)
+    logAndBroadcast(result.tenantId, 'purchase', 'created', result.data.id, { branchIds: [result.data.branchId] })
 
     // Integrity audit (fire-and-forget)
     auditPurchaseIntegrity(result.data.id, result.tenantId)
 
     // AI: Purchase anomaly detection (fire-and-forget)
     if (items && items.length > 0) {
-      checkPurchaseAnomalies(result.tenantId, {
+      checkPurchaseAnomalies(COMPANY_SCOPE, result.tenantId, {
         id: result.data.id,
         purchaseNo: result.data.purchaseNo,
         total: result.total,

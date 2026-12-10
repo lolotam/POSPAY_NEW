@@ -8,6 +8,9 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { createJob, getJob, updateJob } from '@/lib/import-export/import-job-store'
 import { runImportJob } from '@/lib/import-export/run-import-job'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
+import { withTenant } from '@/lib/db'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { randomUUID } from 'crypto'
 
 export async function POST(request: NextRequest) {
@@ -16,6 +19,14 @@ export async function POST(request: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    // Station 1.9b: the import screen has no branch dimension, so it is a
+    // company screen: a scoped person is refused before anything is read or
+    // written (B7, OD-3). The check opens its own tenant transaction, because
+    // this handler runs no transaction of its own.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
 
     const formData = await request.formData()
     const file = formData.get('file') as File
@@ -154,6 +165,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ jobId })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     if (error instanceof ImportFileError) {
       return NextResponse.json({ error: error.message }, { status: 400 })
     }

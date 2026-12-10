@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db as rawDb, withAuthTenantTransaction } from '@/lib/db'
+import { withAuthTenantTransaction } from '@/lib/db'
 import { layaways, layawayItems, sales, saleItems, payments, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates, customers } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, sql } from 'drizzle-orm'
@@ -22,7 +22,7 @@ import { stripNullValues, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { requireBranchAccess, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
@@ -35,17 +35,10 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
+  // Station 1.9b (review round 3, finding 5): the body is read inside the
+  // transaction, after the company-only refusal, so a scoped person cannot
+  // make the route parse its request before it is refused (B7).
   let body: { warehouseId?: string | null } = {}
-  try {
-    const text = await request.text()
-    if (text) {
-      const raw = stripNullValues(JSON.parse(text))
-      const parsed = layawayCompleteSchema.safeParse(raw)
-      if (parsed.success) body = parsed.data
-    }
-  } catch {
-    // Allow empty body - warehouse will be resolved to default
-  }
 
   let result
   try {
@@ -59,11 +52,32 @@ export async function POST(
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  // Pre-validate accounting config before starting transaction
-  const acctError = await requireAccountingConfig(rawDb, preSession.user.tenantId, 'sale')
+  // Pre-validate accounting config before starting transaction.
+  // Station 1.9b (B6): the check reads only the accounting settings of the
+  // tenant, a table without a branch stamp, and it runs on its own tenant
+  // handle (the handle of the request is not open yet), so this route needs no
+  // privileged connection.
+  const acctError = await requireAccountingConfig(null, preSession.user.tenantId, 'sale')
   if (acctError) return acctError
 
   result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b, review round 2 (finding 1): a layaway carries no branch, so
+    // the completion is a company-wide screen (OD-3). A scoped person is refused
+    // before any read (B7): otherwise they could convert a layaway of another
+    // branch by sending a warehouse of their own branch in the body.
+    requireCompanyScreen(scopeOf(session))
+
+    try {
+      const text = await request.text()
+      if (text) {
+        const raw = stripNullValues(JSON.parse(text))
+        const parsed = layawayCompleteSchema.safeParse(raw)
+        if (parsed.success) body = parsed.data
+      }
+    } catch {
+      // Allow empty body - warehouse will be resolved to default
+    }
+
     // Get layaway with lock (RLS filters by tenant)
     const [layaway] = await tx
       .select()
@@ -317,14 +331,15 @@ export async function POST(
         .for('key share')
     }
 
-    // The invoice number comes from the per-tenant counter, taken right before the insert.
-    const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
-
     // Create sale from layaway
     // Station 1.9, K6: the sale lands in the branch of its own stock
     // location, so that branch has to be inside the scope of the person. The
-    // movements and the payments of the sale carry the same branch.
+    // movements and the payments of the sale carry the same branch. The check
+    // runs before the counter, so a refused request burns no invoice number.
     requireBranchAccess(scopeOf(session), saleBranchId)
+
+    // The invoice number comes from the per-tenant counter, taken right before the insert.
+    const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
     const saleResult = await tx.insert(sales).values(salesInsert({
       tenantId: session.user.tenantId,
@@ -489,6 +504,9 @@ export async function POST(
       },
       tenantId: session.user.tenantId,
       warehouseId,
+      // The branch of the stock location the completion moves the goods from,
+      // which is the branch of the sale.
+      branchId: saleBranchId,
     }
   })
   } catch (err: unknown) {
@@ -514,8 +532,8 @@ export async function POST(
 
   // Broadcast changes
   logAndBroadcast(result.tenantId, 'layaway', 'updated', id)
-  logAndBroadcast(result.tenantId, 'sale', 'created', result.data.sale.id)
-  logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', result.warehouseId)
+  logAndBroadcast(result.tenantId, 'sale', 'created', result.data.sale.id, { branchIds: [result.branchId] })
+  logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', result.warehouseId, { branchIds: [result.branchId] })
 
   return NextResponse.json(result.data)
 }

@@ -3,13 +3,15 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { sales, customers, journalEntryItems, journalEntries, paymentEntryReferences, paymentEntries } from '@/lib/db/schema'
-import { and, sql, ne, eq } from 'drizzle-orm'
+import { and, sql, ne, eq, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { agingReportQuerySchema } from '@/lib/validation/schemas/accounting'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,6 +28,10 @@ export async function GET(request: NextRequest) {
     const asOfDate = parsed.data.asOfDate || new Date().toISOString().split('T')[0]
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the accounts receivable report has no
+      // branch dimension, so a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       // Get all unpaid/partially paid sales
@@ -46,7 +52,7 @@ export async function GET(request: NextRequest) {
           ne(sales.status, 'void'),
           eq(sales.isReturn, false),
           sql`CAST(${sales.total} AS numeric) > CAST(${sales.paidAmount} AS numeric)`,
-          sql`${sales.createdAt} <= ${new Date(asOfDate + 'T23:59:59')}`,
+          lte(sales.createdAt, new Date(asOfDate + 'T23:59:59')),
         ))
 
       // Look up customer names from the customers table
@@ -165,7 +171,7 @@ export async function GET(request: NextRequest) {
           eq(journalEntryItems.partyType, 'customer'),
           eq(journalEntries.status, 'submitted'),
           sql`CAST(${journalEntryItems.debit} AS numeric) > 0`,
-          sql`${journalEntries.postingDate} <= ${new Date(asOfDate + 'T23:59:59')}`,
+          lte(journalEntries.postingDate, asOfDate),
         ))
 
       for (const je of jeReceivables) {
@@ -322,7 +328,7 @@ export async function GET(request: NextRequest) {
           eq(journalEntryItems.partyType, 'customer'),
           eq(journalEntries.status, 'submitted'),
           sql`CAST(${journalEntryItems.credit} AS numeric) > 0`,
-          sql`${journalEntries.postingDate} <= ${new Date(asOfDate + 'T23:59:59')}`,
+          lte(journalEntries.postingDate, asOfDate),
         ))
 
       for (const je of jePayments) {
@@ -430,6 +436,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/reports/accounts-receivable', error)
     return NextResponse.json({ error: 'Failed to generate accounts receivable report' }, { status: 500 })
   }

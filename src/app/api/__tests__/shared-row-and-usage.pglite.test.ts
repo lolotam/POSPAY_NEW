@@ -37,6 +37,13 @@ function getTestDb() {
 }
 
 jest.mock('@/lib/db', () => {
+  // The vehicle types and their diagrams are company screens (station 1.9b,
+  // disposition C): the route refuses a branch-limited person with the scope of
+  // the request. The real withTenant loads that scope; this stand-in loads the
+  // company scope, which is the actor of every case of this file.
+  const { setRequestScope, COMPANY_SCOPE } =
+    jest.requireActual<typeof import('@/lib/branches/scope')>('@/lib/branches/scope')
+
   const dbProxy = new Proxy(
     {},
     {
@@ -50,12 +57,14 @@ jest.mock('@/lib/db', () => {
 
   return {
     db: dbProxy,
-    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-      cb(getTestDb())
-    ),
-    withTenantTransaction: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
-      getTestDb().transaction(cb as Parameters<ReturnType<typeof drizzle>['transaction']>[0])
-    ),
+    withTenant: jest.fn(async (ctx: object, cb: (tx: unknown) => Promise<unknown>) => {
+      setRequestScope(ctx, COMPANY_SCOPE)
+      return cb(getTestDb())
+    }),
+    withTenantTransaction: jest.fn(async (ctx: object, cb: (tx: unknown) => Promise<unknown>) => {
+      setRequestScope(ctx, COMPANY_SCOPE)
+      return getTestDb().transaction(cb as Parameters<ReturnType<typeof drizzle>['transaction']>[0])
+    }),
     withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
   }
 })

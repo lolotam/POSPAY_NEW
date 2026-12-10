@@ -1,4 +1,12 @@
 /** @jest-environment node */
+
+// Station 1.9b: the routes of this suite refuse a scoped person before any read
+// (OD-3). This suite replaces withTenant with a plain callback, so the request
+// scope is never loaded; every actor here is company-wide.
+jest.mock('@/lib/branches/scope', () => {
+  const actual = jest.requireActual('@/lib/branches/scope')
+  return { ...actual, scopeOf: jest.fn(() => actual.COMPANY_SCOPE) }
+})
 import crypto from 'crypto'
 import fs from 'node:fs'
 import Module from 'node:module'

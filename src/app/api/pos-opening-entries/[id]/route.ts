@@ -73,6 +73,14 @@ export async function GET(
         return NextResponse.json({ error: 'Opening entry not found' }, { status: 404 })
       }
 
+      // Station 1.9b (D): a shift of another branch is invisible to a scoped
+      // person, so it is answered like a shift that does not exist: the same
+      // body as a missing id.
+      const visible = visibleRow(scopeOf(session), entry)
+      if (!visible) {
+        return NextResponse.json({ error: 'Opening entry not found' }, { status: 404 })
+      }
+
       // Load the active (non-cancelled) closing entry explicitly so cancel-and-reclose
       // always picks the latest active closing entry without leaking reconciliation rows.
       const [activeClosingEntry] = await db
@@ -93,7 +101,7 @@ export async function GET(
       // Get opening balances by payment method (summing duplicate rows of the same method);
       // shifts with no opening balances reconcile cash alone with opening 0.
       const { textMap: openingBalanceTextMap, numberMap: openingBalances } =
-        resolveShiftOpeningBalances(entry.balances, currency)
+        resolveShiftOpeningBalances(visible.balances, currency)
 
       const paymentMethodBreakdown: Record<string, {
         sales: number
@@ -109,7 +117,7 @@ export async function GET(
       // Already closed shifts keep their stored expected/total figures and compute the
       // per-method breakdown using only rows created at or before the active closingTime.
       const closedSnapshot =
-        entry.status === 'closed' && activeClosingEntry
+        visible.status === 'closed' && activeClosingEntry
           ? activeClosingEntry
           : null
 
@@ -119,7 +127,7 @@ export async function GET(
         ? sql<Date>`(SELECT ${posClosingEntries.closingTime} FROM ${posClosingEntries} WHERE ${posClosingEntries.id} = ${closedSnapshot.id})`
         : null
 
-      const snapshotSaleIdRows = closingTimeExpr && entry.sales.length > 0
+      const snapshotSaleIdRows = closingTimeExpr && visible.sales.length > 0
         ? await db
             .select({ id: sales.id })
             .from(sales)
@@ -134,8 +142,8 @@ export async function GET(
         ? new Set(snapshotSaleIdRows.map((r) => r.id))
         : null
       const scopedSales = snapshotSaleIds
-        ? entry.sales.filter((s) => snapshotSaleIds.has(s.id))
-        : entry.sales
+        ? visible.sales.filter((s) => snapshotSaleIds.has(s.id))
+        : visible.sales
 
       const saleIds = scopedSales.map((s) => s.id)
       const returnSaleIds = scopedSales
@@ -309,7 +317,7 @@ export async function GET(
       }
 
       return NextResponse.json({
-        ...entry,
+        ...visible,
         closingEntry: activeClosingEntry ?? null,
         calculatedTotals,
         paymentMethodBreakdown: {
@@ -452,7 +460,12 @@ export async function PUT(
         },
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-shift', 'updated', id)
+      // Station 1.9b, review round 2: the shift event is published only when
+      // the branch of the shift is known, so no event of a branch-bound type
+      // is ever sent with an empty branch list (B17).
+      if (updated?.branchId) {
+        logAndBroadcast(session.user.tenantId, 'pos-shift', 'updated', id, { branchIds: [updated.branchId] })
+      }
 
       return NextResponse.json(updated)
     })

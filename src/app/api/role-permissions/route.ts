@@ -9,6 +9,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { updateRolePermissionsSchema } from '@/lib/validation/schemas/role-permissions'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET /api/role-permissions — List all overrides for the tenant
 export async function GET() {
@@ -22,6 +24,10 @@ export async function GET() {
     if (permError) return permError
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const [overrides, roles] = await Promise.all([
         db.select().from(rolePermissionOverrides).where(
           and(isNotNull(rolePermissionOverrides.role))
@@ -61,6 +67,10 @@ export async function GET() {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/role-permissions', error)
     return NextResponse.json({ error: 'Failed to fetch role permissions' }, { status: 500 })
   }
@@ -77,28 +87,33 @@ export async function PUT(request: Request) {
     const permError = requirePermission(session, 'manageTenant')
     if (permError) return permError
 
-    const parsed = await validateBody(request, updateRolePermissionsSchema)
-    if (!parsed.success) return parsed.response
-    const { role, overrides } = parsed.data
+    const outcome = await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
 
-    // Cannot modify owner permissions
-    if (role === 'owner') {
-      return NextResponse.json({ error: 'Owner permissions cannot be modified' }, { status: 400 })
-    }
+      const parsed = await validateBody(request, updateRolePermissionsSchema)
+      if (!parsed.success) return { error: parsed.response }
 
-    // Validate permission keys
-    const allPermissions = Object.keys(ROLE_PERMISSIONS) as Permission[]
-    for (const key of Object.keys(overrides)) {
-      if (!allPermissions.includes(key as Permission)) {
-        return NextResponse.json({ error: `Invalid permission: ${key}` }, { status: 400 })
+      const { role, overrides } = parsed.data
+
+      // Cannot modify owner permissions
+      if (role === 'owner') {
+        return { error: NextResponse.json({ error: 'Owner permissions cannot be modified' }, { status: 400 }) }
       }
-      // Cannot grant owner-only permissions to non-owner roles
-      if (overrides[key] === true && OWNER_ONLY_PERMISSIONS.includes(key as Permission)) {
-        return NextResponse.json({ error: `Permission "${key}" can only be assigned to owners` }, { status: 400 })
-      }
-    }
 
-    await withTenant(session, async (db) => {
+      // Validate permission keys
+      const allPermissions = Object.keys(ROLE_PERMISSIONS) as Permission[]
+      for (const key of Object.keys(overrides)) {
+        if (!allPermissions.includes(key as Permission)) {
+          return { error: NextResponse.json({ error: `Invalid permission: ${key}` }, { status: 400 }) }
+        }
+        // Cannot grant owner-only permissions to non-owner roles
+        if (overrides[key] === true && OWNER_ONLY_PERMISSIONS.includes(key as Permission)) {
+          return { error: NextResponse.json({ error: `Permission "${key}" can only be assigned to owners` }, { status: 400 }) }
+        }
+      }
+
       // Delete existing overrides for this role
       await db.delete(rolePermissionOverrides).where(
         and(
@@ -132,13 +147,21 @@ export async function PUT(request: Request) {
       if (toInsert.length > 0) {
         await db.insert(rolePermissionOverrides).values(toInsert)
       }
+
+      return { ok: true }
     })
+
+    if ('error' in outcome) return outcome.error
 
     invalidatePermissionCache(session.user.tenantId)
     logAndBroadcast(session.user.tenantId, 'settings', 'updated', 'role-permissions', { userId: session.user.id })
 
     return NextResponse.json({ success: true })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/role-permissions', error)
     return NextResponse.json({ error: 'Failed to update role permissions' }, { status: 500 })
   }

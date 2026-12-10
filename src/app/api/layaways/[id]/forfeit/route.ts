@@ -15,6 +15,8 @@ import { validateBody } from '@/lib/validation'
 import { layawayForfeitSchema } from '@/lib/validation/schemas/layaways'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -31,16 +33,6 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-  const parsed = await validateBody(request, layawayForfeitSchema)
-  if (!parsed.success) return parsed.response
-
-  const { refundPercentage, refundAmount, refundToCredit, reason } = parsed.data
-
-
   const preSession = await authWithCompany()
   if (!preSession) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -51,6 +43,25 @@ export async function POST(
   if (quotaError) return quotaError
 
   const result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    try {
+      requireCompanyScreen(scopeOf(session))
+    } catch (error) {
+      const refusal = hierarchyErrorResponse(error)
+      if (refusal) return { error: refusal }
+      throw error
+    }
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return { error: paramsParsed.response }
+    const { id } = paramsParsed.data
+
+    const parsed = await validateBody(request, layawayForfeitSchema)
+    if (!parsed.success) return { error: parsed.response }
+
+    const { refundPercentage, refundAmount, refundToCredit, reason } = parsed.data
+
     // Get layaway with lock (RLS filters by tenant)
     const [layaway] = await tx
       .select()
@@ -187,6 +198,7 @@ export async function POST(
       },
       tenantId: session.user.tenantId,
       customerId: layaway.customerId,
+      id,
     }
   })
 
@@ -198,7 +210,7 @@ export async function POST(
   }
 
   // Broadcast changes
-  logAndBroadcast(result.tenantId, 'layaway', 'updated', id)
+  logAndBroadcast(result.tenantId, 'layaway', 'updated', result.id)
   if (result.customerId) {
     logAndBroadcast(result.tenantId, 'customer', 'updated', result.customerId)
   }

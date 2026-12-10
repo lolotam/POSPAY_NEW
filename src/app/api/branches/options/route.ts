@@ -5,6 +5,7 @@ import { withTenant } from '@/lib/db'
 import { branches } from '@/lib/db/schema'
 import { and, asc, desc, eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
 
 /**
  * The active branches of the company, for the branch switcher of the header.
@@ -39,6 +40,11 @@ export async function GET() {
     }
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition F (Carbon finding 8): the switcher of the
+      // header lists the branches the person may act in, like GET /api/branches.
+      // A branch outside the scope would answer 403 on every report anyway.
+      const branchCondition = branchFilter(scopeOf(session), branches.id)
+
       const rows = await db
         .select({
           id: branches.id,
@@ -48,7 +54,7 @@ export async function GET() {
           isDefault: branches.isDefault,
         })
         .from(branches)
-        .where(and(eq(branches.tenantId, tenantId), eq(branches.isActive, true)))
+        .where(and(eq(branches.tenantId, tenantId), eq(branches.isActive, true), branchCondition))
         .orderBy(desc(branches.isDefault), asc(branches.name), asc(branches.id))
 
       return NextResponse.json(rows)

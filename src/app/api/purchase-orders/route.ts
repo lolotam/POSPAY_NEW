@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { purchaseOrders, purchaseOrderItems, suppliers, warehouses, users } from '@/lib/db/schema'
 import { eq, and, ilike, sql, desc, asc, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -18,7 +18,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { purchaseOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { purchaseOrdersListSchema, createPurchaseOrderSchema } from '@/lib/validation/schemas/purchases'
 
 /**
@@ -41,6 +41,12 @@ export async function GET(request: NextRequest) {
     const result = await withAuthTenant(async (session, db) => {
       // Build where conditions - RLS handles tenant filtering
       const conditions: ReturnType<typeof eq>[] = []
+
+      // Station 1.9b, disposition F: the list is filtered by the branches of
+      // the person, on the count as well as on the rows (B10).
+      const scope = scopeOf(session)
+      const scopedOrders = branchFilter(scope, purchaseOrders.branchId)
+      if (scopedOrders) conditions.push(scopedOrders)
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -172,6 +178,10 @@ export async function GET(request: NextRequest) {
     }
     return NextResponse.json({ data: result.data, pagination: result.pagination })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/purchase-orders', error)
     return NextResponse.json(
       { error: 'Failed to fetch purchase orders' },
@@ -237,13 +247,14 @@ export async function POST(request: NextRequest) {
       throw error
     }
 
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-    const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseOrder, `PO-${dateStr}-`)
-
     // Create purchase order
     // Station 1.9, K6: the order lands in the branch of its receiving stock
     // location, so that branch has to be inside the scope of the person.
+    // Station 1.9b, B15: the check runs before the counter is written, so a
+    // refused request consumes no number.
     requireBranchAccess(scopeOf(session), orderBranchId)
+
+    const orderNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PO', new Date())
 
     const [newOrder] = await tx.insert(purchaseOrders).values(purchaseOrderInsert({
       tenantId: session.user.tenantId,
@@ -333,6 +344,7 @@ export async function POST(request: NextRequest) {
     logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id, {
       userId: session.user.id,
       entityName: newOrder.orderNo,
+      branchIds: [newOrder.branchId],
     })
 
     return { data: newOrder }

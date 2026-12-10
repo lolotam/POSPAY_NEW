@@ -15,6 +15,21 @@ export interface BroadcastMessage {
   action: 'created' | 'updated' | 'deleted'
   id: string
   data?: Record<string, unknown>
+  /**
+   * The branch (or branches, for a two-ended document like a stock transfer) of
+   * the row the event is about (station 1.9b.ii, B16).
+   *
+   * A scoped connection receives the event only when one of these ids is inside
+   * its scope. An event of a branch entity type without `branchIds` is dropped for
+   * scoped connections (fail closed).
+   */
+  branchIds?: string[]
+}
+
+/** The options of a publish call. */
+export interface BroadcastOptions {
+  /** The branch ids of the row the event is about (B16). */
+  branchIds?: string[]
 }
 
 /**
@@ -33,6 +48,7 @@ export interface AccountBroadcastMessage {
 declare global {
   var __broadcastProcessor: ((msg: BroadcastMessage) => void) | undefined
   var __accountBroadcastProcessor: ((msg: AccountBroadcastMessage) => void) | undefined
+  var __userScopeChangedProcessor: ((msg: UserScopeChangedMessage) => void) | undefined
 }
 
 /**
@@ -80,13 +96,14 @@ export function broadcastChange(
   entityType: EntityType,
   action: 'created' | 'updated' | 'deleted',
   id: string,
-  data?: Record<string, unknown>
+  data?: Record<string, unknown>,
+  options?: BroadcastOptions
 ) {
   // Inside an effect scope the broadcast waits for the commit of the write it belongs to:
   // a client must never see a change that is rolled back.
-  if (deferIfCollecting(() => broadcastChangeNow(tenantId, entityType, action, id, data))) return
+  if (deferIfCollecting(() => broadcastChangeNow(tenantId, entityType, action, id, data, options))) return
 
-  broadcastChangeNow(tenantId, entityType, action, id, data)
+  broadcastChangeNow(tenantId, entityType, action, id, data, options)
 }
 
 /**
@@ -97,7 +114,8 @@ function broadcastChangeNow(
   entityType: EntityType,
   action: 'created' | 'updated' | 'deleted',
   id: string,
-  data?: Record<string, unknown>
+  data?: Record<string, unknown>,
+  options?: BroadcastOptions
 ) {
   const message: BroadcastMessage = {
     tenantId,
@@ -105,6 +123,7 @@ function broadcastChangeNow(
     action,
     id,
     data,
+    branchIds: options?.branchIds,
   }
 
   // Try direct processor first (if in same context as WebSocket server)
@@ -147,6 +166,8 @@ interface LogAndBroadcastOptions {
   activityAction?: ActivityAction
   metadata?: Record<string, unknown>
   description?: string
+  /** The branch ids of the row the event is about (station 1.9b.ii, B16). */
+  branchIds?: string[]
 }
 
 /**
@@ -180,7 +201,7 @@ function logAndBroadcastNow(
   data?: Record<string, unknown>
 ) {
   // 1. Broadcast immediately (unchanged behavior)
-  broadcastChangeNow(tenantId, entityType, action, id, data)
+  broadcastChangeNow(tenantId, entityType, action, id, data, { branchIds: options?.branchIds })
 
   // 2. Fire-and-forget activity log
   const activityAction = options?.activityAction || broadcastToActivityAction[action] || 'update'
@@ -256,4 +277,77 @@ export function broadcastAccountChange(
 function getAccountBroadcastUrl(): string {
   const port = process.env.PORT || '3000'
   return `http://127.0.0.1:${port}/_internal/account-broadcast`
+}
+
+// ==================== Scope change of a live connection ====================
+
+/**
+ * What the live connections of a person must do after a change of that person
+ * (station 1.9b.ii, B21 and B22).
+ *
+ * - `refresh`: reload the scope of every live connection of the person.
+ * - `disconnect`: close every live connection of the person without reloading
+ *   (the person was deactivated).
+ */
+export interface UserScopeChangedMessage {
+  tenantId: string
+  /** The tenant `users.id` of the person, the id the scope is stored under. */
+  userId: string
+  kind: 'refresh' | 'disconnect'
+}
+
+/**
+ * Register the processor of a scope change (called by the WebSocket server on init).
+ */
+export function registerUserScopeChangedProcessor(
+  processor: (msg: UserScopeChangedMessage) => void
+) {
+  globalThis.__userScopeChangedProcessor = processor
+}
+
+function getUserScopeChangedUrl(): string {
+  const port = process.env.PORT || '3000'
+  return `http://127.0.0.1:${port}/_internal/user-scope-changed`
+}
+
+/**
+ * Tell the live connections of a person that their scope changed (B22).
+ *
+ * The call goes through the two paths a broadcast already uses: the `globalThis`
+ * hook when the manager runs in the same process, otherwise the internal HTTP
+ * endpoint of the custom server, authenticated with `INTERNAL_API_SECRET`.
+ *
+ * A failed call is logged and never fails the request that made it: the scope
+ * of the person is already committed, and B23 bounds the damage to the lifetime
+ * of the token of the connections that were not reached.
+ */
+export function notifyUserScopeChanged(
+  tenantId: string,
+  userId: string,
+  kind: 'refresh' | 'disconnect'
+): void {
+  const message: UserScopeChangedMessage = { tenantId, userId, kind }
+
+  const processor = globalThis.__userScopeChangedProcessor
+  if (processor) {
+    try {
+      processor(message)
+    } catch (err) {
+      console.error('[Broadcast] Scope change not delivered:', (err as Error)?.message || err)
+    }
+    return
+  }
+
+  fetch(getUserScopeChangedUrl(), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Internal-Broadcast': 'user-scope-changed',
+      'X-Broadcast-Secret': process.env.INTERNAL_API_SECRET || '',
+    },
+    body: JSON.stringify(message),
+    signal: AbortSignal.timeout(5000),
+  }).catch((err) => {
+    console.error('[Broadcast] Scope change request failed:', err.message)
+  })
 }

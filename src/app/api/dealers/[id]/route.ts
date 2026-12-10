@@ -12,6 +12,8 @@ import { updateDealerSchema } from '@/lib/validation/schemas/dealership'
 import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(
   request: NextRequest,
@@ -25,11 +27,22 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
-      const [record] = await db.select().from(dealers).where(eq(dealers.id, id))
+      // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+      // dealers screen is company-only, so a scoped person is refused before
+      // the id is looked up.
+      requireCompanyScreen(scopeOf(session))
+
+      const [record] = await db
+        .select()
+        .from(dealers)
+        .where(eq(dealers.id, id))
       if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 })
       return NextResponse.json(record)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('GET /api/dealers/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch dealer' }, { status: 500 })
   }
@@ -44,6 +57,12 @@ export async function PUT(
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     const permError = requirePermission(session, 'manageDealers')
     if (permError) return permError
+    // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+    // dealers screen is company-only, so a scoped person is refused before the
+    // params are validated and before the body is read.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -89,6 +108,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('PUT /api/dealers/[id]', error)
     // A credit limit that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
@@ -112,7 +134,15 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
-      const [record] = await db.select().from(dealers).where(eq(dealers.id, id))
+      // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+      // dealers screen is company-only, so a scoped person is refused before
+      // the id is looked up.
+      requireCompanyScreen(scopeOf(session))
+
+      const [record] = await db
+        .select({ id: dealers.id, name: dealers.name })
+        .from(dealers)
+        .where(eq(dealers.id, id))
       if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
       // Soft delete - deactivate instead of hard delete
@@ -129,6 +159,9 @@ export async function DELETE(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('DELETE /api/dealers/[id]', error)
     return NextResponse.json({ error: 'Failed to delete dealer' }, { status: 500 })
   }

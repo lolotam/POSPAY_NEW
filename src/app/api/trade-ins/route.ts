@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { tradeInVehicles } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { tradeInVehicles, vehicleInventory, warehouses } from '@/lib/db/schema'
+import { eq, and, sql, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { tradeInsListSchema, createTradeInSchema } from '@/lib/validation/schemas/dealership'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET all trade-ins for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -26,6 +28,27 @@ export async function GET(request: NextRequest) {
     return await withTenant(session, async (db) => {
       // Build where clause (tenantId filter handled by RLS)
       const conditions = []
+
+      // Station 1.9b, disposition W (B1a): a trade-in belongs to the branch of
+      // the stock location of the vehicle it was added to the inventory of.
+      // A trade-in that was not added to the inventory belongs to no branch,
+      // so only a company-wide person sees it. The count and the rows carry
+      // the same filter (B10).
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) {
+        conditions.push(
+          inArray(
+            tradeInVehicles.id,
+            db
+              .select({ id: tradeInVehicles.id })
+              .from(tradeInVehicles)
+              .leftJoin(vehicleInventory, eq(tradeInVehicles.addedToInventoryId, vehicleInventory.id))
+              .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+              .where(scoped)
+          )
+        )
+      }
+
       if (status) {
         conditions.push(eq(tradeInVehicles.status, status))
       }
@@ -67,6 +90,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/trade-ins', error)
     return NextResponse.json({ error: 'Failed to fetch trade-ins' }, { status: 500 })
   }
@@ -94,6 +122,12 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition W: a trade-in belongs to the branch of the
+      // stock location of the vehicle it was added to the inventory of. A new
+      // trade-in has no vehicle yet, so it belongs to no branch and only a
+      // company-wide person may create it (B15).
+      requireBranchAccess(scopeOf(session), null)
+
       const [newTradeIn] = await db.insert(tradeInVehicles).values({
         tenantId: session.user.tenantId,
         saleId: saleId || null,
@@ -117,6 +151,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newTradeIn)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/trade-ins', error)
     return NextResponse.json({ error: 'Failed to create trade-in' }, { status: 500 })
   }

@@ -8,6 +8,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation'
 import { updateSmsSettingsSchema } from '@/lib/validation/schemas/users'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET - Get SMS settings for current tenant
 export async function GET() {
@@ -18,6 +20,11 @@ export async function GET() {
     }
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (PM decision 2026-12-10): only the company
+      // settings screens call this handler, so a scoped person is refused
+      // before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const [settings] = await db
         .select()
         .from(smsSettings)
@@ -49,6 +56,9 @@ export async function GET() {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/sms-settings', error)
     return NextResponse.json({ error: 'Failed to fetch SMS settings' }, { status: 500 })
   }
@@ -65,20 +75,24 @@ export async function PUT(request: Request) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const parsed = await validateBody(request, updateSmsSettingsSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      isEnabled,
-      genericApiUrl,
-      genericMethod,
-      genericMessageParam,
-      genericRecipientParam,
-      genericStaticParams,
-      dailyLimit,
-      monthlyLimit,
-    } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before the body is read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, updateSmsSettingsSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        isEnabled,
+        genericApiUrl,
+        genericMethod,
+        genericMessageParam,
+        genericRecipientParam,
+        genericStaticParams,
+        dailyLimit,
+        monthlyLimit,
+      } = parsed.data
+
       // Check if settings exist
       const [existing] = await db
         .select()
@@ -128,6 +142,9 @@ export async function PUT(request: Request) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/sms-settings', error)
     return NextResponse.json({ error: 'Failed to update SMS settings' }, { status: 500 })
   }

@@ -5,6 +5,8 @@ import { withTenant } from '@/lib/db'
 import { wasteLog } from '@/lib/db/schema'
 import { sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET() {
   try {
@@ -17,6 +19,10 @@ export async function GET() {
     if (permError) return permError
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Today
       const [today] = await db
         .select({
@@ -51,6 +57,10 @@ export async function GET() {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/waste-log/summary', error)
     return NextResponse.json({ error: 'Failed to fetch waste log summary' }, { status: 500 })
   }

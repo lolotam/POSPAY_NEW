@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderServices, workOrderParts, items, warehouseStock } from '@/lib/db/schema'
+import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderServices, workOrderParts, items, warehouseStock, warehouses } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { MoneyRangeError, MoneyScaleError, mulMoney, toDbAmount } from '@/lib/money'
@@ -101,6 +101,24 @@ export async function POST(
       if (!estimate) {
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
       }
+
+      // Station 1.9b: the estimate belongs to the branch of its stock
+      // location, and the conversion changes that estimate and creates a work
+      // order in that branch. A scoped person may convert only the estimates
+      // of the stock locations of their own branches; an estimate without a
+      // stock location belongs to no branch, so only a company-wide person
+      // may convert it. The check sits before the first write, so a refusal
+      // can never leave a half-converted estimate behind.
+      const [estimateWarehouse] = estimate.warehouseId
+        ? await db.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, estimate.warehouseId),
+              eq(warehouses.tenantId, session.user.tenantId)
+            ))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
       const isDirectEstimate = estimate.estimateType === 'direct'
 
@@ -395,7 +413,7 @@ export async function POST(
             `Policy #: ${estimate.policyNumber || 'N/A'}\n` +
             `Incident: ${estimate.incidentDescription || 'N/A'}`
 
-        const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.workOrder)
+        const orderNo = await nextCounterNumber(tx, session.user.tenantId, 'WO')
 
         // Station 1.8: the branch of this work order is the branch of the
         // stock location of the estimate it comes from, and the default
@@ -720,12 +738,17 @@ export async function POST(
       }
 
       // Broadcast changes for both estimate and work order
-      logAndBroadcast(session.user.tenantId, 'estimate', 'updated', estimateId)
-      logAndBroadcast(session.user.tenantId, 'work-order', 'created', result.id)
+      logAndBroadcast(session.user.tenantId, 'estimate', 'updated', estimateId, estimateWarehouse?.branchId ? { branchIds: [estimateWarehouse.branchId] } : undefined)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'created', result.id, { branchIds: [result.branchId] })
 
       return NextResponse.json(response)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500. The mapping comes before every other answer.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
@@ -736,10 +759,6 @@ export async function POST(
       const conflict = hierarchyErrorResponse(error.conflict)
       if (conflict) return conflict
     }
-    // Station 1.9: a refusal of the branch scope is a 403 with a stable
-    // reason, never a 500 (the scope refusal is not a conversion conflict).
-    const scopeRefusal = hierarchyErrorResponse(error)
-    if (scopeRefusal) return scopeRefusal
     logError('api/insurance-estimates/[id]/convert', error)
     // An amount that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {

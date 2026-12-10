@@ -9,7 +9,9 @@ import {
   warehouses,
   users,
 } from '@/lib/db/schema'
-import { eq, desc } from 'drizzle-orm'
+import { and, eq, desc } from 'drizzle-orm'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { createSerialMovement } from '@/lib/inventory/serial-numbers'
@@ -56,7 +58,12 @@ export async function GET(
         .from(itemSerialNumbers)
         .leftJoin(items, eq(itemSerialNumbers.itemId, items.id))
         .leftJoin(warehouses, eq(itemSerialNumbers.warehouseId, warehouses.id))
-        .where(eq(itemSerialNumbers.id, id))
+        .where(and(
+          eq(itemSerialNumbers.id, id),
+          // Station 1.9b: a serial number of a stock location of another
+          // branch is answered like a serial number that does not exist.
+          warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+        ))
 
       if (!serialNumber) {
         return NextResponse.json(
@@ -92,6 +99,10 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/serial-numbers/[id]', error)
     return NextResponse.json(
       { error: 'Failed to fetch serial number' },
@@ -135,6 +146,33 @@ export async function PUT(
             { error: 'Serial number not found' },
             { status: 404 }
           )
+        }
+
+        // Station 1.9b: a scoped person may change only the serial numbers of
+        // the stock locations of their own branches. A serial number without
+        // a stock location belongs to no branch, so only a company-wide
+        // person may change it. A move to another stock location needs the
+        // branch of that location too.
+        const currentWarehouse = current.warehouseId
+          ? (await tx.select({ branchId: warehouses.branchId })
+              .from(warehouses)
+              .where(and(eq(warehouses.id, current.warehouseId), eq(warehouses.tenantId, tenantId)))
+              .limit(1))[0]
+          : undefined
+        requireBranchAccess(scopeOf(session!), currentWarehouse?.branchId ?? null)
+
+        const targetWarehouseId = body.warehouseId !== undefined
+          ? body.warehouseId
+          : current.warehouseId
+        if (targetWarehouseId !== current.warehouseId) {
+          // A move without a stock location belongs to no branch either.
+          const [targetWarehouse] = targetWarehouseId
+            ? await tx.select({ branchId: warehouses.branchId })
+                .from(warehouses)
+                .where(and(eq(warehouses.id, targetWarehouseId), eq(warehouses.tenantId, tenantId)))
+                .limit(1)
+            : []
+          requireBranchAccess(scopeOf(session!), targetWarehouse?.branchId ?? null)
         }
 
         // Build update data
@@ -198,6 +236,10 @@ export async function PUT(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/serial-numbers/[id]', error)
     return NextResponse.json(
       { error: 'Failed to update serial number' },

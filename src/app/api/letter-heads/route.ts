@@ -8,6 +8,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation'
 import { createLetterHeadSchema } from '@/lib/validation/schemas/settings'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET() {
   const result = await withAuthTenant(async (session, db) => {
@@ -25,11 +27,15 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const parsed = await validateBody(request, createLetterHeadSchema)
-    if (!parsed.success) return parsed.response
-    const { name, headerHtml, footerHtml, headerImage, footerImage, headerHeight, footerHeight, alignment, isDefault } = parsed.data
-
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createLetterHeadSchema)
+      if (!parsed.success) return { _response: parsed.response }
+      const { name, headerHtml, footerHtml, headerImage, footerImage, headerHeight, footerHeight, alignment, isDefault } = parsed.data
+
       const permError = requirePermission(session, 'manageSettings')
       if (permError) return { error: permError }
 
@@ -63,9 +69,15 @@ export async function POST(request: NextRequest) {
     if (result === null) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    if (result && '_response' in result) {
+      return (result as { _response: NextResponse })._response
+    }
 
     return NextResponse.json(result, { status: 201 })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/letter-heads', error)
     return NextResponse.json({ error: 'Failed to create letter head' }, { status: 500 })
   }

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { vehicleDocuments, vehicleInventory } from '@/lib/db/schema'
-import { eq, and, desc, sql, or, ilike } from 'drizzle-orm'
+import { vehicleDocuments, vehicleInventory, warehouses } from '@/lib/db/schema'
+import { eq, and, desc, sql, or, ilike, inArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -10,6 +10,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleDocumentsListSchema, createVehicleDocumentSchema } from '@/lib/validation/schemas/vehicles'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET all vehicle documents for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -25,6 +27,27 @@ export async function GET(request: NextRequest) {
 
     return await withTenant(session, async (db) => {
       const conditions = []
+
+      // Station 1.9b, disposition W (B1a): a document belongs to the branch of
+      // the stock location of its vehicle. A document without a vehicle (a
+      // document of an import or of a dealer) belongs to no branch, so only
+      // a company-wide person sees it. The count and the rows carry the same
+      // filter (B10).
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) {
+        conditions.push(
+          inArray(
+            vehicleDocuments.id,
+            db
+              .select({ id: vehicleDocuments.id })
+              .from(vehicleDocuments)
+              .leftJoin(vehicleInventory, eq(vehicleDocuments.vehicleInventoryId, vehicleInventory.id))
+              .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+              .where(scoped)
+          )
+        )
+      }
+
       if (vehicleInventoryId) {
         conditions.push(eq(vehicleDocuments.vehicleInventoryId, vehicleInventoryId))
       }
@@ -89,6 +112,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-documents', error)
     return NextResponse.json({ error: 'Failed to fetch vehicle documents' }, { status: 500 })
   }
@@ -130,6 +158,7 @@ export async function POST(request: NextRequest) {
 
     return await withTenant(session, async (db) => {
       // Validate vehicleInventoryId if provided
+      let vehicleWarehouseId: string | null = null
       if (vehInvId) {
         const vehicle = await db.query.vehicleInventory.findFirst({
           where: eq(vehicleInventory.id, vehInvId),
@@ -137,7 +166,22 @@ export async function POST(request: NextRequest) {
         if (!vehicle) {
           return NextResponse.json({ error: 'Vehicle inventory not found' }, { status: 404 })
         }
+        vehicleWarehouseId = vehicle.warehouseId
       }
+
+      // Station 1.9b, disposition W: the document belongs to the branch of the
+      // stock location of its vehicle, so that branch has to be inside the
+      // scope of the person before the write (B15). A document without a
+      // vehicle belongs to no branch, so only a company-wide person may write
+      // it.
+      const [vehicleWarehouse] = vehicleWarehouseId
+        ? await db
+            .select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(eq(warehouses.id, vehicleWarehouseId))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), vehicleWarehouse?.branchId ?? null)
 
       // Calculate isExpired
       const isExpired = expiryDate ? new Date(expiryDate) < new Date() : false
@@ -173,6 +217,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(document)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

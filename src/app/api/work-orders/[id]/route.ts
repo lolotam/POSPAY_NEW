@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems } from '@/lib/db/schema'
+import { workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteWorkOrderInspectionFiles, deleteFilesByDocument } from '@/lib/utils/file-cleanup'
@@ -20,7 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -78,7 +78,9 @@ export async function GET(
         },
       })
 
-      if (!workOrder) {
+      // Station 1.9, K9: a work order of another branch is answered like a
+      // work order that does not exist.
+      if (!workOrder || !visibleRow(scopeOf(session), workOrder)) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
 
@@ -111,13 +113,21 @@ export async function GET(
           currentStockMap.set(s.itemId, parseFloat(s.currentStock))
         }
       } else {
+        // Station 1.9b, review round 2 (finding 3): without a stock location the
+        // stock was summed across every warehouse of the company, so the answer
+        // of a scoped person carried the stock of the branches outside their
+        // scope. A scoped person reads the warehouses of their own branches only.
         const stockData = await tenantDb
           .select({
             itemId: warehouseStock.itemId,
             totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
           })
           .from(warehouseStock)
-          .where(inArray(warehouseStock.itemId, stockItemIds))
+          .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+          .where(and(
+            inArray(warehouseStock.itemId, stockItemIds),
+            warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+          ))
           .groupBy(warehouseStock.itemId)
         for (const s of stockData) {
           currentStockMap.set(s.itemId, parseFloat(s.totalStock))
@@ -180,7 +190,11 @@ export async function GET(
             inArray(insuranceEstimateItems.itemId, stockItemIds),
             eq(insuranceEstimates.holdStock, true),
             sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-            sql`${insuranceEstimateItems.itemId} IS NOT NULL`
+            sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
+            // Station 1.9b, review round 2 (finding 3): the reservations of the
+            // estimates of the stock locations of the other branches are not
+            // part of the available stock of a scoped person.
+            warehouseBranchFilter(scopeOf(session), warehouses.branchId)
           )
       const estReserved = await tenantDb
         .select({
@@ -189,6 +203,7 @@ export async function GET(
         })
         .from(insuranceEstimateItems)
         .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
+        .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
         .where(estReservedWhere)
         .groupBy(insuranceEstimateItems.itemId)
       for (const r of estReserved) {
@@ -232,6 +247,11 @@ export async function GET(
       return NextResponse.json({ ...workOrder, parts: enrichedParts })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/work-orders/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch work order' }, { status: 500 })
   }
@@ -276,13 +296,8 @@ export async function PUT(
           .where(eq(workOrders.id, id))
           .for('update')
 
-      if (!currentWorkOrder) {
-        throw new Error('NOT_FOUND')
-      }
-
-      // Station 1.9, K6: the work order is a row of a branch, so the branch it
-      // carries has to be inside the scope of the person before it is written.
-      assertRowInScope(scopeOf(session), currentWorkOrder)
+      // Station 1.9b, B27: fail when RLS hides the work order.
+      assertRowFoundInScope(scopeOf(session), currentWorkOrder)
 
       // Optimistic locking - check if record was modified since client fetched it
       if (expectedUpdatedAt) {
@@ -374,7 +389,7 @@ export async function PUT(
         sale = linkedSale
       }
       const saleAlreadyVoided = sale?.status === 'void'
-      const { creditReversal } = sale && !saleAlreadyVoided ? await prepareSaleVoid(tx, sale, currency) : { creditReversal: null }
+      const { creditReversal } = sale && !saleAlreadyVoided ? await prepareSaleVoid(scopeOf(session), tx, sale, currency) : { creditReversal: null }
 
       // Build update data
       const updateData: Record<string, unknown> = {
@@ -628,9 +643,8 @@ export async function PUT(
         })
 
         for (const linkedAppt of linkedAppointmentsList) {
-          // Station 1.9, K6: the linked appointment is a row of a branch, so
-          // its branch has to be inside the scope of the person.
-          assertRowInScope(scopeOf(session), linkedAppt)
+          // Station 1.9b, B27: the linked appointment must exist and be in scope.
+          assertRowFoundInScope(scopeOf(session), linkedAppt)
 
           if (appointmentAction === 'cancel') {
             // Cancel the linked appointment too
@@ -730,6 +744,7 @@ export async function PUT(
           workOrder: updated,
           previousWorkOrder: currentWorkOrder,
           modifiedAppointmentIds: linkedAppointmentsList?.map(a => a.id) || [],
+          linkedAppointments: linkedAppointmentsList,
           modifiedEstimateId: linkedEstimate?.id || null,
         }
       })
@@ -779,12 +794,21 @@ export async function PUT(
         entityName,
         activityAction: status === 'cancelled' ? 'cancel' : 'update',
         description,
+        branchIds: [result.workOrder.branchId],
       })
 
       // Broadcast changes to linked appointments and estimates
       if (result.modifiedAppointmentIds.length > 0) {
         for (const appointmentId of result.modifiedAppointmentIds) {
-          logAndBroadcast(session.user.tenantId, 'appointment', 'updated', appointmentId)
+          const linkedAppointment = result.linkedAppointments?.find((a: { id: string }) => a.id === appointmentId)
+          // Station 1.9b, review round 2: the appointment event is published
+          // only when the branch of the appointment is known, so no event of a
+          // branch-bound type is ever sent with an empty branch list (B17).
+          if (linkedAppointment?.branchId) {
+            logAndBroadcast(session.user.tenantId, 'appointment', 'updated', appointmentId, {
+              branchIds: [linkedAppointment.branchId],
+            })
+          }
         }
       }
       if (result.modifiedEstimateId) {
@@ -883,7 +907,7 @@ export async function DELETE(
       })
 
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
-      await tenantDb.transaction(async (tx) => {
+      const deletedWorkOrder = await tenantDb.transaction(async (tx) => {
         // Lock and get work order to validate status (RLS scopes the query)
         const [workOrder] = await tx
           .select()
@@ -891,23 +915,18 @@ export async function DELETE(
           .where(eq(workOrders.id, id))
           .for('update')
 
-        if (!workOrder) {
-          throw new Error('NOT_FOUND')
-        }
+        // Station 1.9b, B27: fail when RLS hides the work order before any write.
+        assertRowFoundInScope(scopeOf(session), workOrder)
 
         if (workOrder.status !== 'draft') {
           throw new Error('NOT_DRAFT')
         }
 
-        // Station 1.9, K6: the work order is a row of a branch, so the branch
-        // it carries has to be inside the scope of the person before it is
-        // deleted.
-        assertRowInScope(scopeOf(session), workOrder)
-
         // Issue 5: Clear workOrderId from linked appointments before deletion
-        await tx.update(appointments)
+        const clearedAppointments = await tx.update(appointments)
           .set({ workOrderId: null, updatedAt: new Date() })
           .where(eq(appointments.workOrderId, id))
+          .returning({ branchId: appointments.branchId })
 
         // Also clear from linked estimates
         await tx.update(insuranceEstimates)
@@ -921,6 +940,11 @@ export async function DELETE(
 
         await tx.delete(workOrders)
           .where(eq(workOrders.id, id))
+
+        return {
+          branchId: workOrder.branchId,
+          appointmentBranchIds: [...new Set(clearedAppointments.map((a) => a.branchId))],
+        }
       })
 
       // Clean up inspection photo files after successful DB deletion
@@ -933,8 +957,12 @@ export async function DELETE(
       deleteFilesByDocument(session.user.tenantId, 'work-order', id, session.user.tenantSlug).catch(() => {})
 
       // Broadcast the change to connected clients
-      logAndBroadcast(session.user.tenantId, 'work-order', 'deleted', id)
-      logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk')
+      logAndBroadcast(session.user.tenantId, 'work-order', 'deleted', id, {
+        branchIds: [deletedWorkOrder.branchId],
+      })
+      logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk', {
+        branchIds: deletedWorkOrder.appointmentBranchIds,
+      })
       logAndBroadcast(session.user.tenantId, 'estimate', 'updated', 'bulk')
 
       return NextResponse.json({ success: true })

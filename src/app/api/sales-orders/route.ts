@@ -15,6 +15,8 @@ import { salesOrdersListSchema, createSalesOrderSchema } from '@/lib/validation/
 import { addMoney, mulMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET all sales orders for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -27,6 +29,13 @@ export async function GET(request: NextRequest) {
     const result = await withAuthTenant(async (session, db) => {
       // Build where conditions - RLS handles tenant filtering
       const conditions: ReturnType<typeof eq>[] = []
+
+      // Station 1.9b, B1a: a sales order reaches a branch through its stock
+      // location, so it is filtered with the branch of that stock location.
+      // A company-wide person reads every order: the filter is empty for
+      // them, so the answer stays exactly the same as before.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      if (scoped) conditions.push(scoped)
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -98,10 +107,12 @@ export async function GET(request: NextRequest) {
         return { data, isAll: true }
       }
 
-      // Get total count
+      // Get total count. The join is the one of the rows below: the count
+      // has to come from the filtered query (B10).
       const [{ count }] = await db
         .select({ count: sql<number>`count(*)` })
         .from(salesOrders)
+        .leftJoin(warehouses, eq(salesOrders.warehouseId, warehouses.id))
         .where(whereClause)
 
       const total = Number(count)
@@ -152,6 +163,11 @@ export async function GET(request: NextRequest) {
     }
     return NextResponse.json({ data: result.data, pagination: result.pagination })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/sales-orders', error)
     return NextResponse.json(
       { error: 'Failed to fetch sales orders' },
@@ -162,6 +178,7 @@ export async function GET(request: NextRequest) {
 
 // POST create new sales order
 export async function POST(request: NextRequest) {
+  try {
   const parsed = await validateBody(request, createSalesOrderSchema)
   if (!parsed.success) return parsed.response
 
@@ -178,13 +195,18 @@ export async function POST(request: NextRequest) {
 
     // Validate warehouse exists (RLS filters by tenant)
     const [warehouse] = await tx
-      .select({ id: warehouses.id })
+      .select({ id: warehouses.id, branchId: warehouses.branchId })
       .from(warehouses)
       .where(eq(warehouses.id, warehouseId))
 
     if (!warehouse) {
       return { error: NextResponse.json({ error: 'Warehouse not found' }, { status: 404 }) }
     }
+
+    // Station 1.9b: the order belongs to the branch of its stock location, so
+    // that branch has to be inside the scope of the person. The check runs
+    // before the first write of this handler.
+    requireBranchAccess(scopeOf(session), warehouse.branchId)
 
     // Validate customer if provided
     if (customerId) {
@@ -307,4 +329,12 @@ export async function POST(request: NextRequest) {
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
+    throw error
+  }
 }

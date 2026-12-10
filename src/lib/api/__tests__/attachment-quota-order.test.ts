@@ -150,6 +150,14 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   broadcastChange: jest.fn(),
 }))
 
+// Station 1.9b: the attachment handler now asks for the branch scope of the
+// request inside the tenant callback. This test mocks `withTenant`, so no
+// scope is ever loaded; the company scope is the answer of a company user.
+jest.mock('@/lib/branches/scope', () => ({
+  ...jest.requireActual('@/lib/branches/scope'),
+  scopeOf: jest.fn(() => ({ mode: 'company' })),
+}))
+
 import { uploadToR2 } from '@/lib/files/r2'
 import { invalidateStorageCache } from '@/lib/db/storage-quota'
 import { createAttachmentHandler } from '@/lib/api/attachment-handler'
@@ -161,6 +169,7 @@ const handler = createAttachmentHandler({
   entityType: 'product',
   broadcastEntityType: 'product' as never,
   permission: 'products.create' as never,
+  hiddenParentOnRead: 'not-found',
   validateEntity: async () => true,
 })
 

@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { vehicleInventory, vehicleMakes, vehicleModels } from '@/lib/db/schema'
+import { vehicleInventory, vehicleMakes, vehicleModels, warehouses } from '@/lib/db/schema'
 import { eq, and, ne } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateVehicleInventorySchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET single vehicle inventory record
 export async function GET(
@@ -32,6 +34,11 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition W (B1a): the vehicle belongs to the branch
+      // of its stock location. A vehicle of another branch (and a vehicle
+      // without a stock location) is answered like a vehicle that does not
+      // exist.
+      const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
       const result = await db
         .select({
           vehicle: vehicleInventory,
@@ -41,7 +48,8 @@ export async function GET(
         .from(vehicleInventory)
         .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
         .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
-        .where(eq(vehicleInventory.id, id))
+        .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+        .where(and(eq(vehicleInventory.id, id), scoped))
         .limit(1)
 
       if (result.length === 0) {
@@ -57,6 +65,11 @@ export async function GET(
       return NextResponse.json(vehicle)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-inventory/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch vehicle' }, { status: 500 })
   }
@@ -101,6 +114,33 @@ export async function PUT(
 
         if (!current) {
           throw new Error('NOT_FOUND')
+        }
+
+        // Station 1.9b, disposition W: the vehicle belongs to the branch of
+        // its stock location, so that branch has to be inside the scope of
+        // the person before the vehicle is changed. A vehicle without a stock
+        // location belongs to no branch, so only a company-wide person may
+        // change it (B15).
+        const [currentWarehouse] = current.warehouseId
+          ? await tx
+              .select({ branchId: warehouses.branchId })
+              .from(warehouses)
+              .where(eq(warehouses.id, current.warehouseId))
+              .limit(1)
+          : []
+        requireBranchAccess(scopeOf(session!), currentWarehouse?.branchId ?? null)
+
+        // The request may move the vehicle to another stock location: that
+        // stock location has to be inside the scope as well.
+        if (warehouseId !== undefined) {
+          const [targetWarehouse] = warehouseId
+            ? await tx
+                .select({ branchId: warehouses.branchId })
+                .from(warehouses)
+                .where(eq(warehouses.id, warehouseId))
+                .limit(1)
+            : []
+          requireBranchAccess(scopeOf(session!), targetWarehouse?.branchId ?? null)
         }
 
         // Optimistic locking - check if record was modified since client fetched it
@@ -188,6 +228,11 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-inventory/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -227,6 +272,23 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b, disposition W: the vehicle belongs to the branch of
+      // its stock location, so that branch has to be inside the scope of the
+      // person before the vehicle is changed (B15). A vehicle without a stock
+      // location belongs to no branch.
+      const [current] = await db
+        .select({ branchId: warehouses.branchId })
+        .from(vehicleInventory)
+        .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
+        .where(eq(vehicleInventory.id, id))
+        .limit(1)
+
+      if (!current) {
+        return NextResponse.json({ error: 'Vehicle not found' }, { status: 404 })
+      }
+
+      requireBranchAccess(scopeOf(session!), current.branchId ?? null)
+
       // Soft delete - set isActive to false
       const [updated] = await db.update(vehicleInventory)
         .set({
@@ -246,6 +308,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-inventory/[id]', error)
     return NextResponse.json({ error: 'Failed to delete vehicle' }, { status: 500 })
   }

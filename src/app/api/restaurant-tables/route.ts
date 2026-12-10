@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { restaurantTablesListSchema, createRestaurantTableSchema } from '@/lib/validation/schemas/restaurant'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all restaurant tables for the tenant
 export async function GET(request: NextRequest) {
@@ -19,11 +21,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const parsed = validateSearchParams(request, restaurantTablesListSchema)
-    if (!parsed.success) return parsed.response
-    const { status, area, search, all, page, pageSize } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, restaurantTablesListSchema)
+      if (!parsed.success) return parsed.response
+      const { status, area, search, all, page, pageSize } = parsed.data
+
       // Build where conditions
       const conditions = [eq(restaurantTables.isActive, true)]
 
@@ -79,6 +85,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-tables', error)
     return NextResponse.json({ error: 'Failed to fetch restaurant tables' }, { status: 500 })
   }
@@ -95,14 +105,26 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageTables')
     if (permError) return permError
 
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3). The quota lookup
+    // reads the pool outside the transaction, so the refusal opens a short
+    // transaction of its own.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createRestaurantTableSchema)
-    if (!parsed.success) return parsed.response
-    const { name, area, capacity, positionX, positionY, width, height, shape, rotation } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createRestaurantTableSchema)
+      if (!parsed.success) return parsed.response
+      const { name, area, capacity, positionX, positionY, width, height, shape, rotation } = parsed.data
+
       // Check for duplicate name
       const existing = await db.query.restaurantTables.findFirst({
         where: and(
@@ -136,6 +158,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newTable)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-tables', error)
     return NextResponse.json({ error: 'Failed to create restaurant table' }, { status: 500 })
   }

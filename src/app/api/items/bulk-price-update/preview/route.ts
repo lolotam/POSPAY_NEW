@@ -8,18 +8,26 @@ import { bulkPriceUpdatePreviewSchema } from '@/lib/validation/schemas/items'
 import { parseMoneyInput } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST - Preview bulk price updates (shows current vs new prices)
 export async function POST(request: NextRequest) {
-  const parsed = await validateBody(request, bulkPriceUpdatePreviewSchema)
-  if (!parsed.success) return parsed.response
-  const body = parsed.data
+  try {
+    const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: the prices of the items are the pricing of the whole
+      // company, so the screen is a company screen: a scoped person is refused
+      // before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
 
-  const result = await withAuthTenant(async (session, db) => {
-    const permError = requirePermission(session, 'manageItems')
-    if (permError) return { error: permError }
+      const parsed = await validateBody(request, bulkPriceUpdatePreviewSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const body = parsed.data
 
-    // The currency of the tenant decides the number of decimals of every price below.
+      const permError = requirePermission(session, 'manageItems')
+      if (permError) return { error: permError }
+
+      // The currency of the tenant decides the number of decimals of every price below.
     const currency = await getTenantCurrency(db, session.user.tenantId)
 
     const itemIds = body.updates.map(u => u.itemId)
@@ -74,4 +82,10 @@ export async function POST(request: NextRequest) {
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

@@ -12,6 +12,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { mulDivMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(
   request: NextRequest,
@@ -30,6 +32,10 @@ export async function GET(
     if (permError) return permError
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const advance = await db.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),
         with: {
@@ -45,6 +51,10 @@ export async function GET(
       return NextResponse.json(advance)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/employee-advances/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch employee advance' }, { status: 500 })
   }
@@ -55,9 +65,6 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
     const session = await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -66,11 +73,17 @@ export async function PUT(
     const permError = requirePermission(session, 'approveAdvances')
     if (permError) return permError
 
-    const parsed = await validateBody(request, updateEmployeeAdvanceSchema)
-    if (!parsed.success) return parsed.response
-    const { requestedAmount, recoveryMethod, recoveryInstallments, purpose, reason, notes: advNotes } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateEmployeeAdvanceSchema)
+      if (!parsed.success) return parsed.response
+      const { requestedAmount, recoveryMethod, recoveryInstallments, purpose, reason, notes: advNotes } = parsed.data
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const existing = await db.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),
@@ -113,6 +126,10 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/employee-advances/[id]', error)
     return NextResponse.json({ error: 'Failed to update employee advance' }, { status: 500 })
   }

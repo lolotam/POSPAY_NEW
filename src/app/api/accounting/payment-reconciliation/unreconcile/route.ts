@@ -8,17 +8,22 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationUnreconcileSchema } from '@/lib/validation/schemas/accounting'
-import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST: Reverse a reconciliation (unallocate a payment entry reference)
 export async function POST(request: NextRequest) {
-  const parsed = await validateBody(request, paymentReconciliationUnreconcileSchema)
-  if (!parsed.success) return parsed.response
 
   let result
   try {
   result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b, review round 2 (finding 1): the reconciliation screen has no
+    // branch dimension, so a scoped person is refused before any read (B7, OD-3).
+    // A reference of type journal_entry runs no scope check below, so without
+    // this guard a scoped accountant reverses a company-wide allocation.
+    requireCompanyScreen(scopeOf(session))
+    const parsed = await validateBody(request, paymentReconciliationUnreconcileSchema)
+    if (!parsed.success) return parsed.response
     const denied = requirePermission(session, 'manageAccounting')
     if (denied) return denied
 
@@ -56,6 +61,9 @@ export async function POST(request: NextRequest) {
       // another branch is invisible on the money tables, so it is answered
       // like an invoice that does not exist.
       const branchScope = scopeOf(session)
+      // The branch of the invoice the allocation belongs to, so the broadcast
+      // of the invoice carries the branch of the row it is about.
+      let referenceBranchId: string | null = null
       if (ref.referenceType === 'sale') {
         const [targetSale] = await tx
           .select({ id: sales.id, branchId: sales.branchId })
@@ -71,6 +79,8 @@ export async function POST(request: NextRequest) {
         // from inside the transaction would commit the reversal and leave the
         // invoice reconciled (station 1.9, fix round 1, item 4).
         assertRowFoundInScope(branchScope, targetSale)
+
+        referenceBranchId = targetSale.branchId
 
         await tx.update(sales).set({
           paidAmount: sql`CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3))`,
@@ -91,6 +101,8 @@ export async function POST(request: NextRequest) {
           .limit(1)
 
         assertRowFoundInScope(branchScope, targetPurchase)
+
+        referenceBranchId = targetPurchase.branchId
 
         await tx.update(purchases).set({
           paidAmount: sql`CAST(GREATEST(CAST(${purchases.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3))`,
@@ -129,10 +141,13 @@ export async function POST(request: NextRequest) {
       if (ref.sourceJeItemId) {
         logAndBroadcast(tenantId, 'journal-entry', 'updated', ref.sourceJeItemId)
       }
-      if (ref.referenceType === 'sale') {
-        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId)
-      } else if (ref.referenceType === 'purchase') {
-        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId)
+      // Station 1.9b, review round 2: the invoice event is published only when
+      // the branch of the invoice is known, so no event of a branch-bound type
+      // is ever sent with an empty branch list (B17).
+      if (ref.referenceType === 'sale' && referenceBranchId) {
+        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, { branchIds: [referenceBranchId] })
+      } else if (ref.referenceType === 'purchase' && referenceBranchId) {
+        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, { branchIds: [referenceBranchId] })
       } else if (ref.referenceType === 'journal_entry') {
         logAndBroadcast(tenantId, 'journal-entry', 'updated', ref.referenceId)
       }

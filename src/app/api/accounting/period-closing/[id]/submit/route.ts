@@ -14,6 +14,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(
   request: NextRequest,
@@ -33,6 +35,10 @@ export async function POST(
     if (quotaError) return quotaError
 
     const result = await withTenantTransaction(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
       // The currency of the tenant decides the decimals of every amount.
       const currency = await getTenantCurrency(db, tenantId)
 
@@ -239,6 +245,9 @@ export async function POST(
 
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     const err = error as Error
     if (err.message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Period closing voucher not found' }, { status: 404 })

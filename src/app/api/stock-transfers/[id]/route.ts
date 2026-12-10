@@ -16,7 +16,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireAnyBranchAccess, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { requireAnyBranchAccess, requireBranchAccess, scopeOf, visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
@@ -55,6 +55,19 @@ export async function GET(
       })
 
       if (!transfer) {
+        return NextResponse.json({ error: 'Stock transfer not found' }, { status: 404 })
+      }
+
+      // Station 1.9b, B3: a transfer belongs to the branch it leaves from and
+      // to the branch it goes to, so it is visible when ONE of the two ends is
+      // inside the scope of the person. A transfer outside the scope does not
+      // exist for the person, so the answer is the answer of a transfer that
+      // does not exist.
+      const scope = scopeOf(session)
+      const visible =
+        visibleRow(scope, { branchId: transfer.fromBranchId }) !== null ||
+        visibleRow(scope, { branchId: transfer.toBranchId }) !== null
+      if (!visible) {
         return NextResponse.json({ error: 'Stock transfer not found' }, { status: 404 })
       }
 
@@ -149,23 +162,13 @@ export async function PUT(
           return await handleCancel(db, session, transfer, cancellationReason || '', userId)
 
         case 'update':
-          // Station 1.9, K6: the draft changes the goods that leave the
-          // source branch, so the branch of the source has to be inside the
-          // scope of the person.
-          requireBranchAccess(scopeOf(session), transfer.fromBranchId)
-
-          // Only allow updates in draft status
-          if (transfer.status !== 'draft') {
-            return NextResponse.json({
-              error: 'Can only update transfers in draft status'
-            }, { status: 400 })
-          }
-
           const permError = requirePermission(session, 'manageInventory')
           if (permError) return permError
 
-          // Salon 4.2: services carry no stock. The check runs before any
-          // write, so a rejected update changes nothing.
+          // Salon 4.2: services carry no stock. The check runs before the
+          // branch check (so a service item is answered as a service item and
+          // not as a branch refusal) and before any write, so a rejected
+          // update changes nothing.
           if (updatedItems) {
             const serviceItems = await findServiceItems(
               db,
@@ -178,6 +181,18 @@ export async function PUT(
                 `"${serviceItems[0].name}" is a service and cannot be moved between stock locations.`
               ), { status: 400 })
             }
+          }
+
+          // Station 1.9, K6: the draft changes the goods that leave the
+          // source branch, so the branch of the source has to be inside the
+          // scope of the person.
+          requireBranchAccess(scopeOf(session), transfer.fromBranchId)
+
+          // Only allow updates in draft status
+          if (transfer.status !== 'draft') {
+            return NextResponse.json({
+              error: 'Can only update transfers in draft status'
+            }, { status: 400 })
           }
 
           // Update notes if provided
@@ -221,7 +236,7 @@ export async function PUT(
             },
           })
 
-          logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', id)
+          logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
           return NextResponse.json(updated)
 
         default:
@@ -288,10 +303,15 @@ export async function DELETE(
       // Delete transfer
       await db.delete(stockTransfers).where(eq(stockTransfers.id, id))
 
-      logAndBroadcast(session!.user.tenantId, 'stock-transfer', 'deleted', id)
+      logAndBroadcast(session!.user.tenantId, 'stock-transfer', 'deleted', id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/stock-transfers/[id]', error)
     return NextResponse.json({ error: 'Failed to delete stock transfer' }, { status: 500 })
   }
@@ -403,7 +423,7 @@ async function handleSubmitForApproval(db: any, session: any, transfer: any) {
     return updated
   })
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
   return NextResponse.json(result)
 }
 
@@ -497,7 +517,7 @@ async function handleApprove(db: any, session: any, transfer: any, userId: strin
   await logStatusChange(db, session.user.tenantId, userId, 'stock_transfer', transfer.id,
     'pending_approval', 'approved')
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
   return NextResponse.json(result)
 }
 
@@ -535,7 +555,7 @@ async function handleReject(db: any, session: any, transfer: any, reason: string
   await logStatusChange(db, session.user.tenantId, userId, 'stock_transfer', transfer.id,
     'pending_approval', 'rejected', reason)
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
   return NextResponse.json(updated)
 }
 
@@ -648,7 +668,7 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
 
         if (availableSerials.length > 0) {
           const serialIds = availableSerials.map((s: { id: string }) => s.id)
-          await transferSerials(tx, {
+          await transferSerials(scopeOf(session), tx, {
             tenantId: session.user.tenantId,
             serialNumberIds: serialIds,
             toWarehouseId: transfer.toWarehouseId,
@@ -683,8 +703,8 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
   await logStatusChange(db, session.user.tenantId, userId, 'stock_transfer', transfer.id,
     'approved', 'in_transit')
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
-  logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.fromWarehouseId)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
+  logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.fromWarehouseId, { branchIds: [transfer.fromBranchId].filter(Boolean) })
   // WS-3: Broadcast specific item IDs (not 'all')
   for (const item of transfer.items) {
     logAndBroadcast(session.user.tenantId, 'item', 'updated', item.itemId)
@@ -844,8 +864,8 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
     })
   }
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
-  logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.toWarehouseId)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
+  logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.toWarehouseId, { branchIds: [transfer.toBranchId].filter(Boolean) })
   // WS-3: Broadcast specific item IDs (not 'all')
   for (const transferItem of transfer.items) {
     logAndBroadcast(session.user.tenantId, 'item', 'updated', transferItem.itemId)
@@ -1039,7 +1059,17 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
         // Serial number tracking: transfer serials back to source warehouse using stored IDs
         const storedSerialIds = item.serialNumberIds as string[] | null
         if (storedSerialIds?.length) {
-          await transferSerials(tx, {
+          // Station 1.9b, review round 1 (Carbon finding 2): the serial
+          // numbers sit in the DESTINATION stock location while the person who
+          // cancels may be scoped to the SOURCE branch only. The reversal is
+          // the write of the two documented ends of the transfer, so the scope
+          // of the reversal is the pair of ends, never narrower than them.
+          const callerScope = scopeOf(session)
+          const reversalScope: BranchScope =
+            callerScope.mode === 'company'
+              ? callerScope
+              : { mode: 'scoped', branchIds: [transfer.fromBranchId, transfer.toBranchId] }
+          await transferSerials(reversalScope, tx, {
             tenantId: session.user.tenantId,
             serialNumberIds: storedSerialIds,
             toWarehouseId: transfer.fromWarehouseId,
@@ -1069,12 +1099,12 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
   await logStatusChange(db, session.user.tenantId, userId, 'stock_transfer', transfer.id,
     previousStatus, 'cancelled', reason)
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
 
   // If we restored stock, broadcast that too
   if (transfer.status === 'in_transit') {
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.fromWarehouseId)
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.toWarehouseId)
+    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.fromWarehouseId, { branchIds: [transfer.fromBranchId].filter(Boolean) })
+    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.toWarehouseId, { branchIds: [transfer.toBranchId].filter(Boolean) })
     // WS-3: Broadcast specific item IDs (not 'all')
     for (const item of transfer.items) {
       logAndBroadcast(session.user.tenantId, 'item', 'updated', item.itemId)

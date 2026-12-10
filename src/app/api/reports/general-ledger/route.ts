@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { glEntries, chartOfAccounts } from '@/lib/db/schema'
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { addMoney, subMoney } from '@/lib/money'
@@ -19,26 +21,30 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'viewReports')
     if (permError) return permError
 
-    const { searchParams } = new URL(request.url)
-    const fromDate = searchParams.get('fromDate')
-    const toDate = searchParams.get('toDate')
-    const accountId = searchParams.get('accountId')
-
-    if (!fromDate || !toDate) {
-      return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
-    }
-
-    if (!accountId) {
-      return NextResponse.json({ error: 'accountId is required' }, { status: 400 })
-    }
-
-    // Validate UUID format
-    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-    if (!UUID_RE.test(accountId)) {
-      return NextResponse.json({ error: 'Invalid accountId format' }, { status: 400 })
-    }
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (B7): the ledger has no branch
+      // dimension, so a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
+      const { searchParams } = new URL(request.url)
+      const fromDate = searchParams.get('fromDate')
+      const toDate = searchParams.get('toDate')
+      const accountId = searchParams.get('accountId')
+
+      if (!fromDate || !toDate) {
+        return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
+      }
+
+      if (!accountId) {
+        return NextResponse.json({ error: 'accountId is required' }, { status: 400 })
+      }
+
+      // Validate UUID format
+      const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+      if (!UUID_RE.test(accountId)) {
+        return NextResponse.json({ error: 'Invalid accountId format' }, { status: 400 })
+      }
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       // Get account info
@@ -147,6 +153,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reports/general-ledger', error)
     return NextResponse.json({ error: 'Failed to generate general ledger report' }, { status: 500 })
   }

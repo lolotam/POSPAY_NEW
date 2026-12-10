@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { insuranceCompaniesListSchema, createInsuranceCompanySchema } from '@/lib/validation/schemas/insurance'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all insurance companies for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -88,12 +90,16 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createInsuranceCompanySchema)
-    if (!parsed.success) return parsed.response
-    const { name, shortName, phone, email, claimHotline, isPartnerGarage, estimateThreshold } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createInsuranceCompanySchema)
+      if (!parsed.success) return parsed.response
+      const { name, shortName, phone, email, claimHotline, isPartnerGarage, estimateThreshold } = parsed.data
+
       const [newCompany] = await db.insert(insuranceCompanies).values({
         tenantId: session.user.tenantId,
         name,
@@ -111,6 +117,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newCompany)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/insurance-companies', error)
     return NextResponse.json({ error: 'Failed to create insurance company' }, { status: 500 })
   }

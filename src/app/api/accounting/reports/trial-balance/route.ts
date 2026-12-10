@@ -9,6 +9,8 @@ import { trialBalanceQuerySchema } from '@/lib/validation/schemas/accounting'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { addMoney } from '@/lib/money'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(request: NextRequest) {
   try {
@@ -20,12 +22,16 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'viewAccounting')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, trialBalanceQuerySchema)
-    if (!parsed.success) return parsed.response
-    const { fromDate, toDate } = parsed.data
-    const costCenterId = parsed.data.costCenterId || undefined
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, trialBalanceQuerySchema)
+      if (!parsed.success) return parsed.response
+      const { fromDate, toDate } = parsed.data
+      const costCenterId = parsed.data.costCenterId || undefined
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const rows = await getTrialBalance(db, session.user.tenantId, fromDate, toDate, costCenterId, currency)
 
@@ -60,6 +66,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/reports/trial-balance', error)
     return NextResponse.json({ error: 'Failed to generate trial balance' }, { status: 500 })
   }

@@ -571,7 +571,7 @@ describe('Station 1.9a: branch scope RLS matrix, catalog policies, and user_scop
   // ==================== 2. POLICY CATALOG ====================
 
   describe('2. Policy catalog (pg_policies & pg_class)', () => {
-    it('has branch_scope_policy as RESTRICTIVE FOR ALL TO app_user on exactly the five money tables', async () => {
+    it('has branch_scope_policy as RESTRICTIVE FOR ALL TO app_user on exactly the 13 branch-RLS tables (0148 + 0150)', async () => {
       const res = await pglite.query<{
         tablename: string
         policyname: string
@@ -587,11 +587,19 @@ describe('Station 1.9a: branch scope RLS matrix, catalog policies, and user_scop
       )
 
       expect(res.rows.map((r) => r.tablename)).toEqual([
+        'appointments',
+        'day_end_sessions',
+        'held_sales',
         'payments',
         'pos_closing_entries',
         'pos_opening_entries',
+        'purchase_orders',
+        'purchases',
         'refunds',
+        'restaurant_orders',
         'sales',
+        'stock_transfers',
+        'work_orders',
       ])
 
       for (const row of res.rows) {

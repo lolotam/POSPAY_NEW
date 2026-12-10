@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { vehicleSaleDetails, vehicleInventory, vehicleMakes, vehicleModels, sales, customers, financingOptions } from '@/lib/db/schema'
-import { eq, and, desc, sql, or, ilike } from 'drizzle-orm'
+import { vehicleSaleDetails, vehicleInventory, vehicleMakes, vehicleModels, sales, customers, financingOptions, warehouses } from '@/lib/db/schema'
+import { eq, and, desc, sql, or, ilike, inArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -13,7 +13,7 @@ import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleSalesListSchema, createVehicleSaleSchema } from '@/lib/validation/schemas/vehicles'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { salesInsert } from '@/lib/branches/inserts'
 
@@ -34,6 +34,33 @@ export async function GET(request: NextRequest) {
       // Build where clause (the tenant is filtered explicitly, WSR-012)
       const conditions = []
       conditions.push(eq(vehicleSaleDetails.tenantId, session.user.tenantId))
+
+      // Station 1.9b: the vehicle sale detail is a child of the sale, and the
+      // sale carries the branch. The list joins the sale and filters on its
+      // branch, so a scoped person sees the vehicle sales of their own
+      // branches only. The count carries the same filter (B10).
+      const scope = scopeOf(session)
+      const scoped = branchFilter(scope, sales.branchId)
+      if (scoped) conditions.push(scoped)
+
+      // Station 1.9b, Codex final review P0 #6: the inventory row joined here
+      // carries the data of TODAY, and a vehicle may have moved to a stock
+      // location of another branch since the sale. The join is filtered by
+      // the branch of the stock location of the vehicle, so an out-of-scope
+      // vehicle answers null fields and its current VIN and stock number can
+      // neither be read nor searched (the search and the count use the same
+      // join).
+      const inventoryScope = warehouseBranchFilter(scope, warehouses.branchId)
+      const inventoryJoin = inventoryScope
+        ? and(
+            eq(vehicleSaleDetails.vehicleInventoryId, vehicleInventory.id),
+            inArray(
+              vehicleInventory.warehouseId,
+              db.select({ id: warehouses.id }).from(warehouses).where(inventoryScope)
+            )
+          )
+        : eq(vehicleSaleDetails.vehicleInventoryId, vehicleInventory.id)
+
       if (vehicleInventoryId) {
         conditions.push(eq(vehicleSaleDetails.vehicleInventoryId, vehicleInventoryId))
       }
@@ -58,7 +85,7 @@ export async function GET(request: NextRequest) {
       const countResult = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(vehicleSaleDetails)
-        .leftJoin(vehicleInventory, eq(vehicleSaleDetails.vehicleInventoryId, vehicleInventory.id))
+        .leftJoin(vehicleInventory, inventoryJoin)
         .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
         .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
         .leftJoin(sales, eq(vehicleSaleDetails.saleId, sales.id))
@@ -88,7 +115,7 @@ export async function GET(request: NextRequest) {
           financingLenderName: financingOptions.lenderName,
         })
         .from(vehicleSaleDetails)
-        .leftJoin(vehicleInventory, eq(vehicleSaleDetails.vehicleInventoryId, vehicleInventory.id))
+        .leftJoin(vehicleInventory, inventoryJoin)
         .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
         .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
         .leftJoin(sales, eq(vehicleSaleDetails.saleId, sales.id))
@@ -131,6 +158,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/vehicle-sales', error)
     return NextResponse.json({ error: 'Failed to fetch vehicle sales' }, { status: 500 })
   }
@@ -256,12 +288,15 @@ export async function POST(request: NextRequest) {
         // Calculate total (Zod already provides numbers)
         const calculatedTotal = askingPrice - tradeInAllowance + taxAmount
 
+        // Station 1.9, K6: the sale lands in the branch of its own stock
+        // location, so that branch has to be inside the scope of the person.
+        // The check runs before the first write of this handler: taking the
+        // number of the invoice writes the counter (B15).
+        requireBranchAccess(scopeOf(session), saleBranchId)
+
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'VS')
 
         // Create the sale record
-        // Station 1.9, K6: the sale lands in the branch of its own stock
-        // location, so that branch has to be inside the scope of the person.
-        requireBranchAccess(scopeOf(session), saleBranchId)
 
         const [newSale] = await tx.insert(sales).values(salesInsert({
           tenantId: session.user.tenantId,
@@ -331,18 +366,19 @@ export async function POST(request: NextRequest) {
       // Broadcast changes
       logAndBroadcast(session.user.tenantId, 'vehicle-sale', 'created', result.vehicleSaleDetails.id)
       logAndBroadcast(session.user.tenantId, 'vehicle-inventory', 'updated', vehicleInventoryId)
-      logAndBroadcast(session.user.tenantId, 'sale', 'created', result.sale.id)
+      logAndBroadcast(session.user.tenantId, 'sale', 'created', result.sale.id, { branchIds: [result.sale.branchId] })
 
       return NextResponse.json(result)
     })
   } catch (error) {
-    logError('api/vehicle-sales', error)
-    const message = error instanceof Error ? error.message : ''
-
     // Station 1.8: a rule conflict of the resolver is a 409 with a stable
     // reason, and an access refusal of the resolver is a 403.
+    // Station 1.9b, B14: the mapping comes before anything is logged.
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
+
+    logError('api/vehicle-sales', error)
+    const message = error instanceof Error ? error.message : ''
 
     if (message === 'VEHICLE_NOT_FOUND') {
       return NextResponse.json({ error: 'Vehicle not found' }, { status: 400 })

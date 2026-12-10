@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory, itemBatches, itemSerialNumbers } from '@/lib/db/schema'
+import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory, warehouses, itemBatches, itemSerialNumbers } from '@/lib/db/schema'
 import { eq, and, sql, ne } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { checkPriceChangeAnomalies } from '@/lib/ai/anomaly-detector'
@@ -17,6 +17,8 @@ import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { resolveItemKind, isItemKindCheckViolation } from '@/lib/items/item-kind'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { COMPANY_SCOPE, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET single item
 export async function GET(
@@ -54,7 +56,13 @@ export async function GET(
           maxMinStock: sql<string>`COALESCE(MAX(CAST(${warehouseStock.minStock} AS DECIMAL)), 0)`,
         })
         .from(warehouseStock)
-        .where(eq(warehouseStock.itemId, id))
+        .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+        .where(and(
+          eq(warehouseStock.itemId, id),
+          // Station 1.9b: a scoped person sees the stock of the stock
+          // locations of their own branches only.
+          warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+        ))
 
       return NextResponse.json({
         ...item,
@@ -63,6 +71,10 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/items/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch item' }, { status: 500 })
   }
@@ -81,29 +93,37 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateItemSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name, sku, barcode, categoryId, costPrice, sellingPrice, unit, isActive, trackStock, trackBatches, trackSerialNumbers, expectedUpdatedAt,
-      // Stock fields: they are read to refuse a service, never written for a product.
-      currentStock, minStock, reorderQty, binLocation,
-      // Salon station 4.2
-      kind, durationMinutes,
-      // Auto parts fields
-      oemPartNumber, alternatePartNumbers, brand, condition,
-      supplierId, supplierPartNumber, leadTimeDays, weight, dimensions, warrantyMonths, imageUrl, supersededBy,
-      // Restaurant fields
-      preparationTime, allergens, calories, isVegetarian, isVegan, isGlutenFree, spiceLevel, availableFrom, availableTo,
-      // Supermarket fields
-      pluCode, shelfLifeDays, storageTemp, expiryDate,
-      // Gift card
-      isGiftCard,
-      // Tax template
-      taxTemplateId,
-    } = parsed.data
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b (review round 3, finding 1): the item catalog is shared
+      // master data of the company, so the screen is company-only. A scoped
+      // person is refused before the body is read and before any query
+      // (B7, OD-3): the price, the kind and the active flag of an item are
+      // changed for every branch at once.
+      requireCompanyScreen(scopeOf(session!))
+
+      const parsed = await validateBody(request, updateItemSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name, sku, barcode, categoryId, costPrice, sellingPrice, unit, isActive, trackStock, trackBatches, trackSerialNumbers, expectedUpdatedAt,
+        // Stock fields: they are read to refuse a service, never written for a product.
+        currentStock, minStock, reorderQty, binLocation,
+        // Salon station 4.2
+        kind, durationMinutes,
+        // Auto parts fields
+        oemPartNumber, alternatePartNumbers, brand, condition,
+        supplierId, supplierPartNumber, leadTimeDays, weight, dimensions, warrantyMonths, imageUrl, supersededBy,
+        // Restaurant fields
+        preparationTime, allergens, calories, isVegetarian, isVegan, isGlutenFree, spiceLevel, availableFrom, availableTo,
+        // Supermarket fields
+        pluCode, shelfLifeDays, storageTemp, expiryDate,
+        // Gift card
+        isGiftCard,
+        // Tax template
+        taxTemplateId,
+      } = parsed.data
+
       // The currency of the tenant decides the number of decimals of every price below.
       const currency = await getTenantCurrency(db, session!.user.tenantId)
 
@@ -311,6 +331,11 @@ export async function PUT(
           const [stockData] = await tx
             .select({ totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)` })
             .from(warehouseStock)
+            .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+            // Station 1.9b (review round 3, finding 1): the write is
+            // company-only, so the stock of the cost history is the stock of
+            // the whole company. A per-branch sum would write a partial
+            // balance into a company-wide record.
             .where(eq(warehouseStock.itemId, id))
 
           const totalStock = parseFloat(stockData?.totalStock || '0')
@@ -338,7 +363,7 @@ export async function PUT(
       const newSellingPrice = Number(moneyText(sellingPriceAmount.value, currency))
       const newCostPrice = Number(moneyText(costPriceAmount ? costPriceAmount.value : '0', currency))
       if (oldSellingPrice !== newSellingPrice || oldCostPrice !== newCostPrice) {
-        checkPriceChangeAnomalies(session!.user.tenantId, {
+        checkPriceChangeAnomalies(COMPANY_SCOPE, session!.user.tenantId, {
           itemId: id,
           itemName: name,
           oldSellingPrice,
@@ -352,6 +377,10 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/items/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -410,6 +439,12 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b, B11: the references of the item are spread over the
+      // branches of the company. A scoped session cannot see the references
+      // of the other branches, so it must not delete master data: the
+      // screen is refused before any read.
+      requireCompanyScreen(scopeOf(session!))
+
       // Check for dependencies before deletion (RLS scopes all queries)
       const dependencies: string[] = []
 
@@ -525,6 +560,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
     logError('api/items/[id]', error)
     return NextResponse.json({ error: 'Failed to delete item' }, { status: 500 })
   }

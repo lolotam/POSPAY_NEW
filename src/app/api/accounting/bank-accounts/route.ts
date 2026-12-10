@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { bankAccountsListSchema, createBankAccountSchema } from '@/lib/validation/schemas/accounting'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,6 +28,10 @@ export async function GET(request: NextRequest) {
     const { search, page, pageSize, all } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // All mode: return flat list (for dropdowns)
       if (all) {
         const accounts = await db
@@ -76,6 +82,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/bank-accounts', error)
     return NextResponse.json({ error: 'Failed to fetch bank accounts' }, { status: 500 })
   }
@@ -90,21 +99,24 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createBankAccountSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      accountName,
-      bankName,
-      accountNumber,
-      branchCode,
-      iban,
-      swiftCode,
-      isDefault,
-    } = parsed.data
-
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+      const parsed = await validateBody(request, createBankAccountSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        accountName,
+        bankName,
+        accountNumber,
+        branchCode,
+        iban,
+        swiftCode,
+        isDefault,
+      } = parsed.data
+
       return await db.transaction(async (tx) => {
         // If isDefault is true, unset any existing default bank account
         if (isDefault) {
@@ -181,6 +193,9 @@ export async function POST(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/bank-accounts', error)
     return NextResponse.json({ error: 'Failed to create bank account' }, { status: 500 })
   }

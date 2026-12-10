@@ -1035,6 +1035,8 @@ export const stockTransfers = pgTable('stock_transfers', {
   }),
   index('idx_stock_transfers_tenant_from_branch_created').on(table.tenantId, table.fromBranchId, table.createdAt),
   index('idx_stock_transfers_tenant_to_branch_created').on(table.tenantId, table.toBranchId, table.createdAt),
+  index('idx_stock_transfers_tenant_from_branch').on(table.tenantId, table.fromBranchId),
+  index('idx_stock_transfers_tenant_to_branch').on(table.tenantId, table.toBranchId),
 ])
 
 // Items in a stock transfer
@@ -2101,6 +2103,7 @@ export const workOrders = pgTable('work_orders', {
   index('idx_work_orders_status').on(table.status),
   index('idx_work_orders_tenant_id').on(table.tenantId),
   index('idx_work_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
+  index('idx_work_orders_tenant_branch').on(table.tenantId, table.branchId),
   foreignKey({
     name: 'work_orders_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],
@@ -2301,6 +2304,7 @@ export const appointments = pgTable('appointments', {
   index('idx_appointments_status').on(table.status),
   index('idx_appointments_tenant_date').on(table.tenantId, table.scheduledDate),
   index('idx_appointments_tenant_id').on(table.tenantId),
+  index('idx_appointments_tenant_branch').on(table.tenantId, table.branchId),
   foreignKey({
     name: 'appointments_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],
@@ -2712,6 +2716,7 @@ export const heldSales = pgTable('held_sales', {
 }, (table) => [
   index('idx_held_sales_expires_at').on(table.expiresAt),
   index('idx_held_sales_tenant_expires').on(table.tenantId, table.expiresAt),
+  index('idx_held_sales_tenant_branch').on(table.tenantId, table.branchId),
   foreignKey({
     name: 'held_sales_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],
@@ -2868,6 +2873,7 @@ export const restaurantOrders = pgTable('restaurant_orders', {
 }, (table) => [
   index('idx_restaurant_orders_status').on(table.status),
   index('idx_restaurant_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
+  index('idx_restaurant_orders_tenant_branch').on(table.tenantId, table.branchId),
   foreignKey({
     name: 'restaurant_orders_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],
@@ -3515,6 +3521,7 @@ export const dayEndSessions = pgTable('day_end_sessions', {
   closedAt: timestamp('closed_at'),
   notes: text('notes'),
 }, (table) => [
+  index('idx_day_end_sessions_tenant_branch').on(table.tenantId, table.branchId),
   foreignKey({
     name: 'day_end_sessions_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],
@@ -3583,6 +3590,7 @@ export const purchases = pgTable('purchases', {
   index('idx_purchases_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
   index('idx_purchases_tenant_id').on(table.tenantId),
   index('idx_purchases_tenant_status').on(table.tenantId, table.status, table.createdAt),
+  index('idx_purchases_tenant_branch').on(table.tenantId, table.branchId),
   foreignKey({
     name: 'purchases_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],
@@ -3639,6 +3647,7 @@ export const purchaseOrders = pgTable('purchase_orders', {
   index('idx_purchase_orders_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
   index('idx_purchase_orders_tenant_id').on(table.tenantId),
   index('idx_purchase_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
+  index('idx_purchase_orders_tenant_branch').on(table.tenantId, table.branchId),
   foreignKey({
     name: 'purchase_orders_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],

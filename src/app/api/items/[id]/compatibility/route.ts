@@ -9,6 +9,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { z } from 'zod'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const addCompatibilitySchema = z.object({
   makeId: z.string().uuid(),
@@ -70,19 +72,23 @@ export async function POST(
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, addCompatibilitySchema)
-    if (!parsed.success) return parsed.response
-    const { makeId, modelId, yearFrom, yearTo } = parsed.data
-
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: itemId } = paramsParsed.data
-
-    if (yearFrom && yearTo && yearFrom > yearTo) {
-      return NextResponse.json({ error: 'Year From must be less than or equal to Year To' }, { status: 400 })
-    }
-
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const parsed = await validateBody(request, addCompatibilitySchema)
+      if (!parsed.success) return parsed.response
+      const { makeId, modelId, yearFrom, yearTo } = parsed.data
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id: itemId } = paramsParsed.data
+
+      if (yearFrom && yearTo && yearFrom > yearTo) {
+        return NextResponse.json({ error: 'Year From must be less than or equal to Year To' }, { status: 400 })
+      }
+
       // Check for duplicate
       const existing = await db
         .select({ id: partCompatibility.id })
@@ -124,6 +130,9 @@ export async function POST(
       return NextResponse.json(entry, { status: 201 })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     console.error('POST /api/items/[id]/compatibility error:', error)
     return NextResponse.json({ error: 'Failed to add compatibility' }, { status: 500 })
   }
@@ -139,17 +148,21 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageItems')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id: itemId } = paramsParsed.data
-    const { searchParams } = new URL(request.url)
-    const compatId = searchParams.get('compatId')
-
-    if (!compatId) {
-      return NextResponse.json({ error: 'compatId is required' }, { status: 400 })
-    }
-
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id: itemId } = paramsParsed.data
+      const { searchParams } = new URL(request.url)
+      const compatId = searchParams.get('compatId')
+
+      if (!compatId) {
+        return NextResponse.json({ error: 'compatId is required' }, { status: 400 })
+      }
+
       const [deleted] = await db
         .delete(partCompatibility)
         .where(
@@ -173,6 +186,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     console.error('DELETE /api/items/[id]/compatibility error:', error)
     return NextResponse.json({ error: 'Failed to delete compatibility' }, { status: 500 })
   }

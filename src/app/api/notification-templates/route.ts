@@ -10,6 +10,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { notificationTemplatesListSchema, createNotificationTemplateSchema } from '@/lib/validation/schemas/settings'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET - List notification templates
 export async function GET(request: Request) {
@@ -118,20 +120,24 @@ export async function POST(request: Request) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createNotificationTemplateSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name,
-      channel,
-      triggerEvent,
-      isAutoTrigger,
-      smsContent,
-      emailSubject,
-      emailBody,
-      isActive,
-    } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createNotificationTemplateSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name,
+        channel,
+        triggerEvent,
+        isAutoTrigger,
+        smsContent,
+        emailSubject,
+        emailBody,
+        isActive,
+      } = parsed.data
+
       const [template] = await db
         .insert(notificationTemplates)
         .values({
@@ -152,6 +158,9 @@ export async function POST(request: Request) {
       return NextResponse.json(template, { status: 201 })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/notification-templates', error)
     return NextResponse.json({ error: 'Failed to create template' }, { status: 500 })
   }

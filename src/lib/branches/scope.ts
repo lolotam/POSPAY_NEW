@@ -1,4 +1,4 @@
-import { inArray, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
+import { and, inArray, isNotNull, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 import { BranchRowNotFoundError, BranchScopeError } from './errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
@@ -147,6 +147,28 @@ export function requireCompanyScope(scope: BranchScope): void {
 }
 
 /**
+ * Refuses a screen that has no branch dimension at all (station 1.9b, disposition C).
+ *
+ * A scoped person may not open a screen that reads the company as a whole: the
+ * screen has no branch to filter, so there is nothing to narrow and the answer
+ * would be the data of the other branches. The refusal carries its own reason
+ * (OD-4), so the UI can say "this screen needs company-wide access" instead of
+ * "this record belongs to another branch".
+ *
+ * The check runs before any read and before any cache lookup (B7).
+ *
+ * @throws BranchScopeError with the reason COMPANY_SCOPE_REQUIRED
+ */
+export function requireCompanyScreen(scope: BranchScope): void {
+  if (scope.mode === 'company') return
+
+  throw new BranchScopeError(
+    'COMPANY_SCOPE_REQUIRED',
+    'This screen is only available to company-wide users.'
+  )
+}
+
+/**
  * The filter a read must apply for a scoped user: nothing for a company user, the
  * branch ids for a scoped user, and a predicate that matches no row when the scope is
  * empty.
@@ -158,6 +180,52 @@ export function branchFilter(
   if (scope.mode === 'company') return undefined
   if (scope.branchIds.length === 0) return sql`false`
   return inArray(column, scope.branchIds)
+}
+
+/**
+ * The filter of a two-ended document (station 1.9b, B3).
+ *
+ * A stock transfer belongs to the branch it leaves from and to the branch it
+ * goes to. A scoped person sees the transfer when ONE of the two ends is
+ * inside their scope, so the filter is the union of both columns. A company
+ * person gets no filter at all.
+ *
+ * @param scope - The scope of the person
+ * @param columns - The branch columns of the two ends
+ */
+export function branchFilterAny(
+  scope: BranchScope,
+  ...columns: SQLWrapper[]
+): SQL | undefined {
+  if (scope.mode === 'company') return undefined
+  if (scope.branchIds.length === 0) return sql`false`
+  if (columns.length === 0) return sql`false`
+
+  const predicates = columns.map((column) => inArray(column, scope.branchIds))
+  if (predicates.length === 1) return predicates[0]
+  return or(...predicates) ?? sql`false`
+}
+
+/**
+ * The filter of a row that carries a warehouse and no branch stamp (B1a).
+ *
+ * The caller joins `warehouses` and passes `warehouses.branchId` here. For a
+ * company person the helper returns nothing, so the query keeps its shape and
+ * a row whose `warehouse_id` is NULL stays visible. For a scoped person the
+ * predicate on the joined column turns the join into an inner join: a row
+ * without a warehouse has no branch, and a row of a warehouse of another
+ * branch is not visible. No route writes this rule by hand.
+ *
+ * @param scope - The scope of the person
+ * @param column - `warehouses.branchId` of the joined warehouses table
+ */
+export function warehouseBranchFilter(
+  scope: BranchScope,
+  column: SQLWrapper
+): SQL | undefined {
+  if (scope.mode === 'company') return undefined
+  if (scope.branchIds.length === 0) return sql`false`
+  return and(isNotNull(column), inArray(column, scope.branchIds)) ?? sql`false`
 }
 
 // The scope of the request is kept on the session object, so the routes that need it

@@ -7,12 +7,19 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateModeOfPaymentSchema } from '@/lib/validation/schemas/accounting'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
   const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const [mode] = await db.select({
       id: modesOfPayment.id,
       tenantId: modesOfPayment.tenantId,
@@ -39,13 +46,24 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   return result
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
   const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const denied = requirePermission(session, 'manageAccounting')
     if (denied) return denied
 
@@ -72,13 +90,24 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   return result
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
   const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const denied = requirePermission(session, 'manageAccounting')
     if (denied) return denied
 
@@ -93,4 +122,10 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   return result
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

@@ -1,7 +1,8 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, type SQL } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db'
-import { purchaseOrders, suppliers, vehicleInventory } from '@/lib/db/schema'
+import { purchaseOrders, suppliers, vehicleInventory, warehouses } from '@/lib/db/schema'
 import { toDbAmount, type MoneyInput } from '@/lib/money'
+import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { sumImportMoney, toImportDbAmount } from './import-currencies'
 import {
   calculateImportTax,
@@ -23,8 +24,14 @@ export interface VehicleImportReferences {
  * Verify that every non-null foreign key reference on a vehicle import belongs
  * to the authorized tenant. Throws ImportTaxValidationError (HTTP 400) when a
  * referenced record does not exist or belongs to another tenant.
+ *
+ * Station 1.9b, B5: the check takes the scope of the person. The vehicle of
+ * the stock carries no branch of its own: it belongs to the branch of its
+ * stock location, so the stock locations are joined and filtered. The purchase
+ * order carries a branch of its own. The supplier carries none.
  */
 export async function verifyVehicleImportReferences(
+  scope: BranchScope,
   db: TenantDb,
   tenantId: string,
   refs: VehicleImportReferences,
@@ -33,10 +40,12 @@ export async function verifyVehicleImportReferences(
     const [vehicle] = await db
       .select({ id: vehicleInventory.id })
       .from(vehicleInventory)
+      .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
       .where(
         and(
           eq(vehicleInventory.id, refs.vehicleInventoryId),
           eq(vehicleInventory.tenantId, tenantId),
+          warehouseBranchFilter(scope, warehouses.branchId),
         ),
       )
     if (!vehicle) {
@@ -60,15 +69,17 @@ export async function verifyVehicleImportReferences(
   }
 
   if (refs.purchaseOrderId) {
+    const conditions: SQL[] = [
+      eq(purchaseOrders.id, refs.purchaseOrderId),
+      eq(purchaseOrders.tenantId, tenantId),
+    ]
+    const scoped = branchFilter(scope, purchaseOrders.branchId)
+    if (scoped) conditions.push(scoped)
+
     const [purchaseOrder] = await db
       .select({ id: purchaseOrders.id })
       .from(purchaseOrders)
-      .where(
-        and(
-          eq(purchaseOrders.id, refs.purchaseOrderId),
-          eq(purchaseOrders.tenantId, tenantId),
-        ),
-      )
+      .where(and(...conditions))
     if (!purchaseOrder) {
       throw new ImportTaxValidationError('Referenced purchase order not found')
     }

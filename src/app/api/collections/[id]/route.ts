@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams, validateBody, validateParams } from '@/lib/validation/helpers'
 import { collectionDetailSchema, updateCollectionSchema } from '@/lib/validation/schemas/files'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET collection with files
 export async function GET(
@@ -29,6 +31,10 @@ export async function GET(
     const { page, pageSize } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Get the collection
       const collection = await db.query.collections.findFirst({
         where: eq(collections.id, id),
@@ -84,6 +90,10 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/collections/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch collection' }, { status: 500 })
   }
@@ -102,14 +112,17 @@ export async function PUT(
     const permError = requirePermission(session, 'manageFiles')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateCollectionSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, color, icon } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateCollectionSchema)
+      if (!parsed.success) return parsed.response
+      const { name, description, color, icon } = parsed.data
+
       const existing = await db.query.collections.findFirst({
         where: eq(collections.id, id),
       })
@@ -134,6 +147,10 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/collections/[id]', error)
     return NextResponse.json({ error: 'Failed to update collection' }, { status: 500 })
   }
@@ -157,6 +174,10 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const existing = await db.query.collections.findFirst({
         where: eq(collections.id, id),
       })
@@ -173,6 +194,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/collections/[id]', error)
     return NextResponse.json({ error: 'Failed to delete collection' }, { status: 500 })
   }

@@ -7,6 +7,9 @@ import { eq, and, desc } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { scopeOf } from '@/lib/branches/scope'
+import { documentBranches, documentInScope } from '@/lib/branches/document-scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET /api/work-orders/[id]/activity - Get activity log for a work order
 export async function GET(
@@ -28,6 +31,13 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition P: the activity log carries no branch, so the
+      // work order is loaded first and a scoped person who may not see it gets
+      // the answer of a missing id (Carbon finding 1).
+      if (!documentInScope(scopeOf(session), await documentBranches(db, 'work_order', id))) {
+        return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
+      }
+
       const logs = await db
         .select({
           id: activityLogs.id,
@@ -52,6 +62,9 @@ export async function GET(
       return NextResponse.json(logs)
     })
   } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/work-orders/[id]/activity', error)
     return NextResponse.json(
       { error: 'Failed to fetch activity log' },

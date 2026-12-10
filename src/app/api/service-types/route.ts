@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { serviceTypesListSchema, createServiceTypeSchema } from '@/lib/validation/schemas/service-types'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all service types for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -86,12 +88,16 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createServiceTypeSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, defaultHours, defaultRate, groupId } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const parsed = await validateBody(request, createServiceTypeSchema)
+      if (!parsed.success) return parsed.response
+      const { name, description, defaultHours, defaultRate, groupId } = parsed.data
+
       // Check for duplicate service type name within tenant (RLS scopes the query)
       const existingServiceType = await db.query.serviceTypes.findFirst({
         where: ilike(serviceTypes.name, name.trim()),
@@ -116,6 +122,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newServiceType)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/service-types', error)
     return NextResponse.json({ error: 'Failed to create service type' }, { status: 500 })
   }

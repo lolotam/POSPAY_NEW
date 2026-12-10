@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import { purchaseOrders, purchaseOrderItems, purchases, purchaseItems, suppliers, warehouseStock, stockMovements } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
@@ -19,7 +19,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // POST create invoice from purchase order
@@ -57,13 +57,8 @@ export async function POST(
       ))
       .for('update')
 
-    if (!order) {
-      return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
-    }
-
-    // Station 1.9, K6: the order is a row of a branch, so the branch it
-    // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), order)
+    // Station 1.9b, B27: fail when RLS hides the purchase order.
+    assertRowFoundInScope(scopeOf(session), order)
 
     // Station 1.8: this invoice belongs to the order it comes from. The
     // invoice and its movements use the stock location of the order, and that
@@ -225,9 +220,8 @@ export async function POST(
       invoiceTaxBreakdown = taxResult.taxBreakdown
     }
 
-    // Generate purchase number with lock, right before the insert
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-    const purchaseNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseInvoice, `PI-${dateStr}-`)
+    // Generate purchase number from daily counter, right before the insert
+    const purchaseNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PI', new Date())
 
     // Create purchase invoice
     // Station 1.9, K6: the invoice lands in the branch of the order it comes
@@ -359,11 +353,11 @@ export async function POST(
       .where(eq(purchaseOrders.id, id))
 
     // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'purchase', 'created', newPurchase.id)
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id)
+    logAndBroadcast(session.user.tenantId, 'purchase', 'created', newPurchase.id, { branchIds: [newPurchase.branchId] })
+    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { branchIds: [order.branchId] })
     logAndBroadcast(session.user.tenantId, 'supplier', 'updated', order.supplierId)
     if (updateStock) {
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk')
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [order.branchId] })
     }
 
     return {

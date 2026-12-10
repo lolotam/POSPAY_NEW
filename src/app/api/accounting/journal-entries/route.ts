@@ -13,6 +13,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { journalEntriesListSchema, createJournalEntrySchema } from '@/lib/validation/schemas/accounting'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(request: NextRequest) {
   try {
@@ -29,6 +31,10 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, search, status, fromDate, toDate } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = []
       if (search) {
         conditions.push(ilike(journalEntries.entryNumber, `%${escapeLikePattern(search)}%`))
@@ -74,6 +80,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/journal-entries', error)
     return NextResponse.json({ error: 'Failed to fetch journal entries' }, { status: 500 })
   }
@@ -88,13 +97,16 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createJournalEntrySchema)
-    if (!parsed.success) return parsed.response
-    const { entryType, postingDate, remarks, items } = parsed.data
-
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+      const parsed = await validateBody(request, createJournalEntrySchema)
+      if (!parsed.success) return parsed.response
+      const { entryType, postingDate, remarks, items } = parsed.data
+
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(db, tenantId)
 
@@ -212,6 +224,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/journal-entries', error)
     return NextResponse.json({ error: 'Failed to create journal entry' }, { status: 500 })
   }

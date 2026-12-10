@@ -3,7 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { heldSales } from '@/lib/db/schema'
-import { eq, desc, sql, gt } from 'drizzle-orm'
+import { and, eq, desc, sql, gt } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -16,7 +16,8 @@ import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/r
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { heldSaleInsert } from '@/lib/branches/inserts'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { nextCounterNumber } from '@/lib/db/document-number'
+import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET all held sales for the tenant
 // Query params:
@@ -35,9 +36,17 @@ export async function GET(request: NextRequest) {
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Build where condition based on includeExpired flag
-      const whereCondition = includeExpired
-        ? undefined  // No filter - include all
-        : gt(heldSales.expiresAt, sql`NOW()`)  // Only non-expired
+      const conditions: ReturnType<typeof eq>[] = []
+      if (!includeExpired) {
+        conditions.push(gt(heldSales.expiresAt, sql`NOW()`))  // Only non-expired
+      }
+
+      // Station 1.9b (F): a hold belongs to the branch it was taken at, so a
+      // scoped person sees only the holds of their own branches.
+      const scoped = branchFilter(scopeOf(session), heldSales.branchId)
+      if (scoped) conditions.push(scoped)
+
+      const whereCondition = conditions.length > 0 ? and(...conditions) : undefined
 
       const result = await db.query.heldSales.findMany({
         where: whereCondition,
@@ -52,6 +61,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/held-sales', error)
     return NextResponse.json({ error: 'Failed to fetch held sales' }, { status: 500 })
   }
@@ -99,7 +113,7 @@ export async function POST(request: NextRequest) {
       // with an explicit tenant filter (WSR-012). The same check runs on the update
       // of a hold. The check runs before the branch of the hold is resolved, so a
       // reference outside the tenant keeps its own answer.
-      const references = await resolveHeldSaleReferences(db, session.user.tenantId, {
+      const references = await resolveHeldSaleReferences(scopeOf(session), db, session.user.tenantId, {
         customerId,
         vehicleId,
         warehouseId: warehouseId ?? null,
@@ -169,22 +183,13 @@ export async function POST(request: NextRequest) {
 
       // Create held sale in transaction with atomic number generation (RLS scopes)
       const result = await db.transaction(async (tx) => {
-        // Advisory lock to prevent duplicate hold numbers under concurrency
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('held_sale_' || ${session.user.tenantId}))`)
-
-        // Generate hold number atomically
-        const [maxResult] = await tx
-          .select({ maxNo: sql<string>`MAX(${heldSales.holdNumber})` })
-          .from(heldSales)
-          .where(eq(heldSales.tenantId, session.user.tenantId))
-
-        const lastHoldNo = maxResult?.maxNo
-        const nextNumber = lastHoldNo ? parseInt(lastHoldNo.replace(/\D/g, '')) + 1 : 1
-        const holdNumber = `HOLD-${String(nextNumber).padStart(4, '0')}`
-
         // Station 1.9, K6: the hold lands in this branch, so the branch has to
-        // be inside the scope of the person.
+        // be inside the scope of the person. Station 1.9b, B15: the check runs
+        // before the counter is written, so a refused request consumes no number.
         requireBranchAccess(scopeOf(session), holdBranchId)
+
+        // Generate hold number from per-tenant counter (safe under branch RLS, B26)
+        const holdNumber = await nextCounterNumber(tx, session.user.tenantId, 'HOLD')
 
         const [newHeldSale] = await tx.insert(heldSales).values(heldSaleInsert({
           tenantId: session.user.tenantId,
@@ -211,8 +216,8 @@ export async function POST(request: NextRequest) {
       })
 
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'held-sale', 'created', result.id)
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id })
+      logAndBroadcast(session.user.tenantId, 'held-sale', 'created', result.id, { branchIds: [holdBranchId] })
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: [holdBranchId] })
 
       return NextResponse.json(result)
     })

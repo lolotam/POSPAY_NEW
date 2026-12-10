@@ -9,6 +9,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { updatePrintTemplateSchema } from '@/lib/validation/schemas/settings'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(
   request: NextRequest,
@@ -42,16 +44,19 @@ export async function PUT(
   const permError = requirePermission(session, 'managePrintTemplates')
   if (permError) return permError
 
-  const paramsParsed = validateParams(await params, idParamSchema)
-  if (!paramsParsed.success) return paramsParsed.response
-  const { id } = paramsParsed.data
-
   try {
-    const parsed = await validateBody(request, updatePrintTemplateSchema)
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
-
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updatePrintTemplateSchema)
+      if (!parsed.success) return parsed.response
+      const body = parsed.data
+
       if (body.isDefault && body.documentType) {
         await db.update(printTemplates)
           .set({ isDefault: false })
@@ -82,6 +87,7 @@ export async function PUT(
     if (result === null) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    if (result instanceof NextResponse) return result
     if (!result) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 })
     }
@@ -89,6 +95,9 @@ export async function PUT(
     logAndBroadcast(result.tenantId, 'print-template', 'updated', result.id, { userId: session!.user.id, entityName: result.name })
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/print-templates/[id]', error)
     return NextResponse.json({ error: 'Failed to update print template' }, { status: 500 })
   }
@@ -102,23 +111,36 @@ export async function DELETE(
   const permError = requirePermission(session, 'managePrintTemplates')
   if (permError) return permError
 
-  const paramsParsed = validateParams(await params, idParamSchema)
-  if (!paramsParsed.success) return paramsParsed.response
-  const { id } = paramsParsed.data
+  try {
+    const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
 
-  const result = await withAuthTenant(async (session, db) => {
-    const [deleted] = await db.delete(printTemplates)
-      .where(and(eq(printTemplates.id, id), eq(printTemplates.tenantId, session.user.tenantId)))
-      .returning()
-    return deleted || undefined
-  })
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
-  if (result === null) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      const [deleted] = await db.delete(printTemplates)
+        .where(and(eq(printTemplates.id, id), eq(printTemplates.tenantId, session.user.tenantId)))
+        .returning()
+      return deleted || undefined
+    })
+
+    if (result === null) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+    if (result instanceof NextResponse) return result
+
+    if (result) {
+      logAndBroadcast(result.tenantId, 'print-template', 'deleted', result.id, { userId: session!.user.id, entityName: result.name })
+    }
+    return NextResponse.json({ success: true })
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    logError('api/print-templates/[id]', error)
+    return NextResponse.json({ error: 'Failed to delete print template' }, { status: 500 })
   }
-
-  if (result) {
-    logAndBroadcast(result.tenantId, 'print-template', 'deleted', result.id, { userId: session!.user.id, entityName: result.name })
-  }
-  return NextResponse.json({ success: true })
 }

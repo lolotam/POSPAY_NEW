@@ -11,17 +11,24 @@ import { reverseGLEntries } from '@/lib/accounting/gl'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateLayawaySchema } from '@/lib/validation/schemas/layaways'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single layaway with items and payments
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
+  try {
+  const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return { error: paramsParsed.response }
     const { id } = paramsParsed.data
 
-  const result = await withAuthTenant(async (session, db) => {
     // Get layaway with joins (RLS filters by tenant)
     const [layaway] = await db
       .select({
@@ -99,6 +106,12 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // PUT update layaway
@@ -106,20 +119,25 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
+  try {
+  const result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return { error: paramsParsed.response }
     const { id } = paramsParsed.data
 
-  const parsed = await validateBody(request, updateLayawaySchema)
-  if (!parsed.success) return parsed.response
-  const { dueDate, notes, status, cancellationReason, expectedUpdatedAt } = parsed.data
+    const parsed = await validateBody(request, updateLayawaySchema)
+    if (!parsed.success) return { error: parsed.response }
+    const { dueDate, notes, status, cancellationReason, expectedUpdatedAt } = parsed.data
 
-  // Handle cancellation with transaction
-  if (status === 'cancelled') {
-    const result = await withAuthTenantTransaction(async (session, tx) => {
-      const permError = requirePermission(session, 'manageSales')
-      if (permError) return { error: permError }
+    const permError = requirePermission(session, 'manageSales')
+    if (permError) return { error: permError }
 
+    // Handle cancellation with transaction
+    if (status === 'cancelled') {
       // The currency of the tenant decides the decimals of every amount below.
       const currency = await getTenantCurrency(tx, session.user.tenantId)
 
@@ -211,28 +229,10 @@ export async function PUT(
         .returning()
 
       return { data: updated, tenantId: session.user.tenantId, customerId: currentLayaway.customerId, refundProcessed }
-    })
-
-    if (!result) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-    if ('error' in result) {
-      return result.error
     }
 
-    logAndBroadcast(result.tenantId, 'layaway', 'updated', id)
-    if (result.customerId && result.refundProcessed) {
-      logAndBroadcast(result.tenantId, 'customer', 'updated', result.customerId)
-    }
-    return NextResponse.json(result.data)
-  }
-
-  // Non-cancellation update (editing notes, dueDate)
-  const result = await withAuthTenant(async (session, db) => {
-    const permError = requirePermission(session, 'manageSales')
-    if (permError) return { error: permError }
-
-    const [currentLayaway] = await db
+    // Non-cancellation update (editing notes, dueDate)
+    const [currentLayaway] = await tx
       .select()
       .from(layaways)
       .where(eq(layaways.id, id))
@@ -262,12 +262,12 @@ export async function PUT(
     if (dueDate !== undefined) updateData.dueDate = dueDate || null
     if (notes !== undefined) updateData.notes = notes || null
 
-    const [updated] = await db.update(layaways)
+    const [updated] = await tx.update(layaways)
       .set(updateData)
       .where(eq(layaways.id, id))
       .returning()
 
-    return { data: updated, tenantId: session.user.tenantId }
+    return { data: updated, tenantId: session.user.tenantId, customerId: null, refundProcessed: false }
   })
 
   if (!result) {
@@ -277,8 +277,17 @@ export async function PUT(
     return result.error
   }
 
-  logAndBroadcast(result.tenantId, 'layaway', 'updated', id)
+  logAndBroadcast(result.tenantId, 'layaway', 'updated', result.data.id)
+  if (result.customerId && result.refundProcessed) {
+    logAndBroadcast(result.tenantId, 'customer', 'updated', result.customerId)
+  }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // DELETE layaway
@@ -286,11 +295,16 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
+  try {
+  const result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return { error: paramsParsed.response }
     const { id } = paramsParsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
     const permError = requirePermission(session, 'manageSales')
     if (permError) return { error: permError }
 
@@ -344,7 +358,7 @@ export async function DELETE(
     await tx.delete(layaways)
       .where(eq(layaways.id, id))
 
-    return { data: { success: true }, tenantId: session.user.tenantId }
+    return { data: { success: true }, tenantId: session.user.tenantId, id }
   })
 
   if (!result) {
@@ -354,6 +368,12 @@ export async function DELETE(
     return result.error
   }
 
-  logAndBroadcast(result.tenantId, 'layaway', 'deleted', id)
+  logAndBroadcast(result.tenantId, 'layaway', 'deleted', result.id)
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

@@ -13,6 +13,8 @@ import { requireQuota, invalidateStorageCache } from '@/lib/db/storage-quota'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { filesListSchema } from '@/lib/validation/schemas/files'
 import { checkUploadedFileType, MANAGED_FILE_TYPES } from '@/lib/uploads/file-signature'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET list files with filters
 export async function GET(request: NextRequest) {
@@ -22,11 +24,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const parsed = validateSearchParams(request, filesListSchema)
-    if (!parsed.success) return parsed.response
-    const { folderId, attachedToType, attachedToId, search, type, starred, collectionId, page, pageSize, all } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, filesListSchema)
+      if (!parsed.success) return parsed.response
+      const { folderId, attachedToType, attachedToId, search, type, starred, collectionId, page, pageSize, all } = parsed.data
+
       const conditions = []
 
       // Collection filter: get file IDs in collection first
@@ -117,6 +123,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/files', error)
     return NextResponse.json({ error: 'Failed to list files' }, { status: 500 })
   }
@@ -132,6 +142,14 @@ export async function POST(request: NextRequest) {
 
     const permError = requirePermission(session, 'uploadFiles')
     if (permError) return permError
+
+    // Station 1.9b: a company screen refuses a branch-limited person before the
+    // request is read and before the quota is consumed (B7). The file is read
+    // and the quota is checked outside the tenant transaction, so the refusal
+    // opens a short transaction that loads the scope and nothing else.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
 
     const formData = await request.formData()
     const file = formData.get('file') as File | null
@@ -166,6 +184,10 @@ export async function POST(request: NextRequest) {
     const contentHash = computeFileHash(buffer)
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Check dedup within tenant
       const existing = await db.query.files.findFirst({
         where: and(
@@ -255,6 +277,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newFile)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/files', error)
     return NextResponse.json({ error: 'Failed to upload file' }, { status: 500 })
   }

@@ -14,6 +14,8 @@ import { validateBody } from '@/lib/validation'
 import { layawayPaymentSchema } from '@/lib/validation/schemas/layaways'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -30,11 +32,21 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
+  const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    try {
+      requireCompanyScreen(scopeOf(session))
+    } catch (error) {
+      const refusal = hierarchyErrorResponse(error)
+      if (refusal) return { error: refusal }
+      throw error
+    }
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return { error: paramsParsed.response }
     const { id } = paramsParsed.data
 
-  const result = await withAuthTenant(async (session, db) => {
     // Verify layaway exists (RLS filters by tenant)
     const [layaway] = await db
       .select({
@@ -96,26 +108,35 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-  const parsed = await validateBody(request, layawayPaymentSchema)
-  if (!parsed.success) return parsed.response
-
-  const { amount, paymentMethod, reference } = parsed.data
-
-
   const preSession = await authWithCompany()
   if (!preSession) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const permError = requirePermission(preSession, 'createSales')
   if (permError) return permError
 
-  const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
-  if (quotaError) return quotaError
-
   const result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    try {
+      requireCompanyScreen(scopeOf(session))
+    } catch (error) {
+      const refusal = hierarchyErrorResponse(error)
+      if (refusal) return { error: refusal }
+      throw error
+    }
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return { error: paramsParsed.response }
+    const { id } = paramsParsed.data
+
+    const parsed = await validateBody(request, layawayPaymentSchema)
+    if (!parsed.success) return { error: parsed.response }
+
+    const { amount, paymentMethod, reference } = parsed.data
+
+    const quotaError = await requireQuota(session.user.tenantId, 'essential')
+    if (quotaError) return { error: quotaError }
+
     // Get layaway with lock to prevent concurrent payment race conditions (RLS filters by tenant)
     const [layaway] = await tx
       .select()
@@ -211,6 +232,7 @@ export async function POST(
         autoCompleted: isFullyPaid,
       },
       tenantId: session.user.tenantId,
+      id,
     }
   })
 
@@ -221,6 +243,6 @@ export async function POST(
     return result.error
   }
 
-  logAndBroadcast(result.tenantId, 'layaway', 'updated', id)
+  logAndBroadcast(result.tenantId, 'layaway', 'updated', result.id)
   return NextResponse.json(result.data)
 }

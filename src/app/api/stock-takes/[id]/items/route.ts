@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { stockTakes, stockTakeItems, items } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { stockTakes, stockTakeItems, items, warehouses } from '@/lib/db/schema'
+import { and, eq, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateStockTakeItemsSchema } from '@/lib/validation/schemas/stock'
@@ -10,6 +10,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, formatMoneyPlain, mulMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // PUT - Bulk update counted quantities
 export async function PUT(
@@ -38,6 +40,14 @@ export async function PUT(
         .for('update')
 
       if (!stockTake) return { error: NextResponse.json({ error: 'Stock take not found' }, { status: 404 }) }
+
+      // Station 1.9b: a scoped person may count only in the stock locations of
+      // their own branches.
+      const [countWarehouse] = await tx.select({ branchId: warehouses.branchId })
+        .from(warehouses)
+        .where(and(eq(warehouses.id, stockTake.warehouseId), eq(warehouses.tenantId, session.user.tenantId)))
+        .limit(1)
+      requireBranchAccess(scopeOf(session), countWarehouse?.branchId ?? null)
 
       if (!['draft', 'in_progress'].includes(stockTake.status)) {
         return { error: NextResponse.json({ error: 'Can only update counts on draft or in-progress stock takes' }, { status: 400 }) }
@@ -118,6 +128,11 @@ export async function PUT(
     if ('error' in result) return result.error
     return NextResponse.json(result.data)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     // A value that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
       return NextResponse.json({ error: error.message }, { status: 400 })

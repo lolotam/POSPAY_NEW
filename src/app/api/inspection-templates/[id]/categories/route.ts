@@ -10,6 +10,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createInspectionCategorySchema, updateInspectionCategoriesOrderSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET categories for a template
 export async function GET(
@@ -63,16 +65,20 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    const parsed = await validateBody(request, createInspectionCategorySchema)
-    if (!parsed.success) return parsed.response
-    const { name, sortOrder, items } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      const parsed = await validateBody(request, createInspectionCategorySchema)
+      if (!parsed.success) return parsed.response
+      const { name, sortOrder, items } = parsed.data
+
       // Verify template ownership
       const template = await db.query.inspectionTemplates.findFirst({
         where: eq(inspectionTemplates.id, id),
@@ -135,6 +141,9 @@ export async function POST(
       return NextResponse.json(createdCategory)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/inspection-templates/[id]/categories', error)
     return NextResponse.json({ error: 'Failed to add category' }, { status: 500 })
   }
@@ -151,16 +160,20 @@ export async function PUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    const parsed = await validateBody(request, updateInspectionCategoriesOrderSchema)
-    if (!parsed.success) return parsed.response
-    const { categories: categoryUpdates } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
+      const parsed = await validateBody(request, updateInspectionCategoriesOrderSchema)
+      if (!parsed.success) return parsed.response
+      const { categories: categoryUpdates } = parsed.data
+
       // Verify template ownership
       const template = await db.query.inspectionTemplates.findFirst({
         where: eq(inspectionTemplates.id, id),
@@ -192,6 +205,9 @@ export async function PUT(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/inspection-templates/[id]/categories', error)
     return NextResponse.json({ error: 'Failed to update categories' }, { status: 500 })
   }

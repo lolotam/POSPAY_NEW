@@ -9,6 +9,8 @@ import { validateSearchParams, validateBody } from '@/lib/validation'
 import { cancellationReasonsListSchema } from '@/lib/validation/schemas/settings'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { z } from 'zod'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const createCancellationReasonSchema = z.object({
   documentType: z.string().trim().min(1).max(30),
@@ -64,16 +66,20 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const parsed = await validateBody(request, createCancellationReasonSchema)
-    if (!parsed.success) return parsed.response
-    const { documentType, reason } = parsed.data
-
     const tenantId = session.user.tenantId
 
     const quotaError = await requireQuota(tenantId, 'standard')
     if (quotaError) return quotaError
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createCancellationReasonSchema)
+      if (!parsed.success) return parsed.response
+      const { documentType, reason } = parsed.data
+
       // Get next sort order
       const [{ maxSort }] = await db
         .select({ maxSort: sql<number>`coalesce(max(${cancellationReasons.sortOrder}), -1)` })
@@ -91,6 +97,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(created, { status: 201 })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/cancellation-reasons', error)
     return NextResponse.json({ error: 'Failed to create cancellation reason' }, { status: 500 })
   }

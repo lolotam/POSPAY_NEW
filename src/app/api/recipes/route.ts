@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { recipesListSchema, createRecipeSchema } from '@/lib/validation/schemas/restaurant'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { mulMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
@@ -112,12 +114,16 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createRecipeSchema)
-    if (!parsed.success) return parsed.response
-    const { name, description, itemId, yieldQuantity, yieldUnit, preparationTime, instructions } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const parsed = await validateBody(request, createRecipeSchema)
+      if (!parsed.success) return parsed.response
+      const { name, description, itemId, yieldQuantity, yieldUnit, preparationTime, instructions } = parsed.data
+
       const [newRecipe] = await db.insert(recipes).values({
         tenantId: session!.user.tenantId,
         name,
@@ -136,6 +142,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newRecipe)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/recipes', error)
     return NextResponse.json({ error: 'Failed to create recipe' }, { status: 500 })
   }

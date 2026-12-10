@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { warehouses, sales } from '@/lib/db/schema'
+import { branchFilter, warehouseBranchFilter, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { sql } from 'drizzle-orm'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber } from '@/lib/utils/money-values'
@@ -30,28 +33,45 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session, async (db) => {
+      // The scope of the person decides the branches of the report
+      // (station 1.9b, B2).
+      const scope = scopeOf(session)
       const currency = await getTenantCurrency(db, session.user.tenantId)
+
+      // The stock location of the vehicle carries its branch, so the scope of
+      // the person is the filter of the rows (station 1.9b, B2 and B1a).
+      // The condition is always true for a company-wide person, so their
+      // answer stays the same.
+      const warehouseScope = warehouseBranchFilter(scope, warehouses.branchId) ?? sql`true`
+      // The sale carries the branch it was made at, so the scope of the
+      // person is the filter of the sales of the funnel too.
+      const salesScope = branchFilter(scope, sales.branchId) ?? sql`true`
 
       // Count total vehicle inventory items added in the period (new leads/listings)
       const inventoryResult = await db.execute(sql`
         SELECT COUNT(*) AS count
         FROM vehicle_inventory
-        WHERE tenant_id = ${session.user.tenantId}
-          AND created_at >= ${fromDate}::date
-          AND created_at < (${toDate}::date + interval '1 day')
+        LEFT JOIN warehouses ON warehouses.id = vehicle_inventory.warehouse_id
+        WHERE vehicle_inventory.tenant_id = ${session.user.tenantId}
+          AND vehicle_inventory.created_at >= ${fromDate}::date
+          AND vehicle_inventory.created_at < (${toDate}::date + interval '1 day')
+          AND ${warehouseScope}
       `)
       const totalInventoryAdded = Number((inventoryResult.rows || [])[0]?.count) || 0
 
       // Count test drives in the period by status
       const testDriveResult = await db.execute(sql`
         SELECT
-          status,
+          test_drives.status,
           COUNT(*) AS count
         FROM test_drives
-        WHERE tenant_id = ${session.user.tenantId}
-          AND created_at >= ${fromDate}::date
-          AND created_at < (${toDate}::date + interval '1 day')
-        GROUP BY status
+        JOIN vehicle_inventory ON vehicle_inventory.id = test_drives.vehicle_inventory_id
+        LEFT JOIN warehouses ON warehouses.id = vehicle_inventory.warehouse_id
+        WHERE test_drives.tenant_id = ${session.user.tenantId}
+          AND test_drives.created_at >= ${fromDate}::date
+          AND test_drives.created_at < (${toDate}::date + interval '1 day')
+          AND ${warehouseScope}
+        GROUP BY test_drives.status
       `)
       const testDrivesByStatus: Record<string, number> = {}
       let totalTestDrives = 0
@@ -65,14 +85,15 @@ export async function GET(request: NextRequest) {
       const salesResult = await db.execute(sql`
         SELECT
           COUNT(*) AS count,
-          COALESCE(SUM(CAST(s.total AS numeric)), 0) AS "totalValue"
+          COALESCE(SUM(CAST(sales.total AS numeric)), 0) AS "totalValue"
         FROM vehicle_sale_details vsd
-        JOIN sales s ON s.id = vsd.sale_id
-        WHERE s.tenant_id = ${session.user.tenantId}
-          AND s.created_at >= ${fromDate}::date
-          AND s.created_at < (${toDate}::date + interval '1 day')
-          AND s.status != 'void'
-          AND s.is_return = false
+        JOIN sales ON sales.id = vsd.sale_id
+        WHERE sales.tenant_id = ${session.user.tenantId}
+          AND sales.created_at >= ${fromDate}::date
+          AND sales.created_at < (${toDate}::date + interval '1 day')
+          AND sales.status != 'void'
+          AND sales.is_return = false
+          AND ${salesScope}
       `)
       const totalSales = Number((salesResult.rows || [])[0]?.count) || 0
       // Money: the value of the sold vehicles, at the tenant's currency decimals.
@@ -81,12 +102,14 @@ export async function GET(request: NextRequest) {
       // Count vehicles currently available (pipeline)
       const availableResult = await db.execute(sql`
         SELECT
-          status,
+          vehicle_inventory.status,
           COUNT(*) AS count
         FROM vehicle_inventory
-        WHERE tenant_id = ${session.user.tenantId}
-          AND is_active = true
-        GROUP BY status
+        LEFT JOIN warehouses ON warehouses.id = vehicle_inventory.warehouse_id
+        WHERE vehicle_inventory.tenant_id = ${session.user.tenantId}
+          AND vehicle_inventory.is_active = true
+          AND ${warehouseScope}
+        GROUP BY vehicle_inventory.status
       `)
       const inventoryByStatus: Record<string, number> = {}
       for (const row of (availableResult.rows || [])) {
@@ -129,6 +152,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/reports/sales-pipeline', error)
     return NextResponse.json({ error: 'Failed to generate report' }, { status: 500 })
   }

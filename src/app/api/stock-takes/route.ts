@@ -10,6 +10,8 @@ import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { stockTakesListSchema, createStockTakeSchema } from '@/lib/validation/schemas/stock'
 import { toDbAmount } from '@/lib/money'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { findServiceItems } from '@/lib/items/item-kind'
 
@@ -22,12 +24,19 @@ export async function GET(request: NextRequest) {
   const result = await withAuthTenant(async (session, db) => {
     const conditions = [eq(stockTakes.tenantId, session.user.tenantId)]
 
+    // Station 1.9b: a scoped person sees only the counts of the stock
+    // locations of their own branches. The helper holds the rule, so it is
+    // never written by hand here.
+    const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+    if (scoped) conditions.push(scoped)
+
     if (status) conditions.push(eq(stockTakes.status, status))
     if (warehouseId) conditions.push(eq(stockTakes.warehouseId, warehouseId))
     if (search) conditions.push(ilike(stockTakes.countNo, `%${escapeLikePattern(search)}%`))
 
     const [countResult] = await db.select({ count: sql<number>`count(*)` })
       .from(stockTakes)
+      .leftJoin(warehouses, eq(stockTakes.warehouseId, warehouses.id))
       .where(and(...conditions))
 
     const total = Number(countResult.count)
@@ -69,6 +78,7 @@ export async function GET(request: NextRequest) {
 
 // POST - Create new stock take
 export async function POST(request: NextRequest) {
+  try {
   const parsed = await validateBody(request, createStockTakeSchema)
   if (!parsed.success) return parsed.response
   const body = parsed.data
@@ -82,6 +92,15 @@ export async function POST(request: NextRequest) {
   const result = await withAuthTenantTransaction(async (session, tx) => {
     const permError = requirePermission(session, 'manageInventory')
     if (permError) return { error: permError }
+
+    // Station 1.9b: the count happens in the stock location of the request,
+    // so that location has to be inside the scope of the person BEFORE
+    // anything is written.
+    const [countWarehouse] = await tx.select({ branchId: warehouses.branchId })
+      .from(warehouses)
+      .where(and(eq(warehouses.id, body.warehouseId), eq(warehouses.tenantId, session.user.tenantId)))
+      .limit(1)
+    requireBranchAccess(scopeOf(session), countWarehouse?.branchId ?? null)
 
     // The currency of the tenant decides the number of decimals of the unit cost below.
     const currency = await getTenantCurrency(tx, session.user.tenantId)
@@ -174,4 +193,11 @@ export async function POST(request: NextRequest) {
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data, { status: 201 })
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+    throw error
+  }
 }

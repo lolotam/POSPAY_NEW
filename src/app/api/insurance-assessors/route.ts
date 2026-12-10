@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { insuranceAssessorsListSchema, createInsuranceAssessorSchema } from '@/lib/validation/schemas/insurance'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all insurance assessors for the tenant
 export async function GET(request: NextRequest) {
@@ -59,12 +61,16 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createInsuranceAssessorSchema)
-    if (!parsed.success) return parsed.response
-    const { insuranceCompanyId, name, phone, email } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createInsuranceAssessorSchema)
+      if (!parsed.success) return parsed.response
+      const { insuranceCompanyId, name, phone, email } = parsed.data
+
       // Validate insuranceCompanyId belongs to tenant (RLS scopes the query)
       if (insuranceCompanyId) {
         const company = await db.query.insuranceCompanies.findFirst({
@@ -89,6 +95,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newAssessor)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/insurance-assessors', error)
     return NextResponse.json({ error: 'Failed to create insurance assessor' }, { status: 500 })
   }

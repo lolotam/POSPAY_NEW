@@ -13,6 +13,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { commissionPayoutsListSchema, createCommissionPayoutSchema } from '@/lib/validation/schemas/commissions'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all commission payouts for the tenant (with pagination and filters)
 export async function GET(request: NextRequest) {
@@ -28,6 +30,10 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
 
@@ -148,6 +154,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/commission-payouts', error)
     return NextResponse.json({ error: 'Failed to fetch commission payouts' }, { status: 500 })
   }
@@ -166,15 +176,17 @@ export async function POST(request: NextRequest) {
 
     const currentUserId = await resolveUserIdRequired(session)
 
-    const parsed = await validateBody(request, createCommissionPayoutSchema)
-    if (!parsed.success) return parsed.response
-    const { userId, periodStart, periodEnd, notes } = parsed.data
-
-    const startDate = new Date(periodStart)
-    const endDate = new Date(periodEnd)
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, createCommissionPayoutSchema)
+      if (!parsed.success) return parsed.response
+      const { userId, periodStart, periodEnd, notes } = parsed.data
+      const startDate = new Date(periodStart)
+      const endDate = new Date(periodEnd)
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       // Verify user exists
@@ -248,6 +260,11 @@ export async function POST(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const err = error as Error
     if (err.message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

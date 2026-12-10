@@ -211,6 +211,10 @@ export function StockTransferFormModal({
               required
               placeholder="Select destination warehouse"
               disabled={isViewOnly}
+              // Station 1.9b, OD-7: the destination of a transfer may sit in
+              // another branch, so this picker asks for the names of the
+              // active warehouses of the company.
+              purpose="transfer-destination"
             />
           </div>
         </div>

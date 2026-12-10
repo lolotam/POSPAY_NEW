@@ -14,7 +14,7 @@ import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { resolveTaxTemplatesForItems, getDefaultTaxTemplate, getEffectiveTaxTemplate } from '@/lib/utils/tax-template-resolver'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
-import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { z } from 'zod'
 
@@ -96,9 +96,8 @@ async function recalculateOrderTotals(
   const total = addMoney(addMoney(subtotal, exclusiveTax, currency), tipAmount, currency)
 
   // Update order totals
-  // Station 1.9, K6: the order is a row of a branch, so the branch it carries
-  // has to be inside the scope of the person before it is written.
-  assertRowInScope(scope, currentOrder)
+  // Station 1.9b, B27: fail when RLS hides the restaurant order.
+  assertRowFoundInScope(scope, currentOrder)
 
   await db.update(restaurantOrders)
     .set({
@@ -192,9 +191,8 @@ export async function PUT(
           where: eq(restaurantOrders.id, orderId),
         })
 
-        if (!order) {
-          throw new Error('ORDER_NOT_FOUND')
-        }
+        // Station 1.9b, B27: fail when RLS hides the restaurant order BEFORE lines are written (B15).
+        assertRowFoundInScope(scopeOf(session), order)
 
         // Get the item
         const [currentItem] = await tx
@@ -264,7 +262,7 @@ export async function PUT(
             await updateKitchenOrderStatus(tx, kitchenOrder.id)
 
             // Broadcast kitchen order update
-            logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrder.id)
+            logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrder.id, { branchIds: [order.branchId] })
           }
         }
 
@@ -274,7 +272,7 @@ export async function PUT(
         }
 
         // Broadcast restaurant order update
-        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId)
+        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId, { branchIds: [order.branchId] })
 
         return NextResponse.json(updated)
       })
@@ -341,9 +339,8 @@ export async function DELETE(
           where: eq(restaurantOrders.id, orderId),
         })
 
-        if (!order) {
-          throw new Error('ORDER_NOT_FOUND')
-        }
+        // Station 1.9b, B27: fail when RLS hides the restaurant order BEFORE lines are deleted (B15).
+        assertRowFoundInScope(scopeOf(session), order)
 
         if (order.status !== 'open') {
           throw new Error('ORDER_NOT_OPEN')
@@ -390,9 +387,9 @@ export async function DELETE(
         await recalculateOrderTotals(tx, orderId, session.user.tenantId, scopeOf(session))
 
         // Broadcast changes
-        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId)
+        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId, { branchIds: [order.branchId] })
         if (kitchenOrder) {
-          logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrder.id)
+          logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrder.id, { branchIds: [order.branchId] })
         }
 
         return NextResponse.json({ success: true })

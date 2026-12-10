@@ -13,7 +13,7 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addPurchaseItemSchema, updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 /**
@@ -78,17 +78,20 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
     const [order] = await db
-      .select({ id: purchaseOrders.id })
+      .select({ id: purchaseOrders.id, branchId: purchaseOrders.branchId })
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
 
-    if (!order) {
+    // Station 1.9b, disposition P: the items are the children of the order, so
+    // the parent is checked first and a hidden parent answers like a missing one.
+    if (!visibleRow(scopeOf(session), order)) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
     }
 
@@ -121,6 +124,12 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // POST add item to purchase order
@@ -155,7 +164,7 @@ export async function POST(
 
     // Station 1.9, K6: the order is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), order)
+    assertRowFoundInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
@@ -231,7 +240,7 @@ export async function POST(
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] })
 
     return { data: { success: true, orderUpdatedAt: updatedOrder?.updatedAt } }
   })
@@ -281,7 +290,7 @@ export async function PUT(
 
     // Station 1.9, K6: the order is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), order)
+    assertRowFoundInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
@@ -334,7 +343,7 @@ export async function PUT(
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] })
 
     return { data: { success: true, orderUpdatedAt: updatedOrder?.updatedAt } }
   })
@@ -386,7 +395,7 @@ export async function DELETE(
 
     // Station 1.9, K6: the order is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), order)
+    assertRowFoundInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
@@ -414,7 +423,7 @@ export async function DELETE(
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] })
 
     return { data: { success: true, orderUpdatedAt: updatedOrder?.updatedAt } }
   })

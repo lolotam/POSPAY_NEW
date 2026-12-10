@@ -15,7 +15,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addWorkOrderServiceSchema, updateWorkOrderServiceSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { assertRowFoundInScope, COMPANY_SCOPE, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 // Helper function to recalculate work order totals with per-item tax templates
 async function recalculateWorkOrderTotals(db: TenantDb, workOrderId: string, tenantId: string, scope: BranchScope) {
@@ -88,7 +88,7 @@ async function recalculateWorkOrderTotals(db: TenantDb, workOrderId: string, ten
     ))
     .limit(1)
 
-  assertRowInScope(scope, workOrder ?? null)
+  assertRowFoundInScope(scope, workOrder ?? null)
 
   await db.update(workOrders)
     .set({
@@ -144,9 +144,8 @@ export async function POST(
       .where(eq(workOrders.id, workOrderId))
       .for('update')
 
-    if (!workOrder) {
-      return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
-    }
+    // Station 1.9b, B27: fail when RLS hides the work order.
+    assertRowFoundInScope(scopeOf(session), workOrder)
 
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {
@@ -204,7 +203,7 @@ export async function POST(
       .where(eq(workOrders.id, workOrderId))
 
     // Broadcast work order update
-    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
 
     // AI: Work order anomaly detection (fire-and-forget)
     // Get all services to compute labor total
@@ -212,7 +211,7 @@ export async function POST(
       where: eq(workOrderServices.workOrderId, workOrderId),
     })
     const laborTotal = allServices.reduce((sum, s) => sum + parseFloat(s.amount || '0'), 0)
-    checkWorkOrderAnomalies(session.user.tenantId, {
+    checkWorkOrderAnomalies(COMPANY_SCOPE, session.user.tenantId, {
       id: workOrderId,
       workOrderNo: workOrder.orderNo || workOrderId,
       laborTotal,
@@ -290,9 +289,8 @@ export async function PUT(
       .where(eq(workOrders.id, workOrderId))
       .for('update')
 
-    if (!workOrder) {
-      return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
-    }
+    // Station 1.9b, B27: fail when RLS hides the work order.
+    assertRowFoundInScope(scopeOf(session), workOrder)
 
     // Optimistic locking (checked after lock)
     if (expectedUpdatedAt) {
@@ -356,7 +354,7 @@ export async function PUT(
       .where(eq(workOrders.id, workOrderId))
 
     // Broadcast work order update
-    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
 
     return { data: { ...updated, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
@@ -409,9 +407,8 @@ export async function DELETE(
       .where(eq(workOrders.id, workOrderId))
       .for('update')
 
-    if (!workOrder) {
-      return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
-    }
+    // Station 1.9b, B27: fail when RLS hides the work order.
+    assertRowFoundInScope(scopeOf(session), workOrder)
 
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {
@@ -439,7 +436,7 @@ export async function DELETE(
       .where(eq(workOrders.id, workOrderId))
 
     // Broadcast work order update
-    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
 
     return { data: { success: true, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {

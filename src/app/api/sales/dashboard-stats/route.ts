@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { sales } from '@/lib/db/schema'
 import { sql, gte, and } from 'drizzle-orm'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
 
 export async function GET() {
   const session = await authWithCompany()
@@ -15,6 +16,12 @@ export async function GET() {
   if (permError) return permError
 
   return await withTenant(session, async (db) => {
+    // Station 1.9b, disposition F: every aggregate of this screen counts the
+    // branches of the person only, and the totals come from the same filter as
+    // the breakdown (B10).
+    const scope = scopeOf(session)
+    const scopedSales = branchFilter(scope, sales.branchId)
+
     const now = new Date()
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const weekStart = new Date(todayStart)
@@ -28,7 +35,7 @@ export async function GET() {
         transactionCount: sql<number>`COUNT(CASE WHEN ${sales.isReturn} = false AND ${sales.status} != 'void' THEN 1 END)::int`,
         returnCount: sql<number>`COUNT(CASE WHEN ${sales.isReturn} = true AND ${sales.status} != 'void' THEN 1 END)::int`,
         pendingCount: sql<number>`COUNT(CASE WHEN ${sales.status} = 'pending' THEN 1 END)::int`,
-      }).from(sales).where(gte(sales.createdAt, since))
+      }).from(sales).where(scopedSales ? and(gte(sales.createdAt, since), scopedSales) : gte(sales.createdAt, since))
       return result
     }
 
@@ -42,6 +49,7 @@ export async function GET() {
         gte(sales.createdAt, todayStart),
         sql`${sales.isReturn} = false`,
         sql`${sales.status} != 'void'`,
+        ...(scopedSales ? [scopedSales] : []),
       ))
       .groupBy(sales.paymentMethod)
 

@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { customers, vehicles, workOrders, insuranceEstimates, sales, items, tenants, suppliers, categories, purchaseOrders } from '@/lib/db/schema'
-import { eq, or, ilike, sql } from 'drizzle-orm'
+import { customers, vehicles, workOrders, insuranceEstimates, sales, items, tenants, suppliers, categories, purchaseOrders, warehouses } from '@/lib/db/schema'
+import { and, eq, or, ilike, sql } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { logError } from '@/lib/ai/error-logger'
+import { branchFilter, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // X1: Unified global search across multiple modules
 export async function GET(request: NextRequest) {
@@ -30,6 +32,18 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b (B9): the search filters every entity type that has a
+      // branch dimension. The scope is read here, inside the transaction
+      // that loaded it.
+      //
+      // A type without a branch dimension (the customers, the vehicles, the
+      // items, the suppliers and the categories) is master data every
+      // branch shares (disposition T), so it stays in the answer of a scoped
+      // person. No type of this search is a company-only screen (C) today,
+      // so nothing has to be dropped: a type added later with that
+      // disposition must be left out of the answer of a scoped person.
+      const scope = scopeOf(session)
+
       // Get tenant's currency for proper formatting
       const tenant = await db.query.tenants.findFirst({
         where: eq(tenants.id, session.user.tenantId),
@@ -90,10 +104,14 @@ export async function GET(request: NextRequest) {
           .from(workOrders)
           .leftJoin(customers, eq(workOrders.customerId, customers.id))
           .where(
-            or(
-              ilike(workOrders.orderNo, searchPattern),
-              ilike(sql`COALESCE(${workOrders.customerComplaint}, '')`, searchPattern),
-              ilike(sql`COALESCE(${customers.name}, '')`, searchPattern)
+            and(
+              or(
+                ilike(workOrders.orderNo, searchPattern),
+                ilike(sql`COALESCE(${workOrders.customerComplaint}, '')`, searchPattern),
+                ilike(sql`COALESCE(${customers.name}, '')`, searchPattern)
+              ),
+              // The work order belongs to a branch (F).
+              branchFilter(scope, workOrders.branchId),
             )
           )
           .limit(limit)
@@ -111,11 +129,20 @@ export async function GET(request: NextRequest) {
           })
           .from(insuranceEstimates)
           .leftJoin(customers, eq(insuranceEstimates.customerId, customers.id))
+          .leftJoin(warehouses, eq(warehouses.id, insuranceEstimates.warehouseId))
           .where(
-            or(
-              ilike(insuranceEstimates.estimateNo, searchPattern),
-              ilike(sql`COALESCE(${insuranceEstimates.claimNumber}, '')`, searchPattern),
-              ilike(sql`COALESCE(${customers.name}, '')`, searchPattern)
+            and(
+              or(
+                ilike(insuranceEstimates.estimateNo, searchPattern),
+                ilike(sql`COALESCE(${insuranceEstimates.claimNumber}, '')`, searchPattern),
+                ilike(sql`COALESCE(${customers.name}, '')`, searchPattern)
+              ),
+              // The estimate reaches its branch through its stock location,
+              // so the branch of the stock location is the filter (W). The
+              // join is a left join, so a company-wide person keeps every
+              // estimate; the helper turns it into an inner join for a
+              // scoped person (B1a).
+              warehouseBranchFilter(scope, warehouses.branchId),
             )
           )
           .limit(limit)
@@ -132,9 +159,13 @@ export async function GET(request: NextRequest) {
         .from(sales)
         .leftJoin(customers, eq(sales.customerId, customers.id))
         .where(
-          or(
-            ilike(sales.invoiceNo, searchPattern),
-            ilike(sql`COALESCE(${customers.name}, '')`, searchPattern)
+          and(
+            or(
+              ilike(sales.invoiceNo, searchPattern),
+              ilike(sql`COALESCE(${customers.name}, '')`, searchPattern)
+            ),
+            // The sale belongs to a branch (F).
+            branchFilter(scope, sales.branchId),
           )
         )
         .limit(limit)
@@ -195,9 +226,13 @@ export async function GET(request: NextRequest) {
         .from(purchaseOrders)
         .leftJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
         .where(
-          or(
-            ilike(purchaseOrders.orderNo, searchPattern),
-            ilike(sql`COALESCE(${suppliers.name}, '')`, searchPattern)
+          and(
+            or(
+              ilike(purchaseOrders.orderNo, searchPattern),
+              ilike(sql`COALESCE(${suppliers.name}, '')`, searchPattern)
+            ),
+            // The purchase order belongs to a branch (F).
+            branchFilter(scope, purchaseOrders.branchId),
           )
         )
         .limit(limit)
@@ -305,6 +340,11 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/search', error)
     return NextResponse.json({ error: 'Search failed' }, { status: 500 })
   }

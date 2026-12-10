@@ -13,6 +13,8 @@ import { customersListSchema, createCustomerSchema } from '@/lib/validation/sche
 import { toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all customers for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -92,19 +94,23 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    const parsed = await validateBody(request, createCustomerSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      name, firstName, lastName, companyName, email, phone, mobilePhone, alternatePhone,
-      addressLine1, addressLine2, city, state, postalCode, country,
-      useSameBillingAddress, billingAddressLine1, billingAddressLine2, billingCity, billingState, billingPostalCode, billingCountry,
-      taxId, taxExempt, businessType, creditLimit, paymentTerms, defaultPaymentMethod,
-      customerType, referralSource, marketingOptIn, birthday, notes, specialInstructions, driverLicenseNumber,
-      paymentTermsTemplateId
-    } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createCustomerSchema)
+      if (!parsed.success) return parsed.response
+      const {
+        name, firstName, lastName, companyName, email, phone, mobilePhone, alternatePhone,
+        addressLine1, addressLine2, city, state, postalCode, country,
+        useSameBillingAddress, billingAddressLine1, billingAddressLine2, billingCity, billingState, billingPostalCode, billingCountry,
+        taxId, taxExempt, businessType, creditLimit, paymentTerms, defaultPaymentMethod,
+        customerType, referralSource, marketingOptIn, birthday, notes, specialInstructions, driverLicenseNumber,
+        paymentTermsTemplateId
+      } = parsed.data
+
       const currency = creditLimit != null ? await getTenantCurrency(db, session.user.tenantId) : null
       // Check for duplicate phone number within tenant (RLS scopes the query)
       if (phone) {
@@ -162,6 +168,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newCustomer)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/customers', error)
     return NextResponse.json({ error: 'Failed to create customer' }, { status: 500 })
   }

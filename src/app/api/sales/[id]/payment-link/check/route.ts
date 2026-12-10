@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { gatewayTransactions } from '@/lib/db/schema'
+import { gatewayTransactions, sales } from '@/lib/db/schema'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { loadTenantConnection } from '@/lib/payments/gateways/db-connection-source'
@@ -19,6 +19,7 @@ import {
 } from '@/lib/payments/gateways/webhook'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { scopeOf, visibleRow } from '@/lib/branches/scope'
 
 /**
  * POST /api/sales/[id]/payment-link/check - ask the provider about the link.
@@ -87,6 +88,15 @@ export async function POST(
     const tenantId = session.user.tenantId
 
     const row = await withTenant(session, async (db) => {
+      // Station 1.9b, disposition P: the rows of the link are the children of the
+      // sale. A sale outside the scope of the person answers exactly like a sale
+      // that carries no link.
+      const [sale] = await db
+        .select({ id: sales.id, branchId: sales.branchId })
+        .from(sales)
+        .where(and(eq(sales.id, saleId), eq(sales.tenantId, tenantId)))
+      if (!visibleRow(scopeOf(session), sale)) return null
+
       const rows = await db
         .select()
         .from(gatewayTransactions)

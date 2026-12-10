@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateVehicleSchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET single vehicle
 export async function GET(
@@ -57,15 +59,19 @@ export async function PUT(
     const permError = requirePermission(session, 'manageVehicles')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateVehicleSchema)
-    if (!parsed.success) return parsed.response
-    const { customerId, vehicleTypeId, make, model, year, vin, licensePlate, color, currentMileage, notes, expectedUpdatedAt } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateVehicleSchema)
+      if (!parsed.success) return parsed.response
+      const { customerId, vehicleTypeId, make, model, year, vin, licensePlate, color, currentMileage, notes, expectedUpdatedAt } = parsed.data
+
       // Validate customerId belongs to tenant (RLS scopes the query)
       if (customerId) {
         const customer = await db.query.customers.findFirst({
@@ -179,6 +185,9 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicles/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -212,12 +221,17 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageVehicles')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b, disposition C (B11): the check for the work orders of
+      // the vehicle spans every branch. A scoped person cannot see the work
+      // orders of the other branches, so it must not delete the vehicle at all.
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+
       // Check if vehicle is used in any work orders (RLS scopes the query)
       const workOrderUsingVehicle = await db.query.workOrders.findFirst({
         where: eq(workOrders.vehicleId, id),
@@ -244,6 +258,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/vehicles/[id]', error)
     return NextResponse.json({ error: 'Failed to delete vehicle' }, { status: 500 })
   }

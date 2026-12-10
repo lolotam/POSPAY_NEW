@@ -11,7 +11,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationReconcileSchema } from '@/lib/validation/schemas/accounting'
-import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST: Execute reconciliation - allocate payments to invoices
@@ -26,9 +26,6 @@ export async function POST(request: NextRequest) {
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  const parsed = await validateBody(request, paymentReconciliationReconcileSchema)
-  if (!parsed.success) return parsed.response
-
   // The broadcasts of the write are sent after the transaction commits: a
   // client must never see a change that was rolled back (station 1.9, fix
   // round 2, item 3).
@@ -37,6 +34,14 @@ export async function POST(request: NextRequest) {
   let result
   try {
     result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b, review round 2 (finding 1): the reconciliation screen has
+      // no branch dimension, so a scoped person is refused before any read (B7,
+      // OD-3). An allocation against a journal entry runs no scope check at all
+      // below, so the guard is the only thing that keeps a scoped accountant
+      // from reallocating company-wide payments.
+      requireCompanyScreen(scopeOf(session))
+      const parsed = await validateBody(request, paymentReconciliationReconcileSchema)
+      if (!parsed.success) return parsed.response
       const tenantId = session.user.tenantId
       const { allocations } = parsed.data
 
@@ -281,7 +286,13 @@ export async function POST(request: NextRequest) {
               ELSE ${sales.status}
             END`,
           }).where(eq(sales.id, referenceId))
-          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'sale', 'updated', referenceId))
+          // Station 1.9b, review round 2: the invoice event is published only
+          // when the branch of the invoice is known, so no event of a
+          // branch-bound type is ever sent with an empty branch list (B17).
+          const saleBranchId = targetSale?.branchId ?? null
+          if (saleBranchId) {
+            pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'sale', 'updated', referenceId, { branchIds: [saleBranchId] }))
+          }
         } else if (referenceType === 'purchase') {
           await tx.update(purchases).set({
             paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
@@ -291,7 +302,10 @@ export async function POST(request: NextRequest) {
               ELSE ${purchases.status}
             END`,
           }).where(eq(purchases.id, referenceId))
-          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'purchase', 'updated', referenceId))
+          const purchaseBranchId = targetPurchase?.branchId ?? null
+          if (purchaseBranchId) {
+            pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'purchase', 'updated', referenceId, { branchIds: [purchaseBranchId] }))
+          }
         } else if (referenceType === 'journal_entry') {
           pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'journal-entry', 'updated', referenceId))
         }

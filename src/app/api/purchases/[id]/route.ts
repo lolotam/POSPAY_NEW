@@ -19,7 +19,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET single purchase with items
@@ -27,6 +27,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -36,6 +37,7 @@ export async function GET(
     const [purchase] = await db
       .select({
         id: purchases.id,
+        branchId: purchases.branchId,
         purchaseNo: purchases.purchaseNo,
         purchaseOrderId: purchases.purchaseOrderId,
         purchaseOrderNo: purchaseOrders.orderNo,
@@ -70,7 +72,9 @@ export async function GET(
       .leftJoin(purchaseOrders, eq(purchases.purchaseOrderId, purchaseOrders.id))
       .where(eq(purchases.id, id))
 
-    if (!purchase) {
+    // Station 1.9b, disposition D: an invoice of a branch outside the scope of
+    // the person answers like an invoice that does not exist.
+    if (!visibleRow(scopeOf(session), purchase)) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
     }
 
@@ -118,6 +122,12 @@ export async function GET(
     return result.error
   }
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // PUT update purchase
@@ -166,7 +176,7 @@ export async function PUT(
 
       // Station 1.9, K6: the invoice is a row of a branch, so the branch it
       // carries has to be inside the scope of the person before it is written.
-      assertRowInScope(scopeOf(session), currentPurchase)
+      assertRowFoundInScope(scopeOf(session), currentPurchase)
 
       if (!currentPurchase) {
         return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
@@ -381,6 +391,7 @@ export async function PUT(
 
       // Revert linked PO: reverse received quantities and update status
       let purchaseOrderId: string | null = null
+      let purchaseOrderBranchId: string | null = null
       if (currentPurchase.purchaseOrderId) {
         purchaseOrderId = currentPurchase.purchaseOrderId
 
@@ -445,9 +456,11 @@ export async function PUT(
           revertStatus = 'confirmed'
         }
 
-        await tx.update(purchaseOrders)
+        const [revertedOrder] = await tx.update(purchaseOrders)
           .set({ status: revertStatus, updatedAt: new Date() })
           .where(eq(purchaseOrders.id, purchaseOrderId))
+          .returning({ branchId: purchaseOrders.branchId })
+        purchaseOrderBranchId = revertedOrder?.branchId ?? null
       }
 
       // Reverse GL entries for this purchase (non-blocking)
@@ -464,7 +477,7 @@ export async function PUT(
         .where(eq(purchases.id, id))
         .returning()
 
-      return { data: updated, tenantId: session.user.tenantId, userId: session.user.id, supplierId: currentPurchase.supplierId, purchaseOrderId }
+      return { data: updated, tenantId: session.user.tenantId, userId: session.user.id, supplierId: currentPurchase.supplierId, purchaseOrderId, purchaseOrderBranchId }
     })
 
     if (!result) {
@@ -479,14 +492,18 @@ export async function PUT(
       activityAction: 'cancel',
       entityName: result.data.purchaseNo,
       description: `Cancelled ${result.data.purchaseNo}`,
+      branchIds: [result.data.branchId],
     })
     if (result.supplierId) {
       logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId, { userId: result.userId })
     }
-    if (result.purchaseOrderId) {
-      logAndBroadcast(result.tenantId, 'purchase-order', 'updated', result.purchaseOrderId, { userId: result.userId })
+    // Station 1.9b, review round 2: the order event is published only when
+    // the branch of the order is known, so no event of a branch-bound type is
+    // ever sent with an empty branch list (B17).
+    if (result.purchaseOrderId && result.purchaseOrderBranchId) {
+      logAndBroadcast(result.tenantId, 'purchase-order', 'updated', result.purchaseOrderId, { userId: result.userId, branchIds: [result.purchaseOrderBranchId] })
     }
-    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { userId: result.userId })
+    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { userId: result.userId, branchIds: [result.data.branchId] })
 
     return NextResponse.json(result.data)
   }
@@ -515,7 +532,7 @@ export async function PUT(
 
       // Station 1.9, K6: the invoice is a row of a branch, so the branch it
       // carries has to be inside the scope of the person before it is written.
-      assertRowInScope(scopeOf(session), currentPurchase)
+      assertRowFoundInScope(scopeOf(session), currentPurchase)
 
       if (!currentPurchase) {
         return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
@@ -706,7 +723,7 @@ export async function PUT(
 
               if (parsedSerials.length > 0) {
                 // Check for duplicates
-                const duplicates = await checkDuplicateSerials(tx, item.itemId, parsedSerials)
+                const duplicates = await checkDuplicateSerials(scopeOf(session), tx, item.itemId, parsedSerials)
                 if (duplicates.length > 0) {
                   throw new Error(`DUPLICATE_SERIALS:Duplicate serial numbers for ${item.itemName || item.itemId}: ${duplicates.join(', ')}`)
                 }
@@ -870,11 +887,12 @@ export async function PUT(
       activityAction: 'submit',
       entityName: result.data.purchaseNo,
       description: `Submitted ${result.data.purchaseNo}`,
+      branchIds: [result.data.branchId],
     })
     if (result.supplierId) {
       logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId, { userId: result.userId })
     }
-    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { userId: result.userId })
+    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { userId: result.userId, branchIds: [result.data.branchId] })
 
     return NextResponse.json(result.data)
   }
@@ -897,7 +915,7 @@ export async function PUT(
 
     // Station 1.9, K6: the invoice is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), currentPurchase)
+    assertRowFoundInScope(scopeOf(session), currentPurchase)
 
     if (!currentPurchase) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
@@ -1003,6 +1021,7 @@ export async function PUT(
     userId: result.userId,
     entityName: result.purchaseNo,
     description: result.description,
+    branchIds: [result.data.branchId],
   })
   return NextResponse.json(result.data)
   } catch (error) {
@@ -1040,7 +1059,7 @@ export async function DELETE(
 
     // Station 1.9, K6: the invoice is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), currentPurchase)
+    assertRowFoundInScope(scopeOf(session), currentPurchase)
 
     if (!currentPurchase) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
@@ -1202,7 +1221,7 @@ export async function DELETE(
     await tx.delete(purchases)
       .where(eq(purchases.id, id))
 
-    return { data: { success: true }, tenantId: session.user.tenantId, supplierId: currentPurchase.supplierId }
+    return { data: { success: true }, tenantId: session.user.tenantId, supplierId: currentPurchase.supplierId, branchId: currentPurchase.branchId }
   })
 
   if (!result) {
@@ -1212,11 +1231,11 @@ export async function DELETE(
     return result.error
   }
 
-  logAndBroadcast(result.tenantId, 'purchase', 'deleted', id)
+  logAndBroadcast(result.tenantId, 'purchase', 'deleted', id, { branchIds: [result.branchId] })
   if (result.supplierId) {
     logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId)
   }
-  logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk')
+  logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [result.branchId] })
 
   return NextResponse.json(result.data)
   } catch (error) {

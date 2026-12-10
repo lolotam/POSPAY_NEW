@@ -7,72 +7,96 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateDunningSchema } from '@/lib/validation/schemas/accounting'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-  const result = await withAuthTenant(async (session, db) => {
-    const data = await db.select({
-      id: dunnings.id,
-      dunningNumber: dunnings.dunningNumber,
-      dunningTypeId: dunnings.dunningTypeId,
-      customerId: dunnings.customerId,
-      saleId: dunnings.saleId,
-      outstandingAmount: dunnings.outstandingAmount,
-      dunningFee: dunnings.dunningFee,
-      dunningInterest: dunnings.dunningInterest,
-      grandTotal: dunnings.grandTotal,
-      status: dunnings.status,
-      sentAt: dunnings.sentAt,
-      resolvedAt: dunnings.resolvedAt,
-      createdAt: dunnings.createdAt,
-      dunningTypeName: dunningTypes.name,
-      customerName: customers.name,
-      saleInvoiceNo: sales.invoiceNo,
-      saleTotal: sales.total,
+  try {
+    const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+    const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b, disposition C (B7): the dunning screen has no
+      // branch dimension, so a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
+
+      const data = await db.select({
+        id: dunnings.id,
+        dunningNumber: dunnings.dunningNumber,
+        dunningTypeId: dunnings.dunningTypeId,
+        customerId: dunnings.customerId,
+        saleId: dunnings.saleId,
+        outstandingAmount: dunnings.outstandingAmount,
+        dunningFee: dunnings.dunningFee,
+        dunningInterest: dunnings.dunningInterest,
+        grandTotal: dunnings.grandTotal,
+        status: dunnings.status,
+        sentAt: dunnings.sentAt,
+        resolvedAt: dunnings.resolvedAt,
+        createdAt: dunnings.createdAt,
+        dunningTypeName: dunningTypes.name,
+        customerName: customers.name,
+        saleInvoiceNo: sales.invoiceNo,
+        saleTotal: sales.total,
+      })
+        .from(dunnings)
+        .leftJoin(dunningTypes, eq(dunnings.dunningTypeId, dunningTypes.id))
+        .leftJoin(customers, eq(dunnings.customerId, customers.id))
+        .leftJoin(sales, eq(dunnings.saleId, sales.id))
+        .where(eq(dunnings.id, id))
+
+      if (!data.length) return NextResponse.json({ error: 'Dunning not found' }, { status: 404 })
+      return NextResponse.json(data[0])
     })
-      .from(dunnings)
-      .leftJoin(dunningTypes, eq(dunnings.dunningTypeId, dunningTypes.id))
-      .leftJoin(customers, eq(dunnings.customerId, customers.id))
-      .leftJoin(sales, eq(dunnings.saleId, sales.id))
-      .where(eq(dunnings.id, id))
 
-    if (!data.length) return NextResponse.json({ error: 'Dunning not found' }, { status: 404 })
-    return NextResponse.json(data[0])
-  })
-
-  if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  return result
+    if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return result
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-  const result = await withAuthTenant(async (session, db) => {
-    const denied = requirePermission(session, 'manageAccounting')
-    if (denied) return denied
+  try {
+    const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+    const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b, disposition C (B7): the dunning screen has no
+      // branch dimension, so a scoped person is refused before any read.
+      requireCompanyScreen(scopeOf(session))
 
-    const parsed = await validateBody(request, updateDunningSchema)
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
-    const updateData: Record<string, unknown> = {}
+      const denied = requirePermission(session, 'manageAccounting')
+      if (denied) return denied
 
-    if (body.status !== undefined) {
-      updateData.status = body.status
-      if (body.status === 'resolved') updateData.resolvedAt = new Date()
-      if (body.status === 'unresolved' && body.sentAt === undefined) updateData.sentAt = new Date()
-    }
-    if (body.sentAt !== undefined) updateData.sentAt = body.sentAt ? new Date(body.sentAt) : null
+      const parsed = await validateBody(request, updateDunningSchema)
+      if (!parsed.success) return parsed.response
+      const body = parsed.data
+      const updateData: Record<string, unknown> = {}
 
-    const [updated] = await db.update(dunnings).set(updateData).where(eq(dunnings.id, id)).returning()
-    if (!updated) return NextResponse.json({ error: 'Dunning not found' }, { status: 404 })
+      if (body.status !== undefined) {
+        updateData.status = body.status
+        if (body.status === 'resolved') updateData.resolvedAt = new Date()
+        if (body.status === 'unresolved' && body.sentAt === undefined) updateData.sentAt = new Date()
+      }
+      if (body.sentAt !== undefined) updateData.sentAt = body.sentAt ? new Date(body.sentAt) : null
 
-    logAndBroadcast(session.user.tenantId, 'dunning', 'updated', id)
-    return NextResponse.json(updated)
-  })
+      const [updated] = await db.update(dunnings).set(updateData).where(eq(dunnings.id, id)).returning()
+      if (!updated) return NextResponse.json({ error: 'Dunning not found' }, { status: 404 })
 
-  if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  return result
+      logAndBroadcast(session.user.tenantId, 'dunning', 'updated', id)
+      return NextResponse.json(updated)
+    })
+
+    if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return result
+  } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

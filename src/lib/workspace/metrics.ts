@@ -8,13 +8,14 @@ import {
   vehicles, warehouses, payments, saleItems, stockMovements,
 } from '@/lib/db/schema'
 import { eq, and, or, sql, desc } from 'drizzle-orm'
+import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 
 // ==================== NUMBER CARD METRICS ====================
 
-type MetricFn = (db: TenantDb) => Promise<number>
+type MetricFn = (scope: BranchScope, db: TenantDb) => Promise<number>
 
 const METRICS: Record<string, MetricFn> = {
-  today_appointments: async (db) => {
+  today_appointments: async (scope, db) => {
     const today = new Date().toISOString().split('T')[0]
     const [result] = await db
       .select({ count: sql<number>`COUNT(*)` })
@@ -26,50 +27,63 @@ const METRICS: Record<string, MetricFn> = {
           eq(appointments.status, 'confirmed'),
           eq(appointments.status, 'arrived'),
         ),
+        branchFilter(scope, appointments.branchId),
       ))
     return Number(result?.count || 0)
   },
 
-  draft_work_orders: async (db) => {
+  draft_work_orders: async (scope, db) => {
     const [result] = await db
       .select({ count: sql<number>`COUNT(*)` })
       .from(workOrders)
-      .where(eq(workOrders.status, 'draft'))
-    return Number(result?.count || 0)
-  },
-
-  pending_work_orders: async (db) => {
-    const [result] = await db
-      .select({ count: sql<number>`COUNT(*)` })
-      .from(workOrders)
-      .where(or(
-        eq(workOrders.status, 'in_progress'),
-        eq(workOrders.status, 'confirmed'),
+      .where(and(
+        eq(workOrders.status, 'draft'),
+        branchFilter(scope, workOrders.branchId),
       ))
     return Number(result?.count || 0)
   },
 
-  pending_estimates: async (db) => {
+  pending_work_orders: async (scope, db) => {
+    const [result] = await db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(workOrders)
+      .where(and(
+        or(
+          eq(workOrders.status, 'in_progress'),
+          eq(workOrders.status, 'confirmed'),
+        ),
+        branchFilter(scope, workOrders.branchId),
+      ))
+    return Number(result?.count || 0)
+  },
+
+  pending_estimates: async (scope, db) => {
     const [result] = await db
       .select({ count: sql<number>`COUNT(*)` })
       .from(insuranceEstimates)
-      .where(or(
-        eq(insuranceEstimates.status, 'submitted'),
-        eq(insuranceEstimates.status, 'under_review'),
+      .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+      .where(and(
+        or(
+          eq(insuranceEstimates.status, 'submitted'),
+          eq(insuranceEstimates.status, 'under_review'),
+        ),
+        warehouseBranchFilter(scope, warehouses.branchId),
       ))
     return Number(result?.count || 0)
   },
 
-  low_stock_items: async (db) => {
+  low_stock_items: async (scope, db) => {
     try {
       const [result] = await db
         .select({ count: sql<number>`COUNT(DISTINCT ${warehouseStock.itemId})` })
         .from(warehouseStock)
         .innerJoin(items, eq(items.id, warehouseStock.itemId))
+        .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
         .where(and(
           eq(items.isActive, true),
           eq(items.trackStock, true),
           sql`CAST(${warehouseStock.currentStock} AS DECIMAL) <= CAST(${warehouseStock.minStock} AS DECIMAL)`,
+          warehouseBranchFilter(scope, warehouses.branchId),
         ))
       return Number(result?.count || 0)
     } catch {
@@ -77,7 +91,7 @@ const METRICS: Record<string, MetricFn> = {
     }
   },
 
-  total_items: async (db) => {
+  total_items: async (_scope, db) => {
     const [result] = await db
       .select({ count: sql<number>`COUNT(*)` })
       .from(items)
@@ -85,14 +99,14 @@ const METRICS: Record<string, MetricFn> = {
     return Number(result?.count || 0)
   },
 
-  total_customers: async (db) => {
+  total_customers: async (_scope, db) => {
     const [result] = await db
       .select({ count: sql<number>`COUNT(*)` })
       .from(customers)
     return Number(result?.count || 0)
   },
 
-  today_sales_count: async (db) => {
+  today_sales_count: async (scope, db) => {
     const today = new Date().toISOString().split('T')[0]
     const [result] = await db
       .select({ count: sql<number>`COUNT(*)` })
@@ -100,11 +114,12 @@ const METRICS: Record<string, MetricFn> = {
       .where(and(
         sql`DATE(${sales.createdAt}) = ${today}`,
         eq(sales.status, 'completed'),
+        branchFilter(scope, sales.branchId),
       ))
     return Number(result?.count || 0)
   },
 
-  today_sales_total: async (db) => {
+  today_sales_total: async (scope, db) => {
     const today = new Date().toISOString().split('T')[0]
     const [result] = await db
       .select({ total: sql<number>`COALESCE(SUM(CAST(${sales.total} AS DECIMAL)), 0)` })
@@ -112,11 +127,12 @@ const METRICS: Record<string, MetricFn> = {
       .where(and(
         sql`DATE(${sales.createdAt}) = ${today}`,
         eq(sales.status, 'completed'),
+        branchFilter(scope, sales.branchId),
       ))
     return Number(result?.total || 0)
   },
 
-  month_sales_total: async (db) => {
+  month_sales_total: async (scope, db) => {
     const now = new Date()
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
     const [result] = await db
@@ -125,11 +141,12 @@ const METRICS: Record<string, MetricFn> = {
       .where(and(
         sql`DATE(${sales.createdAt}) >= ${startOfMonth}`,
         eq(sales.status, 'completed'),
+        branchFilter(scope, sales.branchId),
       ))
     return Number(result?.total || 0)
   },
 
-  total_suppliers: async (db) => {
+  total_suppliers: async (_scope, db) => {
     const [result] = await db
       .select({ count: sql<number>`COUNT(*)` })
       .from(suppliers)
@@ -137,30 +154,36 @@ const METRICS: Record<string, MetricFn> = {
     return Number(result?.count || 0)
   },
 
-  pending_purchase_orders: async (db) => {
+  pending_purchase_orders: async (scope, db) => {
     const [result] = await db
       .select({ count: sql<number>`COUNT(*)` })
       .from(purchaseOrders)
-      .where(or(
-        eq(purchaseOrders.status, 'draft'),
-        eq(purchaseOrders.status, 'submitted'),
-        eq(purchaseOrders.status, 'confirmed'),
+      .where(and(
+        or(
+          eq(purchaseOrders.status, 'draft'),
+          eq(purchaseOrders.status, 'submitted'),
+          eq(purchaseOrders.status, 'confirmed'),
+        ),
+        branchFilter(scope, purchaseOrders.branchId),
       ))
     return Number(result?.count || 0)
   },
 
-  total_vehicles: async (db) => {
+  total_vehicles: async (_scope, db) => {
     const [result] = await db
       .select({ count: sql<number>`COUNT(*)` })
       .from(vehicles)
     return Number(result?.count || 0)
   },
 
-  total_warehouses: async (db) => {
+  total_warehouses: async (scope, db) => {
     const [result] = await db
       .select({ count: sql<number>`COUNT(*)` })
       .from(warehouses)
-      .where(eq(warehouses.isActive, true))
+      .where(and(
+        eq(warehouses.isActive, true),
+        branchFilter(scope, warehouses.branchId),
+      ))
     return Number(result?.count || 0)
   },
 }
@@ -169,17 +192,17 @@ export function getMetricKeys(): string[] {
   return Object.keys(METRICS)
 }
 
-export async function fetchMetric(db: TenantDb, key: string): Promise<number | null> {
+export async function fetchMetric(scope: BranchScope, db: TenantDb, key: string): Promise<number | null> {
   const fn = METRICS[key]
   if (!fn) return null
-  return fn(db)
+  return fn(scope, db)
 }
 
-export async function fetchMetrics(db: TenantDb, keys: string[]): Promise<Record<string, { value: number }>> {
+export async function fetchMetrics(scope: BranchScope, db: TenantDb, keys: string[]): Promise<Record<string, { value: number }>> {
   const results: Record<string, { value: number }> = {}
   await Promise.all(
     keys.map(async (key) => {
-      const value = await fetchMetric(db, key)
+      const value = await fetchMetric(scope, db, key)
       if (value !== null) {
         results[key] = { value }
       }
@@ -199,10 +222,10 @@ interface ChartResult {
   }>
 }
 
-type ChartFn = (db: TenantDb) => Promise<ChartResult>
+type ChartFn = (scope: BranchScope, db: TenantDb) => Promise<ChartResult>
 
 const CHARTS: Record<string, ChartFn> = {
-  sales_last_7_days: async (db) => {
+  sales_last_7_days: async (scope, db) => {
     const labels: string[] = []
     const data: number[] = []
 
@@ -219,6 +242,7 @@ const CHARTS: Record<string, ChartFn> = {
         .where(and(
           sql`DATE(${sales.createdAt}) = ${dateStr}`,
           eq(sales.status, 'completed'),
+          branchFilter(scope, sales.branchId),
         ))
       data.push(Number(result?.total || 0))
     }
@@ -226,14 +250,19 @@ const CHARTS: Record<string, ChartFn> = {
     return { labels, datasets: [{ label: 'Sales', data }] }
   },
 
-  sales_by_payment_method: async (db) => {
+  sales_by_payment_method: async (scope, db) => {
     const rows = await db
       .select({
         method: payments.method,
         total: sql<number>`COALESCE(SUM(CAST(${payments.amount} AS DECIMAL)), 0)`,
       })
       .from(payments)
-      .where(sql`${payments.voidedAt} IS NULL`)
+      .innerJoin(sales, eq(payments.saleId, sales.id))
+      .where(and(
+        sql`${payments.voidedAt} IS NULL`,
+        branchFilter(scope, payments.branchId),
+        branchFilter(scope, sales.branchId),
+      ))
       .groupBy(payments.method)
 
     const labels = rows.map((r) => {
@@ -252,13 +281,14 @@ const CHARTS: Record<string, ChartFn> = {
     }
   },
 
-  work_orders_by_status: async (db) => {
+  work_orders_by_status: async (scope, db) => {
     const rows = await db
       .select({
         status: workOrders.status,
         count: sql<number>`COUNT(*)`,
       })
       .from(workOrders)
+      .where(branchFilter(scope, workOrders.branchId))
       .groupBy(workOrders.status)
 
     const statusLabels: Record<string, string> = {
@@ -285,7 +315,7 @@ const CHARTS: Record<string, ChartFn> = {
     return { labels, datasets: [{ label: 'Work Orders', data, colors }] }
   },
 
-  top_selling_items: async (db) => {
+  top_selling_items: async (scope, db) => {
     const now = new Date()
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
 
@@ -295,10 +325,12 @@ const CHARTS: Record<string, ChartFn> = {
         qty: sql<number>`COALESCE(SUM(CAST(${saleItems.quantity} AS DECIMAL)), 0)`,
       })
       .from(saleItems)
-      .innerJoin(sales, eq(sales.id, saleItems.saleId))
+      .innerJoin(items, eq(saleItems.itemId, items.id))
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
       .where(and(
         sql`DATE(${sales.createdAt}) >= ${startOfMonth}`,
         eq(sales.status, 'completed'),
+        branchFilter(scope, sales.branchId),
       ))
       .groupBy(saleItems.itemName)
       .orderBy(sql`SUM(CAST(${saleItems.quantity} AS DECIMAL)) DESC`)
@@ -310,7 +342,7 @@ const CHARTS: Record<string, ChartFn> = {
     }
   },
 
-  monthly_revenue: async (db) => {
+  monthly_revenue: async (scope, db) => {
     const labels: string[] = []
     const data: number[] = []
 
@@ -333,6 +365,7 @@ const CHARTS: Record<string, ChartFn> = {
           sql`DATE(${sales.createdAt}) >= ${startDate}`,
           sql`DATE(${sales.createdAt}) <= ${endDate}`,
           eq(sales.status, 'completed'),
+          branchFilter(scope, sales.branchId),
         ))
       data.push(Number(result?.total || 0))
     }
@@ -340,13 +373,14 @@ const CHARTS: Record<string, ChartFn> = {
     return { labels, datasets: [{ label: 'Revenue', data }] }
   },
 
-  purchase_orders_by_status: async (db) => {
+  purchase_orders_by_status: async (scope, db) => {
     const rows = await db
       .select({
         status: purchaseOrders.status,
         count: sql<number>`COUNT(*)`,
       })
       .from(purchaseOrders)
+      .where(branchFilter(scope, purchaseOrders.branchId))
       .groupBy(purchaseOrders.status)
 
     const statusLabels: Record<string, string> = {
@@ -374,7 +408,7 @@ const CHARTS: Record<string, ChartFn> = {
     }
   },
 
-  stock_value_by_warehouse: async (db) => {
+  stock_value_by_warehouse: async (scope, db) => {
     const rows = await db
       .select({
         warehouseName: warehouses.name,
@@ -386,6 +420,7 @@ const CHARTS: Record<string, ChartFn> = {
       .where(and(
         eq(items.isActive, true),
         eq(warehouses.isActive, true),
+        warehouseBranchFilter(scope, warehouses.branchId),
       ))
       .groupBy(warehouses.name)
 
@@ -400,10 +435,10 @@ export function getChartKeys(): string[] {
   return Object.keys(CHARTS)
 }
 
-export async function fetchChartData(db: TenantDb, key: string): Promise<ChartResult | null> {
+export async function fetchChartData(scope: BranchScope, db: TenantDb, key: string): Promise<ChartResult | null> {
   const fn = CHARTS[key]
   if (!fn) return null
-  return fn(db)
+  return fn(scope, db)
 }
 
 // ==================== QUICK LISTS ====================
@@ -415,10 +450,10 @@ interface QuickListResult {
   totalCount: number
 }
 
-type QuickListFn = (db: TenantDb, limit: number) => Promise<QuickListResult>
+type QuickListFn = (scope: BranchScope, db: TenantDb, limit: number) => Promise<QuickListResult>
 
 const QUICK_LISTS: Record<string, QuickListFn> = {
-  recent_sales: async (db, limit) => {
+  recent_sales: async (scope, db, limit) => {
     const rows = await db
       .select({
         id: sales.id,
@@ -429,10 +464,14 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
         createdAt: sales.createdAt,
       })
       .from(sales)
+      .where(branchFilter(scope, sales.branchId))
       .orderBy(desc(sales.createdAt))
       .limit(limit)
 
-    const [countResult] = await db.select({ count: sql<number>`COUNT(*)` }).from(sales)
+    const [countResult] = await db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(sales)
+      .where(branchFilter(scope, sales.branchId))
 
     return {
       title: 'Recent Sales',
@@ -448,7 +487,7 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
     }
   },
 
-  recent_work_orders: async (db, limit) => {
+  recent_work_orders: async (scope, db, limit) => {
     const rows = await db
       .select({
         id: workOrders.id,
@@ -461,10 +500,14 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
       .from(workOrders)
       .leftJoin(customers, eq(workOrders.customerId, customers.id))
       .leftJoin(vehicles, eq(workOrders.vehicleId, vehicles.id))
+      .where(branchFilter(scope, workOrders.branchId))
       .orderBy(desc(workOrders.createdAt))
       .limit(limit)
 
-    const [countResult] = await db.select({ count: sql<number>`COUNT(*)` }).from(workOrders)
+    const [countResult] = await db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(workOrders)
+      .where(branchFilter(scope, workOrders.branchId))
 
     return {
       title: 'Recent Work Orders',
@@ -480,7 +523,7 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
     }
   },
 
-  recent_customers: async (db, limit) => {
+  recent_customers: async (_scope, db, limit) => {
     const rows = await db
       .select({
         id: customers.id,
@@ -508,7 +551,7 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
     }
   },
 
-  recent_purchase_orders: async (db, limit) => {
+  recent_purchase_orders: async (scope, db, limit) => {
     const rows = await db
       .select({
         id: purchaseOrders.id,
@@ -518,10 +561,14 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
         createdAt: purchaseOrders.createdAt,
       })
       .from(purchaseOrders)
+      .where(branchFilter(scope, purchaseOrders.branchId))
       .orderBy(desc(purchaseOrders.createdAt))
       .limit(limit)
 
-    const [countResult] = await db.select({ count: sql<number>`COUNT(*)` }).from(purchaseOrders)
+    const [countResult] = await db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(purchaseOrders)
+      .where(branchFilter(scope, purchaseOrders.branchId))
 
     return {
       title: 'Recent Purchase Orders',
@@ -536,7 +583,7 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
     }
   },
 
-  recent_estimates: async (db, limit) => {
+  recent_estimates: async (scope, db, limit) => {
     const rows = await db
       .select({
         id: insuranceEstimates.id,
@@ -546,10 +593,16 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
         createdAt: insuranceEstimates.createdAt,
       })
       .from(insuranceEstimates)
+      .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+      .where(warehouseBranchFilter(scope, warehouses.branchId))
       .orderBy(desc(insuranceEstimates.createdAt))
       .limit(limit)
 
-    const [countResult] = await db.select({ count: sql<number>`COUNT(*)` }).from(insuranceEstimates)
+    const [countResult] = await db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(insuranceEstimates)
+      .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+      .where(warehouseBranchFilter(scope, warehouses.branchId))
 
     return {
       title: 'Recent Estimates',
@@ -564,7 +617,7 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
     }
   },
 
-  recent_appointments: async (db, limit) => {
+  recent_appointments: async (scope, db, limit) => {
     const rows = await db
       .select({
         id: appointments.id,
@@ -575,10 +628,14 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
         status: appointments.status,
       })
       .from(appointments)
+      .where(branchFilter(scope, appointments.branchId))
       .orderBy(desc(appointments.scheduledDate))
       .limit(limit)
 
-    const [countResult] = await db.select({ count: sql<number>`COUNT(*)` }).from(appointments)
+    const [countResult] = await db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(appointments)
+      .where(branchFilter(scope, appointments.branchId))
 
     return {
       title: 'Recent Appointments',
@@ -594,7 +651,7 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
     }
   },
 
-  low_stock_items: async (db, limit) => {
+  low_stock_items: async (scope, db, limit) => {
     try {
       const rows = await db
         .select({
@@ -613,6 +670,7 @@ const QUICK_LISTS: Record<string, QuickListFn> = {
           sql`CAST(${warehouseStock.minStock} AS DECIMAL) > 0`,
           sql`CAST(${warehouseStock.currentStock} AS DECIMAL) <= CAST(${warehouseStock.minStock} AS DECIMAL)`,
           sql`EXISTS (SELECT 1 FROM ${stockMovements} sm WHERE sm.item_id = ${items.id})`,
+          warehouseBranchFilter(scope, warehouses.branchId),
         ))
         .limit(limit)
 
@@ -638,11 +696,12 @@ export function getQuickListKeys(): string[] {
 }
 
 export async function fetchQuickListData(
+  scope: BranchScope,
   db: TenantDb,
   key: string,
   limit: number = 5,
 ): Promise<QuickListResult | null> {
   const fn = QUICK_LISTS[key]
   if (!fn) return null
-  return fn(db, limit)
+  return fn(scope, db, limit)
 }

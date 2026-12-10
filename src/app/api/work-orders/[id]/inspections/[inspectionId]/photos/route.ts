@@ -11,6 +11,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateParams } from '@/lib/validation/helpers'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { z } from 'zod'
+import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const MAX_PHOTOS_PER_INSPECTION = 20
 const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
@@ -35,7 +37,9 @@ export async function GET(
         where: eq(workOrders.id, workOrderId),
       })
 
-      if (!workOrder) {
+      // Station 1.9, K9: the photos of a work order of another branch are
+      // answered like the photos of a work order that does not exist.
+      if (!visibleRow(scopeOf(session), workOrder)) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
 
@@ -62,6 +66,11 @@ export async function GET(
       return NextResponse.json(photos)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/work-orders/[id]/inspections/[inspectionId]/photos', error)
     return NextResponse.json({ error: 'Failed to fetch photos' }, { status: 500 })
   }
@@ -123,6 +132,11 @@ export async function POST(
       if (!workOrder) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
+
+      // Station 1.9, K9: the photo is a child of the work order, so the branch
+      // of that work order has to be inside the scope of the person before the
+      // photo is written.
+      assertRowFoundInScope(scopeOf(session), workOrder)
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
@@ -194,12 +208,19 @@ export async function POST(
         fileId: newFile.id,
       }).returning()
 
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
       invalidateStorageCache(session.user.tenantId)
 
       return NextResponse.json(newPhoto)
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/work-orders/[id]/inspections/[inspectionId]/photos', error)
     return NextResponse.json({ error: 'Failed to upload photo' }, { status: 500 })
   }
@@ -234,6 +255,11 @@ export async function DELETE(
       if (!workOrder) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
+
+      // Station 1.9, K9: the photo is a child of the work order, so the branch
+      // of that work order has to be inside the scope of the person before the
+      // photo is deleted.
+      assertRowFoundInScope(scopeOf(session), workOrder)
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
@@ -294,12 +320,19 @@ export async function DELETE(
         }
       }
 
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
       invalidateStorageCache(session.user.tenantId)
 
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9: a refusal of the branch scope is a 403 with a stable
+    // reason, never a 500.
+    const scopeRefusal = hierarchyErrorResponse(error)
+    if (scopeRefusal) return scopeRefusal
+
     logError('api/work-orders/[id]/inspections/[inspectionId]/photos', error)
     return NextResponse.json({ error: 'Failed to delete photo' }, { status: 500 })
   }

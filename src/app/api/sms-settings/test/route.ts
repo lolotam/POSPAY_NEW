@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation'
 import { testSmsSchema } from '@/lib/validation/schemas/users'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST - Test SMS connection or send test message
 export async function POST(request: Request) {
@@ -22,15 +24,19 @@ export async function POST(request: Request) {
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
 
-    const parsed = await validateBody(request, testSmsSchema)
-    if (!parsed.success) return parsed.response
-    const { testPhone } = parsed.data
-
     // The country of the company decides how a test number that carries no
     // country code is read.
     const company = await companyCountry(session.user.tenantId)
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before the body is read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, testSmsSchema)
+      if (!parsed.success) return parsed.response
+      const { testPhone } = parsed.data
+
       // Get current settings
       const [settings] = await db
         .select()
@@ -74,6 +80,9 @@ export async function POST(request: Request) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/sms-settings/test', error)
     console.error('POST /api/sms-settings/test error:', error)
     return NextResponse.json({

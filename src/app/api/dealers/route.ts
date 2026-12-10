@@ -13,17 +13,24 @@ import { dealersListSchema, createDealerSchema } from '@/lib/validation/schemas/
 import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const parsed = validateSearchParams(request, dealersListSchema)
-    if (!parsed.success) return parsed.response
-    const { search, status, type, page, pageSize, all } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+      // dealers screen is company-only, so a scoped person is refused before
+      // the query string is read and before any row is looked up.
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = validateSearchParams(request, dealersListSchema)
+      if (!parsed.success) return parsed.response
+      const { search, status, type, page, pageSize, all } = parsed.data
+
       const conditions = []
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -41,6 +48,7 @@ export async function GET(request: NextRequest) {
       const [{ count: totalCount }] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(dealers)
+        .leftJoin(warehouses, eq(dealers.warehouseId, warehouses.id))
         .where(whereClause)
 
       const limit = all ? 1000 : Math.min(pageSize, 100)
@@ -67,6 +75,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('GET /api/dealers', error)
     return NextResponse.json({ error: 'Failed to fetch dealers' }, { status: 500 })
   }
@@ -78,6 +89,12 @@ export async function POST(request: NextRequest) {
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     const permError = requirePermission(session, 'manageSettings')
     if (permError) return permError
+    // Station 1.9b, disposition C (PM decision 2026-12-10, appendix A): the
+    // dealers screen is company-only, so a scoped person is refused before the
+    // quota lookup and before the body is read.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
     const parsed = await validateBody(request, createDealerSchema)
@@ -138,6 +155,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(dealer, { status: 201 })
     })
   } catch (error) {
+    // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('POST /api/dealers', error)
     // A credit limit that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {

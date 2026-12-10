@@ -1,7 +1,8 @@
 // Business-type specific report logic
 
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
-import { workOrders, workOrderServices, workOrderParts, restaurantOrders, restaurantOrderItems, restaurantTables, sales, saleItems, items, categories } from '@/lib/db/schema'
+import { workOrders, workOrderServices, workOrderParts, restaurantOrders, restaurantOrderItems, restaurantTables, sales, saleItems, items, categories, warehouses } from '@/lib/db/schema'
+import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, mulDivMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 
@@ -14,7 +15,8 @@ export async function getServiceRevenue(
   db: DbInstance,
   tenantId: string,
   filters: { fromDate: string; toDate: string },
-  currency: string
+  currency: string,
+  scope: BranchScope
 ) {
   // Revenue by service (from work order services)
   const serviceData = await db.select({
@@ -30,6 +32,9 @@ export async function getServiceRevenue(
       gte(workOrders.createdAt, new Date(filters.fromDate)),
       lte(workOrders.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${workOrders.status} NOT IN ('draft', 'cancelled')`,
+      // The work order carries the branch it was made at, so the scope of the
+      // person is the filter of the rows (station 1.9b, B2).
+      branchFilter(scope, workOrders.branchId),
     ))
     .groupBy(workOrderServices.description)
     .orderBy(sql`SUM(CAST(${workOrderServices.amount} AS numeric)) DESC`)
@@ -45,6 +50,9 @@ export async function getServiceRevenue(
       gte(workOrders.createdAt, new Date(filters.fromDate)),
       lte(workOrders.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${workOrders.status} NOT IN ('draft', 'cancelled')`,
+      // The work order carries the branch it was made at, so the scope of the
+      // person is the filter of the rows (station 1.9b, B2).
+      branchFilter(scope, workOrders.branchId),
     ))
 
   // Money: the service revenue is the exact sum of the service lines.
@@ -74,7 +82,8 @@ export async function getTechnicianPerformance(
   db: DbInstance,
   tenantId: string,
   filters: { fromDate: string; toDate: string },
-  currency: string
+  currency: string,
+  scope: BranchScope
 ) {
   const data = await db.select({
     technicianId: workOrders.assignedTo,
@@ -90,6 +99,9 @@ export async function getTechnicianPerformance(
       gte(workOrders.createdAt, new Date(filters.fromDate)),
       lte(workOrders.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${workOrders.status} NOT IN ('draft', 'cancelled')`,
+      // The work order carries the branch it was made at, so the scope of the
+      // person is the filter of the rows (station 1.9b, B2).
+      branchFilter(scope, workOrders.branchId),
     ))
     .groupBy(workOrders.assignedTo, workOrders.assignedToName)
     .orderBy(sql`SUM(CAST(${workOrders.total} AS numeric)) DESC`)
@@ -113,7 +125,8 @@ export async function getTableTurnover(
   db: DbInstance,
   tenantId: string,
   filters: { fromDate: string; toDate: string },
-  currency: string
+  currency: string,
+  scope: BranchScope
 ) {
   const data = await db.select({
     tableId: restaurantOrders.tableId,
@@ -132,6 +145,9 @@ export async function getTableTurnover(
       lte(restaurantOrders.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${restaurantOrders.status} != 'cancelled'`,
       eq(restaurantOrders.orderType, 'dine_in'),
+      // The order carries the branch it was made at, so the scope of the
+      // person is the filter of the rows (station 1.9b, B2).
+      branchFilter(scope, restaurantOrders.branchId),
     ))
     .groupBy(restaurantOrders.tableId, restaurantTables.name, restaurantTables.capacity)
     .orderBy(sql`SUM(CAST(${restaurantOrders.total} AS numeric)) DESC`)
@@ -156,7 +172,8 @@ export async function getMenuPerformance(
   db: DbInstance,
   tenantId: string,
   filters: { fromDate: string; toDate: string },
-  currency: string
+  currency: string,
+  scope: BranchScope
 ) {
   const data = await db.select({
     itemId: restaurantOrderItems.itemId,
@@ -175,6 +192,9 @@ export async function getMenuPerformance(
       gte(restaurantOrders.createdAt, new Date(filters.fromDate)),
       lte(restaurantOrders.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${restaurantOrders.status} != 'cancelled'`,
+      // The order carries the branch it was made at, so the scope of the
+      // person is the filter of the rows (station 1.9b, B2).
+      branchFilter(scope, restaurantOrders.branchId),
     ))
     .groupBy(restaurantOrderItems.itemId, restaurantOrderItems.itemName, categories.name)
     .orderBy(sql`SUM(${restaurantOrderItems.quantity} * CAST(${restaurantOrderItems.unitPrice} AS numeric)) DESC`)
@@ -195,8 +215,9 @@ export async function getMenuPerformance(
 export async function getCategorySales(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; branchId?: string | null },
-  currency: string
+  filters: { fromDate: string; toDate: string },
+  currency: string,
+  scope: BranchScope
 ) {
   const data = await db.select({
     categoryId: categories.id,
@@ -215,7 +236,9 @@ export async function getCategorySales(
       lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
-      filters.branchId ? eq(sales.branchId, filters.branchId) : undefined,
+      // The sale carries the branch it was made at, so the scope of the person
+      // is the filter of the rows (station 1.9b, B2).
+      branchFilter(scope, sales.branchId),
     ))
     .groupBy(categories.id, categories.name)
     .orderBy(sql`SUM(CAST(${saleItems.total} AS numeric)) DESC`)
@@ -252,15 +275,23 @@ export async function getItemVelocity(
   db: DbInstance,
   tenantId: string,
   filters: { fromDate: string; toDate: string },
-  currency: string
+  currency: string,
+  scope: BranchScope
 ) {
+  // The stock of the item in the stock locations of the scope: the stock
+  // of the whole company would tell a scoped person about the stock of the
+  // other branches (station 1.9b, B2 and B1a).
+  const stockScope = warehouseBranchFilter(scope, warehouses.branchId)
+
   // Get all items with their sales in the period
   const data = await db.select({
     itemId: items.id,
     itemName: items.name,
     sku: items.sku,
     categoryName: categories.name,
-    currentStock: sql<string>`COALESCE((SELECT SUM(CAST(ws.current_stock AS numeric)) FROM warehouse_stock ws WHERE ws.item_id = ${items.id} AND ws.tenant_id = ${tenantId}), 0)`,
+    currentStock: stockScope
+      ? sql<string>`COALESCE((SELECT SUM(CAST(ws.current_stock AS numeric)) FROM warehouse_stock ws JOIN warehouses ON warehouses.id = ws.warehouse_id AND warehouses.tenant_id = ${tenantId} WHERE ws.item_id = ${items.id} AND ws.tenant_id = ${tenantId} AND ${stockScope}), 0)`
+      : sql<string>`COALESCE((SELECT SUM(CAST(ws.current_stock AS numeric)) FROM warehouse_stock ws WHERE ws.item_id = ${items.id} AND ws.tenant_id = ${tenantId}), 0)`,
     qtySold: sql<string>`COALESCE(SUM(CASE WHEN ${sales.id} IS NOT NULL THEN CAST(${saleItems.quantity} AS numeric) ELSE 0 END), 0)`,
     totalRevenue: sql<string>`COALESCE(SUM(CASE WHEN ${sales.id} IS NOT NULL THEN CAST(${saleItems.total} AS numeric) ELSE 0 END), 0)`,
     daysSinceLastSale: sql<string>`EXTRACT(EPOCH FROM (NOW() - MAX(${sales.createdAt}))) / 86400`,
@@ -273,6 +304,9 @@ export async function getItemVelocity(
       lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
+      // The sale carries the branch it was made at, so the scope of the person
+      // is the filter of the rows (station 1.9b, B2).
+      branchFilter(scope, sales.branchId),
     ))
     .leftJoin(categories, eq(items.categoryId, categories.id))
     .where(and(

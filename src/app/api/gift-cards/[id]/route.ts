@@ -10,6 +10,8 @@ import { postGiftCardBreakageToGL } from '@/lib/accounting/auto-post'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateGiftCardSchema } from '@/lib/validation/schemas/gift-cards'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single gift card with transactions
 export async function GET(
@@ -28,6 +30,13 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b, Codex final review P0 #1: the card carries no branch and
+      // its history carries the sale and the amount of every branch that used
+      // it, so the full history is a company screen. A branch-limited person is
+      // refused before any read (B7); the lookup of the card at the POS stays
+      // open and answers no transaction.
+      requireCompanyScreen(scopeOf(session))
+
       const card = await db.query.giftCards.findFirst({
         where: eq(giftCards.id, id),
         with: {
@@ -78,6 +87,11 @@ export async function GET(
       })
     })
   } catch (error) {
+    // Station 1.9b, B14: a refusal of the branch scope is mapped before
+    // anything is logged.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/gift-cards/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch gift card' }, { status: 500 })
   }
@@ -93,15 +107,19 @@ export async function PUT(
     const permError = requirePermission(session, 'manageSales')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateGiftCardSchema)
-    if (!parsed.success) return parsed.response
-    const { status, expiryDate, pin } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
+      const parsed = await validateBody(request, updateGiftCardSchema)
+      if (!parsed.success) return parsed.response
+      const { status, expiryDate, pin } = parsed.data
+
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {
         // Lock and get current card
@@ -160,6 +178,10 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/gift-cards/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -191,6 +213,10 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
       // Check if the gift card exists
       const card = await db.query.giftCards.findFirst({
         where: eq(giftCards.id, id),
@@ -228,6 +254,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server
+    // fault. The mapping comes before the log (B14).
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/gift-cards/[id]', error)
     return NextResponse.json({ error: 'Failed to delete gift card' }, { status: 500 })
   }

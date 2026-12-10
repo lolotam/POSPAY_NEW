@@ -26,6 +26,7 @@ export async function POST(request: NextRequest) {
       .select({
         id: heldSales.id,
         tenantId: heldSales.tenantId,
+        branchId: heldSales.branchId,
       })
       .from(heldSales)
       .where(lte(heldSales.expiresAt, sql`NOW()`))
@@ -52,7 +53,8 @@ export async function POST(request: NextRequest) {
     for (const tenantId of tenantIds) {
       // Broadcast a bulk-expired event so clients can refresh their held sales list
       // We use 'deleted' action with a special 'bulk-expired' id to indicate bulk cleanup
-      logAndBroadcast(tenantId, 'held-sale', 'deleted', 'bulk-expired', undefined, {
+      const branchIds = [...new Set(expiredSales.filter(s => s.tenantId === tenantId).map(s => s.branchId))]
+      logAndBroadcast(tenantId, 'held-sale', 'deleted', 'bulk-expired', { branchIds }, {
         reason: 'expired',
         count: expiredSales.filter(s => s.tenantId === tenantId).length,
       })

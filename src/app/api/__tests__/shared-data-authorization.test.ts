@@ -11,13 +11,29 @@ jest.mock('@/lib/auth', () => ({
   auth: jest.fn(),
 }))
 
-jest.mock('@/lib/db', () => ({
-  withoutTenant: jest.fn(),
-  db: {
+jest.mock('@/lib/db', () => {
+  // The vehicle makes are a company screen (station 1.9b, disposition C): the
+  // route refuses a branch-limited person with the scope of the request, which
+  // the real withTenant loads. This stand-in loads the company scope, which is
+  // the actor of every case of this file, and hands the callback the same
+  // privileged handle the route uses for its own reads.
+  const { setRequestScope, COMPANY_SCOPE } =
+    jest.requireActual<typeof import('@/lib/branches/scope')>('@/lib/branches/scope')
+
+  const db = {
     insert: jest.fn(),
     query: {},
-  },
-}))
+  }
+
+  return {
+    withoutTenant: jest.fn(),
+    db,
+    withTenant: jest.fn(async (ctx: object, cb: (tx: unknown) => Promise<unknown>) => {
+      setRequestScope(ctx, COMPANY_SCOPE)
+      return cb(db)
+    }),
+  }
+})
 
 jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
