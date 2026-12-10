@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
-import { authWithCompany, type CompanySession } from '@/lib/auth'
-import { withTenant, type TenantDb } from '@/lib/db'
+import { authWithCompany } from '@/lib/auth'
+import { withTenant } from '@/lib/db'
 import { users, accountTenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-import { requirePermission, canModifyUser, checkRoleGrant, type RoleGrantActor, ROLE_ESCALATION_DENIED } from '@/lib/auth/roles'
+import { requirePermission, canModifyUser, checkRoleGrant, ROLE_ESCALATION_DENIED } from '@/lib/auth/roles'
+import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
 import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validatePasswordStrength } from '@/lib/utils/validation'
@@ -26,49 +27,6 @@ class RoleGrantRefusal extends Error {
     super(ROLE_ESCALATION_DENIED)
     this.name = 'RoleGrantRefusal'
   }
-}
-
-/**
- * The row of the caller in the company.
- *
- * The session may carry the id of the account instead of the id of the person
- * of the company (src/lib/auth/resolve-user.ts), so the row is looked up by the
- * id first and by the account after it.
- *
- * The role and the custom role are read from the database and not from the
- * session: the session carries the role the JWT was signed with, which can be
- * older than the role of the person (station 1.9, fix round 2, item 7).
- */
-async function resolveActor(
-  db: TenantDb,
-  session: CompanySession
-): Promise<{ id: string; role: string; customRoleId: string | null } | null> {
-  const tenantId = session.user.tenantId
-
-  const [byId] = await db
-    .select({ id: users.id, role: users.role, customRoleId: users.customRoleId })
-    .from(users)
-    .where(and(eq(users.tenantId, tenantId), eq(users.id, session.user.id)))
-    .limit(1)
-  if (byId) return byId
-
-  const accountId = session.user.accountId
-  if (!accountId) return null
-
-  const [byAccount] = await db
-    .select({ id: users.id, role: users.role, customRoleId: users.customRoleId })
-    .from(users)
-    .where(and(eq(users.tenantId, tenantId), eq(users.accountId, accountId)))
-    .limit(1)
-  return byAccount ?? null
-}
-
-/** The actor of a grant check, built from the row of the caller. */
-function grantActorOf(
-  actor: { role: string; customRoleId: string | null },
-  tenantId: string
-): RoleGrantActor {
-  return { role: actor.role, tenantId, customRoleId: actor.customRoleId }
 }
 
 // GET single user by ID
@@ -139,15 +97,25 @@ export async function PUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Check permission
-    const permError = requirePermission(session, 'manageUsers')
-    if (permError) return permError
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      // QA-021 (fix round 2): the guard of the operation and the grant check
+      // both read the ACTIVE row of the caller in this company inside the
+      // transaction. The session carries the role the JWT was signed with,
+      // which can be older than the role of the person, so it decides nothing.
+      const actor = await resolveActiveActor(db, session)
+      if (!actor) {
+        return NextResponse.json(
+          { error: 'Only a staff user of the company may change a user' },
+          { status: 403 }
+        )
+      }
+      const permError = actorPermissionRefusal(actor, session.user.tenantId, 'manageUsers')
+      if (permError) return permError
 
       const paramsParsed = validateParams(await params, idParamSchema)
       if (!paramsParsed.success) return paramsParsed.response
@@ -157,12 +125,6 @@ export async function PUT(
       if (!parsed.success) return parsed.response
       const { fullName, email, role, isActive, password, expectedUpdatedAt } = parsed.data
 
-      // QA-021: the actor of the change is the row of the caller in the
-      // database, never the role the session was signed with.
-      const actor = await resolveActor(db, session)
-      if (!actor) {
-        throw new Error('ACTOR_NOT_FOUND')
-      }
       const grantActor = grantActorOf(actor, session.user.tenantId)
 
       // Use transaction with FOR UPDATE lock for optimistic locking
@@ -324,10 +286,6 @@ export async function PUT(
     const message = error instanceof Error ? error.message : ''
     logError('api/users/[id]', error)
 
-    if (message === 'ACTOR_NOT_FOUND') {
-      return NextResponse.json({ error: 'Only a staff user of the company may change a user' }, { status: 403 })
-    }
-
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
@@ -374,10 +332,6 @@ export async function DELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Check permission
-    const permError = requirePermission(session, 'manageUsers')
-    if (permError) return permError
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
@@ -388,15 +342,18 @@ export async function DELETE(
       if (!paramsParsed.success) return paramsParsed.response
       const { id } = paramsParsed.data
 
-      // QA-021: the actor of the deactivation is the row of the caller in the
-      // database, never the role the session was signed with.
-      const actor = await resolveActor(db, session)
+      // QA-021 (fix round 2): the guard of the operation and the grant check
+      // both read the ACTIVE row of the caller in this company inside the
+      // transaction, never the role the session was signed with.
+      const actor = await resolveActiveActor(db, session)
       if (!actor) {
         return NextResponse.json(
           { error: 'Only a staff user of the company may deactivate a user' },
           { status: 403 }
         )
       }
+      const permError = actorPermissionRefusal(actor, session.user.tenantId, 'manageUsers')
+      if (permError) return permError
 
       // Cannot delete self
       if (id === actor.id) {

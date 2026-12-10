@@ -1171,4 +1171,6 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   "src/app/api/workspace/[key]/route.ts#DELETE": { d: 'C', reason: "The workspace family is an OD-3 family: the configuration of a workspace covers the company." },
   "src/app/api/workspace/[key]/route.ts#GET": { d: 'C', reason: "The workspace family is an OD-3 family: the configuration of a workspace covers the company." },
   "src/app/api/workspace/[key]/route.ts#PUT": { d: 'C', reason: "The workspace family is an OD-3 family: the configuration of a workspace covers the company." },
+  'src/app/api/accounting/payment-reconciliation/supplier-options/route.ts#GET': { d: 'C', reason: 'The reconciliation screen has no branch dimension, and the answer carries the id and the name of a supplier only.' },
+  'src/app/api/commission-payouts/options/route.ts#GET': { d: 'C', reason: 'OD-3 family with no branch link: a payout covers the commissions of the whole company, and the answer carries the id and the name of a person only.' },
 }

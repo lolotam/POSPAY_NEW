@@ -576,6 +576,41 @@ describe('QA-021: a role may not hand out more than the actor holds (PGlite)', (
         )
         expect(row.isActive).toBe(true)
       })
+      it('a manager may not reactivate a disabled system_manager', async () => {
+        // A reactivation hands the account of the person back, so it passes the
+        // same gate as a deactivation: the role the target holds now.
+        await withoutTenant((tx) =>
+          tx
+            .update(schema.users)
+            .set({ isActive: false })
+            .where(eq(schema.users.id, f.systemManagerId))
+        )
+
+        try {
+          actAs(f, f.managerId, 'manager')
+
+          const res = await updateUser(
+            jsonRequest(`http://localhost/api/users/${f.systemManagerId}`, 'PUT', { isActive: true }),
+            { params: Promise.resolve({ id: f.systemManagerId }) }
+          )
+
+          expect(res.status).toBe(403)
+          const body = (await res.json()) as { code?: string }
+          expect(body.code).toBe('ROLE_ESCALATION_DENIED')
+
+          const [row] = await withoutTenant((tx) =>
+            tx.select().from(schema.users).where(eq(schema.users.id, f.systemManagerId))
+          )
+          expect(row.isActive).toBe(false)
+        } finally {
+          await withoutTenant((tx) =>
+            tx
+              .update(schema.users)
+              .set({ isActive: true })
+              .where(eq(schema.users.id, f.systemManagerId))
+          )
+        }
+      })
 
       it('a password a manager sets on a cashier stamps passwordChangedAt', async () => {
         // The sessions of the person are invalidated by this column

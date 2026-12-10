@@ -981,9 +981,13 @@ function PayoutsTab() {
     }
   }, [page, pageSize])
 
+  // The people a payout may be created for: the users of the company who hold
+  // approved commissions that no payout has taken yet, active or not. The
+  // staff directory answers the active staff only, so a person who was
+  // deactivated could never be paid what is owed to them.
   const fetchUsers = useCallback(async () => {
     try {
-      const res = await fetch('/api/users/directory')
+      const res = await fetch('/api/commission-payouts/options')
       if (res.ok) {
         const data = await res.json()
         setUsers(toUserOptions(data))

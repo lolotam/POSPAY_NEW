@@ -103,10 +103,15 @@ const TENANT_B_ID = '22222222-2222-4222-8222-22222222222b'
 const ACCOUNT_ID = '33333333-3333-4333-8333-333333333333'
 const PLAN_ID = '44444444-4444-4444-8444-44444444444a'
 
+const MANAGER_A_ID = '55555555-5555-4555-8555-55555555555a'
+const MANAGER_B_ID = '55555555-5555-4555-8555-55555555555b'
+
 function buildManagerSession(tenantId: string, role: string = 'manager') {
   return {
     user: {
-      id: crypto.randomUUID(),
+      // The routes read the row of the caller inside the transaction (QA-021,
+      // fix round 2), so the session names a person that exists in the company.
+      id: tenantId === TENANT_A_ID ? MANAGER_A_ID : MANAGER_B_ID,
       email: 'manager@example.com',
       name: 'Manager User',
       role,
@@ -201,6 +206,29 @@ describe('Explicit tenant scoping in routes (PGlite)', () => {
         slug: 'tenant-b-store',
         email: 'b@example.com',
         primaryOwnerId: ACCOUNT_ID,
+      },
+    ])
+
+    // The person the sessions of this suite act as: the routes read the row of
+    // the caller inside the transaction (QA-021, fix round 2).
+    await testDb.insert(schema.users).values([
+      {
+        id: MANAGER_A_ID,
+        tenantId: TENANT_A_ID,
+        email: 'manager-a@example.com',
+        passwordHash: 'hash',
+        fullName: 'Manager A',
+        role: 'manager',
+        isActive: true,
+      },
+      {
+        id: MANAGER_B_ID,
+        tenantId: TENANT_B_ID,
+        email: 'manager-b@example.com',
+        passwordHash: 'hash',
+        fullName: 'Manager B',
+        role: 'manager',
+        isActive: true,
       },
     ])
   }, 240_000)

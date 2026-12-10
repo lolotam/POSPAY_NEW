@@ -1,55 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { authWithCompany, type CompanySession } from '@/lib/auth'
-import { db, withTenant, type TenantDb } from '@/lib/db'
-import { staffInvites, tenants, users } from '@/lib/db/schema'
-import { and, eq } from 'drizzle-orm'
-import {
-  requirePermission,
-  canModifyUser,
-  checkRoleGrant,
-  type RoleGrantActor,
-} from '@/lib/auth/roles'
+import { authWithCompany } from '@/lib/auth'
+import { db, withTenant } from '@/lib/db'
+import { staffInvites, tenants } from '@/lib/db/schema'
+import { eq } from 'drizzle-orm'
+import { canModifyUser, checkRoleGrant } from '@/lib/auth/roles'
+import { resolveActiveActor, grantActorOf, actorPermissionRefusal, type ActiveActor } from '@/lib/auth/actor'
 import { sendStaffInviteEmail } from '@/lib/email/system-email'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-
-/**
- * The row of the caller in the company.
- *
- * The session may carry the id of the account instead of the id of the person
- * of the company (src/lib/auth/resolve-user.ts), so the row is looked up by the
- * id first and by the account after it.
- *
- * The role and the custom role are read from the database and not from the
- * session: the session carries the role the JWT was signed with, which can be
- * older than the role of the person (station 1.9, fix round 2, item 7).
- */
-async function resolveActor(
-  db: TenantDb,
-  session: CompanySession
-): Promise<{ id: string; role: string; customRoleId: string | null } | null> {
-  const tenantId = session.user.tenantId
-
-  const [byId] = await db
-    .select({ id: users.id, role: users.role, customRoleId: users.customRoleId })
-    .from(users)
-    .where(and(eq(users.tenantId, tenantId), eq(users.id, session.user.id)))
-    .limit(1)
-  if (byId) return byId
-
-  const accountId = session.user.accountId
-  if (!accountId) return null
-
-  const [byAccount] = await db
-    .select({ id: users.id, role: users.role, customRoleId: users.customRoleId })
-    .from(users)
-    .where(and(eq(users.tenantId, tenantId), eq(users.accountId, accountId)))
-    .limit(1)
-  return byAccount ?? null
-}
 
 // POST /api/users/invites/[id]/resend - Resend invite email and extend expiry
 export async function POST(
@@ -62,18 +23,35 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const permError = requirePermission(session, 'manageUsers')
-    if (permError) return permError
-
     // Station 1.9b: the invitations are the administration of the company, so
     // the screen is a company screen: a scoped person is refused before any
     // read (B7, OD-3). The check opens its own tenant transaction, because
-    // this handler reads through the privileged connection. The actor of the
-    // resend is read in the same transaction (QA-021).
-    const actor = await withTenant(session, async (tdb) => {
-      requireCompanyScreen(scopeOf(session))
-      return resolveActor(tdb, session)
-    })
+    // this handler reads through the privileged connection.
+    //
+    // QA-021 (fix round 2): the guard of the operation and the grant check both
+    // read the ACTIVE row of the caller in this company inside that
+    // transaction. The session carries the role the JWT was signed with, which
+    // can be older than the role of the person, so it decides nothing here.
+    const actorOutcome = await withTenant(
+      session,
+      async (tdb): Promise<{ refusal: NextResponse } | { actor: ActiveActor }> => {
+        requireCompanyScreen(scopeOf(session))
+        const actor = await resolveActiveActor(tdb, session)
+        if (!actor) {
+          return {
+            refusal: NextResponse.json(
+              { error: 'Only a staff user of the company may resend an invitation' },
+              { status: 403 }
+            ),
+          }
+        }
+        const permError = actorPermissionRefusal(actor, session.user.tenantId, 'manageUsers')
+        if (permError) return { refusal: permError }
+        return { actor }
+      }
+    )
+    if ('refusal' in actorOutcome) return actorOutcome.refusal
+    const actor = actorOutcome.actor
 
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
@@ -100,13 +78,6 @@ export async function POST(
       return NextResponse.json({ error: 'Invite not found' }, { status: 404 })
     }
 
-    if (!actor) {
-      return NextResponse.json(
-        { error: 'Only a staff user of the company may resend an invitation' },
-        { status: 403 }
-      )
-    }
-
     // QA-021: the expiry is a property of the whole invite record, so a record
     // that covers another company is never extended by a person who only holds
     // Manage Users in this one.
@@ -130,12 +101,9 @@ export async function POST(
       )
     }
 
-    const grantActor: RoleGrantActor = {
-      role: actor.role,
-      tenantId: session.user.tenantId,
-      customRoleId: actor.customRoleId,
-    }
-    const grant = checkRoleGrant(grantActor, { role: assignment.role })
+    const grant = checkRoleGrant(grantActorOf(actor, session.user.tenantId), {
+      role: assignment.role,
+    })
     if (!grant.allowed) {
       return NextResponse.json({ error: grant.message, code: grant.code }, { status: 403 })
     }

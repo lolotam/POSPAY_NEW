@@ -7,6 +7,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { CreatableSelect } from '@/components/ui/creatable-select'
+import { AsyncCreatableSelect, type AsyncSelectOption } from '@/components/ui/async-creatable-select'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { CategoryModal } from './CategoryModal'
 import { SupplierModal } from './SupplierModal'
@@ -49,11 +50,6 @@ interface CompatibilityEntry {
 }
 
 interface Category {
-  id: string
-  name: string
-}
-
-interface Supplier {
   id: string
   name: string
 }
@@ -133,7 +129,10 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
   const [warningBypassed, setWarningBypassed] = useState(false)
   const [activeTab, setActiveTab] = useState<TabType>('basic')
   const [categories, setCategories] = useState<Category[]>([])
-  const [suppliers, setSuppliers] = useState<Supplier[]>([])
+  // The supplier the item carries. The picker searches the server, so the
+  // option of the current supplier is loaded by id: it may be outside the
+  // first 50 suppliers of the company, or no longer active.
+  const [selectedSupplier, setSelectedSupplier] = useState<AsyncSelectOption | null>(null)
   const [showCategoryModal, setShowCategoryModal] = useState(false)
   const [showSupplierModal, setShowSupplierModal] = useState(false)
   const [pendingCategoryName, setPendingCategoryName] = useState('')
@@ -239,15 +238,33 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
     }
   }, [])
 
-  const fetchSuppliers = useCallback(async () => {
+  // The supplier picker searches the server: a company with more than 50
+  // suppliers reaches the others by name.
+  const searchSuppliers = useCallback(async (search: string): Promise<AsyncSelectOption[]> => {
     try {
-      const res = await fetch('/api/suppliers/options')
-      if (res.ok) {
-        const data = await res.json()
-        setSuppliers(data)
-      }
+      const params = new URLSearchParams()
+      if (search) params.set('search', search)
+      const res = await fetch(`/api/suppliers/options?${params}`)
+      if (!res.ok) return []
+      const data = await res.json()
+      const list = Array.isArray(data) ? data : data.data || []
+      return list.map((s: { id: string; name: string }) => ({ value: s.id, label: s.name }))
     } catch (error) {
       console.error('Error fetching suppliers:', error)
+      return []
+    }
+  }, [])
+
+  // The supplier an item already carries, loaded by id.
+  const fetchSelectedSupplier = useCallback(async (supplierId: string) => {
+    try {
+      const res = await fetch(`/api/suppliers/options?id=${encodeURIComponent(supplierId)}`)
+      if (!res.ok) return
+      const data = await res.json()
+      const first = Array.isArray(data) ? data[0] : null
+      setSelectedSupplier(first ? { value: first.id, label: first.name } : null)
+    } catch (error) {
+      console.error('Error fetching the supplier of the item:', error)
     }
   }, [])
 
@@ -328,8 +345,12 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
   useEffect(() => {
     if (isOpen) {
       fetchCategories()
-      fetchSuppliers()
       fetchTaxTemplates()
+      if (editItem?.supplierId) {
+        fetchSelectedSupplier(editItem.supplierId)
+      } else {
+        setSelectedSupplier(null)
+      }
       if (editItem) {
         setFormData({
           name: editItem.name,
@@ -391,7 +412,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, editItem, fetchCategories, fetchSuppliers, fetchTaxTemplates, isAutoService, fetchCompatibility, fetchMakes])
+  }, [isOpen, editItem, fetchCategories, fetchSelectedSupplier, fetchTaxTemplates, isAutoService, fetchCompatibility, fetchMakes])
 
   // Fetch supplier costs & history when the cost_tracking tab is activated
   useEffect(() => {
@@ -1127,16 +1148,20 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <FormLabel>Supplier</FormLabel>
-                  <CreatableSelect
-                    options={suppliers.map(s => ({ value: s.id, label: s.name }))}
+                  <AsyncCreatableSelect
+                    fetchOptions={searchSuppliers}
                     value={formData.supplierId}
-                    onChange={(value) => setFormData({ ...formData, supplierId: value })}
+                    onChange={(value, option) => {
+                      setSelectedSupplier(option)
+                      setFormData(prev => ({ ...prev, supplierId: value }))
+                    }}
                     onCreateNew={(name) => {
                       setPendingSupplierName(name)
                       setShowSupplierModal(true)
                     }}
                     placeholder="Select Supplier"
                     createLabel="Add supplier"
+                    selectedOption={selectedSupplier}
                   />
                 </div>
                 <div>
@@ -1690,8 +1715,8 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
           setPendingSupplierName('')
         }}
         onCreated={(supplier) => {
-          setSuppliers([...suppliers, supplier])
-          setFormData({ ...formData, supplierId: supplier.id })
+          setSelectedSupplier({ value: supplier.id, label: supplier.name })
+          setFormData(prev => ({ ...prev, supplierId: supplier.id }))
         }}
         initialName={pendingSupplierName}
       />

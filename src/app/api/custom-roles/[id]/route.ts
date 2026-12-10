@@ -3,7 +3,8 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { customRoles, rolePermissionOverrides, users } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-import { requirePermission, ROLE_PERMISSIONS, OWNER_ONLY_PERMISSIONS, checkRoleGrant, sessionRoleActor, type Permission } from '@/lib/auth/roles'
+import { requirePermission, ROLE_PERMISSIONS, OWNER_ONLY_PERMISSIONS, checkRoleGrant, type Permission } from '@/lib/auth/roles'
+import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
 import { invalidatePermissionCache } from '@/lib/auth/permission-cache'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -24,13 +25,21 @@ export async function PUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const permError = requirePermission(session, 'manageTenant')
-    if (permError) return permError
-
     const result = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      // QA-021 (fix round 2): the guard of the operation and the grant check
+      // both read the ACTIVE row of the caller in this company inside the
+      // transaction, never the role the session was signed with.
+      const actor = await resolveActiveActor(db, session)
+      if (!actor) {
+        return NextResponse.json({ error: 'Only a staff user of the company may define a role' }, { status: 403 })
+      }
+      const permError = actorPermissionRefusal(actor, session.user.tenantId, 'manageTenant')
+      if (permError) return permError
+
       const paramsParsed = validateParams(await params, idParamSchema)
       if (!paramsParsed.success) return paramsParsed.response
       const { id } = paramsParsed.data
@@ -60,7 +69,7 @@ export async function PUT(
           currentOverrides.map((o) => [o.permissionKey, o.isGranted])
         )
       }
-      const grant = checkRoleGrant(sessionRoleActor(session), {
+      const grant = checkRoleGrant(grantActorOf(actor, session.user.tenantId), {
         role: resultingBaseRole,
         permissions: resultingPermissions,
       })

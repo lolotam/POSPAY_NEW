@@ -155,7 +155,9 @@ export default function PaymentReconciliationPage() {
   const searchSuppliers = useCallback(async (search: string): Promise<AsyncSelectOption[]> => {
     const params = new URLSearchParams()
     if (search) params.set('search', search)
-    const res = await fetch(`/api/suppliers/options?${params}`)
+    // The suppliers the reconciliation can still work on: a supplier that was
+    // deactivated while invoices were open stays selectable here.
+    const res = await fetch(`/api/accounting/payment-reconciliation/supplier-options?${params}`)
     const result = await res.json()
     const data = Array.isArray(result) ? result : result.data || []
     return data.map((s: { id: string; name: string }) => ({ value: s.id, label: s.name }))
