@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { useParams, useRouter } from 'next/navigation'
 import { Snowflake, Sun, Wind, AlertTriangle, Package } from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
@@ -28,36 +29,30 @@ interface ZoneSummary {
 const ZONES = [
   {
     key: 'ambient',
-    label: 'Ambient',
     icon: Sun,
     color: 'bg-pp-warning-soft',
     borderColor: 'border-pp-warning',
     selectedBorder: 'ring-2 ring-pp-ring',
     iconColor: 'text-pp-warning',
     badgeColor: 'bg-pp-warning-soft text-pp-warning',
-    description: 'Room temperature storage',
   },
   {
     key: 'chilled',
-    label: 'Chilled',
     icon: Wind,
     color: 'bg-pp-info-soft',
     borderColor: 'border-pp-info',
     selectedBorder: 'ring-2 ring-pp-ring',
     iconColor: 'text-pp-info',
     badgeColor: 'bg-pp-info-soft text-pp-info',
-    description: '0-5\u00b0C refrigerated items',
   },
   {
     key: 'frozen',
-    label: 'Frozen',
     icon: Snowflake,
     color: 'bg-pp-info-soft',
     borderColor: 'border-pp-primary',
     selectedBorder: 'ring-2 ring-pp-ring',
     iconColor: 'text-pp-primary',
     badgeColor: 'bg-pp-info-soft text-pp-info',
-    description: 'Below -18\u00b0C frozen storage',
   },
 ]
 
@@ -77,6 +72,8 @@ function computeSummary(items: ZoneItem[]): ZoneSummary {
 }
 
 export default function TemperatureZonesPage() {
+  const t = useTranslations('inventory')
+  const tUi = useTranslations('ui')
   const params = useParams()
   const router = useRouter()
   const slug = params.slug as string
@@ -147,7 +144,7 @@ export default function TemperatureZonesPage() {
   useRealtimeData(handleRealtimeRefresh, { entityType: 'item', refreshOnMount: false })
 
   if (loading) {
-    return <PageLoading text="Loading temperature zones..." />
+    return <PageLoading text={t('stock.temperatureZones.loading')} />
   }
 
   function handleZoneClick(zoneKey: string) {
@@ -156,9 +153,9 @@ export default function TemperatureZonesPage() {
 
   return (
     <ListPageLayout
-      module="Stock"
+      module={t('common.stock')}
       moduleHref="/stock"
-      title="Temperature Zones"
+      title={t('stock.temperatureZones.title')}
       onRefresh={() => {
         fetchSummaries()
         if (selectedZone) fetchZoneItems(selectedZone)
@@ -170,6 +167,8 @@ export default function TemperatureZonesPage() {
           const summary = summaries[zone.key] || { itemCount: 0, lowStockCount: 0, expiringCount: 0 }
           const ZoneIcon = zone.icon
           const isSelected = selectedZone === zone.key
+          const zoneLabel = t(`items.storageTemperatures.${zone.key}` as Parameters<typeof t>[0])
+          const zoneDescription = t(`stock.temperatureZones.${zone.key}Description` as Parameters<typeof t>[0])
 
           return (
             <button
@@ -180,27 +179,27 @@ export default function TemperatureZonesPage() {
               <div className="flex items-center gap-3 mb-3">
                 <ZoneIcon size={28} className={zone.iconColor} />
                 <div>
-                  <h3 className="text-lg font-semibold text-pp-fg">{zone.label}</h3>
-                  <p className="text-sm text-pp-fg-muted">{zone.description}</p>
+                  <h3 className="text-lg font-semibold text-pp-fg">{zoneLabel}</h3>
+                  <p className="text-sm text-pp-fg-muted">{zoneDescription}</p>
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3 mt-4">
                 <div className="text-center">
                   <div className="text-2xl font-bold text-pp-fg">{summary.itemCount}</div>
-                  <div className="text-xs text-pp-fg-muted">Items</div>
+                  <div className="text-xs text-pp-fg-muted">{t('common.items')}</div>
                 </div>
                 <div className="text-center">
                   <div className={`text-2xl font-bold ${summary.lowStockCount > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
                     {summary.lowStockCount}
                   </div>
-                  <div className="text-xs text-pp-fg-muted">Low Stock</div>
+                  <div className="text-xs text-pp-fg-muted">{t('common.lowStock')}</div>
                 </div>
                 <div className="text-center">
                   <div className={`text-2xl font-bold ${summary.expiringCount > 0 ? 'text-pp-warning' : 'text-pp-success'}`}>
                     {summary.expiringCount}
                   </div>
-                  <div className="text-xs text-pp-fg-muted">Expiring</div>
+                  <div className="text-xs text-pp-fg-muted">{t('stock.temperatureZones.expiring')}</div>
                 </div>
               </div>
 
@@ -208,12 +207,12 @@ export default function TemperatureZonesPage() {
                 <div className="mt-3 flex flex-wrap gap-2">
                   {summary.lowStockCount > 0 && (
                     <span className="inline-flex items-center gap-1 text-xs text-pp-danger bg-pp-danger-soft px-2 py-1 rounded-full">
-                      <AlertTriangle size={12} /> {summary.lowStockCount} low stock
+                      <AlertTriangle size={12} /> {t('stock.temperatureZones.lowStockCount', { count: summary.lowStockCount, countText: String(summary.lowStockCount) })}
                     </span>
                   )}
                   {summary.expiringCount > 0 && (
                     <span className="inline-flex items-center gap-1 text-xs text-pp-warning bg-pp-warning-soft px-2 py-1 rounded-full">
-                      <AlertTriangle size={12} /> {summary.expiringCount} expiring
+                      <AlertTriangle size={12} /> {t('stock.temperatureZones.expiringCount', { count: summary.expiringCount, countText: String(summary.expiringCount) })}
                     </span>
                   )}
                 </div>
@@ -229,29 +228,30 @@ export default function TemperatureZonesPage() {
           <div className="bg-pp-surface border rounded list-container-xl overflow-hidden">
             <div className="px-4 py-3 border-b bg-pp-surface-2 list-header flex items-center justify-between">
               <h3 className="font-semibold text-pp-fg">
-                {ZONES.find(z => z.key === selectedZone)?.label} Zone Items
+                {t('stock.temperatureZones.zoneItems', { zone: t(`items.storageTemperatures.${selectedZone}` as Parameters<typeof t>[0]) })}
               </h3>
               <span className="text-sm text-pp-fg-muted">
-                {zoneItems.length} items
+                {t('stock.temperatureZones.itemsCount', { count: zoneItems.length, countText: String(zoneItems.length) })}
               </span>
             </div>
 
             {zoneLoading ? (
-              <div className="p-8 text-center text-sm text-pp-fg-muted">Loading items...</div>
+              <div className="p-8 text-center text-sm text-pp-fg-muted">{t('stock.temperatureZones.loadingItems')}</div>
             ) : zoneItems.length === 0 ? (
               <div className="p-8 text-center">
                 <Package size={32} className="mx-auto text-pp-fg-muted mb-2" />
-                <p className="text-sm text-pp-fg-muted">No items in this zone</p>
+                <p className="text-sm text-pp-fg-muted">{t('stock.temperatureZones.noItems')}</p>
               </div>
             ) : (
-              <table className="w-full text-xs md:text-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full">
                 <thead className="table-sticky-header bg-pp-surface-2">
                   <tr>
-                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-soft">Item</th>
-                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-soft">Category</th>
-                    <th className="px-4 py-2 text-end text-xs font-medium text-pp-fg-soft">Stock</th>
-                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-soft">Expiry</th>
-                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-soft">Status</th>
+                    <th className="px-4 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.item')}</th>
+                    <th className="px-4 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('stock.temperatureZones.columnCategory')}</th>
+                    <th className="px-4 py-2 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.stock')}</th>
+                    <th className="px-4 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('stock.temperatureZones.expiry')}</th>
+                    <th className="px-4 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.status')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -275,17 +275,17 @@ export default function TemperatureZonesPage() {
                         className="border-t hover:bg-pp-surface-2 cursor-pointer"
                         onClick={() => router.push(`/c/${slug}/items`)}
                       >
-                        <td className="px-4 py-2.5">
+                        <td className="px-4 py-2.5 text-[12px] md:text-sm whitespace-nowrap">
                           <div className="font-medium text-sm text-pp-fg">{item.name}</div>
                           {item.sku && <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{item.sku}</bdi></div>}
                         </td>
-                        <td className="px-4 py-2.5 text-xs md:text-sm text-pp-fg-soft">
+                        <td className="px-4 py-2.5 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                           {item.category?.name || '-'}
                         </td>
-                        <td className={`px-4 py-2.5 text-end text-sm font-medium ${isLow ? 'text-pp-danger' : 'text-pp-fg-soft'}`}>
+                        <td className={`px-4 py-2.5 text-end text-[12px] md:text-sm whitespace-nowrap font-medium ${isLow ? 'text-pp-danger' : 'text-pp-fg-soft'}`}>
                           {stock.toFixed(0)}
                         </td>
-                        <td className="px-4 py-2.5 text-xs md:text-sm">
+                        <td className="px-4 py-2.5 text-[12px] md:text-sm whitespace-nowrap">
                           {item.expiryDate ? (
                             <span className={
                               daysUntil !== null && daysUntil < 0 ? 'text-pp-danger font-semibold' :
@@ -297,30 +297,30 @@ export default function TemperatureZonesPage() {
                             </span>
                           ) : '-'}
                         </td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-4 py-2.5 text-[12px] md:text-sm whitespace-nowrap">
                           <div className="flex gap-1.5">
                             {alerts.includes('low-stock') && (
                               <span className="inline-flex items-center text-xs text-pp-danger bg-pp-danger-soft px-1.5 py-0.5 rounded-full">
-                                Low Stock
+                                {t('common.lowStock')}
                               </span>
                             )}
                             {alerts.includes('expired') && (
                               <span className="inline-flex items-center text-xs text-pp-danger bg-pp-danger-soft px-1.5 py-0.5 rounded-full font-medium">
-                                Expired
+                                {t('stock.temperatureZones.expired')}
                               </span>
                             )}
                             {alerts.includes('expiring-urgent') && (
                               <span className="inline-flex items-center text-xs text-pp-danger bg-pp-danger-soft px-1.5 py-0.5 rounded-full">
-                                Expiring
+                                {t('stock.temperatureZones.expiring')}
                               </span>
                             )}
                             {alerts.includes('expiring-soon') && (
                               <span className="inline-flex items-center text-xs text-pp-warning bg-pp-warning-soft px-1.5 py-0.5 rounded-full">
-                                Expiring
+                                {t('stock.temperatureZones.expiring')}
                               </span>
                             )}
                             {alerts.length === 0 && (
-                              <span className="text-xs text-pp-success">OK</span>
+                              <span className="text-xs text-pp-success">{tUi('dialog.ok')}</span>
                             )}
                           </div>
                         </td>
@@ -328,7 +328,8 @@ export default function TemperatureZonesPage() {
                     )
                   })}
                 </tbody>
-              </table>
+                </table>
+              </div>
             )}
           </div>
         </div>

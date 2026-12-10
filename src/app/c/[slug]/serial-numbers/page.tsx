@@ -16,6 +16,7 @@ import { useRealtimeData, useDebouncedValue } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useTranslations } from 'next-intl'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -63,15 +64,14 @@ interface PaginationData {
 // Status badge constants
 // ---------------------------------------------------------------------------
 
-const STATUS_OPTIONS = [
-  { value: '', label: 'All Statuses' },
-  { value: 'available', label: 'Available' },
-  { value: 'reserved', label: 'Reserved' },
-  { value: 'sold', label: 'Sold' },
-  { value: 'returned', label: 'Returned' },
-  { value: 'defective', label: 'Defective' },
-  { value: 'scrapped', label: 'Scrapped' },
-  { value: 'lost', label: 'Lost' },
+const STATUS_VALUES = [
+  'available',
+  'reserved',
+  'sold',
+  'returned',
+  'defective',
+  'scrapped',
+  'lost',
 ] as const
 
 const statusStyles: Record<string, string> = {
@@ -89,14 +89,14 @@ const statusStyles: Record<string, string> = {
   lost: 'bg-pp-warning-soft text-pp-warning',
 }
 
-function getStatusBadge(status: string) {
+function getStatusBadge(status: string, label: string) {
   return (
     <span
       className={`px-2 py-0.5 text-xs font-medium rounded-full capitalize ${
         statusStyles[status] || 'bg-pp-surface-2 text-pp-fg-soft'
       }`}
     >
-      {status}
+      {label}
     </span>
   )
 }
@@ -125,16 +125,6 @@ function formatDateTime(dateString: string | null | undefined) {
   })
 }
 
-const referenceTypeLabels: Record<string, string> = {
-  purchase: 'Purchase',
-  purchase_order_receive: 'PO Receive',
-  sale: 'Sale',
-  sale_return: 'Sale Return',
-  work_order: 'Work Order',
-  stock_transfer: 'Stock Transfer',
-  manual_adjustment: 'Manual Adjustment',
-  initial: 'Initial Entry',
-}
 
 // ---------------------------------------------------------------------------
 // Component
@@ -142,6 +132,36 @@ const referenceTypeLabels: Record<string, string> = {
 
 export default function SerialNumbersPage() {
   const { slug } = useParams()
+  const t = useTranslations('inventory')
+
+  /** Known status codes get a translated caption; an unknown code keeps its raw value. */
+  function statusLabel(status: string): string {
+    const known: Record<string, string> = {
+      available: t('common.available'),
+      reserved: t('common.reserved'),
+      sold: t('serialNumbers.statusSold'),
+      returned: t('serialNumbers.statusReturned'),
+      defective: t('serialNumbers.statusDefective'),
+      scrapped: t('serialNumbers.statusScrapped'),
+      lost: t('serialNumbers.statusLost'),
+    }
+    return known[status] ?? status
+  }
+
+  /** The reference type is data; its caption is translated, unknown types keep the raw value. */
+  function referenceTypeLabel(referenceType: string): string {
+    const known: Record<string, string> = {
+      purchase: t('serialNumbers.referenceTypes.purchase'),
+      purchase_order_receive: t('serialNumbers.referenceTypes.purchase_order_receive'),
+      sale: t('serialNumbers.referenceTypes.sale'),
+      sale_return: t('serialNumbers.referenceTypes.sale_return'),
+      work_order: t('serialNumbers.referenceTypes.work_order'),
+      stock_transfer: t('serialNumbers.referenceTypes.stock_transfer'),
+      manual_adjustment: t('serialNumbers.referenceTypes.manual_adjustment'),
+      initial: t('serialNumbers.referenceTypes.initial'),
+    }
+    return known[referenceType] ?? referenceType
+  }
   void slug // silence unused param warning
 
   // Search & filter state
@@ -282,10 +302,10 @@ export default function SerialNumbersPage() {
           </div>
           <div>
             <h1 className="text-xl font-semibold text-pp-fg">
-              Serial Numbers
+              {t('serialNumbers.title')}
             </h1>
             <p className="text-sm text-pp-fg-muted">
-              Search and track serial numbers across all items
+              {t('serialNumbers.subtitle')}
             </p>
           </div>
         </div>
@@ -297,7 +317,7 @@ export default function SerialNumbersPage() {
             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:text-pp-fg"
           >
             <RefreshCw size={14} />
-            Refresh
+            {t('common.refresh')}
           </Button>
         )}
       </div>
@@ -309,7 +329,7 @@ export default function SerialNumbersPage() {
           <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={16} />
           <Input
             type="text"
-            placeholder="Search by serial number..."
+            placeholder={t('serialNumbers.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface"
@@ -322,9 +342,10 @@ export default function SerialNumbersPage() {
           onChange={(e) => setStatusFilter(e.target.value)}
           className="min-h-[44px] xl:min-h-0 w-full sm:w-44 px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface text-pp-fg"
         >
-          {STATUS_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
+          <option value="">{t('serialNumbers.allStatuses')}</option>
+          {STATUS_VALUES.map((opt) => (
+            <option key={opt} value={opt}>
+              {statusLabel(opt)}
             </option>
           ))}
         </select>
@@ -338,11 +359,10 @@ export default function SerialNumbersPage() {
             <Package className="h-8 w-8 text-pp-fg-muted" />
           </div>
           <h3 className="text-sm font-medium text-pp-fg mb-1">
-            Search for serial numbers
+            {t('serialNumbers.searchEmptyTitle')}
           </h3>
           <p className="text-sm text-pp-fg-muted max-w-sm">
-            Enter a serial number above to search across all items in your
-            inventory. You can also filter by status.
+            {t('serialNumbers.searchEmptyText')}
           </p>
         </div>
       ) : (
@@ -353,23 +373,23 @@ export default function SerialNumbersPage() {
               <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
                   <th className="w-8 px-3 py-3" />
-                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                    Serial Number
+                  <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
+                    {t('serialNumbers.columnSerialNumber')}
                   </th>
-                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                    Item
+                  <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
+                    {t('common.item')}
                   </th>
-                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                    Warehouse
+                  <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
+                    {t('common.warehouse')}
                   </th>
-                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                    Status
+                  <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
+                    {t('common.status')}
                   </th>
-                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                    Warranty Expiry
+                  <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
+                    {t('serialNumbers.columnWarrantyExpiry')}
                   </th>
-                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                    Created
+                  <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
+                    {t('serialNumbers.columnCreated')}
                   </th>
                 </tr>
               </thead>
@@ -380,7 +400,7 @@ export default function SerialNumbersPage() {
                       <div className="flex flex-col items-center gap-2">
                         <Loader2 className="h-6 w-6 animate-spin text-pp-primary" />
                         <span className="text-sm text-pp-fg-muted">
-                          Searching...
+                          {t('serialNumbers.searching')}
                         </span>
                       </div>
                     </td>
@@ -391,8 +411,8 @@ export default function SerialNumbersPage() {
                       colSpan={7}
                       className="px-4 py-12 text-center text-xs md:text-sm text-pp-fg-muted"
                     >
-                      No serial numbers found matching &quot;{debouncedSearch}&quot;
-                      {statusFilter && ` with status "${statusFilter}"`}
+                      {t('serialNumbers.noFoundMatching', { search: debouncedSearch })}
+                      {statusFilter && t('serialNumbers.withStatus', { status: statusLabel(statusFilter).toLowerCase() })}
                     </td>
                   </tr>
                 ) : (
@@ -430,7 +450,7 @@ export default function SerialNumbersPage() {
                           {serial.warehouseName || '-'}
                         </td>
                         <td className="px-4 py-3">
-                          {getStatusBadge(serial.status)}
+                          {getStatusBadge(serial.status, statusLabel(serial.status))}
                         </td>
                         <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                           {formatDate(serial.warrantyEndDate)}
@@ -449,19 +469,19 @@ export default function SerialNumbersPage() {
                           >
                             <div className="py-3 ps-8 sticky start-0 max-w-[calc(100dvw-3rem)] md:max-w-none">
                               <h4 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">
-                                Recent Movement History
+                                {t('serialNumbers.movementHistory')}
                               </h4>
 
                               {movementsLoading === serial.id ? (
                                 <div className="flex items-center gap-2 py-3">
                                   <Loader2 className="h-4 w-4 animate-spin text-pp-primary" />
                                   <span className="text-sm text-pp-fg-muted">
-                                    Loading movements...
+                                    {t('serialNumbers.loadingMovements')}
                                   </span>
                                 </div>
                               ) : (movements[serial.id] || []).length === 0 ? (
                                 <p className="text-sm text-pp-fg-muted py-2">
-                                  No movement history recorded.
+                                  {t('serialNumbers.noMovementHistory')}
                                 </p>
                               ) : (
                                 <div className="space-y-2">
@@ -480,14 +500,14 @@ export default function SerialNumbersPage() {
                                         <div className="flex items-center gap-1.5 flex-shrink-0">
                                           {movement.fromStatus ? (
                                             <>
-                                              {getStatusBadge(movement.fromStatus)}
+                                              {getStatusBadge(movement.fromStatus, statusLabel(movement.fromStatus))}
                                               <ArrowRight
                                                 size={12}
                                                 className="text-pp-fg-muted rtl:-scale-x-100"
                                               />
                                             </>
                                           ) : null}
-                                          {getStatusBadge(movement.toStatus)}
+                                          {getStatusBadge(movement.toStatus, statusLabel(movement.toStatus))}
                                         </div>
 
                                         {/* Warehouse transition */}
@@ -505,8 +525,7 @@ export default function SerialNumbersPage() {
                                         {/* Reference */}
                                         {movement.referenceType && (
                                           <span className="text-xs px-1.5 py-0.5 bg-pp-surface-2 text-pp-fg-soft rounded">
-                                            {referenceTypeLabels[movement.referenceType] ||
-                                              movement.referenceType}
+                                            {referenceTypeLabel(movement.referenceType)}
                                           </span>
                                         )}
 
@@ -523,7 +542,7 @@ export default function SerialNumbersPage() {
                                         {/* Changed by - pushed to end */}
                                         {movement.changedByName && (
                                           <span className="text-xs text-pp-fg-muted sm:ms-auto">
-                                            by {movement.changedByName}
+                                            {t('serialNumbers.byUser', { name: movement.changedByName })}
                                           </span>
                                         )}
                                       </div>

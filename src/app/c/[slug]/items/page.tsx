@@ -18,7 +18,7 @@ import { useCompany, useCompanyOptional } from '@/components/providers/CompanyCo
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
-import { useRealtimeData, usePaginatedData, useTerminology } from '@/hooks'
+import { useRealtimeData, usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { Button } from '@/components/ui/button'
 import { WarehouseSelector } from '@/components/ui/warehouse-selector'
@@ -92,6 +92,17 @@ interface Item {
   hasStockHistory?: boolean
 }
 
+const BUSINESS_TYPES = ['retail', 'restaurant', 'supermarket', 'auto_service', 'dealership', 'salon'] as const
+
+type BusinessType = (typeof BUSINESS_TYPES)[number]
+
+/** The terminology map falls back to retail, so the terms do the same. */
+function resolveBusinessType(value: string | null | undefined): BusinessType {
+  return (BUSINESS_TYPES as readonly string[]).includes(value ?? '')
+    ? (value as BusinessType)
+    : 'retail'
+}
+
 interface Reservation {
   id: string
   type: 'work_order' | 'held_sale' | 'estimate'
@@ -128,7 +139,9 @@ interface WarehouseStockDetails {
 }
 
 export default function ItemsPage() {
-  const t = useTerminology()
+  const t = useTranslations('inventory')
+  const tCommon = useTranslations('common')
+  const tUi = useTranslations('ui')
   const tc = useTranslations('catalog')
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
@@ -290,18 +303,18 @@ export default function ItemsPage() {
         } else {
           refreshPaginated()
         }
-        toast.success('Item deleted successfully')
+        toast.success(t('items.deletedSuccess'))
       } else {
         const data = await res.json().catch(() => null)
         if (data?.suggestion === 'deactivate') {
           toast.error(data.error, 8000)
         } else {
-          toast.error(data?.error || 'Failed to delete item')
+          toast.error(data?.error || t('items.deleteFailed'))
         }
       }
     } catch (error) {
       console.error('Error deleting item:', error)
-      toast.error('Error deleting item')
+      toast.error(t('items.deleteError'))
     } finally {
       setDeleting(false)
       setDeleteId(null)
@@ -362,6 +375,23 @@ export default function ItemsPage() {
   const { tenantSlug, currency } = useCompany()
   const company = useCompanyOptional()
   const isSupermarket = company?.businessType === 'supermarket'
+  const businessType = resolveBusinessType(company?.businessType)
+  const itemTerm = t(`business.${businessType}.item`)
+  const itemsTerm = t(`business.${businessType}.items`)
+  const addItemTerm = t(`business.${businessType}.addItem`)
+  const categoryTerm = t(`business.${businessType}.category`)
+  const stockModuleTerm = t(`business.${businessType}.stockModule`)
+
+  /** The storage temperature code is data; its caption is translated, unknown codes keep the raw value. */
+  function storageTempLabel(code: string): string {
+    const known: Record<string, string> = {
+      frozen: t('items.storageTemperatures.frozen'),
+      chilled: t('items.storageTemperatures.chilled'),
+      ambient: t('items.storageTemperatures.ambient'),
+    }
+    return known[code] ?? code.charAt(0).toUpperCase() + code.slice(1)
+  }
+
 
   const hasFilters = !!warehouseFilter || isLowStockFilter || expiringFilter || inStockOnly || kindFilter !== 'all'
 
@@ -376,19 +406,19 @@ export default function ItemsPage() {
   }
 
   if (loading && items.length === 0) {
-    return <PageLoading text={`Loading ${t.items.toLowerCase()}...`} />
+    return <PageLoading text={t('items.loadingItems', { items: itemsTerm.toLowerCase() })} />
   }
 
   return (
     <ListPageLayout
-      module={t.stockModule}
+      module={stockModuleTerm}
       moduleHref="/stock"
-      title={t.item}
+      title={itemTerm}
       actionContent={
         <div className="flex flex-wrap items-center gap-2">
           {selectedItemIds.size > 0 && (
             <>
-              <span className="text-sm text-pp-fg-muted">{selectedItemIds.size} selected</span>
+              <span className="text-sm text-pp-fg-muted">{t('items.selectedCount', { count: selectedItemIds.size, countText: String(selectedItemIds.size) })}</span>
               <Button
                 type="button"
                 variant="success"
@@ -396,14 +426,14 @@ export default function ItemsPage() {
                 className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-primary-fg bg-pp-success hover:bg-pp-success active:bg-pp-success font-medium"
               >
                 <Barcode size={16} />
-                Print Labels
+                {t('common.printLabels')}
               </Button>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 onClick={() => setSelectedItemIds(new Set())}
-                aria-label="Clear selection"
+                aria-label={t('items.clearSelection')}
                 className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 px-1 dark:hover:text-pp-fg-soft"
               >
                 <X size={14} />
@@ -417,7 +447,7 @@ export default function ItemsPage() {
             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             <Upload size={16} />
-            Import
+            {t('items.importAction')}
           </Button>
           <Button
             type="button"
@@ -426,7 +456,7 @@ export default function ItemsPage() {
             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             <Download size={16} />
-            Export
+            {t('items.exportAction')}
           </Button>
           <Button
             type="button"
@@ -434,14 +464,14 @@ export default function ItemsPage() {
             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             <Plus size={16} />
-            {t.addItem}
+            {addItemTerm}
           </Button>
         </div>
       }
       search={isLowStockFilter ? localSearch : search}
       setSearch={isLowStockFilter ? setLocalSearch : setSearch}
       onRefresh={isLowStockFilter ? fetchAllItems : refreshPaginated}
-      searchPlaceholder="Name, SKU, Barcode..."
+      searchPlaceholder={t('items.searchPlaceholder')}
       filterContent={
         <>
           <WarehouseSelector
@@ -450,7 +480,7 @@ export default function ItemsPage() {
               setWarehouseFilter(id)
               setPage(1)
             }}
-            placeholder="All Warehouses"
+            placeholder={t('common.allWarehouses')}
             size="sm"
           />
           {/* Salon station 4.2: the kind filter of the catalog. */}
@@ -518,10 +548,10 @@ export default function ItemsPage() {
             }}
             className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Items</option>
-            <option value="in-stock">In Stock</option>
-            <option value="low-stock">Low Stock</option>
-            {isSupermarket && <option value="expiring">Expiring Soon</option>}
+            <option value="">{t('common.allItems')}</option>
+            <option value="in-stock">{t('items.filterInStock')}</option>
+            <option value="low-stock">{t('items.filterLowStock')}</option>
+            {isSupermarket && <option value="expiring">{t('items.filterExpiringSoon')}</option>}
           </select>
           {hasFilters && (
             <Button
@@ -529,7 +559,7 @@ export default function ItemsPage() {
               variant="ghost"
               size="icon"
               onClick={clearFilters}
-              aria-label="Clear filters"
+              aria-label={t('items.clearFilters')}
               className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft px-2 py-1.5 dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger"
             >
               <X size={14} />
@@ -541,7 +571,7 @@ export default function ItemsPage() {
       <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
         <div>
         <table className="w-full text-xs md:text-sm">
-          <caption className="sr-only">List of items</caption>
+          <caption className="sr-only">{t('items.tableCaption')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
               <th scope="col" className="px-2 py-3 w-10" onClick={(e) => e.stopPropagation()}>
@@ -556,31 +586,31 @@ export default function ItemsPage() {
                     }
                   }}
                   className="rounded"
-                  aria-label="Select all items"
+                  aria-label={t('items.selectAllItems')}
                 />
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Name</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">SKU</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">OEM Part #</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">{t.category}</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Cost</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Price</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">{tc('column.kind')}</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">{tc('column.duration')}</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Stock</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Reserved</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Available</th>
-              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">PLU</th>}
-              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Expiry</th>}
-              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Storage</th>}
-              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnName')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnSku')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnOemPart')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{categoryTerm}</th>
+              <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnCost')}</th>
+              <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.price')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{tc('column.kind')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{tc('column.duration')}</th>
+              <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.stock')}</th>
+              <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.reserved')}</th>
+              <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.available')}</th>
+              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnPlu')}</th>}
+              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnExpiry')}</th>}
+              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnStorage')}</th>}
+              <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnActions')}</th>
             </tr>
           </thead>
           <tbody>
             {filteredItems.length === 0 ? (
               <tr>
                 <td colSpan={isSupermarket ? 16 : 13} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {search ? 'No items match your search' : 'No items yet. Add your first item!'}
+                  {search ? t('items.emptySearch') : t('items.emptyNone')}
                 </td>
               </tr>
             ) : (
@@ -597,7 +627,7 @@ export default function ItemsPage() {
                         setSelectedItemIds(next)
                       }}
                       className="rounded"
-                      aria-label={`Select ${item.name}`}
+                      aria-label={t('items.selectItem', { name: item.name })}
                     />
                   </td>
                   <td className="px-4 py-3">
@@ -605,13 +635,13 @@ export default function ItemsPage() {
                     {(item.isVegetarian || item.isVegan || item.isGlutenFree || (item.allergens && item.allergens.length > 0)) && (
                       <div className="flex flex-wrap gap-1 mt-1">
                         {item.isVegan && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-pp-success-soft text-pp-success">Vegan</span>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-pp-success-soft text-pp-success">{t('items.badgeVegan')}</span>
                         )}
                         {item.isVegetarian && !item.isVegan && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-pp-success-soft text-pp-success">Vegetarian</span>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-pp-success-soft text-pp-success">{t('items.badgeVegetarian')}</span>
                         )}
                         {item.isGlutenFree && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-pp-warning-soft text-pp-warning">GF</span>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-pp-warning-soft text-pp-warning">{t('items.badgeGlutenFree')}</span>
                         )}
                         {item.allergens && item.allergens.length > 0 && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-pp-danger-soft text-pp-danger" title={item.allergens.join(', ')}>
@@ -641,7 +671,7 @@ export default function ItemsPage() {
                       <button
                         type="button"
                         onClick={(e) => { e.stopPropagation(); viewWarehouseStock(item.id) }}
-                        aria-label={`View warehouse stock for ${item.name}`}
+                        aria-label={t('items.viewWarehouseStock', { name: item.name })}
                         className="min-h-[44px] xl:min-h-0 text-pp-primary font-medium hover:underline flex items-center gap-1 ms-auto"
                       >
                         {parseFloat(item.currentStock).toFixed(0)}
@@ -658,7 +688,7 @@ export default function ItemsPage() {
                       <button
                         type="button"
                         onClick={(e) => { e.stopPropagation(); viewReservations(item.id) }}
-                        aria-label={`View reservations for ${item.name}`}
+                        aria-label={t('items.viewReservations', { name: item.name })}
                         className="min-h-[44px] xl:min-h-0 text-pp-warning font-medium hover:underline flex items-center gap-1 ms-auto"
                       >
                         {parseFloat(item.reservedStock).toFixed(0)}
@@ -692,8 +722,8 @@ export default function ItemsPage() {
                             'text-pp-fg-soft'
                           }>
                             {new Date(item.expiryDate).toLocaleDateString()}
-                            {daysUntil < 0 && ' (expired)'}
-                            {daysUntil >= 0 && daysUntil <= 7 && ` (${daysUntil}d)`}
+                            {daysUntil < 0 && t('items.expiredSuffix')}
+                            {daysUntil >= 0 && daysUntil <= 7 && ` ${t('items.daysSuffix', { count: daysUntil, countText: String(daysUntil) })}`}
                           </span>
                         )
                       })() : <span className="text-pp-fg-muted">-</span>}
@@ -707,7 +737,7 @@ export default function ItemsPage() {
                           item.storageTemp === 'chilled' ? 'bg-pp-info-soft text-pp-info' :
                           'bg-pp-surface-2 text-pp-fg-soft'
                         }`}>
-                          {item.storageTemp.charAt(0).toUpperCase() + item.storageTemp.slice(1)}
+                          {storageTempLabel(item.storageTemp)}
                         </span>
                       ) : <span className="text-pp-fg-muted">-</span>}
                     </td>
@@ -718,7 +748,7 @@ export default function ItemsPage() {
                       variant="ghost"
                       size="icon"
                       onClick={() => setDeleteId(item.id)}
-                      aria-label={`Delete ${item.name}`}
+                      aria-label={t('items.deleteItem', { name: item.name })}
                       className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft hover:text-pp-danger dark:hover:text-pp-danger"
                     >
                       <Trash2 size={18} />
@@ -760,9 +790,9 @@ export default function ItemsPage() {
         isOpen={!!deleteId}
         onClose={() => setDeleteId(null)}
         onConfirm={handleDelete}
-        title={`Delete ${t.item}`}
-        message="Are you sure you want to delete this item? This action cannot be undone."
-        confirmText="Delete"
+        title={t('items.deleteTitle', { item: itemTerm })}
+        message={t('items.deleteConfirmMessage')}
+        confirmText={tCommon('delete')}
         variant="danger"
         processing={deleting}
       />
@@ -775,7 +805,7 @@ export default function ItemsPage() {
           setReservationDetails(null)
           currentReservationItemId.current = null
         }}
-        title={`Stock Reservations ${reservationDetails?.item ? `- ${reservationDetails.item.name}` : ''}`}
+        title={`${t('items.stockReservations')}${reservationDetails?.item ? ` - ${reservationDetails.item.name}` : ''}`}
         size="lg"
       >
         <div className="overflow-y-auto max-h-[60dvh]">
@@ -788,32 +818,32 @@ export default function ItemsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
                 <div className="bg-pp-surface-2 p-3 rounded text-center">
                   <div className="text-2xl font-bold">{parseFloat(reservationDetails.item.currentStock).toFixed(0)}</div>
-                  <div className="text-sm text-pp-fg-muted">Current Stock</div>
+                  <div className="text-sm text-pp-fg-muted">{t('items.currentStock')}</div>
                 </div>
                 <div className="bg-pp-warning-soft p-3 rounded text-center">
                   <div className="text-2xl font-bold text-pp-warning">{reservationDetails.totalReserved.toFixed(0)}</div>
-                  <div className="text-sm text-pp-fg-muted">Reserved</div>
+                  <div className="text-sm text-pp-fg-muted">{t('common.reserved')}</div>
                 </div>
                 <div className="bg-pp-success-soft p-3 rounded text-center">
                   <div className={`text-2xl font-bold ${reservationDetails.availableStock < 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
                     {reservationDetails.availableStock.toFixed(0)}
                   </div>
-                  <div className="text-sm text-pp-fg-muted">Available</div>
+                  <div className="text-sm text-pp-fg-muted">{t('common.available')}</div>
                 </div>
               </div>
 
               {reservationDetails.reservations.length === 0 ? (
-                <p className="text-center text-pp-fg-muted py-4">No reservations found</p>
+                <p className="text-center text-pp-fg-muted py-4">{t('items.noReservations')}</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs md:text-sm">
                   <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Type</th>
-                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Reference</th>
-                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Customer</th>
-                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Vehicle</th>
-                      <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Qty</th>
+                      <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.reservationType')}</th>
+                      <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.reservationReference')}</th>
+                      <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.reservationCustomer')}</th>
+                      <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.reservationVehicle')}</th>
+                      <th className="px-3 py-2 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.reservationQty')}</th>
                     </tr>
                   </thead>
                   <tbody className="">
@@ -825,8 +855,8 @@ export default function ItemsPage() {
                             r.type === 'held_sale' ? 'bg-pp-accent-soft text-pp-accent' :
                             'bg-pp-warning-soft text-pp-warning'
                           }`}>
-                            {r.type === 'work_order' ? 'Work Order' :
-                             r.type === 'held_sale' ? 'Held Sale' : 'Estimate'}
+                            {r.type === 'work_order' ? t('items.reservationTypes.work_order') :
+                             r.type === 'held_sale' ? t('items.reservationTypes.held_sale') : t('items.reservationTypes.estimate')}
                           </span>
                         </td>
                         <td className="px-3 py-2">
@@ -876,7 +906,7 @@ export default function ItemsPage() {
             }}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-3 border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-pp-surface-3 dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
-            Close
+            {tCommon('close')}
           </Button>
         </div>
       </Modal>
@@ -891,7 +921,7 @@ export default function ItemsPage() {
         title={
           <span className="flex items-center gap-2">
             <Warehouse size={20} className="text-pp-primary" />
-            Stock by Warehouse {warehouseStockDetails?.item ? `- ${warehouseStockDetails.item.name}` : ''}
+            {t('items.stockByWarehouse')}{warehouseStockDetails?.item ? ` - ${warehouseStockDetails.item.name}` : ''}
           </span>
         }
         size="lg"
@@ -908,35 +938,35 @@ export default function ItemsPage() {
                   <div className="text-2xl font-bold text-pp-primary">
                     {parseFloat(warehouseStockDetails.totalStock).toFixed(0)}
                   </div>
-                  <div className="text-sm text-pp-fg-muted">Total Stock</div>
+                  <div className="text-sm text-pp-fg-muted">{t('items.totalStock')}</div>
                 </div>
                 <div className="bg-pp-surface-2 p-3 rounded">
                   <div className="text-2xl font-bold">
                     {warehouseStockDetails.warehouses.filter(w => parseFloat(w.currentStock) > 0).length}
                   </div>
-                  <div className="text-sm text-pp-fg-muted">Warehouses with Stock</div>
+                  <div className="text-sm text-pp-fg-muted">{t('items.warehousesWithStock')}</div>
                 </div>
               </div>
 
               {warehouseStockDetails.item.sku && (
                 <div className="mb-4 text-sm text-pp-fg-muted">
-                  SKU: <span className="font-medium text-pp-fg-soft"><bdi dir="ltr">{warehouseStockDetails.item.sku}</bdi></span>
+                  {t('common.skuLabel')} <span className="font-medium text-pp-fg-soft"><bdi dir="ltr">{warehouseStockDetails.item.sku}</bdi></span>
                   <span className="mx-2">|</span>
-                  Unit: <span className="font-medium text-pp-fg-soft">{warehouseStockDetails.item.unit}</span>
+                  {t('common.unitLabel')} <span className="font-medium text-pp-fg-soft">{warehouseStockDetails.item.unit}</span>
                 </div>
               )}
 
               {warehouseStockDetails.warehouses.length === 0 ? (
-                <p className="text-center text-pp-fg-muted py-4">No warehouses configured</p>
+                <p className="text-center text-pp-fg-muted py-4">{t('items.noWarehouses')}</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs md:text-sm">
                   <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Warehouse</th>
-                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Bin Location</th>
-                      <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Stock</th>
-                      <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Min Stock</th>
+                      <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.warehouse')}</th>
+                      <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.binLocation')}</th>
+                      <th className="px-3 py-2 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.stock')}</th>
+                      <th className="px-3 py-2 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.minStock')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -949,7 +979,7 @@ export default function ItemsPage() {
                           )}
                           {ws.isDefault && (
                             <span className="ms-2 px-1.5 py-0.5 text-xs bg-pp-info-soft text-pp-primary rounded">
-                              Default
+                              {tUi('warehouse.default')}
                             </span>
                           )}
                         </td>
@@ -974,7 +1004,7 @@ export default function ItemsPage() {
                   </tbody>
                   <tfoot className="bg-pp-surface-2 font-medium">
                     <tr>
-                      <td colSpan={2} className="px-3 py-2 text-end">Total:</td>
+                      <td colSpan={2} className="px-3 py-2 text-end">{t('common.total')}</td>
                       <td className="px-3 py-2 text-end text-pp-primary">
                         {parseFloat(warehouseStockDetails.totalStock).toFixed(0)}
                       </td>
@@ -998,7 +1028,7 @@ export default function ItemsPage() {
             }}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-3 border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-pp-surface-3 dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
-            Close
+            {tCommon('close')}
           </Button>
         </div>
       </Modal>

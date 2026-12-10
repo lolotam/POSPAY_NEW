@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -32,6 +33,9 @@ export function CreatePurchaseInvoiceModal({
   orderNo,
   costCenters = [],
 }: CreatePurchaseInvoiceModalProps) {
+  const t = useTranslations('purchasing')
+  const tCommon = useTranslations('common')
+
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState('')
   const [supplierBillDate, setSupplierBillDate] = useState('')
   const [costCenterId, setCostCenterId] = useState('')
@@ -74,15 +78,15 @@ export function CreatePurchaseInvoiceModal({
   const canSubmit = supplierInvoiceNo.trim() && supplierBillDate && (!requireCostCenter || costCenterId)
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`Create Purchase Invoice - ${orderNo}`} size="md">
+    <Modal isOpen={isOpen} onClose={onClose} title={t('createInvoice.title', { orderNo })} size="md">
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Info banner */}
         <div className="flex items-start gap-3 p-4 bg-pp-info-soft border border-pp-primary rounded">
           <FileText className="text-pp-primary shrink-0 mt-0.5" size={24} />
           <div>
-            <p className="text-pp-info font-semibold">Create Purchase Invoice</p>
+            <p className="text-pp-info font-semibold">{t('createInvoice.heading')}</p>
             <p className="text-pp-primary text-sm mt-1">
-              Enter the supplier&apos;s invoice details to create a purchase invoice linked to this order.
+              {t('createInvoice.body')}
             </p>
           </div>
         </div>
@@ -91,21 +95,21 @@ export function CreatePurchaseInvoiceModal({
         <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Supplier Invoice No. <span className="text-pp-danger">*</span>
+              {t('createInvoice.supplierInvoiceNo')} <span className="text-pp-danger">*</span>
             </label>
             <Input
               type="text"
               value={supplierInvoiceNo}
               onChange={(e) => setSupplierInvoiceNo(e.target.value)}
               className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-              placeholder="Enter supplier's invoice number"
+              placeholder={t('createInvoice.supplierInvoiceNoPlaceholder')}
               autoFocus
               required
             />
           </div>
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Bill Date <span className="text-pp-danger">*</span>
+              {t('createInvoice.billDate')} <span className="text-pp-danger">*</span>
             </label>
             <Input
               type="date"
@@ -118,7 +122,7 @@ export function CreatePurchaseInvoiceModal({
           {requireCostCenter && (
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Cost Center <span className="text-pp-danger">*</span>
+                {t('createInvoice.costCenter')} <span className="text-pp-danger">*</span>
               </label>
               <select
                 value={costCenterId}
@@ -126,7 +130,7 @@ export function CreatePurchaseInvoiceModal({
                 className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                 required
               >
-                <option value="">Select Cost Center</option>
+                <option value="">{t('createInvoice.selectCostCenter')}</option>
                 {costCenters.map((cc) => <option key={cc.id} value={cc.id}>{cc.name}</option>)}
               </select>
             </div>
@@ -139,10 +143,10 @@ export function CreatePurchaseInvoiceModal({
             <AlertCircle size={18} />
             <span className="text-sm">
               {!supplierInvoiceNo.trim()
-                ? 'Supplier Invoice No. is required.'
+                ? t('createInvoice.supplierInvoiceNoRequired')
                 : !supplierBillDate
-                ? 'Bill Date is required.'
-                : 'Cost Center is required.'
+                ? t('createInvoice.billDateRequired')
+                : t('createInvoice.costCenterRequired')
               }
             </span>
           </div>
@@ -157,7 +161,7 @@ export function CreatePurchaseInvoiceModal({
             disabled={processing}
             className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
           >
-            Cancel
+            {tCommon('cancel')}
           </Button>
           <Button
             type="submit"
@@ -165,11 +169,11 @@ export function CreatePurchaseInvoiceModal({
             className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {processing ? (
-              'Creating...'
+              t('createInvoice.creating')
             ) : (
               <>
                 <FileText size={16} />
-                Create Invoice
+                {t('createInvoice.createInvoice')}
               </>
             )}
           </Button>

@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { Barcode, QrCode, Type, Image, Minus, Square, RectangleHorizontal, Circle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,12 +19,37 @@ interface ElementToolboxProps {
   onAddElement: (element: LabelElement) => void
 }
 
+const PRESET_SIZE_GROUP_KEYS: Record<string, string> = {
+  Standard: 'standard',
+  Retail: 'retail',
+  Supermarket: 'supermarket',
+  Restaurant: 'restaurant',
+  'Auto Service': 'autoService',
+  Special: 'special',
+}
+
+const PRESET_SIZE_PART_KEYS: Record<string, string> = {
+  'Hang Tag': 'hangTag',
+  Jewelry: 'jewelry',
+  Shelf: 'shelf',
+  Scale: 'scale',
+  Food: 'food',
+  Kitchen: 'kitchen',
+  'VIN Label': 'vinLabel',
+  Parts: 'parts',
+  'Key Tag': 'keyTag',
+  Circle: 'circle',
+  Oval: 'oval',
+  Rounded: 'rounded',
+}
+
 let nextId = 1
 function genId() {
   return `el-${Date.now()}-${nextId++}`
 }
 
 export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, onWidthChange, onHeightChange, onShapeChange, onCornerRadiusChange, onAddElement }: ElementToolboxProps) {
+  const t = useTranslations('inventory')
   const centerX = (w: number) => Math.max(0, (widthMm - w) / 2)
   const centerY = (h: number) => Math.max(0, (heightMm - h) / 2)
 
@@ -119,24 +145,52 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
     return acc
   }, {})
 
+  // The size and the descriptor are data; only their caption and unit are translated.
+  function presetSizeLabel(raw: string): string {
+    const parenthesised = /^(.*?)\s*\(([^()]+)\)$/.exec(raw)
+    if (parenthesised) {
+      const key = PRESET_SIZE_PART_KEYS[parenthesised[2]]
+      if (!key) return raw
+      return `${withUnit(parenthesised[1])} (${t(`labels.presetSizes.parts.${key}` as Parameters<typeof t>[0])})`
+    }
+    const trailing = /^(.*?\bmm)\s+([A-Za-z]+)$/.exec(raw)
+    if (trailing) {
+      const key = PRESET_SIZE_PART_KEYS[trailing[2]]
+      if (!key) return raw
+      return `${withUnit(trailing[1])} ${t(`labels.presetSizes.parts.${key}` as Parameters<typeof t>[0])}`
+    }
+    return withUnit(raw)
+  }
+
+  function withUnit(size: string): string {
+    if (!size.endsWith('mm')) return size
+    return `${size.slice(0, -2).trimEnd()} ${t('labels.sizeUnit')}`
+  }
+
+  function presetGroupLabel(group: string): string {
+    const key = PRESET_SIZE_GROUP_KEYS[group]
+    if (!key) return group
+    return t(`labels.presetSizes.groups.${key}` as Parameters<typeof t>[0])
+  }
+
   return (
     <div className="w-full lg:w-[200px] border-b lg:border-b-0 lg:border-e border-pp-border bg-pp-surface-2 p-3 flex flex-col gap-4 lg:overflow-y-auto">
       <div>
-        <h3 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">Elements</h3>
+        <h3 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">{t('labels.toolbox.elements')}</h3>
         <div className="grid grid-cols-2 lg:flex lg:flex-col gap-1.5 lg:gap-1">
-          <ToolButton icon={<Barcode size={16} />} label="Barcode" onClick={() => addBarcode('code128')} />
-          <ToolButton icon={<QrCode size={16} />} label="QR Code" onClick={() => addBarcode('qrcode')} />
-          <ToolButton icon={<Type size={16} />} label="Text" onClick={addText} />
-          <ToolButton icon={<Image size={16} />} label="Image" onClick={addImage} />
-          <ToolButton icon={<Minus size={16} />} label="Line" onClick={addLine} />
-          <ToolButton icon={<Square size={16} />} label="Rectangle" onClick={addRect} />
-          <ToolButton icon={<RectangleHorizontal size={16} />} label="Rounded Rect" onClick={addRoundedRect} />
-          <ToolButton icon={<Circle size={16} />} label="Ellipse" onClick={addEllipse} />
+          <ToolButton icon={<Barcode size={16} />} label={t('labels.toolbox.tools.barcode')} onClick={() => addBarcode('code128')} />
+          <ToolButton icon={<QrCode size={16} />} label={t('labels.toolbox.tools.qrCode')} onClick={() => addBarcode('qrcode')} />
+          <ToolButton icon={<Type size={16} />} label={t('labels.toolbox.tools.text')} onClick={addText} />
+          <ToolButton icon={<Image size={16} />} label={t('labels.toolbox.tools.image')} onClick={addImage} />
+          <ToolButton icon={<Minus size={16} />} label={t('labels.toolbox.shapes.line')} onClick={addLine} />
+          <ToolButton icon={<Square size={16} />} label={t('labels.toolbox.shapes.rectangle')} onClick={addRect} />
+          <ToolButton icon={<RectangleHorizontal size={16} />} label={t('labels.toolbox.tools.roundedRect')} onClick={addRoundedRect} />
+          <ToolButton icon={<Circle size={16} />} label={t('labels.toolbox.shapes.ellipse')} onClick={addEllipse} />
         </div>
       </div>
 
       <div>
-        <h3 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">Label Size</h3>
+        <h3 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">{t('labels.toolbox.labelSize')}</h3>
         <select
           value={matchingPreset ? matchingPreset.name : 'custom'}
           onChange={(e) => {
@@ -146,17 +200,17 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
           className="min-h-[44px] xl:min-h-0 w-full px-2 py-1.5 text-[16px] sm:text-[16px] md:text-sm border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
         >
           {Object.entries(groups).map(([group, presets]) => (
-            <optgroup key={group} label={group}>
+            <optgroup key={group} label={presetGroupLabel(group)}>
               {presets.map(p => (
-                <option key={p.name} value={p.name}>{p.name}</option>
+                <option key={p.name} value={p.name}>{presetSizeLabel(p.name)}</option>
               ))}
             </optgroup>
           ))}
-          <option value="custom">Custom</option>
+          <option value="custom">{t('labels.toolbox.custom')}</option>
         </select>
         <div className="flex gap-2 mt-2">
           <div className="flex-1 min-w-0">
-            <label className="text-[10px] text-pp-fg-muted">W (mm)</label>
+            <label className="text-[10px] text-pp-fg-muted">{t('labels.toolbox.widthMm')}</label>
             <Input
               type="number"
               value={widthMm}
@@ -167,7 +221,7 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
             />
           </div>
           <div className="flex-1 min-w-0">
-            <label className="text-[10px] text-pp-fg-muted">H (mm)</label>
+            <label className="text-[10px] text-pp-fg-muted">{t('labels.toolbox.heightMm')}</label>
             <Input
               type="number"
               value={heightMm}
@@ -181,7 +235,7 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
       </div>
 
       <div>
-        <h3 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">Label Shape</h3>
+        <h3 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">{t('labels.toolbox.labelShape')}</h3>
         <select
           value={labelShape}
           onChange={(e) => {
@@ -196,14 +250,14 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
           }}
           className="min-h-[44px] xl:min-h-0 w-full px-2 py-1.5 text-[16px] sm:text-[16px] md:text-sm border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
         >
-          <option value="rectangle">Rectangle</option>
-          <option value="rounded-rectangle">Rounded Rectangle</option>
-          <option value="circle">Circle</option>
-          <option value="oval">Oval</option>
+          <option value="rectangle">{t('labels.toolbox.shapes.rectangle')}</option>
+          <option value="rounded-rectangle">{t('labels.toolbox.shapes.roundedRectangle')}</option>
+          <option value="circle">{t('labels.toolbox.shapes.circle')}</option>
+          <option value="oval">{t('labels.toolbox.shapes.oval')}</option>
         </select>
         {labelShape === 'rounded-rectangle' && (
           <div className="mt-2">
-            <label className="text-[10px] text-pp-fg-muted">Corner Radius (mm)</label>
+            <label className="text-[10px] text-pp-fg-muted">{t('labels.toolbox.cornerRadius')}</label>
             <Input
               type="number"
               value={cornerRadius ?? 5}

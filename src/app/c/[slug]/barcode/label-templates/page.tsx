@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import Link from 'next/link'
 import { Plus, Star, Trash2, MoreHorizontal } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -24,6 +25,9 @@ interface LabelTemplate {
 }
 
 export default function BarcodeLabelTemplatesPage() {
+  const t = useTranslations('inventory')
+  const tNav = useTranslations('nav')
+  const tCommon = useTranslations('common')
   const { tenantSlug } = useCompany()
   const [templates, setTemplates] = useState<LabelTemplate[]>([])
   const [loading, setLoading] = useState(true)
@@ -51,12 +55,12 @@ export default function BarcodeLabelTemplatesPage() {
     try {
       const res = await fetch(`/api/label-templates/${id}/set-default`, { method: 'POST' })
       if (res.ok) {
-        toast.success('Default template updated')
+        toast.success(t('labelTemplates.defaultUpdated'))
       } else {
-        toast.error('Failed to set default')
+        toast.error(t('labelTemplates.setDefaultFailed'))
       }
     } catch {
-      toast.error('Failed to set default')
+      toast.error(t('labelTemplates.setDefaultFailed'))
     }
   }
 
@@ -66,96 +70,96 @@ export default function BarcodeLabelTemplatesPage() {
     try {
       const res = await fetch(`/api/label-templates/${deleteId}`, { method: 'DELETE' })
       if (res.ok) {
-        toast.success('Template deleted')
+        toast.success(t('labelTemplates.deleted'))
       } else {
-        toast.error('Failed to delete template')
+        toast.error(t('labelTemplates.deleteFailed'))
       }
     } catch {
-      toast.error('Failed to delete template')
+      toast.error(t('labelTemplates.deleteFailed'))
     } finally {
       setDeleting(false)
       setDeleteId(null)
     }
   }
 
-  const filtered = templates.filter(t =>
-    !search || t.name.toLowerCase().includes(search.toLowerCase())
+  const filtered = templates.filter(tpl =>
+    !search || tpl.name.toLowerCase().includes(search.toLowerCase())
   )
 
   if (loading && templates.length === 0) {
-    return <PageLoading text="Loading label templates..." />
+    return <PageLoading text={t('labelTemplates.loading')} />
   }
 
   return (
     <ListPageLayout
-      module="Barcode & Labels"
+      module={tNav('labels.barcodeAndLabels')}
       moduleHref="/barcode"
-      title="Label Templates"
+      title={tNav('labels.labelTemplates')}
       actionContent={
         <Link
           href={`/c/${tenantSlug}/barcode/label-templates/new`}
           className="flex items-center gap-1.5 min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          New Template
+          {t('labelTemplates.newTemplate')}
         </Link>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={fetchTemplates}
-      searchPlaceholder="Search templates..."
+      searchPlaceholder={t('labelTemplates.searchPlaceholder')}
     >
       <div className="bg-pp-surface rounded border border-pp-border min-h-[300px] max-h-[70dvh] overflow-auto">
-        <table className="w-full text-xs md:text-sm">
-          <caption className="sr-only">List of label templates</caption>
+        <table className="w-full text-[12px] md:text-sm">
+          <caption className="sr-only">{t('labelTemplates.tableCaption')}</caption>
           <thead className="bg-pp-surface-2 sticky top-0 z-10">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Name</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Size</th>
-              <th scope="col" className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft">Elements</th>
-              <th scope="col" className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft">Default</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('labelTemplates.columnName')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('labelTemplates.columnSize')}</th>
+              <th scope="col" className="px-4 py-3 text-center text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('labelTemplates.columnElements')}</th>
+              <th scope="col" className="px-4 py-3 text-center text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('labelTemplates.columnDefault')}</th>
+              <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.actions')}</th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {search ? 'No templates match your search' : 'No label templates yet. Create your first template!'}
+                <td colSpan={5} className="px-4 py-8 text-center text-[12px] md:text-sm text-pp-fg-muted">
+                  {search ? t('labelTemplates.emptySearch') : t('labelTemplates.empty')}
                 </td>
               </tr>
             ) : (
-              filtered.map((t) => (
-                <tr key={t.id} className="border-t border-pp-border hover:bg-pp-surface-2">
-                  <td className="px-4 py-3 text-xs md:text-sm">
+              filtered.map((tpl) => (
+                <tr key={tpl.id} className="border-t border-pp-border hover:bg-pp-surface-2">
+                  <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                     <Link
-                      href={`/c/${tenantSlug}/barcode/label-templates/${t.id}`}
+                      href={`/c/${tenantSlug}/barcode/label-templates/${tpl.id}`}
                       className="inline-flex items-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-primary hover:underline font-medium"
                     >
-                      {t.name}
+                      {tpl.name}
                     </Link>
-                    {t.description && (
-                      <div className="text-xs text-pp-fg-muted mt-0.5">{t.description}</div>
+                    {tpl.description && (
+                      <div className="text-xs text-pp-fg-muted mt-0.5">{tpl.description}</div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
-                    <bdi dir="ltr">{parseFloat(t.widthMm)} x {parseFloat(t.heightMm)} mm</bdi>
+                  <td className="px-4 py-3 text-[12px] md:text-sm text-pp-fg-soft whitespace-nowrap">
+                    <bdi dir="ltr">{parseFloat(tpl.widthMm)} x {parseFloat(tpl.heightMm)} {t('labels.sizeUnit')}</bdi>
                   </td>
-                  <td className="px-4 py-3 text-center text-xs md:text-sm text-pp-fg-soft tabular-nums">
-                    {Array.isArray(t.elements) ? t.elements.length : 0}
+                  <td className="px-4 py-3 text-center text-[12px] md:text-sm text-pp-fg-soft tabular-nums">
+                    {Array.isArray(tpl.elements) ? tpl.elements.length : 0}
                   </td>
                   <td className="px-4 py-3 text-center">
-                    {t.isDefault ? (
+                    {tpl.isDefault ? (
                       <Star size={16} className="text-pp-warning fill-pp-warning inline" />
                     ) : (
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
-                        onClick={() => handleSetDefault(t.id)}
+                        onClick={() => handleSetDefault(tpl.id)}
                         className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-warning dark:hover:bg-pp-surface-2 dark:hover:text-pp-warning rounded"
-                        title="Set as default"
-                        aria-label="Set as default"
+                        title={t('labelTemplates.setDefault')}
+                        aria-label={t('labelTemplates.setDefault')}
                       >
                         <Star size={16} className="inline" />
                       </Button>
@@ -164,10 +168,10 @@ export default function BarcodeLabelTemplatesPage() {
                   <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-1">
                       <Link
-                        href={`/c/${tenantSlug}/barcode/label-templates/${t.id}`}
+                        href={`/c/${tenantSlug}/barcode/label-templates/${tpl.id}`}
                         className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary rounded"
-                        title="Edit"
-                        aria-label="Edit"
+                        title={t('labelTemplates.edit')}
+                        aria-label={t('labelTemplates.edit')}
                       >
                         <MoreHorizontal size={18} />
                       </Link>
@@ -175,10 +179,10 @@ export default function BarcodeLabelTemplatesPage() {
                         type="button"
                         variant="ghost"
                         size="icon"
-                        onClick={() => setDeleteId(t.id)}
+                        onClick={() => setDeleteId(tpl.id)}
                         className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger rounded"
-                        title="Delete"
-                        aria-label="Delete"
+                        title={tCommon('delete')}
+                        aria-label={tCommon('delete')}
                       >
                         <Trash2 size={18} />
                       </Button>
@@ -195,9 +199,9 @@ export default function BarcodeLabelTemplatesPage() {
         isOpen={!!deleteId}
         onClose={() => setDeleteId(null)}
         onConfirm={handleDelete}
-        title="Delete Label Template"
-        message="Are you sure you want to delete this template? This action cannot be undone."
-        confirmText="Delete"
+        title={t('labelTemplates.deleteTitle')}
+        message={t('labelTemplates.deleteMessage')}
+        confirmText={tCommon('delete')}
         variant="danger"
         processing={deleting}
       />

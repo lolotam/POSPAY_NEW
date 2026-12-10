@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useParams, useRouter } from 'next/navigation'
 import { LayoutGrid, Package, TrendingDown } from 'lucide-react'
@@ -28,6 +29,7 @@ interface Department {
 }
 
 export default function DepartmentsPage() {
+  const t = useTranslations('inventory')
   const { currency } = useCurrency()
   const params = useParams()
   const router = useRouter()
@@ -57,7 +59,7 @@ export default function DepartmentsPage() {
   useRealtimeData(fetchItems, { entityType: 'item', refreshOnMount: false })
 
   if (loading) {
-    return <PageLoading text="Loading departments..." />
+    return <PageLoading text={t('stock.departments.loading')} />
   }
 
   // Group items by category (department)
@@ -77,7 +79,7 @@ export default function DepartmentsPage() {
       parseFloat(i.currentStock) <= parseFloat(i.minStock) && parseFloat(i.minStock) > 0).length
 
     departments.push({
-      name: key === '__uncategorized' ? 'Uncategorized' : (deptItems[0].category?.name || 'Unknown'),
+      name: key === '__uncategorized' ? t('stock.departments.uncategorized') : (deptItems[0].category?.name || t('stock.departments.unknown')),
       categoryId: key === '__uncategorized' ? null : key,
       itemCount: deptItems.length,
       totalStockValue,
@@ -93,24 +95,24 @@ export default function DepartmentsPage() {
 
   return (
     <ListPageLayout
-      module="Stock"
+      module={t('common.stock')}
       moduleHref="/stock"
-      title="Departments"
+      title={t('stock.departments.title')}
       onRefresh={fetchItems}
     >
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <div className="bg-pp-surface border rounded p-4 text-center">
           <div className="text-2xl font-bold text-pp-fg">{departments.length}</div>
-          <div className="text-sm text-pp-fg-muted">Departments</div>
+          <div className="text-sm text-pp-fg-muted">{t('stock.departments.title')}</div>
         </div>
         <div className="bg-pp-surface border rounded p-4 text-center">
           <div className="text-2xl font-bold text-pp-fg">{totalItems}</div>
-          <div className="text-sm text-pp-fg-muted">Total Items</div>
+          <div className="text-sm text-pp-fg-muted">{t('stock.departments.totalItems')}</div>
         </div>
         <div className="bg-pp-surface border rounded p-4 text-center">
           <div className="text-2xl font-bold text-pp-primary"><bdi>{displayMoney(totalValue, currency, { symbol: true })}</bdi></div>
-          <div className="text-sm text-pp-fg-muted">Total Stock Value</div>
+          <div className="text-sm text-pp-fg-muted">{t('stock.departments.totalStockValue')}</div>
         </div>
       </div>
 
@@ -139,12 +141,12 @@ export default function DepartmentsPage() {
               <div>
                 <div className="flex items-center gap-1 text-pp-fg-muted">
                   <Package size={14} />
-                  <span className="text-xs">Items</span>
+                  <span className="text-xs">{t('common.items')}</span>
                 </div>
                 <div className="text-lg font-bold text-pp-fg">{dept.itemCount}</div>
               </div>
               <div>
-                <div className="text-xs text-pp-fg-muted">Value</div>
+                <div className="text-xs text-pp-fg-muted">{t('common.value')}</div>
                 <div className="text-lg font-bold text-pp-primary"><bdi>{displayMoney(dept.totalStockValue, currency, { symbol: true })}</bdi></div>
               </div>
               <div>
@@ -152,13 +154,13 @@ export default function DepartmentsPage() {
                   <>
                     <div className="flex items-center gap-1 text-pp-danger">
                       <TrendingDown size={14} />
-                      <span className="text-xs">Low Stock</span>
+                      <span className="text-xs">{t('common.lowStock')}</span>
                     </div>
                     <div className="text-lg font-bold text-pp-danger">{dept.lowStockCount}</div>
                   </>
                 ) : (
                   <>
-                    <div className="text-xs text-pp-fg-muted">Low Stock</div>
+                    <div className="text-xs text-pp-fg-muted">{t('common.lowStock')}</div>
                     <div className="text-lg font-bold text-pp-success">0</div>
                   </>
                 )}
@@ -171,8 +173,8 @@ export default function DepartmentsPage() {
       {departments.length === 0 && (
         <div className="text-center py-12">
           <LayoutGrid size={48} className="mx-auto text-pp-fg-muted mb-4" />
-          <h3 className="text-lg font-medium text-pp-fg-muted">No departments yet</h3>
-          <p className="text-sm text-pp-fg-muted mt-1">Add categories to organize items into departments</p>
+          <h3 className="text-lg font-medium text-pp-fg-muted">{t('stock.departments.empty')}</h3>
+          <p className="text-sm text-pp-fg-muted mt-1">{t('stock.departments.emptyHint')}</p>
         </div>
       )}
     </ListPageLayout>

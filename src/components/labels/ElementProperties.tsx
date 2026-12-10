@@ -1,10 +1,34 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { Trash2, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { LabelElement, BarcodeFormat } from '@/lib/labels/types'
 import { BARCODE_FORMATS, DYNAMIC_FIELDS } from '@/lib/labels/types'
+
+const DYNAMIC_FIELD_KEYS: Record<string, { group: string; label: string }> = {
+  'item.name': { group: 'item', label: 'itemName' },
+  'item.sku': { group: 'item', label: 'sku' },
+  'item.barcode': { group: 'item', label: 'barcodeValue' },
+  'item.sellingPrice': { group: 'item', label: 'sellingPrice' },
+  'item.costPrice': { group: 'item', label: 'costPrice' },
+  'item.priceCode': { group: 'priceCode', label: 'priceCodeCost' },
+  'item.discountCode': { group: 'priceCode', label: 'priceCodeSelling' },
+  'item.brand': { group: 'item', label: 'brand' },
+  'item.oemPartNumber': { group: 'item', label: 'oemPartNumber' },
+  'item.pluCode': { group: 'item', label: 'pluCode' },
+  'item.category': { group: 'item', label: 'category' },
+  'item.unit': { group: 'item', label: 'unit' },
+  'item.weight': { group: 'item', label: 'weight' },
+  'item.dimensions': { group: 'item', label: 'dimensions' },
+  'tenant.name': { group: 'company', label: 'companyName' },
+  'custom': { group: 'other', label: 'customText' },
+}
+
+const BARCODE_FORMAT_LABEL_KEYS: Record<string, string> = {
+  qrcode: 'qrCode',
+}
 
 interface ElementPropertiesProps {
   element: LabelElement | null
@@ -15,10 +39,13 @@ interface ElementPropertiesProps {
 }
 
 export function ElementProperties({ element, onChange, onDelete, onDuplicate, codeWord }: ElementPropertiesProps) {
+  const t = useTranslations('inventory')
+  const tCommon = useTranslations('common')
+
   if (!element) {
     return (
       <div className="w-full lg:w-[280px] border-t lg:border-t-0 lg:border-s border-pp-border bg-pp-surface-2 p-4 flex items-center justify-center">
-        <p className="text-sm text-pp-fg-muted">Select an element to edit its properties</p>
+        <p className="text-sm text-pp-fg-muted">{t('labels.properties.empty')}</p>
       </div>
     )
   }
@@ -27,13 +54,28 @@ export function ElementProperties({ element, onChange, onDelete, onDuplicate, co
     onChange({ ...element!, ...partial } as LabelElement)
   }
 
+  // The field and format captions are data; only their display caption is translated.
+  function dataFieldLabel(field: { value: string; label: string; group: string }): string {
+    const key = DYNAMIC_FIELD_KEYS[field.value]
+    if (!key) return `${field.group}: ${field.label}`
+    const group = t(`labels.fields.groups.${key.group}` as Parameters<typeof t>[0])
+    const label = t(`labels.fields.${key.label}` as Parameters<typeof t>[0])
+    return `${group}: ${label}`
+  }
+
+  function barcodeFormatLabel(format: { value: string; label: string }): string {
+    const key = BARCODE_FORMAT_LABEL_KEYS[format.value]
+    if (!key) return format.label
+    return t(`labels.barcodeFormats.${key}` as Parameters<typeof t>[0])
+  }
+
   return (
     <div className="w-full lg:w-[280px] border-t lg:border-t-0 lg:border-s border-pp-border bg-pp-surface-2 p-3 lg:overflow-y-auto">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-xs font-semibold text-pp-fg-muted uppercase">
-          {element.type === 'barcode' ? 'Barcode' :
-           element.type === 'text' ? 'Text' :
-           element.type === 'image' ? 'Image' : 'Shape'}
+          {element.type === 'barcode' ? t('labels.toolbox.tools.barcode') :
+           element.type === 'text' ? t('labels.toolbox.tools.text') :
+           element.type === 'image' ? t('labels.toolbox.tools.image') : t('labels.properties.typeShape')}
         </h3>
         <div className="flex gap-1">
           <Button
@@ -42,8 +84,8 @@ export function ElementProperties({ element, onChange, onDelete, onDuplicate, co
             size="icon"
             onClick={onDuplicate}
             className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-primary dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary rounded"
-            title="Duplicate"
-            aria-label="Duplicate"
+            title={t('labels.properties.duplicate')}
+            aria-label={t('labels.properties.duplicate')}
           >
             <Copy size={14} />
           </Button>
@@ -53,8 +95,8 @@ export function ElementProperties({ element, onChange, onDelete, onDuplicate, co
             size="icon"
             onClick={onDelete}
             className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger rounded"
-            title="Delete"
-            aria-label="Delete"
+            title={tCommon('delete')}
+            aria-label={tCommon('delete')}
           >
             <Trash2 size={14} />
           </Button>
@@ -62,54 +104,54 @@ export function ElementProperties({ element, onChange, onDelete, onDuplicate, co
       </div>
 
       {/* Position & Size */}
-      <Section title="Position">
+      <Section title={t('labels.properties.sectionPosition')}>
         <div className="grid grid-cols-2 gap-2">
-          <NumField label="X (mm)" value={element.x} onChange={(v) => update({ x: v })} min={0} step={0.5} />
-          <NumField label="Y (mm)" value={element.y} onChange={(v) => update({ y: v })} min={0} step={0.5} />
-          <NumField label="W (mm)" value={element.width} onChange={(v) => update({ width: v })} min={1} step={0.5} />
-          <NumField label="H (mm)" value={element.height} onChange={(v) => update({ height: v })} min={1} step={0.5} />
+          <NumField label={t('labels.properties.labelX')} value={element.x} onChange={(v) => update({ x: v })} min={0} step={0.5} />
+          <NumField label={t('labels.properties.labelY')} value={element.y} onChange={(v) => update({ y: v })} min={0} step={0.5} />
+          <NumField label={t('labels.toolbox.widthMm')} value={element.width} onChange={(v) => update({ width: v })} min={1} step={0.5} />
+          <NumField label={t('labels.toolbox.heightMm')} value={element.height} onChange={(v) => update({ height: v })} min={1} step={0.5} />
         </div>
-        <NumField label="Rotation" value={element.rotation} onChange={(v) => update({ rotation: v })} min={-360} max={360} />
-        <NumField label="Z-Index" value={element.zIndex} onChange={(v) => update({ zIndex: v })} min={0} max={200} />
+        <NumField label={t('labels.properties.rotation')} value={element.rotation} onChange={(v) => update({ rotation: v })} min={-360} max={360} />
+        <NumField label={t('labels.properties.zIndex')} value={element.zIndex} onChange={(v) => update({ zIndex: v })} min={0} max={200} />
       </Section>
 
       {/* Type-specific properties */}
       {element.type === 'barcode' && (
-        <Section title="Barcode">
-          <SelectField label="Format" value={element.format} options={BARCODE_FORMATS.map(f => ({ value: f.value, label: f.label }))} onChange={(v) => update({ format: v as BarcodeFormat })} />
-          <SelectField label="Data Field" value={element.dataField} options={DYNAMIC_FIELDS.map(f => ({ value: f.value, label: `${f.group}: ${f.label}` }))} onChange={(v) => update({ dataField: v as LabelElement['type'] extends 'barcode' ? typeof element.dataField : never })} />
+        <Section title={t('labels.toolbox.tools.barcode')}>
+          <SelectField label={t('labels.properties.format')} value={element.format} options={BARCODE_FORMATS.map(f => ({ value: f.value, label: barcodeFormatLabel(f) }))} onChange={(v) => update({ format: v as BarcodeFormat })} />
+          <SelectField label={t('labels.properties.dataField')} value={element.dataField} options={DYNAMIC_FIELDS.map(f => ({ value: f.value, label: dataFieldLabel(f) }))} onChange={(v) => update({ dataField: v as LabelElement['type'] extends 'barcode' ? typeof element.dataField : never })} />
           {element.dataField === 'custom' && (
-            <TextField label="Custom Value" value={element.customValue || ''} onChange={(v) => update({ customValue: v })} />
+            <TextField label={t('labels.properties.customValue')} value={element.customValue || ''} onChange={(v) => update({ customValue: v })} />
           )}
-          <CheckboxField label="Show text below" checked={element.showText} onChange={(v) => update({ showText: v })} />
-          <NumField label="Bar Width" value={element.barWidth} onChange={(v) => update({ barWidth: v })} min={1} max={4} />
+          <CheckboxField label={t('labels.properties.showTextBelow')} checked={element.showText} onChange={(v) => update({ showText: v })} />
+          <NumField label={t('labels.properties.barWidth')} value={element.barWidth} onChange={(v) => update({ barWidth: v })} min={1} max={4} />
         </Section>
       )}
 
       {element.type === 'text' && (
-        <Section title="Text">
-          <SelectField label="Data Field" value={element.dataField} options={DYNAMIC_FIELDS.map(f => ({ value: f.value, label: `${f.group}: ${f.label}` }))} onChange={(v) => update({ dataField: v as typeof element.dataField })} />
+        <Section title={t('labels.toolbox.tools.text')}>
+          <SelectField label={t('labels.properties.dataField')} value={element.dataField} options={DYNAMIC_FIELDS.map(f => ({ value: f.value, label: dataFieldLabel(f) }))} onChange={(v) => update({ dataField: v as typeof element.dataField })} />
           {element.dataField === 'custom' && (
-            <TextField label="Custom Text" value={element.customValue || ''} onChange={(v) => update({ customValue: v })} />
+            <TextField label={t('labels.properties.customText')} value={element.customValue || ''} onChange={(v) => update({ customValue: v })} />
           )}
-          <NumField label={element.autoFit ? 'Max Font Size (pt)' : 'Font Size (pt)'} value={element.fontSize} onChange={(v) => update({ fontSize: v })} min={4} max={72} />
-          <CheckboxField label="Auto-fit text" checked={element.autoFit || false} onChange={(v) => update({ autoFit: v })} />
-          <SelectField label="Weight" value={element.fontWeight} options={[{ value: 'normal', label: 'Normal' }, { value: 'bold', label: 'Bold' }]} onChange={(v) => update({ fontWeight: v as 'normal' | 'bold' })} />
-          <SelectField label="Align" value={element.textAlign} options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }]} onChange={(v) => update({ textAlign: v as 'left' | 'center' | 'right' })} />
-          <TextField label="Prefix" value={element.prefix || ''} onChange={(v) => update({ prefix: v })} placeholder="e.g. $" />
-          <TextField label="Suffix" value={element.suffix || ''} onChange={(v) => update({ suffix: v })} />
-          <NumField label="Max Lines" value={element.maxLines} onChange={(v) => update({ maxLines: v })} min={1} max={10} />
-          <CheckboxField label="Format as currency" checked={element.isCurrency || false} onChange={(v) => update({ isCurrency: v })} />
+          <NumField label={element.autoFit ? t('labels.properties.maxFontSize') : t('labels.properties.fontSize')} value={element.fontSize} onChange={(v) => update({ fontSize: v })} min={4} max={72} />
+          <CheckboxField label={t('labels.properties.autoFitText')} checked={element.autoFit || false} onChange={(v) => update({ autoFit: v })} />
+          <SelectField label={t('labels.properties.weight')} value={element.fontWeight} options={[{ value: 'normal', label: t('labels.properties.weightNormal') }, { value: 'bold', label: t('labels.properties.weightBold') }]} onChange={(v) => update({ fontWeight: v as 'normal' | 'bold' })} />
+          <SelectField label={t('labels.properties.align')} value={element.textAlign} options={[{ value: 'left', label: t('labels.properties.alignLeft') }, { value: 'center', label: t('labels.properties.alignCenter') }, { value: 'right', label: t('labels.properties.alignRight') }]} onChange={(v) => update({ textAlign: v as 'left' | 'center' | 'right' })} />
+          <TextField label={t('labels.properties.prefix')} value={element.prefix || ''} onChange={(v) => update({ prefix: v })} placeholder={t('labels.properties.prefixPlaceholder')} />
+          <TextField label={t('labels.properties.suffix')} value={element.suffix || ''} onChange={(v) => update({ suffix: v })} />
+          <NumField label={t('labels.properties.maxLines')} value={element.maxLines} onChange={(v) => update({ maxLines: v })} min={1} max={10} />
+          <CheckboxField label={t('labels.properties.formatAsCurrency')} checked={element.isCurrency || false} onChange={(v) => update({ isCurrency: v })} />
           {(element.dataField === 'item.priceCode' || element.dataField === 'item.discountCode') && (
             codeWord?.length === 10 ? (
               <p className="text-[10px] text-pp-success flex items-center gap-1">
                 <span className="inline-block w-1.5 h-1.5 bg-pp-success rounded-full" />
-                Code Word configured in Settings
+                {t('labels.properties.codeWordConfigured')}
               </p>
             ) : (
               <div className="p-2 bg-pp-warning-soft border border-pp-warning rounded text-[10px] text-pp-warning">
-                Code Word not configured. Set it up in{' '}
-                <span className="font-medium">Barcode &amp; Labels &rarr; Label Settings</span>
+                {t('labels.properties.codeWordMissing')}{' '}
+                <span className="font-medium">{t('labels.properties.codeWordMissingLink')}</span>
               </div>
             )
           )}
@@ -117,30 +159,30 @@ export function ElementProperties({ element, onChange, onDelete, onDuplicate, co
       )}
 
       {element.type === 'image' && (
-        <Section title="Image">
-          <SelectField label="Source" value={element.source} options={[{ value: 'logo', label: 'Company Logo' }, { value: 'item-image', label: 'Item Image' }, { value: 'custom', label: 'Custom URL' }]} onChange={(v) => update({ source: v as 'logo' | 'item-image' | 'custom' })} />
+        <Section title={t('labels.toolbox.tools.image')}>
+          <SelectField label={t('labels.properties.source')} value={element.source} options={[{ value: 'logo', label: t('labels.properties.sourceLogo') }, { value: 'item-image', label: t('labels.properties.sourceItemImage') }, { value: 'custom', label: t('labels.properties.sourceCustomUrl') }]} onChange={(v) => update({ source: v as 'logo' | 'item-image' | 'custom' })} />
           {element.source === 'custom' && (
-            <TextField label="Image URL" value={element.customUrl || ''} onChange={(v) => update({ customUrl: v })} placeholder="https://..." />
+            <TextField label={t('labels.properties.imageUrl')} value={element.customUrl || ''} onChange={(v) => update({ customUrl: v })} placeholder="https://..." />
           )}
         </Section>
       )}
 
       {element.type === 'shape' && (
-        <Section title="Shape">
-          <SelectField label="Shape" value={element.shape} options={[
-            { value: 'line', label: 'Line' },
-            { value: 'rectangle', label: 'Rectangle' },
-            { value: 'rounded-rectangle', label: 'Rounded Rectangle' },
-            { value: 'ellipse', label: 'Ellipse' },
+        <Section title={t('labels.properties.typeShape')}>
+          <SelectField label={t('labels.properties.typeShape')} value={element.shape} options={[
+            { value: 'line', label: t('labels.toolbox.shapes.line') },
+            { value: 'rectangle', label: t('labels.toolbox.shapes.rectangle') },
+            { value: 'rounded-rectangle', label: t('labels.toolbox.shapes.roundedRectangle') },
+            { value: 'ellipse', label: t('labels.toolbox.shapes.ellipse') },
           ]} onChange={(v) => update({ shape: v as 'line' | 'rectangle' | 'rounded-rectangle' | 'ellipse' })} />
-          <NumField label="Border Width" value={element.borderWidth} onChange={(v) => update({ borderWidth: v })} min={0} max={10} />
-          <ColorField label="Border Color" value={element.borderColor} onChange={(v) => update({ borderColor: v })} />
-          <SelectField label="Border Style" value={element.borderStyle} options={[{ value: 'solid', label: 'Solid' }, { value: 'dashed', label: 'Dashed' }, { value: 'dotted', label: 'Dotted' }]} onChange={(v) => update({ borderStyle: v as 'solid' | 'dashed' | 'dotted' })} />
+          <NumField label={t('labels.properties.borderWidth')} value={element.borderWidth} onChange={(v) => update({ borderWidth: v })} min={0} max={10} />
+          <ColorField label={t('labels.properties.borderColor')} value={element.borderColor} onChange={(v) => update({ borderColor: v })} />
+          <SelectField label={t('labels.properties.borderStyle')} value={element.borderStyle} options={[{ value: 'solid', label: t('labels.properties.borderStyleSolid') }, { value: 'dashed', label: t('labels.properties.borderStyleDashed') }, { value: 'dotted', label: t('labels.properties.borderStyleDotted') }]} onChange={(v) => update({ borderStyle: v as 'solid' | 'dashed' | 'dotted' })} />
           {element.shape === 'rounded-rectangle' && (
-            <NumField label="Corner Radius (mm)" value={element.cornerRadius || 0} onChange={(v) => update({ cornerRadius: v })} min={0} max={50} step={0.5} />
+            <NumField label={t('labels.toolbox.cornerRadius')} value={element.cornerRadius || 0} onChange={(v) => update({ cornerRadius: v })} min={0} max={50} step={0.5} />
           )}
           {element.shape !== 'line' && (
-            <ColorField label="Fill Color" value={element.fillColor || ''} onChange={(v) => update({ fillColor: v || undefined })} />
+            <ColorField label={t('labels.properties.fillColor')} value={element.fillColor || ''} onChange={(v) => update({ fillColor: v || undefined })} />
           )}
         </Section>
       )}

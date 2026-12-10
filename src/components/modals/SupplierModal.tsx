@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -24,6 +25,8 @@ interface SupplierModalProps {
 }
 
 export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: SupplierModalProps) {
+  const t = useTranslations('purchasing')
+  const tCommon = useTranslations('common')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formData, setFormData] = useState({
@@ -75,10 +78,10 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to create supplier')
+        setError(data.error || t('suppliers.createFailed'))
       }
     } catch {
-      setError('Failed to create supplier')
+      setError(t('suppliers.createFailed'))
     } finally {
       setSaving(false)
     }
@@ -98,7 +101,7 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="New Supplier" size="md">
+    <Modal isOpen={isOpen} onClose={handleClose} title={t('suppliers.newTitle')} size="md">
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
           <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
@@ -108,48 +111,48 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium mb-1">Supplier Name *</label>
+            <label className="block text-sm font-medium mb-1">{t('suppliers.nameLabel')} *</label>
             <Input
               type="text"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-              placeholder="e.g., ABC Trading, XYZ Supplies"
+              placeholder={t('suppliers.namePlaceholder')}
               required
               autoFocus
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1">Email</label>
+            <label className="block text-sm font-medium mb-1">{t('suppliers.emailLabel')}</label>
             <Input
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
               className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-              placeholder="supplier@example.com"
+              placeholder={t('suppliers.emailPlaceholder')}
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1">Phone</label>
+            <label className="block text-sm font-medium mb-1">{t('suppliers.phoneLabel')}</label>
             <Input
               type="text"
               value={formData.phone}
               onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
               className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-              placeholder="+965 5000 0000"
+              placeholder={t('suppliers.phonePlaceholder')}
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1">Tax ID</label>
+            <label className="block text-sm font-medium mb-1">{t('suppliers.taxIdLabel')}</label>
             <Input
               type="text"
               value={formData.taxId}
               onChange={(e) => setFormData({ ...formData, taxId: e.target.value })}
               className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-              placeholder="Tax registration number"
+              placeholder={t('suppliers.taxIdPlaceholder')}
             />
           </div>
 
@@ -161,18 +164,18 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
                 onChange={(e) => setFormData({ ...formData, taxInclusive: e.target.checked })}
                 className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
               />
-              <span className="text-sm">Tax Inclusive Pricing</span>
+              <span className="text-sm">{t('suppliers.taxInclusivePricing')}</span>
             </label>
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium mb-1">Address</label>
+            <label className="block text-sm font-medium mb-1">{t('suppliers.addressLabel')}</label>
             <textarea
               value={formData.address}
               onChange={(e) => setFormData({ ...formData, address: e.target.value })}
               rows={2}
               className="w-full px-3 py-2 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring"
-              placeholder="Full address"
+              placeholder={t('suppliers.addressPlaceholderShort')}
             />
           </div>
         </div>
@@ -184,14 +187,14 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
             onClick={handleClose}
             className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
           >
-            Cancel
+            {tCommon('cancel')}
           </Button>
           <Button
             type="submit"
             disabled={saving || !isOpen}
             className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
-            {saving ? 'Creating...' : 'Create Supplier'}
+            {saving ? t('suppliers.creating') : t('suppliers.createTitle')}
           </Button>
         </div>
       </form>

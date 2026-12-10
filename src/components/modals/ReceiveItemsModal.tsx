@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
+import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -45,6 +46,9 @@ export function ReceiveItemsModal({
   processing = false,
   orderNo,
 }: ReceiveItemsModalProps) {
+  const t = useTranslations('purchasing')
+  const tCommon = useTranslations('common')
+
   const [receivingItems, setReceivingItems] = useState<ReceivingItem[]>([])
   const [updateStock, setUpdateStock] = useState(true)
   const [overallNotes, setOverallNotes] = useState('')
@@ -165,15 +169,15 @@ export function ReceiveItemsModal({
   const canSubmit = summary.itemsWithQuantity > 0 && supplierInvoiceNo.trim() && supplierBillDate
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`Receive Items - ${orderNo}`} size="xl">
+    <Modal isOpen={isOpen} onClose={onClose} title={t('receive.title', { orderNo })} size="xl">
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Info banner */}
         <div className="flex items-start gap-3 p-4 bg-pp-info-soft border border-pp-primary rounded">
           <Package className="text-pp-primary shrink-0 mt-0.5" size={24} />
           <div>
-            <p className="text-pp-info font-semibold">Receive Items into Inventory</p>
+            <p className="text-pp-info font-semibold">{t('receive.heading')}</p>
             <p className="text-pp-primary text-sm mt-1">
-              Enter the quantity being received for each item. You can do partial receives over multiple deliveries.
+              {t('receive.body')}
             </p>
           </div>
         </div>
@@ -181,15 +185,15 @@ export function ReceiveItemsModal({
         {/* Items table */}
         <div className="border border-pp-border rounded overflow-hidden">
           <div className="max-h-[350px] overflow-auto">
-            <table className="w-full text-xs md:text-sm">
+            <table className="w-full text-[12px] md:text-sm">
               <thead className="sticky top-0 z-10 bg-pp-surface-2">
                 <tr>
-                  <th className="px-3 py-2 text-start font-medium text-pp-fg-soft">Item</th>
-                  <th className="px-3 py-2 text-end font-medium text-pp-fg-soft w-20">Ordered</th>
-                  <th className="px-3 py-2 text-end font-medium text-pp-fg-soft w-24">Received</th>
-                  <th className="px-3 py-2 text-center font-medium text-pp-fg-soft w-28">Receiving</th>
-                  <th className="px-3 py-2 text-end font-medium text-pp-fg-soft w-24">Remaining</th>
-                  <th className="px-3 py-2 text-start font-medium text-pp-fg-soft w-32">Notes</th>
+                  <th className="px-3 py-2 text-start font-medium text-pp-fg-soft text-[11px] md:text-xs whitespace-nowrap">{t('receive.columnItem')}</th>
+                  <th className="px-3 py-2 text-end font-medium text-pp-fg-soft w-20 text-[11px] md:text-xs whitespace-nowrap">{t('receive.columnOrdered')}</th>
+                  <th className="px-3 py-2 text-end font-medium text-pp-fg-soft w-24 text-[11px] md:text-xs whitespace-nowrap">{t('receive.columnReceived')}</th>
+                  <th className="px-3 py-2 text-center font-medium text-pp-fg-soft w-28 text-[11px] md:text-xs whitespace-nowrap">{t('receive.columnReceiving')}</th>
+                  <th className="px-3 py-2 text-end font-medium text-pp-fg-soft w-24 text-[11px] md:text-xs whitespace-nowrap">{t('receive.columnRemaining')}</th>
+                  <th className="px-3 py-2 text-start font-medium text-pp-fg-soft w-32 text-[11px] md:text-xs whitespace-nowrap">{t('receive.columnNotes')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-pp-border">
@@ -201,22 +205,22 @@ export function ReceiveItemsModal({
 
                   return (
                     <tr key={item.id} className={isFullyReceived ? 'bg-pp-success-soft' : ''}>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                         <div className="font-medium text-pp-fg">{item.displayName || item.itemName}</div>
                       </td>
-                      <td className="px-3 py-2 text-end text-pp-fg-soft">
+                      <td className="px-3 py-2 text-end text-pp-fg-soft text-[12px] md:text-sm whitespace-nowrap">
                         {item.orderedQty}
                       </td>
-                      <td className="px-3 py-2 text-end">
+                      <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                         <span className={item.receivedQty > 0 ? 'text-pp-success font-medium' : 'text-pp-fg-muted'}>
                           {item.receivedQty}
                         </span>
                       </td>
-                      <td className="px-3 py-2 text-center">
+                      <td className="px-3 py-2 text-center text-[12px] md:text-sm whitespace-nowrap">
                         {isFullyReceived ? (
                           <span className="inline-flex items-center gap-1 text-pp-success text-xs">
                             <CheckCircle size={14} />
-                            Complete
+                            {t('receive.complete')}
                           </span>
                         ) : (
                           <Input
@@ -230,7 +234,7 @@ export function ReceiveItemsModal({
                           />
                         )}
                       </td>
-                      <td className="px-3 py-2 text-end">
+                      <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                         {isFullyReceived ? (
                           <span className="text-pp-success">0</span>
                         ) : (
@@ -239,14 +243,14 @@ export function ReceiveItemsModal({
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                         {!isFullyReceived && (
                           <Input
                             type="text"
                             value={receivingItems[index]?.notes || ''}
                             onChange={(e) => handleNotesChange(index, e.target.value)}
                             className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-full min-w-[100px] px-2 py-1 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-                            placeholder="Optional"
+                            placeholder={t('receive.notesPlaceholder')}
                           />
                         )}
                       </td>
@@ -266,28 +270,28 @@ export function ReceiveItemsModal({
             onClick={handleReceiveAll}
             className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 text-sm text-pp-primary hover:bg-pp-surface-2 hover:text-pp-primary hover:underline dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary"
           >
-            Receive all remaining quantities
+            {t('receive.receiveAll')}
           </Button>
         </div>
 
         {/* Summary */}
         <div className="p-4 bg-pp-surface-2 rounded">
-          <h4 className="text-sm font-medium text-pp-fg-soft mb-3">Receiving Summary</h4>
+          <h4 className="text-sm font-medium text-pp-fg-soft mb-3">{t('receive.summaryTitle')}</h4>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
             <div>
-              <span className="text-pp-fg-muted">Total Ordered</span>
+              <span className="text-pp-fg-muted">{t('receive.totalOrdered')}</span>
               <p className="font-semibold text-pp-fg">{summary.totalOrdered}</p>
             </div>
             <div>
-              <span className="text-pp-fg-muted">Already Received</span>
+              <span className="text-pp-fg-muted">{t('receive.alreadyReceived')}</span>
               <p className="font-semibold text-pp-success">{summary.totalPreviouslyReceived}</p>
             </div>
             <div>
-              <span className="text-pp-fg-muted">Receiving Now</span>
+              <span className="text-pp-fg-muted">{t('receive.receivingNow')}</span>
               <p className="font-semibold text-pp-primary">{summary.totalReceivingNow}</p>
             </div>
             <div>
-              <span className="text-pp-fg-muted">Completion</span>
+              <span className="text-pp-fg-muted">{t('receive.completion')}</span>
               <p className="font-semibold text-pp-fg">{summary.percentComplete}%</p>
             </div>
           </div>
@@ -307,25 +311,25 @@ export function ReceiveItemsModal({
         <div className="p-4 bg-pp-info-soft rounded border border-pp-primary">
           <div className="flex items-center gap-2 mb-3">
             <FileText className="text-pp-primary" size={18} />
-            <h4 className="text-sm font-medium text-pp-info">Supplier Invoice Details</h4>
+            <h4 className="text-sm font-medium text-pp-info">{t('receive.supplierInvoiceTitle')}</h4>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Supplier Invoice No. <span className="text-pp-danger">*</span>
+                {t('receive.supplierInvoiceNo')} <span className="text-pp-danger">*</span>
               </label>
               <Input
                 type="text"
                 value={supplierInvoiceNo}
                 onChange={(e) => setSupplierInvoiceNo(e.target.value)}
                 className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-                placeholder="Enter supplier's invoice number"
+                placeholder={t('receive.supplierInvoiceNoPlaceholder')}
                 required
               />
             </div>
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Bill Date <span className="text-pp-danger">*</span>
+                {t('receive.billDate')} <span className="text-pp-danger">*</span>
               </label>
               <Input
                 type="date"
@@ -348,20 +352,20 @@ export function ReceiveItemsModal({
               className="w-4 h-4 text-pp-primary border-pp-border rounded focus:ring-pp-ring"
             />
             <span className="text-sm text-pp-fg-soft">
-              Update warehouse stock (add received quantities to inventory)
+              {t('receive.updateStock')}
             </span>
           </label>
 
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Overall Notes (optional)
+              {t('receive.overallNotes')}
             </label>
             <textarea
               value={overallNotes}
               onChange={(e) => setOverallNotes(e.target.value)}
               className="w-full px-3 py-2 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               rows={2}
-              placeholder="Add notes about this delivery..."
+              placeholder={t('receive.overallNotesPlaceholder')}
             />
           </div>
         </div>
@@ -372,10 +376,10 @@ export function ReceiveItemsModal({
             <AlertCircle size={18} />
             <span className="text-sm">
               {summary.itemsWithQuantity === 0
-                ? 'Enter quantities for at least one item to receive.'
+                ? t('receive.noItemsError')
                 : !supplierInvoiceNo.trim()
-                ? 'Supplier Invoice No. is required.'
-                : 'Bill Date is required.'
+                ? t('receive.supplierInvoiceNoRequired')
+                : t('receive.billDateRequired')
               }
             </span>
           </div>
@@ -390,7 +394,7 @@ export function ReceiveItemsModal({
             disabled={processing}
             className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
           >
-            Cancel
+            {tCommon('cancel')}
           </Button>
           <Button
             type="submit"
@@ -398,11 +402,11 @@ export function ReceiveItemsModal({
             className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {processing ? (
-              'Processing...'
+              t('receive.processing')
             ) : (
               <>
                 <CheckCircle size={16} />
-                Receive {summary.itemsWithQuantity} Item{summary.itemsWithQuantity !== 1 ? 's' : ''}
+                {t('receive.receiveItems', { count: summary.itemsWithQuantity, countText: String(summary.itemsWithQuantity) })}
               </>
             )}
           </Button>

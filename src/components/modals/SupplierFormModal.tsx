@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -38,6 +39,9 @@ export function SupplierFormModal({
   editSupplier = null,
   initialName = '',
 }: SupplierFormModalProps) {
+  const t = useTranslations('purchasing')
+  const tCommon = useTranslations('common')
+  const tUi = useTranslations('ui')
   const company = useCompanyOptional()
   const currency = company?.currency ?? DEFAULT_CURRENCY_CODE
   const [saving, setSaving] = useState(false)
@@ -56,9 +60,9 @@ export function SupplierFormModal({
   })
 
   const tabs: { key: TabType; label: string; icon: React.ReactNode }[] = [
-    { key: 'basic', label: 'Basic Info', icon: <Building2 size={16} /> },
-    { key: 'contact', label: 'Contact', icon: <Phone size={16} /> },
-    { key: 'billing', label: 'Tax & Billing', icon: <FileText size={16} /> },
+    { key: 'basic', label: t('suppliers.tabBasic'), icon: <Building2 size={16} /> },
+    { key: 'contact', label: t('suppliers.tabContact'), icon: <Phone size={16} /> },
+    { key: 'billing', label: t('suppliers.tabBilling'), icon: <FileText size={16} /> },
   ]
 
   // Fetch payment templates
@@ -107,7 +111,7 @@ export function SupplierFormModal({
     if (!isOpen) return
 
     if (!formData.name.trim()) {
-      setError('Supplier name is required')
+      setError(t('suppliers.nameRequired'))
       return
     }
 
@@ -135,16 +139,16 @@ export function SupplierFormModal({
 
       if (res.ok) {
         const supplier = await res.json()
-        toast.success(editSupplier ? 'Supplier updated successfully' : 'Supplier created successfully')
+        toast.success(editSupplier ? t('suppliers.updatedSuccess') : t('suppliers.createdSuccess'))
         onSaved(supplier)
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || `Failed to ${editSupplier ? 'update' : 'create'} supplier`)
+        setError(data.error || (editSupplier ? t('suppliers.updateFailed') : t('suppliers.createFailed')))
       }
     } catch (err) {
       console.error('Error saving supplier:', err)
-      setError(`Failed to ${editSupplier ? 'update' : 'create'} supplier`)
+      setError(editSupplier ? t('suppliers.updateFailed') : t('suppliers.createFailed'))
     } finally {
       setSaving(false)
     }
@@ -170,7 +174,7 @@ export function SupplierFormModal({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={editSupplier ? 'Edit Supplier' : 'New Supplier'}
+      title={editSupplier ? t('suppliers.editTitle') : t('suppliers.newTitle')}
       size="lg"
     >
       <form onSubmit={handleSubmit} className="flex flex-col h-full">
@@ -207,14 +211,14 @@ export function SupplierFormModal({
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-medium mb-1">
-                  Supplier Name <span className="text-pp-danger">*</span>
+                  {t('suppliers.nameLabel')} <span className="text-pp-danger">*</span>
                 </label>
                 <Input
                   type="text"
                   value={formData.name}
                   onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
                   className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-                  placeholder="e.g., ABC Trading, XYZ Supplies"
+                  placeholder={t('suppliers.namePlaceholder')}
                   autoFocus
                 />
               </div>
@@ -223,9 +227,9 @@ export function SupplierFormModal({
               {editSupplier && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 border border-pp-border rounded">
                   <div>
-                    <label className="block text-sm font-medium">Supplier Status</label>
+                    <label className="block text-sm font-medium">{t('suppliers.statusLabel')}</label>
                     <p className="text-xs text-pp-fg-muted">
-                      Inactive suppliers will not appear in supplier dropdowns
+                      {t('suppliers.inactiveHint')}
                     </p>
                   </div>
                   <label className="relative inline-flex items-center cursor-pointer min-h-[44px] xl:min-h-0">
@@ -237,7 +241,7 @@ export function SupplierFormModal({
                     />
                     <div className="w-11 h-6 bg-pp-surface-3 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-pp-ring rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-pp-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-pp-surface after:border-pp-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pp-primary"></div>
                     <span className="ms-3 text-sm font-medium text-pp-fg-soft">
-                      {formData.isActive ? 'Active' : 'Inactive'}
+                      {formData.isActive ? tUi('status.active') : tUi('status.inactive')}
                     </span>
                   </label>
                 </div>
@@ -247,7 +251,7 @@ export function SupplierFormModal({
               {editSupplier && (
                 <div className="p-4 bg-pp-surface-2 rounded">
                   <div className="flex justify-between items-center">
-                    <span className="text-sm text-pp-fg-soft">Current Balance</span>
+                    <span className="text-sm text-pp-fg-soft">{t('suppliers.currentBalance')}</span>
                     <span className={`text-lg font-semibold ${
                       parseFloat(editSupplier.balance) < 0
                         ? 'text-pp-danger'
@@ -260,12 +264,12 @@ export function SupplierFormModal({
                   </div>
                   {parseFloat(editSupplier.balance) < 0 && (
                     <p className="text-xs text-pp-danger mt-1">
-                      You owe this supplier
+                      {t('suppliers.oweSupplier')}
                     </p>
                   )}
                   {parseFloat(editSupplier.balance) > 0 && (
                     <p className="text-xs text-pp-success mt-1">
-                      Credit balance with this supplier
+                      {t('suppliers.creditBalance')}
                     </p>
                   )}
                 </div>
@@ -280,28 +284,28 @@ export function SupplierFormModal({
                 <div>
                   <label className="block text-sm font-medium mb-1">
                     <Mail size={14} className="inline me-1" />
-                    Email
+                    {t('suppliers.emailLabel')}
                   </label>
                   <Input
                     type="email"
                     value={formData.email}
                     onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
                     className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-                    placeholder="supplier@example.com"
+                    placeholder={t('suppliers.emailPlaceholder')}
                   />
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium mb-1">
                     <Phone size={14} className="inline me-1" />
-                    Phone
+                    {t('suppliers.phoneLabel')}
                   </label>
                   <Input
                     type="text"
                     value={formData.phone}
                     onChange={(e) => setFormData(prev => ({ ...prev, phone: e.target.value }))}
                     className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-                    placeholder="+965 5000 0000"
+                    placeholder={t('suppliers.phonePlaceholder')}
                   />
                 </div>
               </div>
@@ -309,14 +313,14 @@ export function SupplierFormModal({
               <div>
                 <label className="block text-sm font-medium mb-1">
                   <MapPin size={14} className="inline me-1" />
-                  Address
+                  {t('suppliers.addressLabel')}
                 </label>
                 <textarea
                   value={formData.address}
                   onChange={(e) => setFormData(prev => ({ ...prev, address: e.target.value }))}
                   rows={3}
                   className="w-full px-3 py-2 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring"
-                  placeholder="Full supplier address"
+                  placeholder={t('suppliers.addressPlaceholder')}
                 />
               </div>
             </div>
@@ -326,13 +330,13 @@ export function SupplierFormModal({
           {activeTab === 'billing' && (
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1">Tax ID / VAT Number</label>
+                <label className="block text-sm font-medium mb-1">{t('suppliers.taxIdVatLabel')}</label>
                 <Input
                   type="text"
                   value={formData.taxId}
                   onChange={(e) => setFormData(prev => ({ ...prev, taxId: e.target.value }))}
                   className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
-                  placeholder="Tax registration number"
+                  placeholder={t('suppliers.taxIdPlaceholder')}
                 />
               </div>
 
@@ -344,25 +348,25 @@ export function SupplierFormModal({
                     onChange={(e) => setFormData(prev => ({ ...prev, taxInclusive: e.target.checked }))}
                     className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                   />
-                  <span className="text-sm">Tax Inclusive Pricing</span>
+                  <span className="text-sm">{t('suppliers.taxInclusivePricing')}</span>
                 </label>
               </div>
 
               {formData.taxInclusive && (
                 <p className="text-xs text-pp-fg-muted bg-pp-info-soft p-3 rounded">
-                  Prices from this supplier include tax. The system will calculate the tax component automatically.
+                  {t('suppliers.taxInclusiveHint')}
                 </p>
               )}
 
               {paymentTemplates.length > 0 && (
                 <div>
-                  <label className="block text-sm font-medium mb-1">Payment Terms Template</label>
+                  <label className="block text-sm font-medium mb-1">{t('suppliers.paymentTermsTemplate')}</label>
                   <select
                     value={formData.paymentTermsTemplateId}
                     onChange={(e) => setFormData(prev => ({ ...prev, paymentTermsTemplateId: e.target.value }))}
                     className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   >
-                    <option value="">Select...</option>
+                    <option value="">{tUi('select.selectPlaceholder')}</option>
                     {paymentTemplates.map((tpl) => (
                       <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
                     ))}
@@ -382,14 +386,14 @@ export function SupplierFormModal({
             disabled={saving}
             className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
           >
-            Cancel
+            {tCommon('cancel')}
           </Button>
           <Button
             type="submit"
             disabled={saving || !isOpen}
             className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
-            {saving ? 'Saving...' : editSupplier ? 'Update Supplier' : 'Create Supplier'}
+            {saving ? t('suppliers.saving') : editSupplier ? t('suppliers.updateTitle') : t('suppliers.createTitle')}
           </Button>
         </div>
       </form>

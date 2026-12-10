@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -76,23 +77,26 @@ interface Warehouse {
   name: string
 }
 
-const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft', color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
-  pending_approval: { label: 'Pending Approval', color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
-  approved: { label: 'Approved', color: 'text-pp-success', bg: 'bg-pp-success-soft' },
-  partially_ordered: { label: 'Partially Ordered', color: 'text-pp-info', bg: 'bg-pp-info-soft' },
-  ordered: { label: 'Ordered', color: 'text-pp-accent-soft-fg', bg: 'bg-pp-accent-soft' },
-  rejected: { label: 'Rejected', color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
-  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-3' },
-}
-
 export default function PurchaseRequisitionDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { id, slug: _slug } = use(params)
+  const t = useTranslations('purchasing')
+  const tUi = useTranslations('ui')
+  const tCommon = useTranslations('common')
   const router = useRouter()
   const { tenantSlug, businessType, currency } = useCompany()
   const canApprove = usePermission('approveRequisitions')
   const canCreate = usePermission('createRequisitions')
   const canManagePurchases = usePermission('managePurchases')
+
+  const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
+    draft: { label: tUi('status.draft'), color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
+    pending_approval: { label: t('requisitions.statuses.pendingApproval'), color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+    approved: { label: tUi('status.approved'), color: 'text-pp-success', bg: 'bg-pp-success-soft' },
+    partially_ordered: { label: t('requisitions.statuses.partiallyOrdered'), color: 'text-pp-info', bg: 'bg-pp-info-soft' },
+    ordered: { label: t('requisitions.statuses.ordered'), color: 'text-pp-accent-soft-fg', bg: 'bg-pp-accent-soft' },
+    rejected: { label: t('common.statuses.rejected'), color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+    cancelled: { label: tUi('status.cancelled'), color: 'text-pp-fg-muted', bg: 'bg-pp-surface-3' },
+  }
 
   const [requisition, setRequisition] = useState<RequisitionDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -139,11 +143,11 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       setEditNotes(data.notes || '')
       setHeaderDirty(false)
     } catch {
-      toast.error('Failed to load requisition')
+      toast.error(t('requisitions.detail.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [id])
+  }, [id, t])
 
   useRealtimeData(fetchData, { entityType: 'purchase-requisition' })
 
@@ -179,12 +183,12 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
           notes: editNotes || null,
         }),
       })
-      if (!res.ok) throw new Error('Failed to save')
-      toast.success('Saved')
+      if (!res.ok) throw new Error(t('requisitions.detail.saveFailed'))
+      toast.success(t('requisitions.detail.saved'))
       setHeaderDirty(false)
       fetchData()
     } catch {
-      toast.error('Failed to save')
+      toast.error(t('requisitions.detail.saveFailed'))
     } finally {
       setProcessing(false)
     }
@@ -196,12 +200,12 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       const res = await fetch(`/api/purchase-requisitions/${id}/submit`, { method: 'POST' })
       if (!res.ok) {
         const err = await res.json()
-        throw new Error(err.error || 'Failed')
+        throw new Error(err.error || t('requisitions.detail.failed'))
       }
-      toast.success('Submitted for approval')
+      toast.success(t('requisitions.detail.submitted'))
       fetchData()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to submit')
+      toast.error(e instanceof Error ? e.message : t('requisitions.detail.submitFailed'))
     } finally {
       setProcessing(false)
     }
@@ -216,10 +220,10 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
         body: JSON.stringify({}),
       })
       if (!res.ok) throw new Error('Failed')
-      toast.success('Approved')
+      toast.success(t('requisitions.detail.approved'))
       fetchData()
     } catch {
-      toast.error('Failed to approve')
+      toast.error(t('requisitions.detail.approveFailed'))
     } finally {
       setProcessing(false)
     }
@@ -235,12 +239,12 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
         body: JSON.stringify({ rejectionReason: rejectReason }),
       })
       if (!res.ok) throw new Error('Failed')
-      toast.success('Rejected')
+      toast.success(t('requisitions.detail.rejected'))
       setShowRejectModal(false)
       setRejectReason('')
       fetchData()
     } catch {
-      toast.error('Failed to reject')
+      toast.error(t('requisitions.detail.rejectFailed'))
     } finally {
       setProcessing(false)
     }
@@ -255,11 +259,11 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
         body: JSON.stringify({ status: 'cancelled', cancellationReason: reason }),
       })
       if (!res.ok) throw new Error('Failed')
-      toast.success('Cancelled')
+      toast.success(t('requisitions.detail.cancelled'))
       setShowCancelModal(false)
       fetchData()
     } catch {
-      toast.error('Failed to cancel')
+      toast.error(t('requisitions.detail.cancelFailed'))
     } finally {
       setProcessing(false)
     }
@@ -268,10 +272,10 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
   async function handleDelete() {
     const res = await fetch(`/api/purchase-requisitions/${id}`, { method: 'DELETE' })
     if (res.ok) {
-      toast.success('Deleted')
+      toast.success(t('requisitions.detail.deleted'))
       router.push(`/c/${tenantSlug}/purchase-requisitions`)
     } else {
-      toast.error('Failed to delete')
+      toast.error(t('requisitions.detail.deleteFailed'))
     }
   }
 
@@ -290,7 +294,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
         }),
       })
       if (!res.ok) throw new Error('Failed')
-      toast.success('Item added')
+      toast.success(t('requisitions.detail.itemAdded'))
       setNewItemName('')
       setNewItemQty('1')
       setNewItemPrice('0')
@@ -298,7 +302,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       setShowAddItem(false)
       fetchData()
     } catch {
-      toast.error('Failed to add item')
+      toast.error(t('requisitions.detail.addItemFailed'))
     } finally {
       setAddingItem(false)
     }
@@ -306,7 +310,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
 
   async function handleConvertToPO() {
     if (!convertSupplierId || !convertWarehouseId) {
-      toast.error('Supplier and warehouse are required')
+      toast.error(t('requisitions.detail.supplierWarehouseRequired'))
       return
     }
     setProcessing(true)
@@ -321,14 +325,14 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       })
       if (!res.ok) {
         const err = await res.json()
-        throw new Error(err.error || 'Failed')
+        throw new Error(err.error || t('requisitions.detail.failed'))
       }
       const data = await res.json()
-      toast.success(`Purchase Order ${data.orderNo} created`)
+      toast.success(t('requisitions.detail.poCreated', { orderNo: data.orderNo }))
       setShowConvertModal(false)
       router.push(`/c/${tenantSlug}/purchase-orders/${data.purchaseOrderId}`)
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to convert')
+      toast.error(e instanceof Error ? e.message : t('requisitions.detail.convertFailed'))
     } finally {
       setProcessing(false)
     }
@@ -356,12 +360,12 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
   if (!requisition) {
     return (
       <div className="text-center py-20 text-pp-fg-muted">
-        <p>Requisition not found</p>
+        <p>{t('requisitions.detail.notFound')}</p>
         <Link
           href={`/c/${tenantSlug}/purchase-requisitions`}
           className="text-pp-primary hover:underline mt-2 inline-flex items-center min-h-[44px] xl:min-h-0"
         >
-          Back to list
+          {tUi('pageHeader.backToList')}
         </Link>
       </div>
     )
@@ -378,7 +382,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       <div className="flex flex-wrap items-center gap-2 text-sm text-pp-fg-muted">
         <Link
           href={`/c/${tenantSlug}/dashboard`}
-          aria-label="Dashboard"
+          aria-label={t('common.dashboard')}
           className="hover:text-pp-fg inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
         >
           <Home className="h-4 w-4" />
@@ -388,7 +392,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
           href={`/c/${tenantSlug}/purchase-requisitions`}
           className="hover:text-pp-fg inline-flex items-center min-h-[44px] xl:min-h-0"
         >
-          Purchase Requisitions
+          {t('requisitions.detail.breadcrumb')}
         </Link>
         <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
         <span className="text-pp-fg font-medium"><bdi dir="ltr">{requisition.requisitionNo}</bdi></span>
@@ -402,7 +406,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
             variant="ghost"
             size="icon"
             onClick={() => router.push(`/c/${tenantSlug}/purchase-requisitions`)}
-            aria-label="Back to purchase requisitions"
+            aria-label={t('requisitions.detail.backAria')}
             className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
           >
             <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" />
@@ -414,7 +418,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
                 {status.label}
               </span>
               {requisition.requestedByName && (
-                <span className="text-sm text-pp-fg-muted">by {requisition.requestedByName}</span>
+                <span className="text-sm text-pp-fg-muted">{t('requisitions.detail.requestedBy', { name: requisition.requestedByName })}</span>
               )}
               <span className="text-sm text-pp-fg-muted">{formatDate(requisition.createdAt)}</span>
             </div>
@@ -426,7 +430,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       {/* Rejection info */}
       {requisition.status === 'rejected' && requisition.rejectionReason && (
         <div className="bg-pp-danger-soft border border-pp-danger rounded p-4">
-          <p className="text-sm font-medium text-pp-danger">Rejected</p>
+          <p className="text-sm font-medium text-pp-danger">{t('requisitions.detail.rejected')}</p>
           <p className="text-sm text-pp-danger mt-1">{requisition.rejectionReason}</p>
         </div>
       )}
@@ -434,7 +438,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       {/* Cancellation info */}
       {requisition.status === 'cancelled' && requisition.cancellationReason && (
         <div className="bg-pp-surface-2 border border-pp-border rounded p-4">
-          <p className="text-sm font-medium text-pp-fg">Cancelled</p>
+          <p className="text-sm font-medium text-pp-fg">{t('requisitions.detail.cancelled')}</p>
           <p className="text-sm text-pp-fg-muted mt-1">{requisition.cancellationReason}</p>
         </div>
       )}
@@ -442,15 +446,15 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       {/* Details Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
-          <h3 className="text-sm font-medium text-pp-fg">Details</h3>
+          <h3 className="text-sm font-medium text-pp-fg">{t('requisitions.detail.details')}</h3>
           <div className="space-y-2">
             <div>
-              <label className="text-xs text-pp-fg-muted">Purpose</label>
+              <label className="text-xs text-pp-fg-muted">{t('requisitions.detail.purpose')}</label>
               {isDraft ? (
                 <Input
                   value={editPurpose}
                   onChange={e => { setEditPurpose(e.target.value); setHeaderDirty(true) }}
-                  placeholder="Purpose of this requisition..."
+                  placeholder={t('requisitions.detail.purposePlaceholder')}
                   className="w-full mt-1 h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               ) : (
@@ -458,12 +462,12 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
               )}
             </div>
             <div>
-              <label className="text-xs text-pp-fg-muted">Department</label>
+              <label className="text-xs text-pp-fg-muted">{t('requisitions.detail.department')}</label>
               {isDraft ? (
                 <Input
                   value={editDepartment}
                   onChange={e => { setEditDepartment(e.target.value); setHeaderDirty(true) }}
-                  placeholder="Department..."
+                  placeholder={t('requisitions.detail.departmentPlaceholder')}
                   className="w-full mt-1 h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               ) : (
@@ -473,10 +477,10 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
           </div>
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
-          <h3 className="text-sm font-medium text-pp-fg">Timeline</h3>
+          <h3 className="text-sm font-medium text-pp-fg">{t('requisitions.detail.timeline')}</h3>
           <div className="space-y-2">
             <div>
-              <label className="text-xs text-pp-fg-muted">Required By Date</label>
+              <label className="text-xs text-pp-fg-muted">{t('common.requiredByDate')}</label>
               {isDraft ? (
                 <Input
                   type="date"
@@ -489,13 +493,13 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
               )}
             </div>
             <div>
-              <label className="text-xs text-pp-fg-muted">Notes</label>
+              <label className="text-xs text-pp-fg-muted">{t('common.notes')}</label>
               {isDraft ? (
                 <textarea
                   value={editNotes}
                   onChange={e => { setEditNotes(e.target.value); setHeaderDirty(true) }}
                   rows={2}
-                  placeholder="Additional notes..."
+                  placeholder={t('requisitions.detail.notesPlaceholder')}
                   className="w-full mt-1 px-3 py-2 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted resize-none"
                 />
               ) : (
@@ -504,7 +508,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
             </div>
             {requisition.costCenterName && (
               <div>
-                <label className="text-xs text-pp-fg-muted">Cost Center</label>
+                <label className="text-xs text-pp-fg-muted">{t('common.costCenter')}</label>
                 <p className="text-sm text-pp-fg mt-1">{requisition.costCenterName}</p>
               </div>
             )}
@@ -516,7 +520,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       <div className="bg-pp-surface rounded border border-pp-border">
         <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-pp-border">
           <h3 className="text-sm font-medium text-pp-fg">
-            Items ({requisition.items.length})
+            {t('requisitions.detail.itemsTitle', { count: requisition.items.length, countText: String(requisition.items.length) })}
           </h3>
           {isDraft && canCreate && (
             <Button
@@ -525,7 +529,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
               onClick={() => setShowAddItem(!showAddItem)}
               className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              <Plus className="h-3.5 w-3.5" /> Add Item
+              <Plus className="h-3.5 w-3.5" /> {t('requisitions.detail.addItem')}
             </Button>
           )}
         </div>
@@ -535,7 +539,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
           <div className="p-4 bg-pp-surface-2 border-b border-pp-border space-y-3">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div className="md:col-span-2">
-                <label className="text-xs text-pp-fg-muted">Item</label>
+                <label className="text-xs text-pp-fg-muted">{t('requisitions.detail.item')}</label>
                 <AsyncCreatableSelect
                   fetchOptions={searchItems}
                   cacheKey="purchase-requisition-items"
@@ -549,15 +553,15 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
                     }
                   }}
                   onCreateNew={(name) => setNewItemName(name)}
-                  placeholder="Search items..."
-                  createLabel="Use custom name"
+                  placeholder={t('requisitions.detail.searchItems')}
+                  createLabel={t('requisitions.detail.useCustomName')}
                 />
                 {newItemName && (
-                  <p className="text-xs text-pp-fg-muted mt-1">Selected: {newItemName}</p>
+                  <p className="text-xs text-pp-fg-muted mt-1">{t('requisitions.detail.selected', { name: newItemName })}</p>
                 )}
               </div>
               <div>
-                <label className="text-xs text-pp-fg-muted">Quantity</label>
+                <label className="text-xs text-pp-fg-muted">{t('requisitions.detail.quantity')}</label>
                 <Input
                   type="number"
                   value={newItemQty}
@@ -568,7 +572,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
                 />
               </div>
               <div>
-                <label className="text-xs text-pp-fg-muted">Est. Unit Price</label>
+                <label className="text-xs text-pp-fg-muted">{t('requisitions.detail.estUnitPrice')}</label>
                 <Input
                   type="number"
                   value={newItemPrice}
@@ -587,7 +591,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
                 onClick={() => setShowAddItem(false)}
                 className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
               >
-                Cancel
+                {tCommon('cancel')}
               </Button>
               <Button
                 type="button"
@@ -597,46 +601,46 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
                 className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
               >
                 {addingItem && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Add
+                {t('requisitions.detail.add')}
               </Button>
             </div>
           </div>
         )}
 
         <div className="overflow-auto max-h-[70dvh]">
-          <table className="w-full text-xs md:text-sm">
+          <table className="w-full text-[12px] md:text-sm">
             <thead className="sticky top-0 z-10 bg-pp-surface-2">
               <tr className="border-b border-pp-border bg-pp-surface-2">
-                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Item</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Quantity</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Ordered</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Unit Price</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Total</th>
-                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Supplier</th>
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted text-[11px] md:text-xs whitespace-nowrap">{t('requisitions.detail.columnItem')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted text-[11px] md:text-xs whitespace-nowrap">{t('requisitions.detail.columnQuantity')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted text-[11px] md:text-xs whitespace-nowrap">{t('requisitions.detail.columnOrdered')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted text-[11px] md:text-xs whitespace-nowrap">{t('requisitions.detail.columnUnitPrice')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted text-[11px] md:text-xs whitespace-nowrap">{t('requisitions.detail.columnTotal')}</th>
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted text-[11px] md:text-xs whitespace-nowrap">{t('requisitions.detail.columnSupplier')}</th>
               </tr>
             </thead>
             <tbody>
               {requisition.items.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-pp-fg-muted">
-                    No items added yet
+                    {t('requisitions.detail.noItems')}
                   </td>
                 </tr>
               ) : (
                 requisition.items.map(item => (
                   <tr key={item.id} className="border-b border-pp-border">
-                    <td className="px-4 py-3 font-medium text-pp-fg">{formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemOemPartNumber, pluCode: item.itemPluCode }, businessType)}</td>
-                    <td className="px-4 py-3 text-end">{parseFloat(item.quantity)}</td>
-                    <td className="px-4 py-3 text-end">
+                    <td className="px-4 py-3 font-medium text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemOemPartNumber, pluCode: item.itemPluCode }, businessType)}</td>
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{parseFloat(item.quantity)}</td>
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">
                       {parseFloat(item.orderedQuantity) > 0 ? (
                         <span className={parseFloat(item.orderedQuantity) >= parseFloat(item.quantity) ? 'text-pp-success' : 'text-pp-primary'}>
                           {parseFloat(item.orderedQuantity)}
                         </span>
                       ) : '-'}
                     </td>
-                    <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.estimatedUnitPrice), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(item.estimatedTotal), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-pp-fg-muted">{item.preferredSupplierName || '-'}</td>
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.estimatedUnitPrice), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.estimatedTotal), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{item.preferredSupplierName || '-'}</td>
                   </tr>
                 ))
               )}
@@ -644,8 +648,8 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
             {requisition.items.length > 0 && (
               <tfoot>
                 <tr className="bg-pp-surface-2">
-                  <td colSpan={4} className="px-4 py-3 text-end font-medium text-pp-fg">Estimated Total</td>
-                  <td className="px-4 py-3 text-end font-bold text-pp-fg">{displayMoney(parseFloat(requisition.estimatedTotal), currency, { symbol: true })}</td>
+                  <td colSpan={4} className="px-4 py-3 text-end font-medium text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{t('requisitions.detail.estimatedTotal')}</td>
+                  <td className="px-4 py-3 text-end font-bold text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(requisition.estimatedTotal), currency, { symbol: true })}</td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -658,7 +662,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       {requisition.approvedAt && (
         <div className="bg-pp-success-soft border border-pp-success rounded p-4">
           <p className="text-sm font-medium text-pp-success">
-            Approved on {formatDate(requisition.approvedAt)}
+            {t('requisitions.detail.approvedOn', { date: formatDate(requisition.approvedAt) })}
           </p>
           {requisition.approvalNotes && (
             <p className="text-sm text-pp-success mt-1">{requisition.approvalNotes}</p>
@@ -670,7 +674,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       <Modal
         isOpen={showRejectModal}
         onClose={() => { if (!processing) setShowRejectModal(false) }}
-        title="Reject Requisition"
+        title={t('requisitions.detail.rejectTitle')}
         size="sm"
         footer={
           <div className="flex flex-wrap justify-end gap-2">
@@ -681,7 +685,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
               onClick={() => { if (!processing) { setShowRejectModal(false); setRejectReason('') } }}
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
             >
-              Cancel
+              {tCommon('cancel')}
             </Button>
             <Button
               type="button"
@@ -690,7 +694,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
               disabled={!rejectReason.trim() || processing || !showRejectModal}
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-danger text-pp-primary-fg hover:bg-pp-danger active:bg-pp-danger"
             >
-              {processing ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Reject'}
+              {processing ? <Loader2 className="h-4 w-4 animate-spin" /> : t('requisitions.detail.actionReject')}
             </Button>
           </div>
         }
@@ -698,7 +702,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
         <textarea
           value={rejectReason}
           onChange={e => setRejectReason(e.target.value)}
-          placeholder="Reason for rejection..."
+          placeholder={t('requisitions.detail.rejectPlaceholder')}
           rows={3}
           className="w-full px-3 py-2 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted resize-none"
         />
@@ -708,7 +712,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       <Modal
         isOpen={showConvertModal}
         onClose={() => { if (!processing) setShowConvertModal(false) }}
-        title="Create Purchase Order"
+        title={t('requisitions.detail.createPoTitle')}
         size="sm"
         footer={
           <div className="flex flex-wrap justify-end gap-2">
@@ -719,7 +723,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
               onClick={() => setShowConvertModal(false)}
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
             >
-              Cancel
+              {tCommon('cancel')}
             </Button>
             <Button
               type="button"
@@ -728,33 +732,33 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {processing && <Loader2 className="h-4 w-4 animate-spin" />}
-              Create PO
+              {t('requisitions.detail.createPoButton')}
             </Button>
           </div>
         }
       >
         <div className="space-y-3">
           <div>
-            <label className="text-xs text-pp-fg-muted">Supplier *</label>
+            <label className="text-xs text-pp-fg-muted">{t('requisitions.detail.supplierRequired')}</label>
             <select
               value={convertSupplierId}
               onChange={e => setConvertSupplierId(e.target.value)}
               className="w-full mt-1 px-3 py-2 min-h-[44px] xl:min-h-0 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg"
             >
-              <option value="">Select supplier...</option>
+              <option value="">{t('requisitions.detail.selectSupplier')}</option>
               {suppliers.map(s => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="text-xs text-pp-fg-muted">Warehouse *</label>
+            <label className="text-xs text-pp-fg-muted">{t('requisitions.detail.warehouseRequired')}</label>
             <select
               value={convertWarehouseId}
               onChange={e => setConvertWarehouseId(e.target.value)}
               className="w-full mt-1 px-3 py-2 min-h-[44px] xl:min-h-0 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg"
             >
-              <option value="">Select warehouse...</option>
+              <option value="">{t('requisitions.detail.selectWarehouse')}</option>
               {warehouses.map(w => (
                 <option key={w.id} value={w.id}>{w.name}</option>
               ))}
@@ -768,22 +772,22 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
         if (isDraft && canCreate) {
           a.push({
             key: 'delete',
-            label: 'Delete',
+            label: tCommon('delete'),
             icon: <Trash2 className="h-4 w-4" />,
             variant: 'danger',
             position: 'left',
             onClick: handleDelete,
             confirmation: {
-              title: 'Delete Requisition',
-              message: `Delete draft requisition ${requisition.requisitionNo}? This cannot be undone.`,
+              title: t('requisitions.detail.confirmDeleteTitle'),
+              message: t('requisitions.detail.confirmDeleteMessage', { requisitionNo: requisition.requisitionNo }),
               variant: 'danger',
-              confirmText: 'Delete',
+              confirmText: tCommon('delete'),
             },
           })
           if (headerDirty) {
             a.push({
               key: 'save',
-              label: 'Save',
+              label: tCommon('save'),
               icon: <Save className="h-4 w-4" />,
               variant: 'outline',
               onClick: saveHeader,
@@ -791,22 +795,22 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
           }
           a.push({
             key: 'submit',
-            label: 'Submit',
+            label: t('requisitions.detail.actionSubmit'),
             icon: <Send className="h-4 w-4" />,
             variant: 'primary',
             onClick: handleSubmit,
             confirmation: {
-              title: 'Submit Requisition',
-              message: `Submit ${requisition.requisitionNo} for approval?`,
+              title: t('requisitions.detail.confirmSubmitTitle'),
+              message: t('requisitions.detail.confirmSubmitMessage', { requisitionNo: requisition.requisitionNo }),
               variant: 'success',
-              confirmText: 'Submit',
+              confirmText: t('requisitions.detail.actionSubmit'),
             },
           })
         }
         if (isPending && canApprove) {
           a.push({
             key: 'reject',
-            label: 'Reject',
+            label: t('requisitions.detail.actionReject'),
             icon: <XCircle className="h-4 w-4" />,
             variant: 'danger',
             position: 'left',
@@ -814,22 +818,22 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
           })
           a.push({
             key: 'approve',
-            label: 'Approve',
+            label: t('requisitions.detail.actionApprove'),
             icon: <CheckCircle className="h-4 w-4" />,
             variant: 'success',
             onClick: handleApprove,
             confirmation: {
-              title: 'Approve Requisition',
-              message: `Approve ${requisition.requisitionNo}?`,
+              title: t('requisitions.detail.confirmApproveTitle'),
+              message: t('requisitions.detail.confirmApproveMessage', { requisitionNo: requisition.requisitionNo }),
               variant: 'success',
-              confirmText: 'Approve',
+              confirmText: t('requisitions.detail.actionApprove'),
             },
           })
         }
         if (isApproved && canManagePurchases) {
           a.push({
             key: 'convert',
-            label: 'Create Purchase Order',
+            label: t('requisitions.detail.actionCreatePo'),
             icon: <ShoppingCart className="h-4 w-4" />,
             variant: 'primary',
             onClick: () => setShowConvertModal(true),
@@ -843,7 +847,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
         isOpen={showCancelModal}
         onClose={() => setShowCancelModal(false)}
         onConfirm={handleCancel}
-        title="Cancel Requisition"
+        title={t('requisitions.detail.cancelTitle')}
         itemName={requisition.requisitionNo}
         processing={processing}
       />

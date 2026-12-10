@@ -19,11 +19,22 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import { Pagination } from '@/components/ui/pagination'
-import { useTerminology, useSmartWarnings } from '@/hooks'
+import { useSmartWarnings } from '@/hooks'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { SmartWarningBanner } from '@/components/ai/SmartWarningBanner'
 import { VehicleMakeModal } from './VehicleMakeModal'
 import { VehicleModelModal } from './VehicleModelModal'
+
+const BUSINESS_TYPES = ['retail', 'restaurant', 'supermarket', 'auto_service', 'dealership', 'salon'] as const
+
+type BusinessType = (typeof BUSINESS_TYPES)[number]
+
+/** The terminology map falls back to retail, so the terms do the same. */
+function resolveBusinessType(value: string | null | undefined): BusinessType {
+  return (BUSINESS_TYPES as readonly string[]).includes(value ?? '')
+    ? (value as BusinessType)
+    : 'retail'
+}
 
 type TabType = 'basic' | 'pricing' | 'inventory' | 'supplier' | 'physical' | 'dietary' | 'freshness' | 'fits' | 'cost_tracking'
 
@@ -116,13 +127,31 @@ interface ItemFormModalProps {
 
 export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormModalProps) {
   const { currency } = useCurrency()
-  const t = useTerminology()
+  const t = useTranslations('inventory')
+  const tCommon = useTranslations('common')
+  const tUi = useTranslations('ui')
   const tc = useTranslations('catalog')
   const company = useCompanyOptional()
   const businessType = company?.businessType
   const isAutoService = businessType === 'auto_service' || businessType === 'dealership'
   const isRestaurant = businessType === 'restaurant'
   const isSupermarket = businessType === 'supermarket'
+  const businessKey = resolveBusinessType(businessType)
+  const itemTerm = t(`business.${businessKey}.item`)
+  const categoryTerm = t(`business.${businessKey}.category`)
+  const categoryPlaceholder = t(`business.${businessKey}.categoryPlaceholder`)
+  const newItemTerm = t(`business.${businessKey}.newItem`)
+  const editItemTerm = t(`business.${businessKey}.editItem`)
+
+  /** The cost source is data; its caption is translated, unknown sources keep the raw value. */
+  function costSourceLabel(source: string): string {
+    const known: Record<string, string> = {
+      purchase: t('items.costSources.purchase'),
+      purchase_cancellation: t('items.costSources.purchase_cancellation'),
+      manual_adjustment: t('items.costSources.manual_adjustment'),
+    }
+    return known[source] ?? source.replace(/_/g, ' ')
+  }
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const priceWarnings = useSmartWarnings('price_change')
@@ -487,11 +516,11 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
     const file = fileList[0]
     const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
     if (!allowedTypes.includes(file.type)) {
-      toast.error('Invalid file type. Allowed: PNG, JPEG, WebP')
+      toast.error(tUi('logoUpload.invalidType'))
       return
     }
     if (file.size > 5 * 1024 * 1024) {
-      toast.error('File too large. Maximum 5MB')
+      toast.error(tUi('logoUpload.fileTooLarge', { maxSizeMB: 5 }))
       return
     }
     setImageFile(file)
@@ -517,14 +546,14 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
       const res = await fetch(`/api/items/${itemId}/image`, { method: 'POST', body: fd })
       if (!res.ok) {
         const err = await res.json()
-        toast.error(err.error || 'Failed to upload image')
+        toast.error(err.error || t('items.uploadImageFailed'))
       } else {
         const data = await res.json()
         setFormData(prev => ({ ...prev, imageUrl: data.imageUrl }))
         setImageFile(null)
       }
     } catch {
-      toast.error('Failed to upload image')
+      toast.error(t('items.uploadImageFailed'))
     } finally {
       setImageUploading(false)
     }
@@ -537,10 +566,10 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
       if (res.ok) {
         setFormData(prev => ({ ...prev, imageUrl: '' }))
         setImagePreview(null)
-        toast.success('Image removed')
+        toast.success(t('items.imageRemoved'))
       }
     } catch {
-      toast.error('Failed to remove image')
+      toast.error(t('items.removeImageFailed'))
     } finally {
       setImageUploading(false)
     }
@@ -548,26 +577,26 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
 
   const tabs = useMemo(() => {
     const base: { key: TabType; label: string; icon: React.ReactNode }[] = [
-      { key: 'basic', label: 'Basic', icon: <Tag size={16} /> },
-      { key: 'pricing', label: 'Pricing', icon: <DollarSign size={16} /> },
-      { key: 'inventory', label: 'Inventory', icon: <Boxes size={16} /> },
+      { key: 'basic', label: t('items.tabs.basic'), icon: <Tag size={16} /> },
+      { key: 'pricing', label: t('items.tabs.pricing'), icon: <DollarSign size={16} /> },
+      { key: 'inventory', label: t('items.tabs.inventory'), icon: <Boxes size={16} /> },
     ]
     if (isAutoService || !businessType) {
-      base.push({ key: 'supplier', label: 'Supplier', icon: <Truck size={16} /> })
-      base.push({ key: 'physical', label: 'Physical', icon: <Ruler size={16} /> })
-      base.push({ key: 'fits', label: 'Fits', icon: <Car size={16} /> })
+      base.push({ key: 'supplier', label: t('items.tabs.supplier'), icon: <Truck size={16} /> })
+      base.push({ key: 'physical', label: t('items.tabs.physical'), icon: <Ruler size={16} /> })
+      base.push({ key: 'fits', label: t('items.tabs.fits'), icon: <Car size={16} /> })
     }
     if (isRestaurant) {
-      base.push({ key: 'dietary', label: 'Dietary', icon: <Leaf size={16} /> })
+      base.push({ key: 'dietary', label: t('items.tabs.dietary'), icon: <Leaf size={16} /> })
     }
     if (isSupermarket) {
-      base.push({ key: 'freshness', label: 'Freshness', icon: <Snowflake size={16} /> })
+      base.push({ key: 'freshness', label: t('items.tabs.freshness'), icon: <Snowflake size={16} /> })
     }
     if (editItem) {
-      base.push({ key: 'cost_tracking', label: 'Supplier Pricing', icon: <History size={16} /> })
+      base.push({ key: 'cost_tracking', label: t('items.tabs.costTracking'), icon: <History size={16} /> })
     }
     return base
-  }, [isAutoService, isRestaurant, isSupermarket, businessType, editItem])
+  }, [isAutoService, isRestaurant, isSupermarket, businessType, editItem, t])
 
   function handleClose() {
     resetForm()
@@ -579,11 +608,11 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
 
     // Validate numeric fields
     if (formData.sellingPrice && !isValidPositiveNumber(formData.sellingPrice)) {
-      setError('Selling price must be a valid positive number')
+      setError(t('items.sellingPriceInvalid'))
       return
     }
     if (formData.costPrice && !isValidPositiveNumber(formData.costPrice)) {
-      setError('Cost price must be a valid positive number')
+      setError(t('items.costPriceInvalid'))
       return
     }
 
@@ -683,15 +712,15 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
         if (imageFile && item.id) {
           await uploadItemImage(item.id)
         }
-        toast.success(editItem ? `${t.item} updated successfully` : `${t.item} created successfully`)
+        toast.success(editItem ? t('items.updatedSuccess', { item: itemTerm }) : t('items.createdSuccess', { item: itemTerm }))
         onSaved(item)
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || `Failed to save ${t.item.toLowerCase()}`)
+        setError(data.error || t('items.saveFailed', { item: itemTerm.toLowerCase() }))
       }
     } catch {
-      setError(`Failed to save ${t.item.toLowerCase()}`)
+      setError(t('items.saveFailed', { item: itemTerm.toLowerCase() }))
     } finally {
       setSaving(false)
     }
@@ -699,7 +728,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
 
   return (
     <>
-      <Modal isOpen={isOpen} onClose={handleClose} title={editItem ? t.editItem : t.newItem} size="2xl">
+      <Modal isOpen={isOpen} onClose={handleClose} title={editItem ? editItemTerm : newItemTerm} size="2xl">
         <form id="item-form" onSubmit={handleSubmit} className="flex flex-col h-full">
           {error && (
             <div className="p-3 mb-4 bg-pp-danger-soft text-pp-danger rounded text-sm">
@@ -733,7 +762,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
               <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <div className="md:col-span-2">
-                    <FormLabel required>Name</FormLabel>
+                    <FormLabel required>{t('items.fieldName')}</FormLabel>
                     <FormInput
                       type="text"
                       value={formData.name}
@@ -743,7 +772,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                     />
                   </div>
                   <div>
-                    <FormLabel>SKU</FormLabel>
+                    <FormLabel>{t('items.fieldSku')}</FormLabel>
                     <FormInput
                       type="text"
                       value={formData.sku}
@@ -751,7 +780,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                     />
                   </div>
                   <div>
-                    <FormLabel>Barcode</FormLabel>
+                    <FormLabel>{t('common.barcode')}</FormLabel>
                     <FormInput
                       type="text"
                       value={formData.barcode}
@@ -834,7 +863,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
 
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <div>
-                    <FormLabel>{t.category}</FormLabel>
+                    <FormLabel>{categoryTerm}</FormLabel>
                     <CreatableSelect
                       options={categories.map(c => ({ value: c.id, label: c.name }))}
                       value={formData.categoryId}
@@ -843,13 +872,13 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                         setPendingCategoryName(name)
                         setShowCategoryModal(true)
                       }}
-                      placeholder={t.categoryPlaceholder}
-                      createLabel={`Add ${t.category.toLowerCase()}`}
+                      placeholder={categoryPlaceholder}
+                      createLabel={t('items.addCategory', { category: categoryTerm.toLowerCase() })}
                     />
                   </div>
                   {(isAutoService || !businessType) && (
                     <div>
-                      <FormLabel>Brand</FormLabel>
+                      <FormLabel>{t('items.fieldBrand')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.brand}
@@ -859,20 +888,20 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   )}
                   {(isAutoService || !businessType) && (
                     <div>
-                      <FormLabel>Condition</FormLabel>
+                      <FormLabel>{t('items.fieldCondition')}</FormLabel>
                       <FormSelect
                         value={formData.condition}
                         onChange={(e) => setFormData({ ...formData, condition: e.target.value as 'new' | 'refurbished' | 'used' })}
                       >
-                        <option value="new">New</option>
-                        <option value="refurbished">Refurbished</option>
-                        <option value="used">Used</option>
+                        <option value="new">{t('items.conditionNew')}</option>
+                        <option value="refurbished">{t('items.conditionRefurbished')}</option>
+                        <option value="used">{t('items.conditionUsed')}</option>
                       </FormSelect>
                     </div>
                   )}
                   {(isAutoService || !businessType) && (
                     <div>
-                      <FormLabel>Warranty (Months)</FormLabel>
+                      <FormLabel>{t('items.fieldWarrantyMonths')}</FormLabel>
                       <FormInput
                         type="number"
                         value={formData.warrantyMonths}
@@ -882,12 +911,12 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   )}
                   {isSupermarket && (
                     <div>
-                      <FormLabel>PLU Code</FormLabel>
+                      <FormLabel>{t('items.fieldPluCode')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.pluCode}
                         onChange={(e) => setFormData({ ...formData, pluCode: e.target.value })}
-                        placeholder="Price Look-Up code"
+                        placeholder={t('items.pluPlaceholder')}
                       />
                     </div>
                   )}
@@ -897,21 +926,21 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                 {(isAutoService || !businessType) && (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
-                      <FormLabel>OEM Part Number</FormLabel>
+                      <FormLabel>{t('items.fieldOemPartNumber')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.oemPartNumber}
                         onChange={(e) => setFormData({ ...formData, oemPartNumber: e.target.value })}
-                        placeholder="Original manufacturer part #"
+                        placeholder={t('items.oemPlaceholder')}
                       />
                     </div>
                     <div className="md:col-span-2">
-                      <FormLabel>Alternate Part Numbers</FormLabel>
+                      <FormLabel>{t('items.fieldAlternatePartNumbers')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.alternatePartNumbers}
                         onChange={(e) => setFormData({ ...formData, alternatePartNumbers: e.target.value })}
-                        placeholder="Comma-separated (e.g., ABC123, XYZ456)"
+                        placeholder={t('items.alternatePlaceholder')}
                       />
                     </div>
                   </div>
@@ -933,7 +962,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                     />
                     <span className="text-sm font-medium">
                       <Package size={16} className="inline me-1" />
-                      Non-Inventory Item
+                      {t('items.optionNonInventory')}
                     </span>
                   </label>
                   {formData.trackStock && (
@@ -947,7 +976,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                           disabled={editItem !== null}
                         />
                         <span className="text-sm font-medium">
-                          Track Batches/Lots
+                          {t('items.optionTrackBatches')}
                         </span>
                       </label>
                       <label className={`flex items-center gap-2 ${editItem !== null ? 'opacity-60' : 'cursor-pointer'}`}>
@@ -959,7 +988,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                           disabled={editItem !== null}
                         />
                         <span className="text-sm font-medium">
-                          Track Serial Numbers
+                          {t('items.optionTrackSerials')}
                         </span>
                       </label>
                     </>
@@ -975,14 +1004,14 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       disabled={editItem !== null}
                     />
                     <span className="text-sm font-medium">
-                      Gift Card Item
+                      {t('items.optionGiftCard')}
                     </span>
                   </label>
                 </div>
 
                 {/* Image Upload */}
                 <div className="pt-4 border-t">
-                  <FormLabel>Product Image</FormLabel>
+                  <FormLabel>{t('items.productImage')}</FormLabel>
                   <div className="flex flex-col sm:flex-row items-start gap-4 mt-1">
                     {/* Preview */}
                     <div className="flex-shrink-0 w-24 h-24 border-2 border-dashed border-pp-border rounded-lg flex items-center justify-center bg-pp-surface-2 overflow-hidden">
@@ -990,7 +1019,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
                           src={imagePreview || formData.imageUrl}
-                          alt="Product"
+                          alt={t('items.imageAlt')}
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -1007,9 +1036,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       >
                         <Upload size={20} className="mx-auto mb-1 text-pp-fg-muted" />
                         <p className="text-xs text-pp-fg-soft">
-                          Drop image or click to browse
+                          {t('items.imageDropHint')}
                         </p>
-                        <p className="text-xs text-pp-fg-muted mt-0.5">PNG, JPEG, WebP &bull; Max 5MB</p>
+                        <p className="text-xs text-pp-fg-muted mt-0.5">{tUi('logoUpload.dropzoneFormats', { maxSizeMB: 5 })}</p>
                         <input
                           ref={imageInputRef}
                           type="file"
@@ -1032,7 +1061,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                             onClick={() => { setImageFile(null); setImagePreview(null) }}
                             className="h-auto min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger"
                           >
-                            <X size={12} /> Clear
+                            <X size={12} /> {t('items.imageClear')}
                           </Button>
                         )}
                         {!imageFile && formData.imageUrl && editItem && (
@@ -1045,7 +1074,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                             className="h-auto min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger"
                           >
                             {imageUploading ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
-                            Remove image
+                            {t('items.imageRemove')}
                           </Button>
                         )}
                       </div>
@@ -1059,7 +1088,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
             {activeTab === 'pricing' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel>Cost Price</FormLabel>
+                  <FormLabel>{t('items.fieldCostPrice')}</FormLabel>
                   <FormInput
                     type="number"
                     step={moneyInputStep(currency)}
@@ -1069,7 +1098,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   />
                 </div>
                 <div>
-                  <FormLabel required>Selling Price</FormLabel>
+                  <FormLabel required>{t('items.fieldSellingPrice')}</FormLabel>
                   <FormInput
                     type="number"
                     step={moneyInputStep(currency)}
@@ -1081,7 +1110,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                 {formData.costPrice && formData.sellingPrice && (
                   <div className="md:col-span-2 p-3 bg-pp-surface-2 rounded">
                     <div className="flex justify-between text-sm">
-                      <span className="text-pp-fg-muted">Margin</span>
+                      <span className="text-pp-fg-muted">{t('items.margin')}</span>
                       <span className="font-medium">
                         {parseFloat(formData.sellingPrice) > 0
                           ? ((parseFloat(formData.sellingPrice) - parseFloat(formData.costPrice)) / parseFloat(formData.sellingPrice) * 100).toFixed(1)
@@ -1089,7 +1118,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       </span>
                     </div>
                     <div className="flex justify-between text-sm mt-1">
-                      <span className="text-pp-fg-muted">Markup</span>
+                      <span className="text-pp-fg-muted">{t('items.markup')}</span>
                       <span className="font-medium">
                         {parseFloat(formData.costPrice) > 0
                           ? ((parseFloat(formData.sellingPrice) - parseFloat(formData.costPrice)) / parseFloat(formData.costPrice) * 100).toFixed(1)
@@ -1099,18 +1128,18 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   </div>
                 )}
                 <div className="md:col-span-2">
-                  <FormLabel>Tax Template</FormLabel>
+                  <FormLabel>{t('items.fieldTaxTemplate')}</FormLabel>
                   <FormSelect
                     value={formData.taxTemplateId}
                     onChange={(e) => setFormData({ ...formData, taxTemplateId: e.target.value })}
                   >
-                    <option value="">(Default)</option>
+                    <option value="">{t('items.taxTemplateDefault')}</option>
                     {taxTemplates.map((tt) => (
                       <option key={tt.id} value={tt.id}>{tt.name}</option>
                     ))}
                   </FormSelect>
                   <p className="text-xs text-pp-fg-muted mt-1">
-                    Leave as Default to use the system default tax template
+                    {t('items.taxTemplateHint')}
                   </p>
                 </div>
               </div>
@@ -1121,24 +1150,24 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
               <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <FormLabel>Unit</FormLabel>
+                    <FormLabel>{t('items.fieldUnit')}</FormLabel>
                     <FormSelect
                       value={formData.unit}
                       onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
                     >
-                      <option value="pcs">Pieces (pcs)</option>
-                      <option value="kg">Kilograms (kg)</option>
-                      <option value="g">Grams (g)</option>
-                      <option value="l">Liters (l)</option>
-                      <option value="ml">Milliliters (ml)</option>
-                      <option value="m">Meters (m)</option>
-                      <option value="box">Box</option>
-                      <option value="pack">Pack</option>
+                      <option value="pcs">{t('items.unitPieces')}</option>
+                      <option value="kg">{t('items.unitKilograms')}</option>
+                      <option value="g">{t('items.unitGrams')}</option>
+                      <option value="l">{t('items.unitLiters')}</option>
+                      <option value="ml">{t('items.unitMilliliters')}</option>
+                      <option value="m">{t('items.unitMeters')}</option>
+                      <option value="box">{t('items.unitBox')}</option>
+                      <option value="pack">{t('items.unitPack')}</option>
                     </FormSelect>
                   </div>
                 </div>
                 <div className="p-3 bg-pp-info-soft rounded text-sm text-pp-primary">
-                  Stock levels are managed per warehouse. Use Settings → Warehouses to manage stock.
+                  {t('items.stockPerWarehouseHint')}
                 </div>
               </div>
             )}
@@ -1147,7 +1176,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
             {activeTab === 'supplier' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel>Supplier</FormLabel>
+                  <FormLabel>{t('items.fieldSupplier')}</FormLabel>
                   <AsyncCreatableSelect
                     fetchOptions={searchSuppliers}
                     cacheKey="item-form-suppliers"
@@ -1160,13 +1189,13 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       setPendingSupplierName(name)
                       setShowSupplierModal(true)
                     }}
-                    placeholder="Select Supplier"
-                    createLabel="Add supplier"
+                    placeholder={t('items.selectSupplier')}
+                    createLabel={t('items.addSupplier')}
                     selectedOption={selectedSupplier}
                   />
                 </div>
                 <div>
-                  <FormLabel>Supplier Part #</FormLabel>
+                  <FormLabel>{t('items.fieldSupplierPartNumber')}</FormLabel>
                   <FormInput
                     type="text"
                     value={formData.supplierPartNumber}
@@ -1174,7 +1203,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   />
                 </div>
                 <div>
-                  <FormLabel>Lead Time (Days)</FormLabel>
+                  <FormLabel>{t('items.fieldLeadTime')}</FormLabel>
                   <FormInput
                     type="number"
                     value={formData.leadTimeDays}
@@ -1188,7 +1217,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
             {activeTab === 'physical' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel>Weight (kg)</FormLabel>
+                  <FormLabel>{t('items.fieldWeight')}</FormLabel>
                   <FormInput
                     type="number"
                     step="0.001"
@@ -1197,12 +1226,12 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   />
                 </div>
                 <div>
-                  <FormLabel>Dimensions</FormLabel>
+                  <FormLabel>{t('items.fieldDimensions')}</FormLabel>
                   <FormInput
                     type="text"
                     value={formData.dimensions}
                     onChange={(e) => setFormData({ ...formData, dimensions: e.target.value })}
-                    placeholder="L x W x H (cm)"
+                    placeholder={t('items.dimensionsPlaceholder')}
                   />
                 </div>
               </div>
@@ -1213,49 +1242,49 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
               <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
-                    <FormLabel>Preparation Time (min)</FormLabel>
+                    <FormLabel>{t('items.fieldPreparationTime')}</FormLabel>
                     <FormInput
                       type="number"
                       value={formData.preparationTime}
                       onChange={(e) => setFormData({ ...formData, preparationTime: e.target.value })}
-                      placeholder="e.g. 15"
+                      placeholder={t('items.exampleFifteen')}
                     />
                   </div>
                   <div>
-                    <FormLabel>Calories</FormLabel>
+                    <FormLabel>{t('items.fieldCalories')}</FormLabel>
                     <FormInput
                       type="number"
                       value={formData.calories}
                       onChange={(e) => setFormData({ ...formData, calories: e.target.value })}
-                      placeholder="kcal"
+                      placeholder={t('items.caloriesPlaceholder')}
                     />
                   </div>
                   <div>
-                    <FormLabel>Spice Level</FormLabel>
+                    <FormLabel>{t('items.fieldSpiceLevel')}</FormLabel>
                     <FormSelect
                       value={formData.spiceLevel}
                       onChange={(e) => setFormData({ ...formData, spiceLevel: e.target.value })}
                     >
-                      <option value="">None</option>
-                      <option value="mild">Mild</option>
-                      <option value="medium">Medium</option>
-                      <option value="hot">Hot</option>
-                      <option value="extra_hot">Extra Hot</option>
+                      <option value="">{t('items.spiceNone')}</option>
+                      <option value="mild">{t('items.spiceMild')}</option>
+                      <option value="medium">{t('items.spiceMedium')}</option>
+                      <option value="hot">{t('items.spiceHot')}</option>
+                      <option value="extra_hot">{t('items.spiceExtraHot')}</option>
                     </FormSelect>
                   </div>
                 </div>
                 <div>
-                  <FormLabel>Allergens</FormLabel>
+                  <FormLabel>{t('items.fieldAllergens')}</FormLabel>
                   <FormInput
                     type="text"
                     value={formData.allergens}
                     onChange={(e) => setFormData({ ...formData, allergens: e.target.value })}
-                    placeholder="Comma-separated (e.g., gluten, dairy, nuts)"
+                    placeholder={t('items.allergensPlaceholder')}
                   />
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <FormLabel>Available From</FormLabel>
+                    <FormLabel>{t('items.fieldAvailableFrom')}</FormLabel>
                     <FormInput
                       type="time"
                       value={formData.availableFrom}
@@ -1263,7 +1292,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                     />
                   </div>
                   <div>
-                    <FormLabel>Available To</FormLabel>
+                    <FormLabel>{t('items.fieldAvailableTo')}</FormLabel>
                     <FormInput
                       type="time"
                       value={formData.availableTo}
@@ -1279,7 +1308,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       onChange={(e) => setFormData({ ...formData, isVegetarian: e.target.checked })}
                       className="w-4 h-4 rounded border-pp-border text-pp-success focus:ring-pp-ring"
                     />
-                    <span className="text-sm font-medium">Vegetarian</span>
+                    <span className="text-sm font-medium">{t('items.optionVegetarian')}</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
@@ -1288,7 +1317,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       onChange={(e) => setFormData({ ...formData, isVegan: e.target.checked })}
                       className="w-4 h-4 rounded border-pp-border text-pp-success focus:ring-pp-ring"
                     />
-                    <span className="text-sm font-medium">Vegan</span>
+                    <span className="text-sm font-medium">{t('items.optionVegan')}</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
@@ -1297,7 +1326,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       onChange={(e) => setFormData({ ...formData, isGlutenFree: e.target.checked })}
                       className="w-4 h-4 rounded border-pp-border text-pp-success focus:ring-pp-ring"
                     />
-                    <span className="text-sm font-medium">Gluten Free</span>
+                    <span className="text-sm font-medium">{t('items.optionGlutenFree')}</span>
                   </label>
                 </div>
               </div>
@@ -1307,16 +1336,16 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
             {activeTab === 'freshness' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel>PLU Code</FormLabel>
+                  <FormLabel>{t('items.fieldPluCode')}</FormLabel>
                   <FormInput
                     type="text"
                     value={formData.pluCode}
                     onChange={(e) => setFormData({ ...formData, pluCode: e.target.value })}
-                    placeholder="Price Look-Up code"
+                    placeholder={t('items.pluPlaceholder')}
                   />
                 </div>
                 <div>
-                  <FormLabel>Shelf Life (Days)</FormLabel>
+                  <FormLabel>{t('items.fieldShelfLife')}</FormLabel>
                   <FormInput
                     type="number"
                     value={formData.shelfLifeDays}
@@ -1324,19 +1353,19 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   />
                 </div>
                 <div>
-                  <FormLabel>Storage Temperature</FormLabel>
+                  <FormLabel>{t('items.fieldStorageTemperature')}</FormLabel>
                   <FormSelect
                     value={formData.storageTemp}
                     onChange={(e) => setFormData({ ...formData, storageTemp: e.target.value })}
                   >
-                    <option value="">Select...</option>
-                    <option value="ambient">Ambient</option>
-                    <option value="chilled">Chilled</option>
-                    <option value="frozen">Frozen</option>
+                    <option value="">{tUi('select.selectPlaceholder')}</option>
+                    <option value="ambient">{t('items.storageAmbient')}</option>
+                    <option value="chilled">{t('items.storageChilled')}</option>
+                    <option value="frozen">{t('items.storageFrozen')}</option>
                   </FormSelect>
                 </div>
                 <div>
-                  <FormLabel>Expiry Date</FormLabel>
+                  <FormLabel>{t('items.fieldExpiryDate')}</FormLabel>
                   <FormInput
                     type="date"
                     value={formData.expiryDate}
@@ -1351,27 +1380,27 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
               <div className="space-y-4">
                 {!editItem ? (
                   <div className="p-4 bg-pp-info-soft rounded text-sm text-pp-primary">
-                    Save the item first, then add compatible vehicle models.
+                    {t('items.saveItemFirst')}
                   </div>
                 ) : (
                   <>
                     {/* Existing entries */}
                     {compatLoading ? (
                       <div className="flex items-center gap-2 text-sm text-pp-fg-muted py-4">
-                        <Loader2 size={16} className="animate-spin" /> Loading...
+                        <Loader2 size={16} className="animate-spin" /> {tUi('loading.default')}
                       </div>
                     ) : compatEntries.length === 0 && !showAddCompat ? (
                       <div className="p-4 text-center text-sm text-pp-fg-muted">
-                        No compatible models added yet.
+                        {t('items.noCompatibleModels')}
                       </div>
                     ) : (
                       <div className="border border-pp-border rounded overflow-x-auto">
                         <table className="w-full text-xs md:text-sm">
                           <thead className="bg-pp-surface-2">
                             <tr>
-                              <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-soft">Make</th>
-                              <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-soft">Model</th>
-                              <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-soft">Years</th>
+                              <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.fieldMake')}</th>
+                              <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.fieldModel')}</th>
+                              <th className="px-3 py-2 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.fieldYears')}</th>
                               <th className="px-3 py-2 w-10"></th>
                             </tr>
                           </thead>
@@ -1379,11 +1408,11 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                             {compatEntries.map(entry => (
                               <tr key={entry.id} className="border-t border-pp-border">
                                 <td className="px-3 py-2 text-pp-fg">{entry.makeName || '—'}</td>
-                                <td className="px-3 py-2 text-pp-fg-soft">{entry.modelName || 'All models'}</td>
+                                <td className="px-3 py-2 text-pp-fg-soft">{entry.modelName || t('items.allModels')}</td>
                                 <td className="px-3 py-2 text-pp-fg-muted">
                                   {entry.yearFrom || entry.yearTo
                                     ? `${entry.yearFrom || '—'} – ${entry.yearTo || '—'}`
-                                    : 'All years'}
+                                    : t('items.allYears')}
                                 </td>
                                 <td className="px-3 py-2">
                                   <Button
@@ -1396,15 +1425,15 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                                         if (res.ok) {
                                           setCompatEntries(prev => prev.filter(e => e.id !== entry.id))
                                         } else {
-                                          toast.error('Failed to remove')
+                                          toast.error(t('items.removeFailed'))
                                         }
                                       } catch {
-                                        toast.error('Failed to remove')
+                                        toast.error(t('items.removeFailed'))
                                       }
                                     }}
                                     className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft p-1 dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger"
-                                    title="Remove"
-                                    aria-label="Remove"
+                                    title={tUi('badge.remove')}
+                                    aria-label={tUi('badge.remove')}
                                   >
                                     <X size={14} />
                                   </Button>
@@ -1421,7 +1450,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       <div className="p-3 border border-pp-primary rounded bg-pp-info-soft/50 space-y-3">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <FormLabel>Make</FormLabel>
+                            <FormLabel>{t('items.fieldMake')}</FormLabel>
                             <CreatableSelect
                               options={compatMakes.map(m => ({ value: m.id, label: m.name }))}
                               value={compatForm.makeId}
@@ -1434,12 +1463,12 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                                 setPendingMakeName(name)
                                 setShowMakeModal(true)
                               }}
-                              placeholder="Select make..."
-                              createLabel="Add make"
+                              placeholder={t('items.selectMake')}
+                              createLabel={t('items.addMake')}
                             />
                           </div>
                           <div>
-                            <FormLabel>Model</FormLabel>
+                            <FormLabel>{t('items.fieldModel')}</FormLabel>
                             <CreatableSelect
                               options={compatModels.map(m => ({ value: m.id, label: m.name }))}
                               value={compatForm.modelId}
@@ -1448,31 +1477,31 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                                 setPendingModelName(name)
                                 setShowModelModal(true)
                               }}
-                              placeholder={compatForm.makeId ? 'Select model...' : 'Select make first'}
-                              createLabel="Add model"
+                              placeholder={compatForm.makeId ? t('items.selectModel') : t('items.selectMakeFirst')}
+                              createLabel={t('items.addModel')}
                               disabled={!compatForm.makeId}
                             />
                           </div>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <FormLabel>Year From</FormLabel>
+                            <FormLabel>{t('items.fieldYearFrom')}</FormLabel>
                             <FormInput
                               type="number"
                               value={compatForm.yearFrom}
                               onChange={(e) => setCompatForm(prev => ({ ...prev, yearFrom: e.target.value }))}
-                              placeholder="e.g. 2018"
+                              placeholder={t('items.exampleYear')}
                               min={1900}
                               max={2100}
                             />
                           </div>
                           <div>
-                            <FormLabel>Year To</FormLabel>
+                            <FormLabel>{t('items.fieldYearTo')}</FormLabel>
                             <FormInput
                               type="number"
                               value={compatForm.yearTo}
                               onChange={(e) => setCompatForm(prev => ({ ...prev, yearTo: e.target.value }))}
-                              placeholder="e.g. 2024"
+                              placeholder={t('items.exampleYear')}
                               min={1900}
                               max={2100}
                             />
@@ -1500,20 +1529,20 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                                   setCompatForm({ makeId: '', modelId: '', yearFrom: '', yearTo: '' })
                                   setCompatModels([])
                                   setShowAddCompat(false)
-                                  toast.success('Compatible model added')
+                                  toast.success(t('items.compatibleModelAdded'))
                                 } else {
                                   const data = await res.json()
-                                  toast.error(data.error || 'Failed to add')
+                                  toast.error(data.error || t('items.addFailed'))
                                 }
                               } catch {
-                                toast.error('Failed to add compatible model')
+                                toast.error(t('items.addCompatibleFailed'))
                               } finally {
                                 setCompatSaving(false)
                               }
                             }}
                             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                           >
-                            {compatSaving ? 'Adding...' : 'Add'}
+                            {compatSaving ? t('items.adding') : t('items.addAction')}
                           </Button>
                           <Button
                             type="button"
@@ -1525,7 +1554,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                             }}
                             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft hover:text-pp-fg hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
                           >
-                            Cancel
+                            {tCommon('cancel')}
                           </Button>
                         </div>
                       </div>
@@ -1539,7 +1568,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                         }}
                         className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-primary border-pp-primary bg-pp-surface hover:bg-pp-info-soft dark:bg-transparent dark:text-pp-primary dark:border-pp-primary dark:hover:bg-pp-info-soft active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                       >
-                        <Plus size={14} /> Add Compatible Model
+                        <Plus size={14} /> {t('items.addCompatibleModel')}
                       </Button>
                     )}
                   </>
@@ -1552,20 +1581,20 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
               <div className="space-y-6">
                 {/* Supplier Costs Table */}
                 <div>
-                  <h4 className="text-sm font-semibold text-pp-fg-soft mb-2">Supplier Costs</h4>
+                  <h4 className="text-sm font-semibold text-pp-fg-soft mb-2">{t('items.supplierCosts')}</h4>
                   {supplierCostsLoading ? (
-                    <div className="flex items-center justify-center py-6 text-pp-fg-muted"><Loader2 size={20} className="animate-spin me-2" /> Loading...</div>
+                    <div className="flex items-center justify-center py-6 text-pp-fg-muted"><Loader2 size={20} className="animate-spin me-2" /> {tUi('loading.default')}</div>
                   ) : supplierCosts.length === 0 ? (
-                    <p className="text-sm text-pp-fg-muted py-4 text-center">No purchase records from suppliers yet.</p>
+                    <p className="text-sm text-pp-fg-muted py-4 text-center">{t('items.noPurchaseRecords')}</p>
                   ) : (
                     <div className="border rounded-lg overflow-x-auto">
                       <table className="w-full text-xs md:text-sm">
                         <thead className="bg-pp-surface-2">
                           <tr>
-                            <th className="text-start px-3 py-2 font-medium text-pp-fg-soft">Supplier</th>
-                            <th className="text-end px-3 py-2 font-medium text-pp-fg-soft">Last Cost</th>
-                            <th className="text-end px-3 py-2 font-medium text-pp-fg-soft">Total Qty</th>
-                            <th className="text-start px-3 py-2 font-medium text-pp-fg-soft">Last Purchase</th>
+                            <th className="text-start px-3 py-2 text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnSupplier')}</th>
+                            <th className="text-end px-3 py-2 text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.lastCost')}</th>
+                            <th className="text-end px-3 py-2 text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.totalQty')}</th>
+                            <th className="text-start px-3 py-2 text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.lastPurchase')}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y">
@@ -1588,23 +1617,23 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
 
                 {/* Cost History Timeline */}
                 <div>
-                  <h4 className="text-sm font-semibold text-pp-fg-soft mb-2">Cost History</h4>
+                  <h4 className="text-sm font-semibold text-pp-fg-soft mb-2">{t('items.costHistory')}</h4>
                   {costHistoryLoading ? (
-                    <div className="flex items-center justify-center py-6 text-pp-fg-muted"><Loader2 size={20} className="animate-spin me-2" /> Loading...</div>
+                    <div className="flex items-center justify-center py-6 text-pp-fg-muted"><Loader2 size={20} className="animate-spin me-2" /> {tUi('loading.default')}</div>
                   ) : costHistory.length === 0 ? (
-                    <p className="text-sm text-pp-fg-muted py-4 text-center">No cost changes recorded yet.</p>
+                    <p className="text-sm text-pp-fg-muted py-4 text-center">{t('items.noCostChanges')}</p>
                   ) : (
                     <div className="border rounded-lg overflow-hidden">
                       <div className="overflow-x-auto">
                       <table className="w-full text-xs md:text-sm">
                         <thead className="bg-pp-surface-2">
                           <tr>
-                            <th className="text-start px-3 py-2 font-medium text-pp-fg-soft">Date</th>
-                            <th className="text-start px-3 py-2 font-medium text-pp-fg-soft">Source</th>
-                            <th className="text-start px-3 py-2 font-medium text-pp-fg-soft">Supplier</th>
-                            <th className="text-end px-3 py-2 font-medium text-pp-fg-soft">Price Change</th>
-                            <th className="text-end px-3 py-2 font-medium text-pp-fg-soft">Qty</th>
-                            <th className="text-start px-3 py-2 font-medium text-pp-fg-soft">Reference</th>
+                            <th className="text-start px-3 py-2 text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnDate')}</th>
+                            <th className="text-start px-3 py-2 text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnSource')}</th>
+                            <th className="text-start px-3 py-2 text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnSupplier')}</th>
+                            <th className="text-end px-3 py-2 text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnPriceChange')}</th>
+                            <th className="text-end px-3 py-2 text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnQty')}</th>
+                            <th className="text-start px-3 py-2 text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnReference')}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y">
@@ -1618,7 +1647,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                                   ch.source === 'manual_adjustment' ? 'bg-pp-info-soft text-pp-primary' :
                                   'bg-pp-warning-soft text-pp-warning'
                                 }`}>
-                                  {ch.source.replace(/_/g, ' ')}
+                                  {costSourceLabel(ch.source)}
                                 </span>
                               </td>
                               <td className="px-3 py-2 text-pp-fg-soft">{ch.supplierName || '-'}</td>
@@ -1668,7 +1697,8 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                 }}
                 onCancel={() => priceWarnings.clearWarnings()}
                 processing={saving}
-                proceedText="Save Anyway"
+                proceedText={t('items.saveAnyway')}
+                cancelText={tCommon('cancel')}
               />
             </div>
           )}
@@ -1682,14 +1712,14 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
               onClick={handleClose}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
-              Cancel
+              {tCommon('cancel')}
             </Button>
             <Button
               type="submit"
               disabled={saving}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              {saving ? 'Saving...' : editItem ? `Update ${t.item}` : `Create ${t.item}`}
+              {saving ? t('items.saving') : editItem ? t('items.updateItem', { item: itemTerm }) : t('items.createItem', { item: itemTerm })}
             </Button>
           </div>
           )}

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
+import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { usePaginatedData, useRealtimeData } from '@/hooks'
@@ -54,6 +55,9 @@ interface PageProps {
 }
 
 export default function WarehouseStockPage({ params }: PageProps) {
+  const t = useTranslations('inventory')
+  const tUi = useTranslations('ui')
+  const tCommon = useTranslations('common')
   const resolvedParams = use(params)
   const warehouseId = resolvedParams.id
   const companySlug = resolvedParams.slug
@@ -107,16 +111,16 @@ export default function WarehouseStockPage({ params }: PageProps) {
         const data = await res.json()
         setWarehouse(data)
       } else if (res.status === 404) {
-        toast.error('Warehouse not found')
+        toast.error(t('warehouseStock.warehouseNotFound'))
         router.push(`/c/${companySlug}/settings/warehouses`)
       }
     } catch (err) {
       console.error('Error fetching warehouse:', err)
-      toast.error('Failed to load warehouse')
+      toast.error(t('warehouseStock.loadFailed'))
     } finally {
       setLoadingWarehouse(false)
     }
-  }, [warehouseId, router, companySlug])
+  }, [warehouseId, router, companySlug, t])
 
   useEffect(() => {
     fetchWarehouse()
@@ -153,11 +157,11 @@ export default function WarehouseStockPage({ params }: PageProps) {
   // Add item to warehouse
   async function handleAddItem() {
     if (!selectedNewItem) {
-      toast.error('Please select an item')
+      toast.error(t('warehouseStock.selectItem'))
       return
     }
     if (!newItemStock || parseFloat(newItemStock) < 0) {
-      toast.error('Please enter a valid stock quantity')
+      toast.error(t('warehouseStock.invalidStockQty'))
       return
     }
 
@@ -172,12 +176,12 @@ export default function WarehouseStockPage({ params }: PageProps) {
           type: 'set',
           minStock: newItemMinStock ? parseFloat(newItemMinStock) : 0,
           binLocation: newItemBinLocation || null,
-          notes: 'Initial stock setup',
+          notes: t('warehouseStock.initialStockNote'),
         }),
       })
 
       if (res.ok) {
-        toast.success('Item added to warehouse')
+        toast.success(t('warehouseStock.itemAdded'))
         setShowAddItemModal(false)
         setSelectedNewItem(null)
         setNewItemStock('')
@@ -188,11 +192,11 @@ export default function WarehouseStockPage({ params }: PageProps) {
         refreshStock()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to add item')
+        toast.error(data.error || t('warehouseStock.addFailed'))
       }
     } catch (err) {
       console.error('Error adding item:', err)
-      toast.error('Failed to add item')
+      toast.error(t('warehouseStock.addFailed'))
     } finally {
       setAddingItem(false)
     }
@@ -202,7 +206,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
   async function handleAdjustStock() {
     if (!selectedItem) return
     if (!adjustmentQty || parseFloat(adjustmentQty) < 0) {
-      toast.error('Please enter a valid quantity')
+      toast.error(t('warehouseStock.invalidQty'))
       return
     }
 
@@ -215,12 +219,16 @@ export default function WarehouseStockPage({ params }: PageProps) {
           itemId: selectedItem.itemId,
           quantity: parseFloat(adjustmentQty),
           type: adjustmentType,
-          notes: adjustmentNotes || `Stock ${adjustmentType}`,
+          notes: adjustmentNotes || (
+            adjustmentType === 'add' ? t('warehouseStock.noteAdd')
+              : adjustmentType === 'subtract' ? t('warehouseStock.noteSubtract')
+              : t('warehouseStock.noteSet')
+          ),
         }),
       })
 
       if (res.ok) {
-        toast.success('Stock updated')
+        toast.success(t('warehouseStock.stockUpdated'))
         setShowAdjustModal(false)
         setSelectedItem(null)
         setAdjustmentQty('')
@@ -228,11 +236,11 @@ export default function WarehouseStockPage({ params }: PageProps) {
         refreshStock()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to update stock')
+        toast.error(data.error || t('warehouseStock.updateFailed'))
       }
     } catch (err) {
       console.error('Error adjusting stock:', err)
-      toast.error('Failed to update stock')
+      toast.error(t('warehouseStock.updateFailed'))
     } finally {
       setAdjusting(false)
     }
@@ -266,7 +274,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
         <div className="flex items-center gap-3 sm:gap-4 min-w-0">
           <Link
             href={`/c/${companySlug}/settings/warehouses`}
-            aria-label="Back to Warehouses"
+            aria-label={t('warehouseStock.backLabel')}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 hover:bg-pp-surface-2 rounded transition text-pp-fg-soft"
           >
             <ChevronLeft size={20} className="rtl:-scale-x-100" />
@@ -277,12 +285,12 @@ export default function WarehouseStockPage({ params }: PageProps) {
               <span className="truncate">{warehouse.name}</span>
               {warehouse.isDefault && (
                 <span className="px-2 py-0.5 text-xs bg-pp-accent-soft text-pp-accent-soft-fg rounded">
-                  Default
+                  {tUi('warehouse.default')}
                 </span>
               )}
             </h1>
             <p className="text-pp-fg-muted text-sm mt-1">
-              Manage stock levels for this warehouse
+              {t('warehouseStock.subtitle')}
             </p>
           </div>
         </div>
@@ -292,7 +300,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
           className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover flex items-center gap-2 self-start sm:self-auto"
         >
           <Plus size={20} />
-          Add Item
+          {t('warehouseStock.addItem')}
         </Button>
       </div>
 
@@ -302,7 +310,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
           <Search size={18} className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted" />
           <Input
             type="text"
-            placeholder="Search items..."
+            placeholder={t('warehouseStock.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
@@ -316,12 +324,12 @@ export default function WarehouseStockPage({ params }: PageProps) {
         <table className="w-full text-xs sm:text-sm">
           <thead className="bg-pp-surface-2 border-b border-pp-border">
             <tr>
-              <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Item</th>
-              <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">SKU</th>
-              <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Bin Location</th>
-              <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Current Stock</th>
-              <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Min Stock</th>
-              <th className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-muted">Actions</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted">{t('common.item')}</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted">{t('common.sku')}</th>
+              <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted">{t('common.binLocation')}</th>
+              <th className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-muted">{t('warehouseStock.columnCurrentStock')}</th>
+              <th className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-muted">{t('common.minStock')}</th>
+              <th className="px-4 py-3 text-center text-[11px] md:text-xs font-medium text-pp-fg-muted">{t('common.actions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -335,7 +343,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
               <tr>
                 <td colSpan={6} className="px-4 py-8 text-center text-pp-fg-muted">
                   <Package size={32} className="mx-auto mb-2 text-pp-fg-muted" />
-                  No items in this warehouse yet. Add items to start tracking stock.
+                  {t('warehouseStock.empty')}
                 </td>
               </tr>
             ) : (
@@ -344,15 +352,15 @@ export default function WarehouseStockPage({ params }: PageProps) {
                   parseFloat(stock.minStock) > 0
                 return (
                   <tr key={stock.id} className="border-t border-pp-border hover:bg-pp-surface-2">
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       <span className="font-medium text-pp-fg">{stock.item.name}</span>
                       <span className="text-pp-fg-muted text-xs sm:text-sm ms-2">({stock.item.unit})</span>
                     </td>
-                    <td className="px-4 py-3 text-pp-fg-soft">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                       {stock.item.sku ? <bdi dir="ltr">{stock.item.sku}</bdi> : '-'}
                     </td>
-                    <td className="px-4 py-3 text-pp-fg-soft">{stock.binLocation || '-'}</td>
-                    <td className="px-4 py-3 text-end">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">{stock.binLocation || '-'}</td>
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">
                       <span className={`font-medium ${isLowStock ? 'text-pp-danger' : 'text-pp-fg'}`}>
                         {parseFloat(stock.currentStock).toFixed(0)}
                       </span>
@@ -360,17 +368,17 @@ export default function WarehouseStockPage({ params }: PageProps) {
                         <AlertTriangle size={14} className="inline ms-1 text-pp-danger" />
                       )}
                     </td>
-                    <td className="px-4 py-3 text-end text-pp-fg-soft">
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                       {parseFloat(stock.minStock) > 0 ? parseFloat(stock.minStock).toFixed(0) : '-'}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1">
                         <button
                           type="button"
                           onClick={() => openAdjustModal(stock, 'add')}
                           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-success hover:bg-pp-success-soft rounded"
-                          title="Add stock"
-                          aria-label="Add stock"
+                          title={t('warehouseStock.addStockButton')}
+                          aria-label={t('warehouseStock.addStockButton')}
                         >
                           <Plus size={18} />
                         </button>
@@ -378,8 +386,8 @@ export default function WarehouseStockPage({ params }: PageProps) {
                           type="button"
                           onClick={() => openAdjustModal(stock, 'subtract')}
                           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-warning hover:bg-pp-warning-soft rounded"
-                          title="Remove stock"
-                          aria-label="Remove stock"
+                          title={t('warehouseStock.removeStockButton')}
+                          aria-label={t('warehouseStock.removeStockButton')}
                         >
                           <Minus size={18} />
                         </button>
@@ -387,8 +395,8 @@ export default function WarehouseStockPage({ params }: PageProps) {
                           type="button"
                           onClick={() => openAdjustModal(stock, 'set')}
                           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-accent hover:bg-pp-accent-soft rounded"
-                          title="Set stock"
-                          aria-label="Set stock"
+                          title={t('warehouseStock.setStockButton')}
+                          aria-label={t('warehouseStock.setStockButton')}
                         >
                           <Edit2 size={18} />
                         </button>
@@ -417,8 +425,8 @@ export default function WarehouseStockPage({ params }: PageProps) {
         isOpen={showAdjustModal && !!selectedItem}
         onClose={() => { if (!adjusting) setShowAdjustModal(false) }}
         title={
-          adjustmentType === 'add' ? 'Add Stock' :
-            adjustmentType === 'subtract' ? 'Remove Stock' : 'Set Stock'
+          adjustmentType === 'add' ? t('warehouseStock.addStock') :
+            adjustmentType === 'subtract' ? t('warehouseStock.removeStock') : t('warehouseStock.setStock')
         }
         size="sm"
         footer={
@@ -430,7 +438,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
               disabled={adjusting}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded"
             >
-              Cancel
+              {tCommon('cancel')}
             </Button>
             <Button
               type="button"
@@ -439,7 +447,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {adjusting && <Loader2 size={16} className="animate-spin" />}
-              {adjustmentType === 'add' ? 'Add' : adjustmentType === 'subtract' ? 'Remove' : 'Set'}
+              {adjustmentType === 'add' ? t('common.add') : adjustmentType === 'subtract' ? t('warehouseStock.removeAction') : t('warehouseStock.setAction')}
             </Button>
           </div>
         }
@@ -449,13 +457,13 @@ export default function WarehouseStockPage({ params }: PageProps) {
             <div className="bg-pp-surface-2 p-3 rounded">
               <div className="font-medium text-pp-fg">{selectedItem.item.name}</div>
               <div className="text-sm text-pp-fg-muted">
-                Current stock: {parseFloat(selectedItem.currentStock).toFixed(0)} {selectedItem.item.unit}
+                {t('warehouseStock.currentStockLabel', { qty: parseFloat(selectedItem.currentStock).toFixed(0), unit: selectedItem.item.unit })}
               </div>
             </div>
 
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                {adjustmentType === 'set' ? 'New Stock Level' : 'Quantity'}
+                {adjustmentType === 'set' ? t('warehouseStock.newStockLevel') : t('common.quantity')}
               </label>
               <Input
                 type="number"
@@ -464,12 +472,12 @@ export default function WarehouseStockPage({ params }: PageProps) {
                 value={adjustmentQty}
                 onChange={(e) => setAdjustmentQty(e.target.value)}
                 className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                placeholder={adjustmentType === 'set' ? 'Enter new stock level' : 'Enter quantity'}
+                placeholder={adjustmentType === 'set' ? t('warehouseStock.enterNewLevel') : t('warehouseStock.enterQuantity')}
                 autoFocus
               />
               {adjustmentType !== 'set' && adjustmentQty && (
                 <p className="text-sm text-pp-fg-muted mt-1">
-                  New stock will be:{' '}
+                  {t('warehouseStock.newStockWillBe')}{' '}
                   <span className="font-medium text-pp-fg">
                     {adjustmentType === 'add'
                       ? (parseFloat(selectedItem.currentStock) + parseFloat(adjustmentQty || '0')).toFixed(0)
@@ -481,13 +489,13 @@ export default function WarehouseStockPage({ params }: PageProps) {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Notes (optional)</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('warehouseStock.notesOptional')}</label>
               <Input
                 type="text"
                 value={adjustmentNotes}
                 onChange={(e) => setAdjustmentNotes(e.target.value)}
                 className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                placeholder="Reason for adjustment"
+                placeholder={t('warehouseStock.reasonPlaceholder')}
               />
             </div>
           </div>
@@ -504,7 +512,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
           setItemSearch('')
           setSearchResults([])
         }}
-        title="Add Item to Warehouse"
+        title={t('warehouseStock.addItemTitle')}
         size="md"
         footer={
           <div className="flex justify-end gap-2">
@@ -520,7 +528,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
               disabled={addingItem}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded"
             >
-              Cancel
+              {tCommon('cancel')}
             </Button>
             {selectedNewItem && (
               <Button
@@ -530,7 +538,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
                 className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
               >
                 {addingItem && <Loader2 size={16} className="animate-spin" />}
-                Add Item
+                {t('warehouseStock.addItem')}
               </Button>
             )}
           </div>
@@ -540,7 +548,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
           {!selectedNewItem ? (
             <>
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Search Item</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('warehouseStock.searchItem')}</label>
                 <div className="relative">
                   <Search size={18} className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted" />
                   <Input
@@ -551,7 +559,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
                       searchItems(e.target.value)
                     }}
                     className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                    placeholder="Search by name, SKU, or barcode..."
+                    placeholder={t('warehouseStock.searchItemPlaceholder')}
                     autoFocus
                   />
                 </div>
@@ -563,7 +571,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
                   </div>
                 ) : searchResults.length === 0 ? (
                   <div className="p-4 text-center text-pp-fg-muted text-sm">
-                    {itemSearch ? 'No items found' : 'Start typing to search items'}
+                    {itemSearch ? t('warehouseStock.noItemsFound') : t('warehouseStock.startTyping')}
                   </div>
                 ) : (
                   searchResults.map((item) => (
@@ -575,9 +583,9 @@ export default function WarehouseStockPage({ params }: PageProps) {
                     >
                       <div className="font-medium text-pp-fg">{item.name}</div>
                       <div className="text-sm text-pp-fg-muted">
-                        {item.sku && <span>SKU: <bdi dir="ltr">{item.sku}</bdi></span>}
+                        {item.sku && <span>{t('common.skuLabel')} <bdi dir="ltr">{item.sku}</bdi></span>}
                         {item.sku && item.unit && <span> | </span>}
-                        <span>Unit: {item.unit}</span>
+                        <span>{t('common.unitLabel')} {item.unit}</span>
                       </div>
                     </button>
                   ))
@@ -590,8 +598,8 @@ export default function WarehouseStockPage({ params }: PageProps) {
                 <div className="min-w-0">
                   <div className="font-medium text-pp-accent-soft-fg">{selectedNewItem.name}</div>
                   <div className="text-sm text-pp-accent-soft-fg">
-                    {selectedNewItem.sku && <>SKU: <bdi dir="ltr">{selectedNewItem.sku}</bdi> | </>}
-                    Unit: {selectedNewItem.unit}
+                    {selectedNewItem.sku && <>{t('common.skuLabel')} <bdi dir="ltr">{selectedNewItem.sku}</bdi> | </>}
+                    {t('common.unitLabel')} {selectedNewItem.unit}
                   </div>
                 </div>
                 <button
@@ -599,13 +607,13 @@ export default function WarehouseStockPage({ params }: PageProps) {
                   onClick={() => setSelectedNewItem(null)}
                   className="min-h-[44px] xl:min-h-0 text-pp-accent hover:text-pp-accent-hover shrink-0"
                 >
-                  Change
+                  {t('warehouseStock.change')}
                 </button>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Initial Stock *</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('warehouseStock.initialStock')}</label>
                   <Input
                     type="number"
                     step="0.01"
@@ -617,7 +625,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Min Stock</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('common.minStock')}</label>
                   <Input
                     type="number"
                     step="0.01"
@@ -631,13 +639,14 @@ export default function WarehouseStockPage({ params }: PageProps) {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Bin Location</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('common.binLocation')}</label>
                 <Input
                   type="text"
                   value={newItemBinLocation}
                   onChange={(e) => setNewItemBinLocation(e.target.value)}
                   className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                  placeholder="e.g., Shelf A-3, Rack B-2"
+                  placeholder={t('warehouseStock.binLocationPlaceholder')}
+
                 />
               </div>
             </>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import Link from 'next/link'
 import { Plus, Star, Trash2, MoreHorizontal } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -23,6 +24,9 @@ interface LabelTemplate {
 }
 
 export default function LabelTemplatesPage() {
+  const t = useTranslations('inventory')
+  const tNav = useTranslations('nav')
+  const tCommon = useTranslations('common')
   const { tenantSlug } = useCompany()
   const [templates, setTemplates] = useState<LabelTemplate[]>([])
   const [loading, setLoading] = useState(true)
@@ -50,12 +54,12 @@ export default function LabelTemplatesPage() {
     try {
       const res = await fetch(`/api/label-templates/${id}/set-default`, { method: 'POST' })
       if (res.ok) {
-        toast.success('Default template updated')
+        toast.success(t('labelTemplates.defaultUpdated'))
       } else {
-        toast.error('Failed to set default')
+        toast.error(t('labelTemplates.setDefaultFailed'))
       }
     } catch {
-      toast.error('Failed to set default')
+      toast.error(t('labelTemplates.setDefaultFailed'))
     }
   }
 
@@ -65,94 +69,94 @@ export default function LabelTemplatesPage() {
     try {
       const res = await fetch(`/api/label-templates/${deleteId}`, { method: 'DELETE' })
       if (res.ok) {
-        toast.success('Template deleted')
+        toast.success(t('labelTemplates.deleted'))
       } else {
-        toast.error('Failed to delete template')
+        toast.error(t('labelTemplates.deleteFailed'))
       }
     } catch {
-      toast.error('Failed to delete template')
+      toast.error(t('labelTemplates.deleteFailed'))
     } finally {
       setDeleting(false)
       setDeleteId(null)
     }
   }
 
-  const filtered = templates.filter(t =>
-    !search || t.name.toLowerCase().includes(search.toLowerCase())
+  const filtered = templates.filter(tpl =>
+    !search || tpl.name.toLowerCase().includes(search.toLowerCase())
   )
 
   if (loading && templates.length === 0) {
-    return <PageLoading text="Loading label templates..." />
+    return <PageLoading text={t('labelTemplates.loading')} />
   }
 
   return (
     <ListPageLayout
-      module="Settings"
+      module={tNav('settings')}
       moduleHref="/settings"
-      title="Label Templates"
+      title={tNav('labels.labelTemplates')}
       actionContent={
         <Link
           href={`/c/${tenantSlug}/settings/label-templates/new`}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          New Template
+          {t('labelTemplates.newTemplate')}
         </Link>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={fetchTemplates}
-      searchPlaceholder="Search templates..."
+      searchPlaceholder={t('labelTemplates.searchPlaceholder')}
     >
       <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto list-container-xl">
-        <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">List of label templates</caption>
+        <table className="w-full text-[12px] md:text-sm">
+          <caption className="sr-only">{t('labelTemplates.tableCaption')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted">Name</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted">Size</th>
-              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted">Elements</th>
-              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted">Default</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted">{t('labelTemplates.columnName')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted">{t('labelTemplates.columnSize')}</th>
+              <th scope="col" className="px-4 py-3 text-center text-[11px] md:text-xs font-medium text-pp-fg-muted">{t('labelTemplates.columnElements')}</th>
+              <th scope="col" className="px-4 py-3 text-center text-[11px] md:text-xs font-medium text-pp-fg-muted">{t('labelTemplates.columnDefault')}</th>
+              <th scope="col" className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-muted">{t('common.actions')}</th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {search ? 'No templates match your search' : 'No label templates yet. Create your first template!'}
+                <td colSpan={5} className="px-4 py-8 text-center text-[12px] md:text-sm text-pp-fg-muted">
+                  {search ? t('labelTemplates.emptySearch') : t('labelTemplates.empty')}
                 </td>
               </tr>
             ) : (
-              filtered.map((t) => (
-                <tr key={t.id} className="border-t border-pp-border hover:bg-pp-surface-2">
-                  <td className="px-4 py-3">
+              filtered.map((tpl) => (
+                <tr key={tpl.id} className="border-t border-pp-border hover:bg-pp-surface-2">
+                  <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                     <Link
-                      href={`/c/${tenantSlug}/settings/label-templates/${t.id}`}
+                      href={`/c/${tenantSlug}/settings/label-templates/${tpl.id}`}
                       className="text-pp-accent hover:underline font-medium"
                     >
-                      {t.name}
+                      {tpl.name}
                     </Link>
-                    {t.description && (
-                      <div className="text-xs text-pp-fg-muted mt-0.5">{t.description}</div>
+                    {tpl.description && (
+                      <div className="text-xs text-pp-fg-muted mt-0.5">{tpl.description}</div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-pp-fg-soft whitespace-nowrap">
-                    {parseFloat(t.widthMm)} x {parseFloat(t.heightMm)} mm
+                  <td className="px-4 py-3 text-[12px] md:text-sm text-pp-fg-soft whitespace-nowrap">
+                    <bdi dir="ltr">{parseFloat(tpl.widthMm)} x {parseFloat(tpl.heightMm)} {t('labels.sizeUnit')}</bdi>
                   </td>
-                  <td className="px-4 py-3 text-center text-pp-fg-soft">
-                    {Array.isArray(t.elements) ? t.elements.length : 0}
+                  <td className="px-4 py-3 text-center text-[12px] md:text-sm text-pp-fg-soft">
+                    {Array.isArray(tpl.elements) ? tpl.elements.length : 0}
                   </td>
                   <td className="px-4 py-3 text-center">
-                    {t.isDefault ? (
-                      <Star size={16} className="text-pp-warning fill-current inline" aria-label="Default template" />
+                    {tpl.isDefault ? (
+                      <Star size={16} className="text-pp-warning fill-current inline" aria-label={t('labelTemplates.defaultBadge')} />
                     ) : (
                       <button
                         type="button"
-                        onClick={() => handleSetDefault(t.id)}
+                        onClick={() => handleSetDefault(tpl.id)}
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-warning rounded"
-                        title="Set as default"
-                        aria-label="Set as default"
+                        title={t('labelTemplates.setDefault')}
+                        aria-label={t('labelTemplates.setDefault')}
                       >
                         <Star size={16} className="inline" />
                       </button>
@@ -161,19 +165,19 @@ export default function LabelTemplatesPage() {
                   <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-1">
                       <Link
-                        href={`/c/${tenantSlug}/settings/label-templates/${t.id}`}
+                        href={`/c/${tenantSlug}/settings/label-templates/${tpl.id}`}
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-accent rounded"
-                        title="Edit"
-                        aria-label="Edit"
+                        title={t('labelTemplates.edit')}
+                        aria-label={t('labelTemplates.edit')}
                       >
                         <MoreHorizontal size={18} />
                       </Link>
                       <button
                         type="button"
-                        onClick={() => setDeleteId(t.id)}
+                        onClick={() => setDeleteId(tpl.id)}
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger rounded"
-                        title="Delete"
-                        aria-label="Delete"
+                        title={tCommon('delete')}
+                        aria-label={tCommon('delete')}
                       >
                         <Trash2 size={18} />
                       </button>
@@ -190,9 +194,9 @@ export default function LabelTemplatesPage() {
         isOpen={!!deleteId}
         onClose={() => setDeleteId(null)}
         onConfirm={handleDelete}
-        title="Delete Label Template"
-        message="Are you sure you want to delete this template? This action cannot be undone."
-        confirmText="Delete"
+        title={t('labelTemplates.deleteTitle')}
+        message={t('labelTemplates.deleteMessage')}
+        confirmText={tCommon('delete')}
         variant="danger"
         processing={deleting}
       />

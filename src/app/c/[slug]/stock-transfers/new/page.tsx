@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowRightLeft, ChevronLeft, Warehouse, Search, Plus, Minus, Trash2, Loader2 } from 'lucide-react'
@@ -27,6 +28,8 @@ interface Item {
 }
 
 export default function NewStockTransferPage() {
+  const t = useTranslations('inventory')
+  const tCommon = useTranslations('common')
   const router = useRouter()
   const { tenantSlug } = useCompany()
   const [fromWarehouseId, setFromWarehouseId] = useState<string | null>(null)
@@ -118,19 +121,19 @@ export default function NewStockTransferPage() {
 
   async function handleSubmit(requestApproval: boolean = false) {
     if (!fromWarehouseId) {
-      toast.error('Please select a source warehouse')
+      toast.error(t('stockTransfers.new.selectSource'))
       return
     }
     if (!toWarehouseId) {
-      toast.error('Please select a destination warehouse')
+      toast.error(t('stockTransfers.new.selectDestination'))
       return
     }
     if (fromWarehouseId === toWarehouseId) {
-      toast.error('Source and destination warehouses must be different')
+      toast.error(t('stockTransfers.new.sameWarehouse'))
       return
     }
     if (items.length === 0) {
-      toast.error('Please add at least one item to transfer')
+      toast.error(t('stockTransfers.new.noItems'))
       return
     }
 
@@ -155,7 +158,7 @@ export default function NewStockTransferPage() {
 
       if (!res.ok) {
         const data = await res.json()
-        toast.error(data.error || 'Failed to create transfer')
+        toast.error(data.error || t('stockTransfers.new.createFailed'))
         return
       }
 
@@ -170,18 +173,18 @@ export default function NewStockTransferPage() {
         })
 
         if (approvalRes.ok) {
-          toast.success('Transfer created and submitted for approval')
+          toast.success(t('stockTransfers.new.createdSubmitted'))
         } else {
-          toast.success('Transfer created as draft')
+          toast.success(t('stockTransfers.new.createdDraft'))
         }
       } else {
-        toast.success('Transfer created as draft')
+        toast.success(t('stockTransfers.new.createdDraft'))
       }
 
       router.push(`/c/${tenantSlug}/stock-transfers/${transfer.id}`)
     } catch (error) {
       console.error('Error creating transfer:', error)
-      toast.error('Failed to create transfer')
+      toast.error(t('stockTransfers.new.createFailed'))
     } finally {
       setSubmitting(false)
       setSubmitAndRequest(false)
@@ -193,7 +196,7 @@ export default function NewStockTransferPage() {
       <div className="flex items-center gap-4 mb-6">
         <Link
           href={`/c/${tenantSlug}/stock-transfers`}
-          aria-label="Back to stock transfers"
+          aria-label={t('stockTransfers.new.backLabel')}
           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 hover:bg-pp-surface-2 rounded"
         >
           <ChevronLeft size={20} className="rtl:-scale-x-100" />
@@ -201,10 +204,10 @@ export default function NewStockTransferPage() {
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <ArrowRightLeft size={24} />
-            New Stock Transfer
+            {t('stockTransfers.new.title')}
           </h1>
           <p className="text-sm text-pp-fg-muted mt-1">
-            Transfer inventory between warehouses
+            {t('stockTransfers.new.subtitle')}
           </p>
         </div>
       </div>
@@ -215,7 +218,7 @@ export default function NewStockTransferPage() {
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-2">
               <Warehouse size={16} className="inline me-1" />
-              From Warehouse *
+              {t('stockTransfers.new.fromWarehouse')}
             </label>
             <WarehouseSelector
               value={fromWarehouseId}
@@ -227,20 +230,20 @@ export default function NewStockTransferPage() {
                 }
               }}
               required
-              placeholder="Select source warehouse"
+              placeholder={t('stockTransfers.new.sourcePlaceholder')}
             />
           </div>
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-2">
               <Warehouse size={16} className="inline me-1" />
-              To Warehouse *
+              {t('stockTransfers.new.toWarehouse')}
             </label>
             <WarehouseSelector
               value={toWarehouseId}
               onChange={setToWarehouseId}
               purpose="transfer-destination"
               required
-              placeholder="Select destination warehouse"
+              placeholder={t('stockTransfers.new.destinationPlaceholder')}
             />
           </div>
         </div>
@@ -248,27 +251,27 @@ export default function NewStockTransferPage() {
         {/* Notes */}
         <div>
           <label className="block text-sm font-medium text-pp-fg-soft mb-2">
-            Notes
+            {t('common.notes')}
           </label>
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
             className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-pp-ring"
-            placeholder="Optional notes for this transfer..."
+            placeholder={t('stockTransfers.new.notesPlaceholder')}
           />
         </div>
 
         {/* Item Search */}
         <div>
           <label className="block text-sm font-medium text-pp-fg-soft mb-2">
-            Add Items *
+            {t('stockTransfers.new.addItems')}
           </label>
           <div className="relative">
             <Search className="absolute start-3 top-1/2 transform -translate-y-1/2 text-pp-fg-muted" size={20} />
             <Input
               type="text"
-              placeholder={fromWarehouseId ? "Search items by name or SKU..." : "Select source warehouse first"}
+              placeholder={fromWarehouseId ? t('stockTransfers.new.searchPlaceholder') : t('stockTransfers.new.searchPlaceholderNoWarehouse')}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value)
@@ -294,10 +297,10 @@ export default function NewStockTransferPage() {
                 >
                   <div>
                     <div className="font-medium">{item.name}</div>
-                    <div className="text-sm text-pp-fg-muted">{item.sku ? <bdi dir="ltr">{item.sku}</bdi> : 'No SKU'}</div>
+                    <div className="text-sm text-pp-fg-muted">{item.sku ? <bdi dir="ltr">{item.sku}</bdi> : t('stockTransfers.new.noSku')}</div>
                   </div>
                   <div className="text-sm text-pp-fg-muted">
-                    Available: {parseFloat(item.availableStock).toFixed(0)}
+                    {t('stockTransfers.new.availableQty', { qty: parseFloat(item.availableStock).toFixed(0) })}
                   </div>
                 </button>
               ))}
@@ -312,29 +315,29 @@ export default function NewStockTransferPage() {
             <table className="w-full text-xs md:text-sm">
               <thead className="bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
-                  <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Available</th>
-                  <th className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-48">Quantity</th>
+                  <th className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.item')}</th>
+                  <th className="px-4 py-3 text-end text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('common.available')}</th>
+                  <th className="px-4 py-3 text-center text-[11px] md:text-xs font-medium text-pp-fg-soft w-48">{t('common.quantity')}</th>
                   <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft w-20"></th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {items.map((item, index) => (
                   <tr key={item.itemId}>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       <div className="font-medium">{item.name}</div>
-                      <div className="text-sm text-pp-fg-muted">{item.sku ? <bdi dir="ltr">{item.sku}</bdi> : 'No SKU'}</div>
+                      <div className="text-sm text-pp-fg-muted">{item.sku ? <bdi dir="ltr">{item.sku}</bdi> : t('stockTransfers.new.noSku')}</div>
                     </td>
-                    <td className="px-4 py-3 text-end text-pp-fg-soft">
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                       {item.availableStock.toFixed(0)}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       <div className="flex items-center justify-center gap-2">
                         <Button
                           variant="outline"
                           onClick={() => updateQuantity(index, -1)}
                           disabled={item.quantity <= 1}
-                          aria-label={`Decrease quantity for ${item.name}`}
+                          aria-label={t('stockTransfers.new.decreaseQty', { name: item.name })}
                           className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 rounded bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                         >
                           <Minus size={16} />
@@ -345,25 +348,25 @@ export default function NewStockTransferPage() {
                           onChange={(e) => setQuantity(index, e.target.value)}
                           min={1}
                           max={item.availableStock}
-                          aria-label={`Quantity for ${item.name}`}
+                          aria-label={t('stockTransfers.new.quantityFor', { name: item.name })}
                           className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted"
                         />
                         <Button
                           variant="outline"
                           onClick={() => updateQuantity(index, 1)}
                           disabled={item.quantity >= item.availableStock}
-                          aria-label={`Increase quantity for ${item.name}`}
+                          aria-label={t('stockTransfers.new.increaseQty', { name: item.name })}
                           className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 rounded bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                         >
                           <Plus size={16} />
                         </Button>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-end">
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">
                       <Button
                         variant="ghost"
                         onClick={() => removeItem(index)}
-                        aria-label={`Remove ${item.name}`}
+                        aria-label={t('stockTransfers.new.removeItem', { name: item.name })}
                         className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-danger hover:bg-pp-danger-soft hover:text-pp-danger dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger rounded"
                       >
                         <Trash2 size={18} />
@@ -379,7 +382,7 @@ export default function NewStockTransferPage() {
 
         {items.length === 0 && fromWarehouseId && (
           <div className="text-center py-8 text-pp-fg-muted border-2 border-dashed rounded">
-            Search and add items to transfer
+            {t('stockTransfers.new.emptyHint')}
           </div>
         )}
 
@@ -389,7 +392,7 @@ export default function NewStockTransferPage() {
             href={`/c/${tenantSlug}/stock-transfers`}
             className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 px-4 py-2 border rounded hover:bg-pp-surface-2"
           >
-            Cancel
+            {tCommon('cancel')}
           </Link>
           <Button
             variant="outline"
@@ -398,7 +401,7 @@ export default function NewStockTransferPage() {
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 flex items-center gap-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             {submitting && !submitAndRequest && <Loader2 size={16} className="animate-spin" />}
-            Save as Draft
+            {t('stockTransfers.new.saveDraft')}
           </Button>
           <Button
             onClick={() => handleSubmit(true)}
@@ -406,8 +409,9 @@ export default function NewStockTransferPage() {
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
           >
             {submitting && submitAndRequest && <Loader2 size={16} className="animate-spin" />}
-            Create & Request Approval
+            {t('stockTransfers.new.createAndRequest')}
           </Button>
+
         </div>
       </div>
     </div>
