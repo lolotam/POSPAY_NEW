@@ -359,11 +359,11 @@ export async function POST(
       .where(eq(purchaseOrders.id, id))
 
     // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'purchase', 'created', newPurchase.id)
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id)
+    logAndBroadcast(session.user.tenantId, 'purchase', 'created', newPurchase.id, { branchIds: [newPurchase.branchId] })
+    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { branchIds: [order.branchId] })
     logAndBroadcast(session.user.tenantId, 'supplier', 'updated', order.supplierId)
     if (updateStock) {
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk')
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [order.branchId] })
     }
 
     return {

@@ -174,9 +174,9 @@ export async function POST(
       .where(eq(stockTakes.id, id))
 
     // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'stock-take', 'updated', id)
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', stockTake.warehouseId)
-    logAndBroadcast(session.user.tenantId, 'stock-movement', 'created', 'bulk')
+    logAndBroadcast(session.user.tenantId, 'stock-take', 'updated', id, { branchIds: stockTakeBranchId ? [stockTakeBranchId] : [] })
+    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', stockTake.warehouseId, { branchIds: stockTakeBranchId ? [stockTakeBranchId] : [] })
+    logAndBroadcast(session.user.tenantId, 'stock-movement', 'created', 'bulk', { branchIds: stockTakeBranchId ? [stockTakeBranchId] : [] })
 
     return {
       data: {

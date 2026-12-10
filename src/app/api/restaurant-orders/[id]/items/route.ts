@@ -267,8 +267,8 @@ export async function POST(
         await recalculateOrderTotals(tx, orderId, session.user.tenantId, scopeOf(session))
 
         // Broadcast changes
-        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId)
-        logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrder.id)
+        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId, { branchIds: [order.branchId] })
+        logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrder.id, { branchIds: [order.branchId] })
 
         return NextResponse.json({
           item: newItem,

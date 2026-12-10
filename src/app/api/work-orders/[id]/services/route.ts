@@ -209,7 +209,7 @@ export async function POST(
       .where(eq(workOrders.id, workOrderId))
 
     // Broadcast work order update
-    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
 
     // AI: Work order anomaly detection (fire-and-forget)
     // Get all services to compute labor total
@@ -366,7 +366,7 @@ export async function PUT(
       .where(eq(workOrders.id, workOrderId))
 
     // Broadcast work order update
-    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
 
     return { data: { ...updated, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
@@ -454,7 +454,7 @@ export async function DELETE(
       .where(eq(workOrders.id, workOrderId))
 
     // Broadcast work order update
-    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
 
     return { data: { success: true, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {

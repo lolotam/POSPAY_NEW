@@ -391,6 +391,7 @@ export async function PUT(
 
       // Revert linked PO: reverse received quantities and update status
       let purchaseOrderId: string | null = null
+      let purchaseOrderBranchId: string | null = null
       if (currentPurchase.purchaseOrderId) {
         purchaseOrderId = currentPurchase.purchaseOrderId
 
@@ -455,9 +456,11 @@ export async function PUT(
           revertStatus = 'confirmed'
         }
 
-        await tx.update(purchaseOrders)
+        const [revertedOrder] = await tx.update(purchaseOrders)
           .set({ status: revertStatus, updatedAt: new Date() })
           .where(eq(purchaseOrders.id, purchaseOrderId))
+          .returning({ branchId: purchaseOrders.branchId })
+        purchaseOrderBranchId = revertedOrder?.branchId ?? null
       }
 
       // Reverse GL entries for this purchase (non-blocking)
@@ -474,7 +477,7 @@ export async function PUT(
         .where(eq(purchases.id, id))
         .returning()
 
-      return { data: updated, tenantId: session.user.tenantId, userId: session.user.id, supplierId: currentPurchase.supplierId, purchaseOrderId }
+      return { data: updated, tenantId: session.user.tenantId, userId: session.user.id, supplierId: currentPurchase.supplierId, purchaseOrderId, purchaseOrderBranchId }
     })
 
     if (!result) {
@@ -489,14 +492,15 @@ export async function PUT(
       activityAction: 'cancel',
       entityName: result.data.purchaseNo,
       description: `Cancelled ${result.data.purchaseNo}`,
+      branchIds: [result.data.branchId],
     })
     if (result.supplierId) {
       logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId, { userId: result.userId })
     }
     if (result.purchaseOrderId) {
-      logAndBroadcast(result.tenantId, 'purchase-order', 'updated', result.purchaseOrderId, { userId: result.userId })
+      logAndBroadcast(result.tenantId, 'purchase-order', 'updated', result.purchaseOrderId, { userId: result.userId, branchIds: result.purchaseOrderBranchId ? [result.purchaseOrderBranchId] : undefined })
     }
-    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { userId: result.userId })
+    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { userId: result.userId, branchIds: [result.data.branchId] })
 
     return NextResponse.json(result.data)
   }
@@ -880,11 +884,12 @@ export async function PUT(
       activityAction: 'submit',
       entityName: result.data.purchaseNo,
       description: `Submitted ${result.data.purchaseNo}`,
+      branchIds: [result.data.branchId],
     })
     if (result.supplierId) {
       logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId, { userId: result.userId })
     }
-    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { userId: result.userId })
+    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { userId: result.userId, branchIds: [result.data.branchId] })
 
     return NextResponse.json(result.data)
   }
@@ -1013,6 +1018,7 @@ export async function PUT(
     userId: result.userId,
     entityName: result.purchaseNo,
     description: result.description,
+    branchIds: [result.data.branchId],
   })
   return NextResponse.json(result.data)
   } catch (error) {
@@ -1212,7 +1218,7 @@ export async function DELETE(
     await tx.delete(purchases)
       .where(eq(purchases.id, id))
 
-    return { data: { success: true }, tenantId: session.user.tenantId, supplierId: currentPurchase.supplierId }
+    return { data: { success: true }, tenantId: session.user.tenantId, supplierId: currentPurchase.supplierId, branchId: currentPurchase.branchId }
   })
 
   if (!result) {
@@ -1222,11 +1228,11 @@ export async function DELETE(
     return result.error
   }
 
-  logAndBroadcast(result.tenantId, 'purchase', 'deleted', id)
+  logAndBroadcast(result.tenantId, 'purchase', 'deleted', id, { branchIds: [result.branchId] })
   if (result.supplierId) {
     logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId)
   }
-  logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk')
+  logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [result.branchId] })
 
   return NextResponse.json(result.data)
   } catch (error) {

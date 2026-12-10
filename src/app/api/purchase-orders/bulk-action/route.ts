@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
           await tx.delete(purchaseOrders)
             .where(eq(purchaseOrders.id, order.id))
 
-          logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', order.id)
+          logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', order.id, { branchIds: [order.branchId] })
           processed++
           continue
         }
@@ -132,6 +132,7 @@ export async function POST(request: NextRequest) {
           entityName: order.orderNo,
           activityAction: action === 'cancel' ? 'cancel' : 'update',
           description: `Bulk ${action}: ${order.orderNo} → ${targetStatus}`,
+          branchIds: [order.branchId],
         })
 
         processed++

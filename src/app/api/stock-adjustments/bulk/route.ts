@@ -131,7 +131,7 @@ export async function POST(request: NextRequest) {
         }
 
         adjusted++
-        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', existingStock.id)
+        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', existingStock.id, { branchIds: adjustmentBranchId ? [adjustmentBranchId] : [] })
       } catch (error) {
         // Station 1.9: a refusal of the branch scope is never swallowed. It
         // would commit the change of the stock without the movement that
@@ -141,7 +141,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    logAndBroadcast(session.user.tenantId, 'stock-movement', 'created', 'bulk')
+    logAndBroadcast(session.user.tenantId, 'stock-movement', 'created', 'bulk', { branchIds: adjustmentBranchId ? [adjustmentBranchId] : [] })
 
     return { data: { adjusted, total: body.adjustments.length, errors } }
   })

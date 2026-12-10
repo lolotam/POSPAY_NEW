@@ -331,7 +331,7 @@ export async function PUT(
           }
         }
 
-        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk')
+        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: orderWarehouse?.branchId ? [orderWarehouse.branchId] : [] })
       }
 
       if (status === 'cancelled') {
@@ -369,7 +369,7 @@ export async function PUT(
               ))
           }
 
-          logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk')
+          logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: orderWarehouse?.branchId ? [orderWarehouse.branchId] : [] })
         }
       }
     }

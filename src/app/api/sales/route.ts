@@ -2053,7 +2053,7 @@ export async function POST(request: NextRequest) {
 
               // The broadcast waits for the commit: a client must never see a hold that
               // was rolled back.
-              broadcastChange(session.user.tenantId, 'held-sale', 'deleted', heldSaleId)
+              broadcastChange(session.user.tenantId, 'held-sale', 'deleted', heldSaleId, undefined, { branchIds: holdBranchId ? [holdBranchId] : [] })
             }
 
             // The activity row of the sale belongs to the write: it is written through the
@@ -2728,14 +2728,14 @@ export async function POST(request: NextRequest) {
 
           // The activity row of the sale is written inside the transaction (R15), so only
           // the broadcast is left here. It waits for the commit of the write.
-          broadcastChange(session.user.tenantId, 'sale', 'created', result.id)
+          broadcastChange(session.user.tenantId, 'sale', 'created', result.id, undefined, { branchIds: [result.branchId] })
           // WS-3: Broadcast specific item stock updates (not 'all')
           for (const itemId of txResult.affectedItemIds) {
             logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId)
           }
           // WS-2: Broadcast warehouse-stock updates
           if (warehouseId) {
-            logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', warehouseId)
+            logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds: [warehouseBranchId] })
           }
           // Broadcast gift card update (payment with gift card)
           if (giftCardId && paymentMethod === 'gift_card') {
@@ -2748,7 +2748,7 @@ export async function POST(request: NextRequest) {
 
           // The work order was invoiced inside the transaction; only its broadcast is left.
           if (workOrderId) {
-            logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId })
+            logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId, branchIds: workOrderBranchId ? [workOrderBranchId] : [] })
           }
 
           // The anomaly and the audit checks run after the commit: they read a sale that

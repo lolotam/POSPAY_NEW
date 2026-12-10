@@ -299,9 +299,9 @@ export async function PUT(
       return { ...entry, reconciliation }
     })
 
-    logAndBroadcast(result.tenantId, 'pos-closing', 'updated', id)
+    logAndBroadcast(result.tenantId, 'pos-closing', 'updated', id, { branchIds: updated?.branchId ? [updated.branchId] : [] })
     if (result.wasCancelled) {
-      logAndBroadcast(result.tenantId, 'pos-shift', 'updated', result.data.openingEntryId)
+      logAndBroadcast(result.tenantId, 'pos-shift', 'updated', result.data.openingEntryId, { branchIds: updated?.openingEntry?.branchId ? [updated.openingEntry.branchId] : [] })
       logAndBroadcast(result.tenantId, 'gl-entry', 'updated', id)
     }
 

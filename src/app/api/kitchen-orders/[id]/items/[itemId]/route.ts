@@ -152,8 +152,8 @@ export async function PUT(
         const newKitchenOrderStatus = await updateKitchenOrderStatus(tx, kitchenOrderId)
 
         // Broadcast changes - important for kitchen display real-time updates
-        logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrderId)
-        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', kitchenOrder.restaurantOrderId)
+        logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrderId, { branchIds: [parentOrder.branchId] })
+        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', kitchenOrder.restaurantOrderId, { branchIds: [parentOrder.branchId] })
 
         return NextResponse.json({
           item: updatedItem,

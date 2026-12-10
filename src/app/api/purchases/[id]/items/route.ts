@@ -247,7 +247,7 @@ export async function POST(
       .from(purchases)
       .where(eq(purchases.id, id))
 
-    logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id, branchIds: [purchase.branchId] })
 
     return { data: { success: true, purchaseUpdatedAt: updatedPurchase?.updatedAt } }
   })

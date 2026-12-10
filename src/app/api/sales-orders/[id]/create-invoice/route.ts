@@ -379,9 +379,9 @@ export async function POST(
       ))
 
     // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'sale', 'created', newSale.id)
+    logAndBroadcast(session.user.tenantId, 'sale', 'created', newSale.id, { branchIds: [newSale.branchId] })
     logAndBroadcast(session.user.tenantId, 'sales-order', 'updated', id)
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk')
+    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [saleBranchId] })
 
     return {
       data: {

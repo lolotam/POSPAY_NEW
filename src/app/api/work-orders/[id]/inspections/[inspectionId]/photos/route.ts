@@ -208,7 +208,9 @@ export async function POST(
         fileId: newFile.id,
       }).returning()
 
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
       invalidateStorageCache(session.user.tenantId)
 
       return NextResponse.json(newPhoto)
@@ -318,7 +320,9 @@ export async function DELETE(
         }
       }
 
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
       invalidateStorageCache(session.user.tenantId)
 
       return NextResponse.json({ success: true })

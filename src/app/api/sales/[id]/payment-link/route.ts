@@ -97,6 +97,7 @@ type LinkPreparation =
       expiresAt: string
       connection: GatewayConnection
       invoiceNo: string
+      branchId: string
       customer: { name?: string; email?: string; phone?: string } | null
     }
 
@@ -377,6 +378,7 @@ export async function POST(
         expiresAt: new Date(link.createdAt.getTime() + LINK_TTL_MS).toISOString(),
         connection,
         invoiceNo: sale.invoiceNo,
+        branchId: sale.branchId,
         customer: customer
           ? {
               name: customer.name ?? 'Customer',
@@ -541,7 +543,7 @@ export async function POST(
       )
     }
 
-    logAndBroadcast(tenantId, 'sale', 'updated', saleId)
+    logAndBroadcast(tenantId, 'sale', 'updated', saleId, { branchIds: [prepared.branchId] })
 
     return NextResponse.json({
       url: checkout.redirectUrl,

@@ -56,6 +56,9 @@ export async function POST(request: NextRequest) {
       // another branch is invisible on the money tables, so it is answered
       // like an invoice that does not exist.
       const branchScope = scopeOf(session)
+      // The branch of the invoice the allocation belongs to, so the broadcast
+      // of the invoice carries the branch of the row it is about.
+      let referenceBranchId: string | null = null
       if (ref.referenceType === 'sale') {
         const [targetSale] = await tx
           .select({ id: sales.id, branchId: sales.branchId })
@@ -71,6 +74,8 @@ export async function POST(request: NextRequest) {
         // from inside the transaction would commit the reversal and leave the
         // invoice reconciled (station 1.9, fix round 1, item 4).
         assertRowFoundInScope(branchScope, targetSale)
+
+        referenceBranchId = targetSale.branchId
 
         await tx.update(sales).set({
           paidAmount: sql`CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3))`,
@@ -91,6 +96,8 @@ export async function POST(request: NextRequest) {
           .limit(1)
 
         assertRowFoundInScope(branchScope, targetPurchase)
+
+        referenceBranchId = targetPurchase.branchId
 
         await tx.update(purchases).set({
           paidAmount: sql`CAST(GREATEST(CAST(${purchases.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3))`,
@@ -130,9 +137,9 @@ export async function POST(request: NextRequest) {
         logAndBroadcast(tenantId, 'journal-entry', 'updated', ref.sourceJeItemId)
       }
       if (ref.referenceType === 'sale') {
-        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId)
+        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, referenceBranchId ? { branchIds: [referenceBranchId] } : undefined)
       } else if (ref.referenceType === 'purchase') {
-        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId)
+        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, referenceBranchId ? { branchIds: [referenceBranchId] } : undefined)
       } else if (ref.referenceType === 'journal_entry') {
         logAndBroadcast(tenantId, 'journal-entry', 'updated', ref.referenceId)
       }

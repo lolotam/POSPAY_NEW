@@ -6,11 +6,64 @@ import { randomBytes } from 'crypto'
 import { createServer, IncomingMessage, ServerResponse } from 'http'
 import type { Socket } from 'net'
 import next from 'next'
+import { and, eq } from 'drizzle-orm'
 import { wsManager } from './src/lib/websocket/server'
 import type { EntityType } from './src/lib/websocket/events'
 import { logError } from './src/lib/ai/error-logger'
 import { isValidInternalSecret } from './src/lib/security/internal-secret'
 import { verifyDatabaseLogins } from './src/lib/db/login-checks'
+import { withTenant } from './src/lib/db/tenant-context'
+import { systemTenant } from './src/lib/db/system-tenant'
+import { insuranceEstimates, users, warehouses, workOrders } from './src/lib/db/schema'
+import { emptyScope, loadBranchScope } from './src/lib/branches/scope'
+
+/**
+ * Hand the WebSocket manager the two database readers it needs (station 1.9b.ii,
+ * B20 and B24). The manager never imports the database itself, so its tests keep
+ * using fakes.
+ *
+ * The scope is read with the loader of the tenant context, inside a tenant
+ * transaction of the system: the connection has no session of its own, and the
+ * scope belongs to the tenant `users.id` the token names.
+ */
+function registerConnectionLoaders() {
+  wsManager.setScopeLoader(async (tenantId, userId) => {
+    return withTenant(systemTenant(tenantId, 'the scope of a live connection'), async (db) => {
+      const [person] = await db
+        .select({ id: users.id, isActive: users.isActive })
+        .from(users)
+        .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
+        .limit(1)
+
+      if (!person) return { scope: emptyScope(), active: false }
+
+      const scope = await loadBranchScope(db, tenantId, person.id)
+      return { scope, active: person.isActive === true }
+    })
+  })
+
+  wsManager.setResourceBranchLoader(async (tenantId, type, id) => {
+    return withTenant(systemTenant(tenantId, 'the branch of a resource channel'), async (db) => {
+      if (type === 'work-order') {
+        const [row] = await db
+          .select({ branchId: workOrders.branchId })
+          .from(workOrders)
+          .where(and(eq(workOrders.tenantId, tenantId), eq(workOrders.id, id)))
+          .limit(1)
+        return row?.branchId ?? null
+      }
+
+      // An estimate carries no branch: it reaches one through its warehouse.
+      const [row] = await db
+        .select({ branchId: warehouses.branchId })
+        .from(insuranceEstimates)
+        .innerJoin(warehouses, eq(warehouses.id, insuranceEstimates.warehouseId))
+        .where(and(eq(insuranceEstimates.tenantId, tenantId), eq(insuranceEstimates.id, id)))
+        .limit(1)
+      return row?.branchId ?? null
+    })
+  })
+}
 
 // Validate and set default environment variables for Railway
 if (!process.env.NEXTAUTH_URL && process.env.RAILWAY_PUBLIC_URL) {
@@ -166,12 +219,13 @@ async function handleInternalBroadcast(
       })
     } else {
       // Tenant-level broadcast
-      const { tenantId, entityType, action, id, data } = body as {
+      const { tenantId, entityType, action, id, data, branchIds } = body as {
         tenantId: string
         entityType: EntityType
         action: 'created' | 'updated' | 'deleted'
         id: string
         data?: Record<string, unknown>
+        branchIds?: string[]
       }
 
       if (!tenantId || !entityType || !action || !id) {
@@ -180,14 +234,19 @@ async function handleInternalBroadcast(
         return true
       }
 
-      wsManager.broadcastToTenant(tenantId, entityType, {
-        type: entityType,
-        action,
+      wsManager.broadcastToTenant(
         tenantId,
-        id,
-        data,
-        timestamp: Date.now(),
-      })
+        entityType,
+        {
+          type: entityType,
+          action,
+          tenantId,
+          id,
+          data,
+          timestamp: Date.now(),
+        },
+        Array.isArray(branchIds) ? branchIds : undefined
+      )
     }
 
     res.statusCode = 200
@@ -203,10 +262,74 @@ async function handleInternalBroadcast(
 }
 
 /**
+ * Handle a scope change of a person from an API route (station 1.9b.ii, B22).
+ *
+ * The endpoint is authenticated with INTERNAL_API_SECRET, exactly like the
+ * broadcast endpoint: only a process of this deployment may move the scope of a
+ * live connection.
+ */
+async function handleInternalUserScopeChanged(
+  req: IncomingMessage,
+  res: ServerResponse
+): Promise<boolean> {
+  const url = new URL(req.url || '', `http://${req.headers.host}`)
+  if (url.pathname !== '/_internal/user-scope-changed') return false
+
+  if (req.method !== 'POST') {
+    res.statusCode = 405
+    res.end('Method Not Allowed')
+    return true
+  }
+
+  if (req.headers['x-internal-broadcast'] !== 'user-scope-changed') {
+    res.statusCode = 403
+    res.end('Forbidden')
+    return true
+  }
+
+  if (!isValidInternalSecret(req.headers['x-broadcast-secret'])) {
+    res.statusCode = 403
+    res.end('Forbidden')
+    return true
+  }
+
+  try {
+    const body = await parseJsonBody(req)
+    const { tenantId, userId, kind } = body as {
+      tenantId?: string
+      userId?: string
+      kind?: string
+    }
+
+    if (!tenantId || !userId || (kind !== 'refresh' && kind !== 'disconnect')) {
+      res.statusCode = 400
+      res.end('Missing required fields')
+      return true
+    }
+
+    if (kind === 'disconnect') {
+      wsManager.disconnectUser(tenantId, userId)
+    } else {
+      await wsManager.refreshUserScope(tenantId, userId)
+    }
+
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ success: true }))
+  } catch (err) {
+    console.error('[Server] Error handling a scope change:', err)
+    res.statusCode = 500
+    res.end('Internal Server Error')
+  }
+
+  return true
+}
+
+/**
  * Handle SSE (Server-Sent Events) connections — fallback transport when WebSocket is blocked by proxy.
  * Clients connect to /_events?token=<jwt> and receive a stream of data change events.
  */
-function handleSSE(req: IncomingMessage, res: ServerResponse): boolean {
+async function handleSSE(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const url = new URL(req.url || '', `http://${req.headers.host}`)
 
   if (url.pathname !== '/_events') return false
@@ -245,7 +368,16 @@ function handleSSE(req: IncomingMessage, res: ServerResponse): boolean {
     }
   }
 
-  const clientId = wsManager.addSSEClient(token, writeFn)
+  // The end function lets the manager close a stream it must drop (B21).
+  const endFn = () => {
+    try {
+      res.end()
+    } catch {
+      // The response is already gone.
+    }
+  }
+
+  const clientId = await wsManager.addSSEClient(token, writeFn, endFn)
   if (!clientId) {
     res.statusCode = 403
     res.end('Invalid token')
@@ -291,7 +423,10 @@ app.prepare().then(async () => {
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     try {
       // Handle SSE connections first (before Next.js)
-      if (handleSSE(req, res)) return
+      if (await handleSSE(req, res)) return
+
+      // Handle the scope change of a live connection (before Next.js)
+      if (await handleInternalUserScopeChanged(req, res)) return
 
       // Handle internal broadcast endpoint (before Next.js)
       const handled = await handleInternalBroadcast(req, res)
@@ -312,6 +447,7 @@ app.prepare().then(async () => {
 
   // Initialize WebSocket server for our app (noServer mode)
   wsManager.init()
+  registerConnectionLoaders()
 
   // Get Next.js upgrade handler for HMR WebSocket
   const nextUpgradeHandler = typeof app.getUpgradeHandler === 'function'

@@ -238,7 +238,7 @@ export async function PUT(
         .returning()
 
       // Broadcast the change to connected clients
-      logAndBroadcast(session!.user.tenantId, 'warehouse', 'updated', id)
+      logAndBroadcast(session!.user.tenantId, 'warehouse', 'updated', id, { branchIds: [existing.branchId] })
 
       return NextResponse.json(updated)
     })
@@ -345,7 +345,7 @@ export async function DELETE(
       }
 
       // Broadcast the change to connected clients
-      logAndBroadcast(session!.user.tenantId, 'warehouse', 'deleted', id)
+      logAndBroadcast(session!.user.tenantId, 'warehouse', 'deleted', id, { branchIds: [existing.branchId] })
 
       return NextResponse.json({ success: true })
     })

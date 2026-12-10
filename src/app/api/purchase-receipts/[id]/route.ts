@@ -126,6 +126,7 @@ export async function DELETE(
     // the receipt. When the receipt belongs to a purchase order, the branch
     // of that order has to agree as well.
     let reversalBranchId: string | null = null
+    let orderBranchId: string | null = null
     try {
       if (receipt.warehouseId) {
         // Station 1.8: a historical receipt is reversed on the branch it
@@ -158,6 +159,7 @@ export async function DELETE(
             'The stock location of this receipt is on another branch than its purchase order.'
           )
           reversalBranchId = linkedOrder.branchId
+          orderBranchId = linkedOrder.branchId
         }
       }
     } catch (error) {
@@ -271,13 +273,13 @@ export async function DELETE(
         .set({ status: newStatus, updatedAt: new Date() })
         .where(eq(purchaseOrders.id, receipt.purchaseOrderId))
 
-      logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', receipt.purchaseOrderId)
+      logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', receipt.purchaseOrderId, { branchIds: orderBranchId ? [orderBranchId] : undefined })
     }
 
     // Broadcast changes
     logAndBroadcast(session.user.tenantId, 'purchase-receipt', 'updated', id)
     if (receipt.warehouseId) {
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', receipt.warehouseId)
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', receipt.warehouseId, { branchIds: reversalBranchId ? [reversalBranchId] : undefined })
     }
 
     return {

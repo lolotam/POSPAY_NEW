@@ -159,7 +159,7 @@ export async function POST(
         },
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id)
+      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id, { branchIds: [profile.branchId] })
 
       return NextResponse.json(updated)
     })
@@ -262,7 +262,7 @@ export async function PUT(
         isDefault,
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id)
+      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id, { branchIds: [profile.branchId] })
 
       return NextResponse.json({ success: true })
     })
@@ -336,7 +336,7 @@ export async function DELETE(
           eq(posProfileUsers.tenantId, session.user.tenantId),
         ))
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id)
+      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id, { branchIds: [profile.branchId] })
 
       return NextResponse.json({ success: true })
     })

@@ -5,7 +5,7 @@ import { withTenant } from '@/lib/db'
 import { users, accountTenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { requirePermission, canModifyUser } from '@/lib/auth/roles'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validatePasswordStrength } from '@/lib/utils/validation'
 import { validateBody } from '@/lib/validation'
@@ -184,6 +184,11 @@ export async function PUT(
       // Broadcast the change
       logAndBroadcast(session.user.tenantId, 'user', 'updated', id)
 
+      // B22: a deactivated person loses its live connections at once.
+      if (isActive === false) {
+        notifyUserScopeChanged(session.user.tenantId, id, 'disconnect')
+      }
+
       return NextResponse.json(result)
     })
   } catch (error) {
@@ -282,6 +287,9 @@ export async function DELETE(
 
       // Broadcast the change
       logAndBroadcast(session.user.tenantId, 'user', 'deleted', id)
+
+      // B22: a deactivated person loses its live connections at once.
+      notifyUserScopeChanged(session.user.tenantId, id, 'disconnect')
 
       return NextResponse.json({ success: true })
     })

@@ -738,8 +738,8 @@ export async function POST(
       }
 
       // Broadcast changes for both estimate and work order
-      logAndBroadcast(session.user.tenantId, 'estimate', 'updated', estimateId)
-      logAndBroadcast(session.user.tenantId, 'work-order', 'created', result.id)
+      logAndBroadcast(session.user.tenantId, 'estimate', 'updated', estimateId, estimateWarehouse?.branchId ? { branchIds: [estimateWarehouse.branchId] } : undefined)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'created', result.id, { branchIds: [result.branchId] })
 
       return NextResponse.json(response)
     })

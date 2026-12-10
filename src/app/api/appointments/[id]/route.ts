@@ -285,8 +285,8 @@ export async function PUT(
         .set({ workOrderId: newWorkOrder.id, status: newStatus, updatedAt: new Date() })
         .where(eq(appointments.id, id))
 
-      logAndBroadcast(session.user.tenantId, 'appointment', 'updated', id)
-      logAndBroadcast(session.user.tenantId, 'work-order', 'created', newWorkOrder.id)
+      logAndBroadcast(session.user.tenantId, 'appointment', 'updated', id, { branchIds: [appointmentBranchId] })
+      logAndBroadcast(session.user.tenantId, 'work-order', 'created', newWorkOrder.id, { branchIds: [newWorkOrder.branchId] })
 
       return {
         data: {
@@ -544,13 +544,14 @@ export async function PUT(
     }
 
     logAndBroadcast(session.user.tenantId, 'appointment', 'updated', id, {
+      branchIds: [updated.branchId],
       userId: userId || undefined,
       activityAction: status === 'cancelled' ? 'cancel' : 'update',
       entityName: appointmentLabel,
       description: actionDescription,
     })
     if (workOrderId && !currentAppointment.workOrderId && currentAppointment.notes) {
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { branchIds: [currentAppointment.branchId] })
     }
 
     // Fire-and-forget notification triggers for status changes
@@ -683,6 +684,7 @@ export async function DELETE(
     // Broadcast + log activity
     const appointmentLabel = `${existingAppointment.scheduledDate} at ${existingAppointment.scheduledTime}`
     logAndBroadcast(session.user.tenantId, 'appointment', 'deleted', id, {
+      branchIds: [existingAppointment.branchId],
       userId: userId || undefined,
       entityName: appointmentLabel,
       description: childAppointments.length > 0

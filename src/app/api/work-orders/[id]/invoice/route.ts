@@ -697,9 +697,15 @@ export async function POST(
       if (result instanceof NextResponse) return result
 
       // Broadcast changes to connected clients
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
-      logAndBroadcast(session.user.tenantId, 'sale', 'created', result.id)
-      logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk')
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
+      logAndBroadcast(session.user.tenantId, 'sale', 'created', result.id, {
+        branchIds: [result.branchId],
+      })
+      logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk', {
+        branchIds: [workOrder.branchId],
+      })
 
       // Integrity audit (fire-and-forget)
       auditWorkOrderInvoiceIntegrity(workOrderId, session.user.tenantId)

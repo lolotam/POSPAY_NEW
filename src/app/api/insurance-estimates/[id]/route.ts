@@ -557,7 +557,7 @@ export async function PUT(
           .where(eq(insuranceEstimates.id, id))
           .returning()
 
-        return { updated, previousEstimate: currentEstimate }
+        return { updated, previousEstimate: currentEstimate, branchId: estimateWarehouse?.branchId ?? null }
       })
 
       // Build change description for activity log
@@ -604,12 +604,13 @@ export async function PUT(
 
       // Broadcast the change to connected clients
       logAndBroadcast(session.user.tenantId, 'estimate', 'updated', id, {
+        branchIds: result.branchId ? [result.branchId] : undefined,
         entityName,
         activityAction: status === 'cancelled' ? 'cancel' : 'update',
         description,
       })
       if (holdStock !== undefined) {
-        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id })
+        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: result.branchId ? [result.branchId] : undefined })
       }
 
       // Fire-and-forget notification triggers for status changes
@@ -688,6 +689,10 @@ export async function DELETE(
         columns: { filePath: true, fileHash: true },
       })
 
+      // The branch of the stock location of the estimate, so the broadcast
+      // carries the branch of the row it is about.
+      let estimateBranchId: string | null = null
+
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
       await db.transaction(async (tx) => {
         // Lock and get estimate to validate status (RLS scopes to tenant)
@@ -714,6 +719,7 @@ export async function DELETE(
               ))
               .limit(1)
           : []
+        estimateBranchId = estimateWarehouse?.branchId ?? null
         requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
         if (estimate.status !== 'draft') {
@@ -740,7 +746,7 @@ export async function DELETE(
       }
 
       // Broadcast the change to connected clients
-      logAndBroadcast(session.user.tenantId, 'estimate', 'deleted', id)
+      logAndBroadcast(session.user.tenantId, 'estimate', 'deleted', id, estimateBranchId ? { branchIds: [estimateBranchId] } : undefined)
 
       return NextResponse.json({ success: true })
     })

@@ -429,7 +429,7 @@ export async function PUT(
           )[0] ?? null
         : null
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id)
+      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id, { branchIds: completeProfile?.branchId ? [completeProfile.branchId] : [] })
 
       return NextResponse.json(
         completeProfile
@@ -504,7 +504,7 @@ export async function DELETE(
         eq(posProfiles.tenantId, session.user.tenantId),
       ))
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'deleted', id)
+      logAndBroadcast(session.user.tenantId, 'pos-profile', 'deleted', id, { branchIds: [existing.branchId] })
 
       return NextResponse.json({ success: true })
     })

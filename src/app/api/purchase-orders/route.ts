@@ -343,6 +343,7 @@ export async function POST(request: NextRequest) {
     logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id, {
       userId: session.user.id,
       entityName: newOrder.orderNo,
+      branchIds: [newOrder.branchId],
     })
 
     return { data: newOrder }

@@ -172,8 +172,8 @@ export async function PUT(
         }
 
         // Broadcast changes
-        logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', id)
-        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', currentKitchenOrder.restaurantOrderId)
+        logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', id, { branchIds: [parentOrder.branchId] })
+        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', currentKitchenOrder.restaurantOrderId, { branchIds: [parentOrder.branchId] })
 
         return NextResponse.json(updated)
       })

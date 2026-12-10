@@ -234,7 +234,7 @@ export async function PUT(
             },
           })
 
-          logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', id)
+          logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
           return NextResponse.json(updated)
 
         default:
@@ -301,7 +301,7 @@ export async function DELETE(
       // Delete transfer
       await db.delete(stockTransfers).where(eq(stockTransfers.id, id))
 
-      logAndBroadcast(session!.user.tenantId, 'stock-transfer', 'deleted', id)
+      logAndBroadcast(session!.user.tenantId, 'stock-transfer', 'deleted', id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
       return NextResponse.json({ success: true })
     })
   } catch (error) {
@@ -421,7 +421,7 @@ async function handleSubmitForApproval(db: any, session: any, transfer: any) {
     return updated
   })
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
   return NextResponse.json(result)
 }
 
@@ -515,7 +515,7 @@ async function handleApprove(db: any, session: any, transfer: any, userId: strin
   await logStatusChange(db, session.user.tenantId, userId, 'stock_transfer', transfer.id,
     'pending_approval', 'approved')
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
   return NextResponse.json(result)
 }
 
@@ -553,7 +553,7 @@ async function handleReject(db: any, session: any, transfer: any, reason: string
   await logStatusChange(db, session.user.tenantId, userId, 'stock_transfer', transfer.id,
     'pending_approval', 'rejected', reason)
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
   return NextResponse.json(updated)
 }
 
@@ -701,8 +701,8 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
   await logStatusChange(db, session.user.tenantId, userId, 'stock_transfer', transfer.id,
     'approved', 'in_transit')
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
-  logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.fromWarehouseId)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
+  logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.fromWarehouseId, { branchIds: [transfer.fromBranchId].filter(Boolean) })
   // WS-3: Broadcast specific item IDs (not 'all')
   for (const item of transfer.items) {
     logAndBroadcast(session.user.tenantId, 'item', 'updated', item.itemId)
@@ -862,8 +862,8 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
     })
   }
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
-  logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.toWarehouseId)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
+  logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.toWarehouseId, { branchIds: [transfer.toBranchId].filter(Boolean) })
   // WS-3: Broadcast specific item IDs (not 'all')
   for (const transferItem of transfer.items) {
     logAndBroadcast(session.user.tenantId, 'item', 'updated', transferItem.itemId)
@@ -1087,12 +1087,12 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
   await logStatusChange(db, session.user.tenantId, userId, 'stock_transfer', transfer.id,
     previousStatus, 'cancelled', reason)
 
-  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id)
+  logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
 
   // If we restored stock, broadcast that too
   if (transfer.status === 'in_transit') {
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.fromWarehouseId)
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.toWarehouseId)
+    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.fromWarehouseId, { branchIds: [transfer.fromBranchId].filter(Boolean) })
+    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', transfer.toWarehouseId, { branchIds: [transfer.toBranchId].filter(Boolean) })
     // WS-3: Broadcast specific item IDs (not 'all')
     for (const item of transfer.items) {
       logAndBroadcast(session.user.tenantId, 'item', 'updated', item.itemId)

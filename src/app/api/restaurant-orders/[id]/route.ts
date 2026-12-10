@@ -517,7 +517,7 @@ export async function PUT(
               updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
 
               // Broadcast sale creation
-              logAndBroadcast(session.user.tenantId, 'sale', 'created', sale.id)
+              logAndBroadcast(session.user.tenantId, 'sale', 'created', sale.id, { branchIds: [sale.branchId] })
             }
 
             // Set table back to available (WSR-012)
@@ -654,7 +654,7 @@ export async function PUT(
       })
 
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', id)
+      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', id, { branchIds: [result.branchId] })
 
       // Fire-and-forget notification triggers for delivery status changes
       if (deliveryStatus === 'dispatched') {
@@ -733,7 +733,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
-      await db.transaction(async (tx) => {
+      const deletedBranchId = await db.transaction(async (tx) => {
         // Lock and get current order
         const [currentOrder] = await tx
           .select()
@@ -814,10 +814,12 @@ export async function DELETE(
             eq(restaurantOrders.id, id),
             eq(restaurantOrders.tenantId, session.user.tenantId),
           ))
+
+        return currentOrder.branchId
       })
 
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'deleted', id)
+      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'deleted', id, { branchIds: [deletedBranchId] })
 
       return NextResponse.json({ success: true })
     })

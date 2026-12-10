@@ -47,6 +47,7 @@ class WebSocketClient {
   private pingTimeout: ReturnType<typeof setTimeout> | null = null
   private stableTimeout: ReturnType<typeof setTimeout> | null = null
   private subscriptions: Set<string> = new Set()
+  private sseRefreshAttempts = 0
 
   // Event handlers
   private messageHandlers: Set<MessageHandler> = new Set()
@@ -189,6 +190,7 @@ class WebSocketClient {
 
     this.eventSource.onopen = () => {
       this.transport = 'sse'
+      this.sseRefreshAttempts = 0
       this.setStatus('connected')
       console.log('[Realtime] SSE connected')
     }
@@ -207,6 +209,29 @@ class WebSocketClient {
     this.eventSource.onerror = () => {
       // EventSource auto-reconnects, but if it keeps failing, give up
       if (this.eventSource?.readyState === EventSource.CLOSED) {
+        // The server closes a stream it must drop (expired token, failed scope
+        // refresh). EventSource retries the same URL with the same token, so ask for
+        // a new one before falling back to polling (station 1.9b.ii, B20).
+        if (this.options.tokenRefresher && this.sseRefreshAttempts < 3) {
+          this.sseRefreshAttempts++
+          this.disconnectSSE()
+          void this.options.tokenRefresher()
+            .then((token) => {
+              if (!token) {
+                this.transport = 'polling'
+                this.setStatus('disconnected')
+                return
+              }
+              this.options.token = token
+              this.connectSSE()
+            })
+            .catch(() => {
+              this.transport = 'polling'
+              this.setStatus('disconnected')
+            })
+          return
+        }
+
         console.log('[Realtime] SSE connection failed — using polling fallback')
         this.disconnectSSE()
         this.transport = 'polling'

@@ -248,7 +248,9 @@ export async function POST(
       })
 
       // Broadcast work order update for inspection change
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
       return NextResponse.json(createdInspection)
     })

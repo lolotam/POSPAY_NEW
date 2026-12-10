@@ -310,8 +310,8 @@ export async function POST(request: NextRequest) {
       })
 
       // Broadcast the changes
-      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'created', result.order.id)
-      logAndBroadcast(session.user.tenantId, 'kitchen-order', 'created', result.kitchenOrder.id)
+      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'created', result.order.id, { branchIds: [result.order.branchId] })
+      logAndBroadcast(session.user.tenantId, 'kitchen-order', 'created', result.kitchenOrder.id, { branchIds: [result.order.branchId] })
 
       return NextResponse.json(result.order)
     })

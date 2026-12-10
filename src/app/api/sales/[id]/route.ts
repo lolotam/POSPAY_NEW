@@ -521,6 +521,7 @@ export async function PUT(
       // Broadcast the change to connected clients
       logAndBroadcast(session.user.tenantId, 'sale', 'updated', id, {
         userId,
+        branchIds: [result.voidedSale.branchId],
         activityAction: 'cancel',
         entityName: result.voidedSale.invoiceNo,
         description: `Voided sale ${result.voidedSale.invoiceNo}${voidReason ? `: ${voidReason}` : ''}`,
@@ -531,7 +532,7 @@ export async function PUT(
       }
       // WS-2: Broadcast warehouse-stock updates
       if (result.warehouseId) {
-        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', result.warehouseId)
+        logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', result.warehouseId, { branchIds: [result.voidedSale.branchId] })
       }
       // Broadcast SO update if we restored its state
       if (result.restoredSalesOrderId) {

@@ -383,7 +383,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Broadcast the changes to connected clients
-    logAndBroadcast(result.tenantId, 'purchase', 'created', result.data.id)
+    logAndBroadcast(result.tenantId, 'purchase', 'created', result.data.id, { branchIds: [result.data.branchId] })
 
     // Integrity audit (fire-and-forget)
     auditPurchaseIntegrity(result.data.id, result.tenantId)

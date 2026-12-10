@@ -141,7 +141,7 @@ export async function PUT(
         .where(eq(purchases.id, id))
 
       // Broadcast the change to connected clients
-      logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id })
+      logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id, branchIds: [purchase.branchId] })
 
       return NextResponse.json({ ...updated, purchaseUpdatedAt: updatedPurchase?.updatedAt })
     })
@@ -245,7 +245,7 @@ export async function DELETE(
         .where(eq(purchases.id, id))
 
       // Broadcast the change to connected clients
-      logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id })
+      logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id, branchIds: [purchase.branchId] })
 
       return NextResponse.json({ success: true, purchaseUpdatedAt: updatedPurchase?.updatedAt })
     })

@@ -7,7 +7,7 @@ import { activities, branches, userScopes, users } from '@/lib/db/schema'
 import { loadBranchScope } from '@/lib/branches/scope'
 import { SCOPED_MODE_AVAILABLE } from '@/lib/branches/scope-coverage'
 import { logActivityTx } from '@/lib/utils/activity-log'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -437,6 +437,10 @@ export async function PUT(
 
     // The broadcast comes after the commit.
     logAndBroadcast(session.user.tenantId, 'user', 'updated', userId)
+
+    // B22: the live connections of the person apply the new scope at once, without
+    // a reconnect. The call never fails the PUT: the scope is already committed.
+    notifyUserScopeChanged(session.user.tenantId, userId, 'refresh')
 
     return NextResponse.json(outcome.payload)
   } catch (error) {

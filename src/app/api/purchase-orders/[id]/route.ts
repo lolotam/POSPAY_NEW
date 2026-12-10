@@ -298,6 +298,7 @@ export async function PUT(
       entityName: updated.orderNo,
       activityAction: status !== undefined && status !== currentOrder.status && status === 'cancelled' ? 'cancel' : 'update',
       description,
+      branchIds: [updated.branchId],
     })
 
     return { data: updated }
@@ -360,7 +361,7 @@ export async function DELETE(
     await tx.delete(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', id)
+    logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', id, { branchIds: [currentOrder.branchId] })
 
     return { data: { success: true } }
   })

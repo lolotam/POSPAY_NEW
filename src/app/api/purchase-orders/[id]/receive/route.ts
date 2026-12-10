@@ -294,11 +294,11 @@ export async function POST(
     }
 
     // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id)
+    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { branchIds: [order.branchId] })
     logAndBroadcast(session.user.tenantId, 'purchase-receipt', 'created', receipt.id)
 
     if (updateStock && order.warehouseId) {
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', order.warehouseId)
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', order.warehouseId, { branchIds: [order.branchId] })
 
       // Broadcast changes for each affected item
       const affectedItemIds = new Set<string>()

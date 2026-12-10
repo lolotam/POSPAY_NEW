@@ -354,8 +354,8 @@ export async function PUT(
       }
 
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'held-sale', 'updated', id)
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id })
+      logAndBroadcast(session.user.tenantId, 'held-sale', 'updated', id, { branchIds: [updated.row.branchId] })
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: [updated.row.branchId] })
 
       return NextResponse.json(updated.row)
     })
@@ -425,8 +425,8 @@ export async function DELETE(
       }
 
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'held-sale', 'deleted', id)
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id })
+      logAndBroadcast(session.user.tenantId, 'held-sale', 'deleted', id, { branchIds: [deleted.branchId] })
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: [deleted.branchId] })
 
       return NextResponse.json({ success: true })
     })

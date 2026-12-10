@@ -460,7 +460,7 @@ export async function PUT(
         },
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-shift', 'updated', id)
+      logAndBroadcast(session.user.tenantId, 'pos-shift', 'updated', id, { branchIds: updated?.branchId ? [updated.branchId] : [] })
 
       return NextResponse.json(updated)
     })

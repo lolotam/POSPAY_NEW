@@ -141,7 +141,7 @@ export async function POST(
         orderBy: (pm, { asc }) => [asc(pm.sortOrder)],
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id)
+      logAndBroadcast(session.user.tenantId, 'pos-profile', 'updated', id, { branchIds: [profile.branchId] })
 
       return NextResponse.json(updated)
     })

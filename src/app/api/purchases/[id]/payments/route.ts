@@ -307,6 +307,7 @@ export async function POST(
       },
       tenantId: session.user.tenantId,
       supplierId: purchase.supplierId,
+      branchId: purchase.branchId,
     }
   })
   } catch (error) {
@@ -325,7 +326,7 @@ export async function POST(
   }
 
   // Broadcast changes after transaction commits
-  logAndBroadcast(result.tenantId, 'purchase', 'updated', id)
+  logAndBroadcast(result.tenantId, 'purchase', 'updated', id, { branchIds: [result.branchId] })
   if (result.supplierId) {
     logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId)
   }

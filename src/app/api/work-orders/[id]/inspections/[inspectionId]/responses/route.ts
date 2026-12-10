@@ -155,7 +155,9 @@ export async function POST(
             .returning()
 
           // Broadcast work order update for inspection response change
-          logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+          logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
           return NextResponse.json(updated)
         } else {
@@ -170,7 +172,9 @@ export async function POST(
           }).returning()
 
           // Broadcast work order update for inspection response change
-          logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+          logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
           return NextResponse.json(created)
         }
@@ -208,7 +212,9 @@ export async function POST(
         }
 
         // Broadcast work order update for bulk inspection response change
-        logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+        logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
         return NextResponse.json({ success: true })
       }

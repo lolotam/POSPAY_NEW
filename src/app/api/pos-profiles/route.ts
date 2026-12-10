@@ -292,7 +292,7 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-profile', 'created', profile.id)
+      logAndBroadcast(session.user.tenantId, 'pos-profile', 'created', profile.id, { branchIds: branchId ? [branchId] : [] })
 
       return NextResponse.json(completeProfile)
     })

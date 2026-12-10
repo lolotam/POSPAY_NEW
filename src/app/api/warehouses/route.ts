@@ -208,7 +208,7 @@ export async function POST(request: NextRequest) {
       })).returning()
 
       // Broadcast the change to connected clients
-      logAndBroadcast(session!.user.tenantId, 'warehouse', 'created', newWarehouse.id)
+      logAndBroadcast(session!.user.tenantId, 'warehouse', 'created', newWarehouse.id, { branchIds: [newWarehouse.branchId] })
 
       return NextResponse.json(newWarehouse)
     })

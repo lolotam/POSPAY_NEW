@@ -323,7 +323,7 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-shift', 'created', openingEntry.id)
+      logAndBroadcast(session.user.tenantId, 'pos-shift', 'created', openingEntry.id, { branchIds: shiftBranchId ? [shiftBranchId] : [] })
 
       return NextResponse.json(completeEntry)
     })

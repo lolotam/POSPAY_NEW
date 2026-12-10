@@ -265,7 +265,7 @@ export async function POST(
           .where(eq(warehouseStock.id, stockRecord.id))
           .returning()
 
-        logAndBroadcast(session!.user.tenantId, 'warehouse-stock', 'updated', warehouseId)
+        logAndBroadcast(session!.user.tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds: [warehouse.branchId] })
         return NextResponse.json(updated)
       }
 
@@ -352,7 +352,7 @@ export async function POST(
       }
 
       // Broadcast changes
-      logAndBroadcast(session!.user.tenantId, 'warehouse-stock', 'updated', warehouseId)
+      logAndBroadcast(session!.user.tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds: [warehouse.branchId] })
       logAndBroadcast(session!.user.tenantId, 'item', 'updated', itemId)
 
       // AI: Stock anomaly detection (fire-and-forget)

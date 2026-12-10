@@ -134,7 +134,7 @@ export async function PUT(
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] })
 
     return { data: { ...updated, orderUpdatedAt: updatedOrder?.updatedAt } }
   })
@@ -210,7 +210,7 @@ export async function DELETE(
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, id))
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] })
 
     return { data: { success: true, orderUpdatedAt: updatedOrder?.updatedAt } }
   })

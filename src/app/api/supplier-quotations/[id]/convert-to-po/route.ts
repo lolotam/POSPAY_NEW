@@ -156,7 +156,7 @@ export async function POST(
       .where(eq(supplierQuotations.id, id))
 
     logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'updated', id)
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id)
+    logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id, { branchIds: [newOrder.branchId] })
 
     return { data: { purchaseOrderId: newOrder.id, orderNo: newOrder.orderNo } }
   })

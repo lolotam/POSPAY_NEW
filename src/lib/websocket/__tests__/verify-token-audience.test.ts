@@ -29,10 +29,11 @@ describe('wsManager token verification audience (PB10)', () => {
     }
   })
 
-  it('accepts a token signed with WS_AUDIENCE', () => {
+  it('accepts a token signed with WS_AUDIENCE', async () => {
     const token = jwt.sign(
       {
         id: 'user-ws-1',
+        uid: 'user-ws-1',
         name: 'WS User',
         tenantId: 'tenant-1',
         tenantSlug: 'tenant-slug',
@@ -43,7 +44,7 @@ describe('wsManager token verification audience (PB10)', () => {
       { expiresIn: '1h', audience: WS_AUDIENCE }
     )
 
-    const clientId = wsManager.addSSEClient(token, () => true)
+    const clientId = await wsManager.addSSEClient(token, () => true)
     expect(clientId).toEqual(expect.stringMatching(/^sse-/))
     if (clientId) {
       wsManager.removeSSEClient(clientId)
@@ -53,7 +54,7 @@ describe('wsManager token verification audience (PB10)', () => {
   test.each([
     { scenario: 'transfer audience token carrying id', audience: COMPANY_TRANSFER_AUDIENCE },
     { scenario: 'token with no audience carrying id', audience: undefined },
-  ])('rejects $scenario', ({ audience }) => {
+  ])('rejects $scenario', async ({ audience }) => {
     const token = jwt.sign(
       {
         id: 'user-ws-2',
@@ -67,7 +68,7 @@ describe('wsManager token verification audience (PB10)', () => {
       audience ? { expiresIn: '1h', audience } : { expiresIn: '1h' }
     )
 
-    const clientId = wsManager.addSSEClient(token, () => true)
+    const clientId = await wsManager.addSSEClient(token, () => true)
     expect(clientId).toBeNull()
   })
 })

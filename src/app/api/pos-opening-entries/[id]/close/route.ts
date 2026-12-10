@@ -431,8 +431,8 @@ export async function POST(
         }
       })
 
-      logAndBroadcast(session.user.tenantId, 'pos-shift', 'updated', id)
-      logAndBroadcast(session.user.tenantId, 'pos-closing', 'created', closingEntry.id)
+      logAndBroadcast(session.user.tenantId, 'pos-shift', 'updated', id, { branchIds: [openingEntry.branchId] })
+      logAndBroadcast(session.user.tenantId, 'pos-closing', 'created', closingEntry.id, { branchIds: [closingEntry.branchId] })
 
       return NextResponse.json({
         success: true,

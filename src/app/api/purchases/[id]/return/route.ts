@@ -483,11 +483,11 @@ export async function POST(
       return result.error
     }
 
-    logAndBroadcast(result.tenantId, 'purchase', 'created', result.data.id)
+    logAndBroadcast(result.tenantId, 'purchase', 'created', result.data.id, { branchIds: [result.data.branchId] })
     if (result.supplierId) {
       logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId)
     }
-    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk')
+    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [result.data.branchId] })
 
     return NextResponse.json(result.data, { status: 201 })
   } catch (error) {

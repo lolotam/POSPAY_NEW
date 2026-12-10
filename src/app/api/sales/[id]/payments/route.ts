@@ -549,7 +549,7 @@ export async function POST(
           if (result instanceof NextResponse) return result
 
           // Broadcast the change
-          logAndBroadcast(session.user.tenantId, 'sale', 'updated', saleId)
+          logAndBroadcast(session.user.tenantId, 'sale', 'updated', saleId, { branchIds: operationBranchId ? [operationBranchId] : [] })
           if (result.customerId) {
             logAndBroadcast(session.user.tenantId, 'customer', 'updated', result.customerId)
           }

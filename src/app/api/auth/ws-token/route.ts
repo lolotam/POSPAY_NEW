@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth'
 import { accountAuth } from '@/lib/auth/account-auth'
 import jwt from 'jsonwebtoken'
 import { logError } from '@/lib/ai/error-logger'
+import { resolveUserId } from '@/lib/auth/resolve-user'
 import { WS_AUDIENCE } from '@/lib/auth/token-audience'
 
 export async function GET() {
@@ -16,9 +17,30 @@ export async function GET() {
     // Try company auth first (tenant-mode token)
     const session = await auth()
     if (session?.user?.tenantId) {
+      // B20: the token names the person of the company (`users.id`), resolved the way
+      // the scope API resolves it — by id first, then by account. The server loads
+      // the scope of that person at connect; the token itself carries no scope.
+      const uid = await resolveUserId({
+        user: session.user as unknown as {
+          id: string
+          accountId?: string | null
+          email?: string | null
+          name?: string | null
+          role?: string | null
+          tenantId: string
+        },
+      })
+
+      // Fail closed: without a person of the company there is no scope to load, and
+      // the connection would never receive an event of a branch entity type.
+      if (!uid) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      }
+
       const token = jwt.sign(
         {
           id: session.user.id,
+          uid,
           name: session.user.name,
           tenantId: session.user.tenantId,
           tenantSlug: session.user.tenantSlug,

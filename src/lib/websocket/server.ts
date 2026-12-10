@@ -11,15 +11,37 @@ import {
   ClientMessage,
   ServerMessage,
   EntityType,
+  BRANCH_ENTITY_TYPES,
 } from './events'
 import { canSubscribe, parseChannel, getDefaultTenantChannels, getAccountChannel } from './channels'
-import { registerBroadcastProcessor, registerAccountBroadcastProcessor } from './broadcast'
+import {
+  registerBroadcastProcessor,
+  registerAccountBroadcastProcessor,
+  registerUserScopeChangedProcessor,
+} from './broadcast'
+import { isRowInScope, type BranchScope } from '@/lib/branches/scope'
 
 // Connection limits to prevent resource exhaustion
 const MAX_CONNECTIONS_PER_IP = 20
 const MAX_CONNECTIONS_PER_TENANT = 100
 
-interface AuthenticatedClient {
+/**
+ * The scope of a connection, as the server loaded it (station 1.9b.ii, B20).
+ *
+ * The scope is read from the database at authentication and on every re-auth,
+ * never taken from the token: the token carries no scope at all, so an old token
+ * cannot bring an old scope back.
+ */
+interface ConnectionScopeState {
+  /** The tenant `users.id` the scope belongs to (the `uid` claim of the token). */
+  uid?: string
+  /** The scope of the connection; `undefined` when it was never loaded (fail closed). */
+  scope?: BranchScope
+  /** Expiry of the token the connection authenticated with, in ms since the epoch. */
+  tokenExp?: number
+}
+
+interface AuthenticatedClient extends ConnectionScopeState {
   ws: WebSocket
   userId: string
   userName: string
@@ -31,13 +53,53 @@ interface AuthenticatedClient {
 }
 
 /** SSE client registered for server-sent events fallback */
-interface SSEClient {
+interface SSEClient extends ConnectionScopeState {
   id: string
   userId: string
   tenantId?: string
   mode: 'tenant' | 'account'
   write: (data: string) => boolean
+  /** Ends the HTTP response of the stream; used to close a connection the server drops (B21). */
+  end: () => void
 }
+
+/** The claims of a verified token. */
+interface DecodedToken {
+  id: string
+  name: string
+  tenantId?: string
+  tenantSlug: string
+  role: string
+  mode: 'tenant' | 'account'
+  /** The tenant `users.id` of the person; absent on a token minted before B20. */
+  uid?: string
+  /** Expiry of the token, in ms since the epoch. */
+  exp?: number
+}
+
+/** What the scope loader answers for one connection. */
+export interface ConnectionScope {
+  /** The branch scope of the person. */
+  scope: BranchScope
+  /** False when the person is inactive: the connection is closed (B21). */
+  active: boolean
+}
+
+/**
+ * Loads the scope of a person. The manager never imports the database: `server.ts`
+ * hands it this function, so the manager tests keep using a fake (B20).
+ */
+export type ScopeLoader = (tenantId: string, userId: string) => Promise<ConnectionScope>
+
+/**
+ * Reads the branch of a row behind a resource channel (`work-order:<id>`,
+ * `estimate:<id>`), or null when the row does not exist (B24).
+ */
+export type ResourceBranchLoader = (
+  tenantId: string,
+  type: 'work-order' | 'estimate',
+  id: string
+) => Promise<string | null>
 
 class WebSocketManager {
   private wss: WebSocketServer | null = null
@@ -48,6 +110,21 @@ class WebSocketManager {
   private sseIdCounter = 0
   private heartbeatInterval: NodeJS.Timeout | null = null
   private isShuttingDown = false
+  private scopeLoader: ScopeLoader | null = null
+  private resourceBranchLoader: ResourceBranchLoader | null = null
+
+  /**
+   * The function that loads the scope of a connection (B20). It is handed over by
+   * `server.ts`, which can read the database; the manager itself never imports it.
+   */
+  setScopeLoader(loader: ScopeLoader | null) {
+    this.scopeLoader = loader
+  }
+
+  /** The function that reads the branch of the row behind a resource channel (B24). */
+  setResourceBranchLoader(loader: ResourceBranchLoader | null) {
+    this.resourceBranchLoader = loader
+  }
 
   /**
    * Initialize the WebSocket server (noServer mode for manual upgrade handling)
@@ -68,6 +145,12 @@ class WebSocketManager {
     let heartbeatCycles = 0
     this.heartbeatInterval = setInterval(() => {
       this.clients.forEach((client, ws) => {
+        // B23: a connection never outlives the token it authenticated with.
+        if (this.isTokenExpired(client)) {
+          this.removeClient(ws)
+          ws.close(4002, 'Token expired')
+          return
+        }
         if (!client.isAlive) {
           this.removeClient(ws)
           ws.terminate()
@@ -75,6 +158,14 @@ class WebSocketManager {
         }
         client.isAlive = false
         ws.ping()
+      })
+
+      // B23: the same sweep walks the SSE connections, which have no ping.
+      this.sseClients.forEach((client, id) => {
+        if (this.isTokenExpired(client)) {
+          this.sseClients.delete(id)
+          this.endSSEClient(client)
+        }
       })
 
       // Every 10 cycles (~5 minutes), reconcile connection counters
@@ -96,7 +187,16 @@ class WebSocketManager {
         data: msg.data,
         timestamp: Date.now(),
       }
-      this.broadcastToTenant(msg.tenantId, msg.entityType, event)
+      this.broadcastToTenant(msg.tenantId, msg.entityType, event, msg.branchIds)
+    })
+
+    // Register the processor of a scope change of a person (B22)
+    registerUserScopeChangedProcessor((msg) => {
+      if (msg.kind === 'disconnect') {
+        this.disconnectUser(msg.tenantId, msg.userId)
+        return
+      }
+      void this.refreshUserScope(msg.tenantId, msg.userId)
     })
 
     // Register broadcast processor for account-level API routes
@@ -118,11 +218,20 @@ class WebSocketManager {
   /**
    * Authenticate and register a connected WebSocket client
    */
-  private authenticateClient(ws: WebSocket, token: string, ip: string): boolean {
+  private async authenticateClient(ws: WebSocket, token: string, ip: string): Promise<boolean> {
     const decoded = this.verifyToken(token)
     if (!decoded) {
       this.sendError(ws, 'Invalid token', 'INVALID_TOKEN')
       ws.close(4002, 'Invalid token')
+      return false
+    }
+
+    // B20: the scope of the connection is read on the server, at every authentication
+    // and re-authentication, and never taken from the token.
+    const loaded = await this.loadConnectionScope(decoded)
+    if (!loaded) {
+      this.sendError(ws, 'Authentication failed', 'SCOPE_UNAVAILABLE')
+      ws.close(4002, 'Scope unavailable')
       return false
     }
 
@@ -153,6 +262,9 @@ class WebSocketManager {
       existingClient.userName = decoded.name || 'Unknown'
       existingClient.tenantId = decoded.tenantId
       existingClient.mode = decoded.mode
+      existingClient.uid = decoded.uid
+      existingClient.scope = loaded.scope
+      existingClient.tokenExp = decoded.exp
 
       // Reset subscriptions
       existingClient.subscriptions.clear()
@@ -188,6 +300,9 @@ class WebSocketManager {
       ip,
       subscriptions: new Set(),
       isAlive: true,
+      uid: decoded.uid,
+      scope: loaded.scope,
+      tokenExp: decoded.exp,
     }
 
     this.clients.set(ws, client)
@@ -244,8 +359,10 @@ class WebSocketManager {
 
       if (token) {
         // Legacy path: token in URL query string
-        if (!this.authenticateClient(ws, token, ip)) return
-        ws.on('message', (data) => this.handleMessage(ws, data))
+        if (!(await this.authenticateClient(ws, token, ip))) return
+        ws.on('message', (data) => {
+          void this.handleMessage(ws, data)
+        })
       } else {
         // Preferred path: wait for authenticate message
         const authTimeout = setTimeout(() => {
@@ -262,11 +379,14 @@ class WebSocketManager {
               const message = JSON.parse(data.toString())
               if (message.type === 'authenticate' && message.token) {
                 clearTimeout(authTimeout)
-                if (this.authenticateClient(ws, message.token, ip)) {
+                void this.authenticateClient(ws, message.token, ip).then((authenticated) => {
+                  if (!authenticated) return
                   // Now set up normal message handling
                   ws.removeAllListeners('message')
-                  ws.on('message', (d) => this.handleMessage(ws, d))
-                }
+                  ws.on('message', (d) => {
+                    void this.handleMessage(ws, d)
+                  })
+                })
               } else {
                 this.sendError(ws, 'Authentication required', 'AUTH_REQUIRED')
                 ws.close(4001, 'Authentication required')
@@ -299,14 +419,7 @@ class WebSocketManager {
   /**
    * Verify JWT token
    */
-  private verifyToken(token: string): {
-    id: string
-    name: string
-    tenantId?: string
-    tenantSlug: string
-    role: string
-    mode: 'tenant' | 'account'
-  } | null {
+  private verifyToken(token: string): DecodedToken | null {
     try {
       const secret = process.env.NEXTAUTH_SECRET
       if (!secret) {
@@ -330,6 +443,10 @@ class WebSocketManager {
         role?: string
         mode?: 'tenant' | 'account'
         accountId?: string
+        /** The tenant `users.id` of the person, added by /api/auth/ws-token (B20). */
+        uid?: string
+        /** Expiry of the token, in seconds since the epoch. */
+        exp?: number
       }
 
       // Support both 'id' and 'sub' for user identification
@@ -352,6 +469,8 @@ class WebSocketManager {
         tenantSlug: decoded.tenantSlug || '',
         role: decoded.role || 'user',
         mode,
+        uid: decoded.uid,
+        exp: typeof decoded.exp === 'number' ? decoded.exp * 1000 : undefined,
       }
     } catch (error) {
       const err = error as Error & { name?: string }
@@ -373,9 +492,96 @@ class WebSocketManager {
   }
 
   /**
+   * True when the token a connection authenticated with has expired (B23).
+   */
+  private isTokenExpired(client: ConnectionScopeState): boolean {
+    return typeof client.tokenExp === 'number' && client.tokenExp <= Date.now()
+  }
+
+  /**
+   * The scope of a connection, read on the server (B20).
+   *
+   * Returns null when the connection must be closed: a tenant token without the
+   * `uid` claim, a loader that failed, or a person that is not active (fail closed).
+   *
+   * When no loader is registered the connection keeps no scope at all, and a
+   * connection without a scope receives no event of a branch entity type.
+   */
+  private async loadConnectionScope(decoded: DecodedToken): Promise<{ scope?: BranchScope } | null> {
+    if (decoded.mode !== 'tenant' || !decoded.tenantId) return {}
+    if (!decoded.uid) return null
+    if (!this.scopeLoader) return {}
+
+    try {
+      const loaded = await this.scopeLoader(decoded.tenantId, decoded.uid)
+      if (!loaded.active) return null
+      return { scope: loaded.scope }
+    } catch (error) {
+      console.error('[WebSocket] Scope load failed:', (error as Error)?.message || error)
+      return null
+    }
+  }
+
+  /**
+   * True when a connection may receive an event of this entity type (B17).
+   *
+   * A company-wide connection receives everything, as today. A scoped connection
+   * receives an event of a branch entity type only when the publish call carried
+   * branch ids and one of them is inside the scope. An event of a branch entity
+   * type without branch ids is dropped. A connection whose scope was never loaded
+   * receives no event of a branch entity type at all (fail closed).
+   */
+  private shouldDeliver(
+    client: ConnectionScopeState,
+    entityType: EntityType,
+    branchIds?: string[]
+  ): boolean {
+    if (!BRANCH_ENTITY_TYPES.has(entityType)) return true
+
+    const scope = client.scope
+    if (!scope) return false
+    if (scope.mode === 'company') return true
+    if (!branchIds || branchIds.length === 0) return false
+
+    return branchIds.some((branchId) => scope.branchIds.includes(branchId))
+  }
+
+  /**
+   * The event a connection receives (B19).
+   *
+   * A scoped connection receives the identity of the change only: the list it
+   * drives refetches through the filtered route, and the payload of another
+   * branch never reaches it. A company-wide connection keeps today's payload.
+   */
+  private eventForClient(client: ConnectionScopeState, message: DataChangeEvent): DataChangeEvent {
+    const scope = client.scope
+    if (!scope || scope.mode === 'company') return message
+
+    return {
+      type: message.type,
+      action: message.action,
+      tenantId: message.tenantId,
+      userId: message.userId,
+      id: message.id,
+      timestamp: message.timestamp,
+    }
+  }
+
+  /**
+   * Ends the HTTP response of an SSE connection and forgets it.
+   */
+  private endSSEClient(client: SSEClient): void {
+    try {
+      client.end()
+    } catch (error) {
+      console.warn('[SSE] Failed to end the response:', (error as Error)?.message || error)
+    }
+  }
+
+  /**
    * Handle incoming message from client
    */
-  private handleMessage(ws: WebSocket, data: Buffer | ArrayBuffer | Buffer[]) {
+  private async handleMessage(ws: WebSocket, data: Buffer | ArrayBuffer | Buffer[]) {
     const client = this.clients.get(ws)
     if (!client) return
 
@@ -384,7 +590,7 @@ class WebSocketManager {
 
       switch (message.type) {
         case 'subscribe':
-          this.handleSubscribe(client, message.channels)
+          await this.handleSubscribe(client, message.channels)
           break
 
         case 'unsubscribe':
@@ -397,7 +603,7 @@ class WebSocketManager {
 
         case 'authenticate':
           // Re-authentication: update context (e.g. account → tenant mode switch)
-          this.authenticateClient(ws, message.token, client.ip)
+          await this.authenticateClient(ws, message.token, client.ip)
           break
 
         default:
@@ -411,7 +617,7 @@ class WebSocketManager {
   /**
    * Handle subscribe request
    */
-  private handleSubscribe(client: AuthenticatedClient, channels: string[]) {
+  private async handleSubscribe(client: AuthenticatedClient, channels: string[]) {
     for (const channel of channels) {
       const parsed = parseChannel(channel)
 
@@ -430,6 +636,29 @@ class WebSocketManager {
         this.sendError(client.ws, `Cannot subscribe to channel: ${channel}`, 'FORBIDDEN')
         continue
       }
+
+      // B24: a scoped connection may follow a work order or an estimate only when
+      // the row behind the channel is inside its scope. The refusal is the refusal of
+      // an unknown id: it never tells the reader that the row exists elsewhere.
+      if (parsed.type === 'work-order' || parsed.type === 'estimate') {
+        const scope = client.scope
+        if (!scope) {
+          this.sendError(client.ws, `Cannot subscribe to channel: ${channel}`, 'FORBIDDEN')
+          continue
+        }
+
+        if (scope.mode !== 'company') {
+          const branchId = this.resourceBranchLoader && client.tenantId && parsed.resourceId
+            ? await this.resourceBranchLoader(client.tenantId, parsed.type, parsed.resourceId)
+            : null
+
+          if (!isRowInScope(scope, branchId ? { branchId } : null)) {
+            this.sendError(client.ws, `Cannot subscribe to channel: ${channel}`, 'FORBIDDEN')
+            continue
+          }
+        }
+      }
+
       client.subscriptions.add(channel)
     }
   }
@@ -530,15 +759,95 @@ class WebSocketManager {
    * Broadcast to a specific tenant — sends to ALL connected clients of that tenant.
    * Client-side filtering (useRealtimeData) handles entity-type matching.
    */
-  broadcastToTenant(tenantId: string, _entityType: EntityType, message: DataChangeEvent) {
+  broadcastToTenant(
+    tenantId: string,
+    entityType: EntityType,
+    message: DataChangeEvent,
+    branchIds?: string[]
+  ) {
     // WebSocket clients
     this.clients.forEach((client) => {
-      if (client.tenantId === tenantId) {
-        this.send(client.ws, message)
-      }
+      if (client.tenantId !== tenantId) return
+      if (!this.shouldDeliver(client, entityType, branchIds)) return
+      this.send(client.ws, this.eventForClient(client, message))
     })
     // SSE clients
-    this.sendSSEToTenant(tenantId, message)
+    this.sendSSEToTenant(tenantId, entityType, message, branchIds)
+  }
+
+  /**
+   * Reload the scope of every live connection of a person (B21).
+   *
+   * A connection whose scope cannot be loaded, or whose person is no longer
+   * active, is closed: the browser asks for a new token on close code 4002.
+   */
+  async refreshUserScope(tenantId: string, userId: string): Promise<void> {
+    const targets = this.connectionsOfUser(tenantId, userId)
+    if (targets.length === 0) return
+
+    if (!this.scopeLoader) {
+      // Fail closed: a connection whose scope cannot be reloaded is closed.
+      targets.forEach(({ ws, sse }) => this.closeConnection(ws, sse, 'Scope unavailable'))
+      return
+    }
+
+    for (const { ws, sse } of targets) {
+      try {
+        const loaded = await this.scopeLoader(tenantId, userId)
+        if (!loaded.active) {
+          this.closeConnection(ws, sse, 'User inactive')
+          continue
+        }
+        if (ws) ws.scope = loaded.scope
+        if (sse) sse.scope = loaded.scope
+      } catch (error) {
+        console.error('[WebSocket] Scope refresh failed:', (error as Error)?.message || error)
+        this.closeConnection(ws, sse, 'Scope unavailable')
+      }
+    }
+  }
+
+  /**
+   * Close every live connection of a person without reloading its scope (B21).
+   * Used when the person is deactivated.
+   */
+  disconnectUser(tenantId: string, userId: string): void {
+    this.connectionsOfUser(tenantId, userId).forEach(({ ws, sse }) =>
+      this.closeConnection(ws, sse, 'User deactivated')
+    )
+  }
+
+  /** The live connections (WebSocket and SSE) of a person of a tenant. */
+  private connectionsOfUser(
+    tenantId: string,
+    userId: string
+  ): Array<{ ws?: AuthenticatedClient; sse?: SSEClient }> {
+    const result: Array<{ ws?: AuthenticatedClient; sse?: SSEClient }> = []
+
+    this.clients.forEach((client) => {
+      if (client.tenantId === tenantId && client.uid === userId) result.push({ ws: client })
+    })
+    this.sseClients.forEach((client) => {
+      if (client.tenantId === tenantId && client.uid === userId) result.push({ sse: client })
+    })
+
+    return result
+  }
+
+  /** Close one connection: a WebSocket with 4002, an SSE stream by ending its response. */
+  private closeConnection(
+    ws: AuthenticatedClient | undefined,
+    sse: SSEClient | undefined,
+    reason: string
+  ): void {
+    if (ws) {
+      this.removeClient(ws.ws)
+      ws.ws.close(4002, reason)
+    }
+    if (sse) {
+      this.sseClients.delete(sse.id)
+      this.endSSEClient(sse)
+    }
   }
 
   /**
@@ -561,9 +870,17 @@ class WebSocketManager {
   /**
    * Register an SSE client. Returns client ID on success, null on auth failure.
    */
-  addSSEClient(token: string, writeFn: (data: string) => boolean): string | null {
+  async addSSEClient(
+    token: string,
+    writeFn: (data: string) => boolean,
+    endFn: () => void = () => {}
+  ): Promise<string | null> {
     const decoded = this.verifyToken(token)
     if (!decoded) return null
+
+    // B20: the scope of the connection is read on the server, never taken from the token.
+    const loaded = await this.loadConnectionScope(decoded)
+    if (!loaded) return null
 
     const id = `sse-${++this.sseIdCounter}`
     this.sseClients.set(id, {
@@ -572,6 +889,10 @@ class WebSocketManager {
       tenantId: decoded.tenantId,
       mode: decoded.mode,
       write: writeFn,
+      end: endFn,
+      uid: decoded.uid,
+      scope: loaded.scope,
+      tokenExp: decoded.exp,
     })
 
     console.log(`[SSE] Client connected: ${decoded.id} (mode: ${decoded.mode}${decoded.tenantId ? `, tenant: ${decoded.tenantId}` : ''})`)
@@ -586,13 +907,19 @@ class WebSocketManager {
   }
 
   /** Send data to SSE clients for a specific tenant */
-  private sendSSEToTenant(tenantId: string, message: ServerMessage): void {
-    const json = JSON.stringify(message)
+  private sendSSEToTenant(
+    tenantId: string,
+    entityType: EntityType,
+    message: DataChangeEvent,
+    branchIds?: string[]
+  ): void {
     this.sseClients.forEach((client, id) => {
-      if (client.tenantId === tenantId) {
-        if (!client.write(`data: ${json}\n\n`)) {
-          this.sseClients.delete(id)
-        }
+      if (client.tenantId !== tenantId) return
+      if (!this.shouldDeliver(client, entityType, branchIds)) return
+
+      const json = JSON.stringify(this.eventForClient(client, message))
+      if (!client.write(`data: ${json}\n\n`)) {
+        this.sseClients.delete(id)
       }
     })
   }
@@ -708,7 +1035,8 @@ export function notifyDataChange(
   entityType: EntityType,
   action: 'created' | 'updated' | 'deleted',
   id: string,
-  data?: Record<string, unknown>
+  data?: Record<string, unknown>,
+  branchIds?: string[]
 ) {
   const event: DataChangeEvent = {
     type: entityType,
@@ -718,5 +1046,5 @@ export function notifyDataChange(
     data,
     timestamp: Date.now(),
   }
-  wsManager.broadcastToTenant(tenantId, entityType, event)
+  wsManager.broadcastToTenant(tenantId, entityType, event, branchIds)
 }

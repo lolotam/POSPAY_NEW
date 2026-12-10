@@ -208,7 +208,9 @@ export async function PUT(
       })
 
       // Broadcast work order update for inspection change
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
       return NextResponse.json(updatedInspection)
     })
@@ -297,7 +299,9 @@ export async function DELETE(
       }
 
       // Broadcast work order update for inspection deletion
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
       return NextResponse.json({ success: true })
     })

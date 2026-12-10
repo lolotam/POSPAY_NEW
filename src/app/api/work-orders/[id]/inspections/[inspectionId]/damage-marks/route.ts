@@ -144,7 +144,9 @@ export async function POST(
       }).returning()
 
       // Broadcast work order update for damage mark change
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
       return NextResponse.json(newMark)
     })
@@ -229,7 +231,9 @@ export async function PUT(
       }
 
       // Broadcast work order update for damage mark change
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
       return NextResponse.json(updated)
     })
@@ -310,7 +314,9 @@ export async function DELETE(
       }
 
       // Broadcast work order update for damage mark deletion
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)
+      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
+        branchIds: [workOrder.branchId],
+      })
 
       return NextResponse.json({ success: true })
     })

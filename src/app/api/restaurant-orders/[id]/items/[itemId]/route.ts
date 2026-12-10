@@ -270,7 +270,7 @@ export async function PUT(
             await updateKitchenOrderStatus(tx, kitchenOrder.id)
 
             // Broadcast kitchen order update
-            logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrder.id)
+            logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrder.id, { branchIds: [order.branchId] })
           }
         }
 
@@ -280,7 +280,7 @@ export async function PUT(
         }
 
         // Broadcast restaurant order update
-        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId)
+        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId, { branchIds: [order.branchId] })
 
         return NextResponse.json(updated)
       })
@@ -401,9 +401,9 @@ export async function DELETE(
         await recalculateOrderTotals(tx, orderId, session.user.tenantId, scopeOf(session))
 
         // Broadcast changes
-        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId)
+        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', orderId, { branchIds: [order.branchId] })
         if (kitchenOrder) {
-          logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrder.id)
+          logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', kitchenOrder.id, { branchIds: [order.branchId] })
         }
 
         return NextResponse.json({ success: true })

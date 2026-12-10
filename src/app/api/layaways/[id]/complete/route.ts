@@ -493,6 +493,9 @@ export async function POST(
       },
       tenantId: session.user.tenantId,
       warehouseId,
+      // The branch of the stock location the completion moves the goods from,
+      // which is the branch of the sale.
+      branchId: saleBranchId,
     }
   })
   } catch (err: unknown) {
@@ -518,8 +521,8 @@ export async function POST(
 
   // Broadcast changes
   logAndBroadcast(result.tenantId, 'layaway', 'updated', id)
-  logAndBroadcast(result.tenantId, 'sale', 'created', result.data.sale.id)
-  logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', result.warehouseId)
+  logAndBroadcast(result.tenantId, 'sale', 'created', result.data.sale.id, { branchIds: [result.branchId] })
+  logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', result.warehouseId, { branchIds: [result.branchId] })
 
   return NextResponse.json(result.data)
 }

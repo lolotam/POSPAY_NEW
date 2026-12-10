@@ -64,6 +64,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // (station 1.9, fix round 1, item 4). A thrown error rolls the whole
     // transaction back and is mapped to its answer outside.
     const branchScope = scopeOf(session)
+    // The branch of every invoice the entry is allocated to, so the broadcast
+    // of the invoice carries the branch of the row it is about.
+    const branchByReference = new Map<string, string>()
     for (const ref of references) {
       if (ref.referenceType === 'sale') {
         const [targetSale] = await tx
@@ -76,6 +79,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           .limit(1)
 
         assertRowFoundInScope(branchScope, targetSale)
+
+        branchByReference.set(ref.referenceId, targetSale.branchId)
 
         await tx.update(sales).set({
           paidAmount: sql`CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3))`,
@@ -96,6 +101,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           .limit(1)
 
         assertRowFoundInScope(branchScope, targetPurchase)
+
+        branchByReference.set(ref.referenceId, targetPurchase.branchId)
 
         await tx.update(purchases).set({
           paidAmount: sql`CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3))`,
@@ -140,9 +147,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     logAndBroadcast(tenantId, 'payment-entry', 'updated', id)
     for (const ref of references) {
       if (ref.referenceType === 'sale') {
-        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId)
+        const branchId = branchByReference.get(ref.referenceId)
+        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, branchId ? { branchIds: [branchId] } : undefined)
       } else if (ref.referenceType === 'purchase') {
-        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId)
+        const branchId = branchByReference.get(ref.referenceId)
+        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, branchId ? { branchIds: [branchId] } : undefined)
       }
     }
 

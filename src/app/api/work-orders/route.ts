@@ -453,6 +453,7 @@ export async function POST(request: NextRequest) {
         userId,
         entityName: result.orderNo,
         description: generateActivityDescription('create', 'work order', result.orderNo),
+        branchIds: [result.branchId],
       })
 
       return NextResponse.json(result)

@@ -136,6 +136,58 @@ export interface DataChangeEvent {
   timestamp: number
 }
 
+/**
+ * The entity types whose rows belong to a branch (station 1.9b.ii, B17).
+ *
+ * An event of one of these types is delivered to a scoped connection only when
+ * the publish call carried `branchIds` and one of them is inside the scope of
+ * the connection. An event of these types without `branchIds` is dropped for a
+ * scoped connection (fail closed): the server never guesses the branch of a row
+ * it was not told about. A company-wide connection receives everything, as today.
+ *
+ * The 13 branch-stamped types come first, then the child types whose rows reach
+ * a branch through a parent row or a warehouse.
+ */
+export const BRANCH_ENTITY_TYPES: ReadonlySet<EntityType> = new Set<EntityType>([
+  // Branch-stamped tables
+  'sale',
+  'held-sale',
+  'pos-shift',
+  'pos-closing',
+  'work-order',
+  'appointment',
+  'purchase',
+  'purchase-order',
+  'stock-transfer',
+  'stock-movement',
+  'restaurant-order',
+  'pos-profile',
+  'warehouse',
+  // Child tables (branch through a parent or a warehouse)
+  'kitchen-order',
+  'warehouse-stock',
+  'estimate',
+  'stock-take',
+  'item-batch',
+  'serial-number',
+  'sales-order',
+  'purchase-receipt',
+  'vehicle-sale',
+  'vehicle-inventory',
+  'commission',
+  'dealer-payment',
+  'dealer-allocation',
+  'reservation',
+  'table',
+  'layaway',
+  'gift-card',
+  'purchase-requisition',
+  'supplier-quotation',
+  'payment-entry',
+  'dunning',
+  'commission-payout',
+])
+
 export interface PresenceEvent {
   type: 'presence'
   action: 'joined' | 'left' | 'editing'

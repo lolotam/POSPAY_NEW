@@ -281,7 +281,8 @@ export async function POST(request: NextRequest) {
               ELSE ${sales.status}
             END`,
           }).where(eq(sales.id, referenceId))
-          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'sale', 'updated', referenceId))
+          const saleBranchId = targetSale?.branchId ?? null
+          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'sale', 'updated', referenceId, saleBranchId ? { branchIds: [saleBranchId] } : undefined))
         } else if (referenceType === 'purchase') {
           await tx.update(purchases).set({
             paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
@@ -291,7 +292,8 @@ export async function POST(request: NextRequest) {
               ELSE ${purchases.status}
             END`,
           }).where(eq(purchases.id, referenceId))
-          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'purchase', 'updated', referenceId))
+          const purchaseBranchId = targetPurchase?.branchId ?? null
+          pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'purchase', 'updated', referenceId, purchaseBranchId ? { branchIds: [purchaseBranchId] } : undefined))
         } else if (referenceType === 'journal_entry') {
           pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'journal-entry', 'updated', referenceId))
         }

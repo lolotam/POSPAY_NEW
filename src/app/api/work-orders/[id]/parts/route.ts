@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction, TenantDb } from '@/lib/db'
-import { workOrderParts, workOrders, items, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, stockTransfers, stockTransferItems } from '@/lib/db/schema'
+import { workOrderParts, workOrders, items, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, stockTransfers, stockTransferItems, warehouses } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -374,9 +374,19 @@ export async function POST(
       .from(workOrders)
       .where(eq(workOrders.id, workOrderId))
 
+    // The branch of the warehouse the stock of this work order belongs to.
+    const [stockWarehouse] = workOrder.warehouseId
+      ? await db
+          .select({ branchId: warehouses.branchId })
+          .from(warehouses)
+          .where(eq(warehouses.id, workOrder.warehouseId))
+          .limit(1)
+      : []
+    const stockBranchIds = stockWarehouse?.branchId ? [stockWarehouse.branchId] : []
+
     // Broadcast work order update + stock change
-    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id })
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
+    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: stockBranchIds })
 
     return { data: { ...resultPart, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
@@ -520,9 +530,19 @@ export async function PUT(
       .from(workOrders)
       .where(eq(workOrders.id, workOrderId))
 
+    // The branch of the warehouse the stock of this work order belongs to.
+    const [stockWarehouse] = workOrder.warehouseId
+      ? await db
+          .select({ branchId: warehouses.branchId })
+          .from(warehouses)
+          .where(eq(warehouses.id, workOrder.warehouseId))
+          .limit(1)
+      : []
+    const stockBranchIds = stockWarehouse?.branchId ? [stockWarehouse.branchId] : []
+
     // Broadcast work order update + stock change
-    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id })
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
+    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: stockBranchIds })
 
     return { data: { ...updated, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
@@ -609,9 +629,19 @@ export async function DELETE(
       .from(workOrders)
       .where(eq(workOrders.id, workOrderId))
 
+    // The branch of the warehouse the stock of this work order belongs to.
+    const [stockWarehouse] = workOrder.warehouseId
+      ? await db
+          .select({ branchId: warehouses.branchId })
+          .from(warehouses)
+          .where(eq(warehouses.id, workOrder.warehouseId))
+          .limit(1)
+      : []
+    const stockBranchIds = stockWarehouse?.branchId ? [stockWarehouse.branchId] : []
+
     // Broadcast work order update + stock change
-    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id })
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id })
+    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
+    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: stockBranchIds })
 
     return { data: { success: true, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {

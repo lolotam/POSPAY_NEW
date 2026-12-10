@@ -290,10 +290,10 @@ export async function PATCH(
     }
 
     for (const warehouseId of outcome.movedWarehouseIds) {
-      logAndBroadcast(tenantId, 'warehouse', 'updated', warehouseId)
+      logAndBroadcast(tenantId, 'warehouse', 'updated', warehouseId, { branchIds: [branchId] })
     }
     for (const profileId of outcome.movedPosProfileIds) {
-      logAndBroadcast(tenantId, 'pos-profile', 'updated', profileId)
+      logAndBroadcast(tenantId, 'pos-profile', 'updated', profileId, { branchIds: [branchId] })
     }
 
     return NextResponse.json({

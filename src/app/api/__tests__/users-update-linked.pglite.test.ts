@@ -66,6 +66,7 @@ jest.mock('@/lib/ai/error-logger', () => ({
 
 jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
+  notifyUserScopeChanged: jest.fn(),
 }))
 
 const mockAuthWithCompany = jest.fn()

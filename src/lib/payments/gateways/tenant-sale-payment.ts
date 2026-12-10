@@ -69,7 +69,7 @@ export type TenantPaymentOutcome =
   | { kind: 'already_final'; status: string }
   | { kind: 'duplicate' }
   | { kind: 'needs_review'; reason: string }
-  | { kind: 'applied'; saleId: string; paymentId: string }
+  | { kind: 'applied'; saleId: string; paymentId: string; branchId: string }
 
 /**
  * What the caller of the apply may allow.
@@ -445,7 +445,7 @@ export async function applyTenantSalePayment(
       throw new RowAlreadyFinalError(locked.status)
     }
 
-    return { kind: 'applied' as const, saleId, paymentId: paymentId as unknown as string }
+    return { kind: 'applied' as const, saleId, paymentId: paymentId as unknown as string, branchId: sale.branchId }
     })
   } catch (error) {
     if (error instanceof RowAlreadyFinalError) {
@@ -455,7 +455,7 @@ export async function applyTenantSalePayment(
   }
 
   if (outcome.kind === 'applied') {
-    logAndBroadcast(tenantId, 'sale', 'updated', outcome.saleId)
+    logAndBroadcast(tenantId, 'sale', 'updated', outcome.saleId, { branchIds: [outcome.branchId] })
   }
 
   if (outcome.kind === 'duplicate') {

@@ -283,8 +283,8 @@ export async function POST(request: NextRequest) {
       })
 
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'stock-transfer', 'created', newTransfer.id)
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id })
+      logAndBroadcast(session.user.tenantId, 'stock-transfer', 'created', newTransfer.id, { branchIds: [transferEnds.fromBranchId, transferEnds.toBranchId].filter(Boolean) })
+      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: [transferEnds.fromBranchId, transferEnds.toBranchId].filter(Boolean) })
 
       return NextResponse.json(completeTransfer)
     })

@@ -358,6 +358,7 @@ export async function POST(request: NextRequest) {
     // Broadcast + log activity
     const appointmentLabel = `${scheduledDate} at ${scheduledTime}`
     logAndBroadcast(session.user.tenantId, 'appointment', 'created', parent.id, {
+      branchIds: [parent.branchId],
       userId,
       entityName: appointmentLabel,
       description: generateActivityDescription('create', 'appointment', appointmentLabel),

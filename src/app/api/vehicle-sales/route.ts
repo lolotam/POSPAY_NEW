@@ -346,7 +346,7 @@ export async function POST(request: NextRequest) {
       // Broadcast changes
       logAndBroadcast(session.user.tenantId, 'vehicle-sale', 'created', result.vehicleSaleDetails.id)
       logAndBroadcast(session.user.tenantId, 'vehicle-inventory', 'updated', vehicleInventoryId)
-      logAndBroadcast(session.user.tenantId, 'sale', 'created', result.sale.id)
+      logAndBroadcast(session.user.tenantId, 'sale', 'created', result.sale.id, { branchIds: [result.sale.branchId] })
 
       return NextResponse.json(result)
     })
