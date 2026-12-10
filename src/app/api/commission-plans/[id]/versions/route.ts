@@ -1,0 +1,261 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth/roles'
+import { withTenant } from '@/lib/db'
+import { commissionPlans, commissionPlanVersions, users } from '@/lib/db/schema'
+import { and, desc, eq, sql } from 'drizzle-orm'
+import { logError } from '@/lib/ai/error-logger'
+import { validateBody, validateParams, validateSearchParams } from '@/lib/validation/helpers'
+import { idParamSchema } from '@/lib/validation/schemas/common'
+import {
+  commissionPlanVersionsListSchema,
+  createCommissionPlanVersionSchema,
+} from '@/lib/validation/schemas/commissions'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { commissionErrorResponse } from '@/lib/commissions/rules'
+import { isUniqueViolation } from '@/lib/branches/errors'
+import { isActiveTenantStaff } from '@/lib/commissions/staff'
+
+// The versions of a plan (station 4.4).
+//
+// A version is the assignment of a plan to a staff member from a date, with
+// the body of the plan frozen at the moment of the assignment. A version that
+// is in effect is never edited: the route offers no PUT and no DELETE, and a
+// change is a new version with a later date.
+//
+// The sequence number of a version is the sequence of the staff member: the
+// unique key of the table is (tenant, user, version), so the numbers of a
+// staff member never repeat, whatever the plan they belong to.
+
+// GET the versions of a plan.
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await authWithCompany()
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const permError = requirePermission(session, 'manageCommissions')
+    if (permError) return permError
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return paramsParsed.response
+    const { id } = paramsParsed.data
+
+    const queryParsed = validateSearchParams(request, commissionPlanVersionsListSchema)
+    if (!queryParsed.success) return queryParsed.response
+    const { page, pageSize, all, userId } = queryParsed.data
+
+    return await withTenant(session, async (db) => {
+      requireCompanyScreen(scopeOf(session))
+
+      const plan = await db.query.commissionPlans.findFirst({
+        where: eq(commissionPlans.id, id),
+      })
+      if (!plan) {
+        return commissionErrorResponse(
+          'COMMISSION_PLAN_NOT_FOUND',
+          'The commission plan does not exist',
+          404,
+        )
+      }
+
+      const conditions = [
+        eq(commissionPlanVersions.tenantId, session.user.tenantId),
+        eq(commissionPlanVersions.planId, id),
+      ]
+      if (userId) conditions.push(eq(commissionPlanVersions.userId, userId))
+      const whereClause = and(...conditions)
+
+      const [{ count }] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(commissionPlanVersions)
+        .where(whereClause)
+
+      const total = Number(count)
+      const totalPages = Math.ceil(total / pageSize)
+      const offset = (page - 1) * pageSize
+
+      const rows = await db
+        .select({
+          id: commissionPlanVersions.id,
+          planId: commissionPlanVersions.planId,
+          userId: commissionPlanVersions.userId,
+          userName: users.fullName,
+          version: commissionPlanVersions.version,
+          // The date is read as text: the driver turns a date into a local
+          // midnight, and the day of the rule must not move with the time zone
+          // of the server.
+          effectiveFrom: sql<string>`${commissionPlanVersions.effectiveFrom}::text`,
+          wholePeriod: commissionPlanVersions.wholePeriod,
+          plan: commissionPlanVersions.plan,
+          createdBy: commissionPlanVersions.createdBy,
+          createdAt: commissionPlanVersions.createdAt,
+        })
+        .from(commissionPlanVersions)
+        .leftJoin(users, eq(commissionPlanVersions.userId, users.id))
+        .where(whereClause)
+        .orderBy(desc(commissionPlanVersions.createdAt), desc(commissionPlanVersions.version))
+        .limit(all ? 1000 : pageSize)
+        .offset(all ? 0 : offset)
+
+      return NextResponse.json({
+        data: rows,
+        pagination: { page, pageSize, total, totalPages },
+      })
+    })
+  } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
+    logError('api/commission-plans/[id]/versions', error)
+    return NextResponse.json({ error: 'Failed to fetch the commission plan versions' }, { status: 500 })
+  }
+}
+
+// POST create the version of a plan for one staff member.
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await authWithCompany()
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const permError = requirePermission(session, 'manageCommissions')
+    if (permError) return permError
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return paramsParsed.response
+    const { id } = paramsParsed.data
+
+    return await withTenant(session, async (db) => {
+      // Station 1.9b: a company screen is refused before the body is read.
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, createCommissionPlanVersionSchema)
+      if (!parsed.success) return parsed.response
+      const { userId, effectiveFrom, wholePeriod } = parsed.data
+
+      const plan = await db.query.commissionPlans.findFirst({
+        where: eq(commissionPlans.id, id),
+      })
+      if (!plan) {
+        return commissionErrorResponse(
+          'COMMISSION_PLAN_NOT_FOUND',
+          'The commission plan does not exist',
+          404,
+        )
+      }
+
+      // The version names a staff member of the company: a person who is not
+      // active staff of the tenant cannot carry a rule.
+      const active = await isActiveTenantStaff(db, session.user.tenantId, userId)
+      if (!active) {
+        return commissionErrorResponse(
+          'COMMISSION_STAFF_NOT_FOUND',
+          'The staff member is not an active staff member of this company',
+          404,
+        )
+      }
+
+      let currentUserId: string
+      try {
+        currentUserId = await resolveUserIdRequired(session)
+      } catch {
+        return NextResponse.json(
+          { error: 'The session does not name a staff member of this company' },
+          { status: 400 },
+        )
+      }
+
+      let result: { created?: { id: string; version: number } } | { conflict: true }
+      try {
+        result = await db.transaction(async (tx) => {
+          // One version per staff member, per plan and per date: a second one
+          // would leave the reader guessing which rule is the current one.
+          const duplicate = await tx
+            .select({ id: commissionPlanVersions.id })
+            .from(commissionPlanVersions)
+            .where(
+              and(
+                eq(commissionPlanVersions.tenantId, session.user.tenantId),
+                eq(commissionPlanVersions.planId, id),
+                eq(commissionPlanVersions.userId, userId),
+                eq(commissionPlanVersions.effectiveFrom, effectiveFrom),
+              ),
+            )
+            .limit(1)
+          if (duplicate.length > 0) return { conflict: true as const }
+
+          // The sequence of the staff member, over every plan: the rows are
+          // locked so two writers cannot take the same number.
+          const existing = await tx
+            .select({ version: commissionPlanVersions.version })
+            .from(commissionPlanVersions)
+            .where(
+              and(
+                eq(commissionPlanVersions.tenantId, session.user.tenantId),
+                eq(commissionPlanVersions.userId, userId),
+              ),
+            )
+            .orderBy(desc(commissionPlanVersions.version))
+            .limit(1)
+            .for('update')
+          const nextVersion = (existing[0]?.version ?? 0) + 1
+
+          const [created] = await tx
+            .insert(commissionPlanVersions)
+            .values({
+              tenantId: session.user.tenantId,
+              planId: id,
+              userId,
+              version: nextVersion,
+              effectiveFrom,
+              wholePeriod,
+              // The body of the plan at the moment of the assignment: the
+              // version keeps its own copy and never reads the head again.
+              plan: plan.plan,
+              createdBy: currentUserId,
+            })
+            .returning()
+
+          return { created }
+        })
+      } catch (error) {
+        // Two writers that took the same sequence number of the staff member
+        // are settled by the unique key of the table.
+        if (isUniqueViolation(error, 'commission_plan_versions_tenant_id_user_id_version_key')) {
+          return commissionErrorResponse(
+            'COMMISSION_VERSION_CONFLICT',
+            'Another version of this staff member was written at the same time',
+            409,
+          )
+        }
+        throw error
+      }
+
+      if ('conflict' in result) {
+        return commissionErrorResponse(
+          'COMMISSION_VERSION_EXISTS',
+          'This staff member already has a version of this plan from that date',
+          409,
+        )
+      }
+
+      return NextResponse.json(result.created, { status: 201 })
+    })
+  } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
+    logError('api/commission-plans/[id]/versions', error)
+    return NextResponse.json({ error: 'Failed to create the commission plan version' }, { status: 500 })
+  }
+}

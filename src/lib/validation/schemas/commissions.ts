@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import {
-  uuidSchema, optionalUuid, paginatedSearchSchema,
+  uuidSchema, optionalUuid, paginatedSearchSchema, paginationSchema,
   commissionStatusSchema, payoutStatusSchema,
   dateStringSchema,
 } from './common'
@@ -118,4 +118,187 @@ export const updateCommissionPayoutSchema = z.object({
   paymentMethod: z.string().max(50).optional(),
   paymentReference: z.string().max(255).optional(),
   notes: z.string().trim().max(5000).nullish(),
+})
+
+// ==================== SALON COMMISSION PLANS (station 4.4) ====================
+
+// The rules of the staff of a salon: the plans, the versions of a plan and the
+// overrides of a service. The body of a plan is the shape the engine
+// validates (src/lib/commissions/engine/plan-wire.ts), so the schema of the
+// body here and the validator of the engine agree on the same combinations.
+
+/**
+ * A money amount as the engine reads it: a decimal text with at most three
+ * decimals and at most eleven whole digits, so it always fits numeric(14,3).
+ */
+const planMoneyTextSchema = z
+  .string()
+  .trim()
+  .regex(
+    /^\d{1,11}(\.\d{1,3})?$/,
+    'Amount must be a decimal number with at most three decimals',
+  )
+
+/**
+ * The calculation of a component or of a tier step: a percentage in basis
+ * points or a fixed amount in the minor units of the engine. The value of the
+ * kind is required: a calculation without a value would be a silent zero.
+ */
+const planCalcSchema = z
+  .object({
+    kind: z.enum(['PCT', 'FIXED']),
+    bps: z.coerce.number().int().min(0).max(10000).optional(),
+    amount: planMoneyTextSchema.optional(),
+  })
+  .refine(
+    (calc) =>
+      calc.kind === 'PCT'
+        ? calc.bps !== undefined && calc.amount === undefined
+        : calc.amount !== undefined && calc.bps === undefined,
+    {
+      message:
+        'A PCT calculation carries a percentage in bps, and a FIXED calculation carries an amount',
+      path: ['kind'],
+    },
+  )
+
+/**
+ * The bound of a tier step. The kind of the bound decides the shape of its
+ * value: an amount is a money text, a number of sessions is a count.
+ */
+const planThresholdSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('AMOUNT'), value: planMoneyTextSchema }),
+  z.object({ kind: z.literal('SESSIONS'), value: z.coerce.number().int().min(0) }),
+  z.object({
+    kind: z.literal('SALARY_MULTIPLE'),
+    value: z
+      .string()
+      .trim()
+      .regex(
+        /^\d{1,9}(\.\d{1,2})?$/,
+        'A salary multiplier is a positive number with at most two decimals',
+      ),
+  }),
+])
+
+/** A component of the plan: the base and the package sale. */
+const planComponentSchema = z
+  .object({
+    enabled: z.boolean(),
+    calc: planCalcSchema.optional(),
+  })
+  .refine((component) => !component.enabled || component.calc !== undefined, {
+    message: 'A component that is enabled needs a calculation',
+    path: ['calc'],
+  })
+
+/** The tiers of the plan: the bands of a period. */
+const planTiersSchema = z
+  .object({
+    enabled: z.boolean(),
+    mode: z.enum(['MARGINAL', 'WHOLE']).optional(),
+    accumulator: z.enum(['AMOUNT', 'SESSIONS']).optional(),
+    steps: z.array(z.object({ from: planThresholdSchema, calc: planCalcSchema })).optional(),
+  })
+  .superRefine((tiers, ctx) => {
+    const configured =
+      tiers.mode !== undefined || tiers.accumulator !== undefined || tiers.steps !== undefined
+
+    if (tiers.enabled) {
+      if (tiers.mode === undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'An enabled tier needs a mode', path: ['mode'] })
+      }
+      if (tiers.accumulator === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'An enabled tier needs an accumulator',
+          path: ['accumulator'],
+        })
+      }
+      if (!tiers.steps || tiers.steps.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'An enabled tier needs at least one step',
+          path: ['steps'],
+        })
+      }
+      return
+    }
+
+    if (
+      configured &&
+      (tiers.mode === undefined || tiers.accumulator === undefined || tiers.steps === undefined)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'A tier carries its mode, its accumulator and its steps together',
+        path: ['steps'],
+      })
+    }
+  })
+
+/** The body of a plan, in the shape the engine validates. */
+export const commissionPlanBodySchema = z.object({
+  base: planComponentSchema,
+  tiers: planTiersSchema,
+  package_sale: planComponentSchema,
+})
+
+// GET /api/commission-plans
+export const commissionPlansListSchema = paginatedSearchSchema.extend({
+  isActive: z.enum(['true', 'false']).optional(),
+})
+
+// POST /api/commission-plans
+export const createCommissionPlanSchema = z.object({
+  name: z.string().trim().min(1, 'Required').max(255),
+  description: z.string().trim().max(2000).nullish(),
+  plan: commissionPlanBodySchema,
+  isActive: z.boolean().optional(),
+})
+
+// PUT /api/commission-plans/[id]
+export const updateCommissionPlanSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Required').max(255).optional(),
+    description: z.string().trim().max(2000).nullish(),
+    plan: commissionPlanBodySchema.optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'There is nothing to update',
+  })
+
+// GET /api/commission-plans/[id]/versions
+export const commissionPlanVersionsListSchema = paginationSchema.extend({
+  userId: uuidSchema.optional(),
+})
+
+// POST /api/commission-plans/[id]/versions
+export const createCommissionPlanVersionSchema = z.object({
+  userId: uuidSchema,
+  effectiveFrom: dateStringSchema,
+  wholePeriod: z.boolean(),
+})
+
+// POST /api/commission-plans/[id]/versions/apply-all
+export const applyCommissionPlanVersionSchema = z.object({
+  effectiveFrom: dateStringSchema,
+  wholePeriod: z.boolean(),
+})
+
+// GET /api/commission-service-overrides
+export const commissionOverridesListSchema = paginationSchema.extend({
+  userId: uuidSchema.optional(),
+  serviceId: uuidSchema.optional(),
+})
+
+// POST /api/commission-service-overrides
+export const createCommissionServiceOverrideSchema = z.object({
+  userId: uuidSchema,
+  serviceId: uuidSchema,
+  ruleKind: z.enum(['FOLLOW_PLAN', 'ZERO', 'PCT', 'FIXED']),
+  rulePctBps: z.coerce.number().int().min(0).max(10000).optional(),
+  ruleFixedAmount: planMoneyTextSchema.optional(),
+  effectiveFrom: dateStringSchema,
 })

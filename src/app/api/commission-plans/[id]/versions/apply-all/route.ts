@@ -1,0 +1,185 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth/roles'
+import { withTenant } from '@/lib/db'
+import { commissionPlans, commissionPlanVersions } from '@/lib/db/schema'
+import { and, desc, eq, inArray } from 'drizzle-orm'
+import { logError } from '@/lib/ai/error-logger'
+import { validateBody, validateParams } from '@/lib/validation/helpers'
+import { idParamSchema } from '@/lib/validation/schemas/common'
+import { applyCommissionPlanVersionSchema } from '@/lib/validation/schemas/commissions'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { commissionErrorResponse } from '@/lib/commissions/rules'
+import { isActiveTenantStaff } from '@/lib/commissions/staff'
+
+// The explicit bulk action of the versions (station 4.4, decision Q4).
+//
+// A head edit is a draft and never reaches a staff member on its own. This
+// route is the explicit action that applies the head of a plan to the staff
+// that already has a version of it: one new version per staff member, in one
+// transaction, from the given date.
+//
+// The action is idempotent per (staff member, date): a staff member that
+// already has a version of the plan from that date is skipped and reported,
+// never written twice. The answer lists what was created and what was
+// skipped, with the reason of every skip.
+
+// POST apply the head of a plan to every staff member that has a version of it.
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await authWithCompany()
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const permError = requirePermission(session, 'manageCommissions')
+    if (permError) return permError
+
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return paramsParsed.response
+    const { id } = paramsParsed.data
+
+    return await withTenant(session, async (db) => {
+      // Station 1.9b: a company screen is refused before the body is read.
+      requireCompanyScreen(scopeOf(session))
+
+      const parsed = await validateBody(request, applyCommissionPlanVersionSchema)
+      if (!parsed.success) return parsed.response
+      const { effectiveFrom, wholePeriod } = parsed.data
+
+      const plan = await db.query.commissionPlans.findFirst({
+        where: eq(commissionPlans.id, id),
+      })
+      if (!plan) {
+        return commissionErrorResponse(
+          'COMMISSION_PLAN_NOT_FOUND',
+          'The commission plan does not exist',
+          404,
+        )
+      }
+
+      let currentUserId: string
+      try {
+        currentUserId = await resolveUserIdRequired(session)
+      } catch {
+        return NextResponse.json(
+          { error: 'The session does not name a staff member of this company' },
+          { status: 400 },
+        )
+      }
+
+      const tenantId = session.user.tenantId
+
+      const result = await db.transaction(async (tx) => {
+        // The staff that already has a version of this plan.
+        const current = await tx
+          .select({
+            userId: commissionPlanVersions.userId,
+            version: commissionPlanVersions.version,
+          })
+          .from(commissionPlanVersions)
+          .where(
+            and(
+              eq(commissionPlanVersions.tenantId, tenantId),
+              eq(commissionPlanVersions.planId, id),
+            ),
+          )
+          .orderBy(desc(commissionPlanVersions.version))
+          .for('update')
+
+        const staffOfPlan = Array.from(new Set(current.map((row) => row.userId)))
+
+        // The staff that already has a version from this very date: the
+        // action is idempotent per (staff member, date).
+        const sameDate = await tx
+          .select({ userId: commissionPlanVersions.userId })
+          .from(commissionPlanVersions)
+          .where(
+            and(
+              eq(commissionPlanVersions.tenantId, tenantId),
+              eq(commissionPlanVersions.planId, id),
+              eq(commissionPlanVersions.effectiveFrom, effectiveFrom),
+            ),
+          )
+        const alreadyApplied = new Set(sameDate.map((row) => row.userId))
+
+        // The sequence of every staff member, over every plan: the numbers
+        // of a staff member never repeat.
+        const sequences = staffOfPlan.length
+          ? await tx
+              .select({
+                userId: commissionPlanVersions.userId,
+                version: commissionPlanVersions.version,
+              })
+              .from(commissionPlanVersions)
+              .where(
+                and(
+                  eq(commissionPlanVersions.tenantId, tenantId),
+                  inArray(commissionPlanVersions.userId, staffOfPlan),
+                ),
+              )
+              .orderBy(desc(commissionPlanVersions.version))
+              .for('update')
+          : []
+        const highestVersion = new Map<string, number>()
+        for (const row of sequences) {
+          highestVersion.set(
+            row.userId,
+            Math.max(highestVersion.get(row.userId) ?? 0, row.version),
+          )
+        }
+
+        const created: Array<{ userId: string; versionId: string; version: number }> = []
+        const skipped: Array<{ userId: string; reason: string }> = []
+
+        for (const userId of staffOfPlan) {
+          if (alreadyApplied.has(userId)) {
+            skipped.push({ userId, reason: 'VERSION_EXISTS' })
+            continue
+          }
+
+          // A rule is written for active staff: a person who is deactivated
+          // keeps the rules of the past and gets no new one.
+          const active = await isActiveTenantStaff(tx, tenantId, userId)
+          if (!active) {
+            skipped.push({ userId, reason: 'INACTIVE_STAFF' })
+            continue
+          }
+
+          const version = (highestVersion.get(userId) ?? 0) + 1
+          const [row] = await tx
+            .insert(commissionPlanVersions)
+            .values({
+              tenantId,
+              planId: id,
+              userId,
+              version,
+              effectiveFrom,
+              wholePeriod,
+              // The body of the plan at the moment of the action.
+              plan: plan.plan,
+              createdBy: currentUserId,
+            })
+            .returning()
+
+          highestVersion.set(userId, version)
+          created.push({ userId, versionId: row.id, version })
+        }
+
+        return { created, skipped }
+      })
+
+      return NextResponse.json(result)
+    })
+  } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
+    logError('api/commission-plans/[id]/versions/apply-all', error)
+    return NextResponse.json({ error: 'Failed to apply the commission plan version' }, { status: 500 })
+  }
+}

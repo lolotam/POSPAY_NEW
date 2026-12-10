@@ -1,0 +1,107 @@
+// The rules of the API of the commission plans (station 4.4).
+//
+// The engine owns the money rules: the API never decides what a plan means,
+// it only asks the engine and reports the refusal with a stable code. The two
+// rules of the owner that the engine does not know (Q3 and the packages of
+// stage P4) are checked here, before the engine is asked.
+
+import { NextResponse } from 'next/server'
+import { validateWireCommissionPlan } from '@/lib/commissions/engine'
+import type { CommissionPlanWire } from '@/lib/commissions/engine'
+
+/** The stable code of a plan body the rules refuse. */
+export const COMMISSION_PLAN_INVALID = 'COMMISSION_PLAN_INVALID'
+
+/** The answer of the validation of a plan body. */
+export type PlanBodyResult =
+  | { readonly ok: true; readonly plan: CommissionPlanWire }
+  | { readonly ok: false; readonly reason: string }
+
+/**
+ * The threshold kinds of the tiers of a plan, so a body that asks for a
+ * threshold the rules do not allow is found before the engine is asked.
+ */
+function thresholdKinds(plan: CommissionPlanWire): string[] {
+  const steps = plan.tiers?.steps ?? []
+  return steps
+    .map((step) => step?.from?.kind)
+    .filter((kind): kind is NonNullable<typeof kind> => typeof kind === 'string')
+}
+
+/**
+ * Validates the body of a plan in the shape of the contract.
+ *
+ * The rules of the owner come first: a threshold of salary multiples is
+ * refused until the payroll of 4.12 (Q3), and the package sale stays disabled
+ * while the packages are a stage of their own. The engine then decides the
+ * rest: the combinations of the components, the kinds of the thresholds, the
+ * ascending steps and the bounds of the percentages.
+ *
+ * @param body The body of the plan, already parsed by the schema of the route
+ * @returns The body to store, or the named reason of the refusal
+ */
+export function validatePlanBody(body: unknown): PlanBodyResult {
+  const plan = body as CommissionPlanWire
+
+  if (thresholdKinds(plan).includes('SALARY_MULTIPLE')) {
+    return { ok: false, reason: 'SALARY_MULTIPLE_UNSUPPORTED' }
+  }
+
+  if (plan.package_sale?.enabled) {
+    return { ok: false, reason: 'PACKAGE_SALE_DISABLED' }
+  }
+
+  try {
+    const result = validateWireCommissionPlan(plan)
+    if (!result.ok) return { ok: false, reason: result.code }
+  } catch {
+    // The engine refuses a body it cannot read with a named code; a body that
+    // throws is refused as an invalid plan and never reaches a column.
+    return { ok: false, reason: 'INVALID_PLAN' }
+  }
+
+  return { ok: true, plan }
+}
+
+/**
+ * The refusal of a plan body: 400 with the stable code of the rules and the
+ * named reason of the engine.
+ */
+export function planInvalidResponse(reason: string): NextResponse {
+  return NextResponse.json(
+    {
+      error: 'The plan body is not a valid commission plan',
+      code: COMMISSION_PLAN_INVALID,
+      reason,
+    },
+    { status: 400 },
+  )
+}
+
+/**
+ * A refusal of the API of the commissions: the stable code the screens read
+ * and the message for the reader.
+ */
+export function commissionErrorResponse(
+  code: string,
+  error: string,
+  status: number,
+  extra?: Record<string, unknown>,
+): NextResponse {
+  return NextResponse.json({ error, code, ...extra }, { status })
+}
+
+/**
+ * The minor units of the engine as the decimal text of the money columns:
+ * the thousandth of a unit is never lost.
+ *
+ * @param minor The amount in minor units, a thousandth of a currency unit
+ * @returns The amount as a decimal text with three decimals
+ */
+export function formatMinorUnits(minor: bigint): string {
+  const negative = minor < BigInt(0)
+  const absolute = negative ? -minor : minor
+  const whole = absolute / BigInt(1000)
+  const fraction = (absolute % BigInt(1000)).toString().padStart(3, '0')
+  return `${negative ? '-' : ''}${whole}.${fraction}`
+}
