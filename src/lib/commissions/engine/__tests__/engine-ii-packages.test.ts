@@ -5,13 +5,13 @@ import { computePeriod } from '../period-commission';
 import { fixed, line, pct, period, sale, version } from './engine-ii-fixtures';
 
 it.each([
-  // (100000 − 25000) × 10% = 7500 mills.
+  // (100000 − 25000) × 10% = 7500 minor units.
   [pct(BigInt(1000)), BigInt(100000), BigInt(25000), BigInt(7500)],
-  // 10000 × (100000 − 25000) ÷ 100000 = 7500 mills.
+  // 10000 × (100000 − 25000) ÷ 100000 = 7500 minor units.
   [fixed(BigInt(10000)), BigInt(100000), BigInt(25000), BigInt(7500)],
-  // One paid mill × 50% = half a mill → one mill.
+  // One paid minor unit × 50% = half a minor unit → one minor unit.
   [pct(BigInt(5000)), BigInt(1), BigInt(0), BigInt(1)],
-  // A fixed one mill × the remaining 1 ÷ the paid 2 = half a mill → one mill.
+  // A fixed one minor unit × the remaining 1 ÷ the paid 2 = half a minor unit → one minor unit.
   [fixed(BigInt(1)), BigInt(2), BigInt(1), BigInt(1)],
   // A zero price: the percentage zero × 10% = zero.
   [pct(BigInt(1000)), BigInt(0), BigInt(0), BigInt(0)],
@@ -22,7 +22,7 @@ it.each([
   // The full refund: 10000 × zero ÷ 100000 = zero.
   [fixed(BigInt(10000)), BigInt(100000), BigInt(100000), BigInt(0)],
 ] as const)('package %o paid=%s refund=%s', (calc, pricePaid, refundedAmount, expected) => {
-  const spy = jest.spyOn(kernel, 'roundKwd');
+  const spy = jest.spyOn(kernel, 'roundMills');
   try {
     expect(
       computePackageSaleCommission(

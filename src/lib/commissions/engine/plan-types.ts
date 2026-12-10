@@ -8,7 +8,7 @@ import type {
 } from './commission-types';
 import type { CommissionConfigurationError } from './errors';
 
-/** A bound value: literal mills, a number of sessions, or integer hundredths of the salary multiplier k. */
+/** A bound value: literal minor units, a number of sessions, or integer hundredths of the salary multiplier k. */
 export interface CommissionThreshold {
   readonly kind: 'AMOUNT' | 'SESSIONS' | 'SALARY_MULTIPLE';
   readonly value: bigint;
@@ -50,7 +50,7 @@ export interface CommissionPlanVersion extends CommissionPlan {
   readonly version: bigint;
 }
 
-/** A step resolved on a shared scale that keeps the fractions of a mill at the salary multipliers without rounding. */
+/** A step resolved on a shared scale that keeps the fractions of a minor unit at the salary multipliers without rounding. */
 export interface ResolvedCommissionPlan {
   readonly base: CommissionComponent;
   readonly tiers:
@@ -71,7 +71,7 @@ export interface CommissionSalary {
   readonly amount: bigint;
 }
 
-/** An active projection row for one performer; netShare includes the remaining mills settled in engine I. */
+/** An active projection row for one performer; netShare includes the remaining minor units settled in engine I. */
 export interface PeriodCommissionLine
   extends CommissionPricingLine, CommissionLineOrder, CommissionRuleLine {}
 

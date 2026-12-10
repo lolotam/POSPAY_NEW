@@ -18,7 +18,7 @@ export const pct = (value: bigint): CommissionCalc => ({ kind: 'PCT', value });
 /**
  * Builds an artificial fixed calc that no expectation is derived from.
  *
- * @param value The test amount in mills
+ * @param value The test amount in minor units
  * @returns A fixed calc for the test inputs
  */
 export const fixed = (value: bigint): CommissionCalc => ({ kind: 'FIXED', value });
@@ -48,7 +48,7 @@ export function version(patch: Partial<CommissionPlanVersion> = {}): CommissionP
  * Builds an artificial line projection; the dates are decided and there is no real
  * person data.
  *
- * @param patch The changes the test scenario makes to the default line of a hundred dinars
+ * @param patch The changes the test scenario makes to the default line of a hundred currency units
  * @returns An active line of one employee
  */
 export function line(patch: Partial<PeriodCommissionLine> = {}): PeriodCommissionLine {

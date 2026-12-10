@@ -199,7 +199,7 @@ describe('S5 package-sale commission', () => {
   });
 
   it('scales a fixed sale amount by the share of the price still paid', () => {
-    // 5.000 × 200/300 = 3.3333… and the third is not half, so the rounding to the nearest fils = 3.333.
+    // 5.000 × 200/300 = 3.3333… and the third is not half, so the rounding to the nearest minor unit = 3.333.
     const plan = version({
       base: { enabled: false },
       packageSale: { enabled: true, calc: fixed(BigInt(5000)) },

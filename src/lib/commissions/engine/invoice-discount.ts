@@ -11,7 +11,7 @@ export interface InvoiceDiscountLine {
  * Allocates an invoice level discount to the lines in proportion to their net,
  * before the commission is computed (owner decision).
  *
- * The proportional shares are floored and the remaining mills are handed out by the
+ * The proportional shares are floored and the remaining minor units are handed out by the
  * largest remainder, so the allocated amounts add up to the invoice discount
  * exactly. A tie on the remainder is broken by the input order. A line with a zero
  * or a negative net receives nothing, because it cannot carry a share of the

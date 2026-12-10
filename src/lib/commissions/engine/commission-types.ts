@@ -1,7 +1,7 @@
-/** A percentage in basis points or a fixed amount in mills; the shared exact denominator is 10000. */
+/** A percentage in basis points or a fixed amount in minor units; the shared exact denominator is 10000. */
 export interface CommissionCalc {
   readonly kind: 'PCT' | 'FIXED';
-  /** value is basis points for PCT and a bigint mill amount for FIXED; not the shared Percentage unit. */
+  /** value is basis points for PCT and a bigint minor-unit amount for FIXED; not the shared Percentage unit. */
   readonly value: bigint;
 }
 
@@ -9,7 +9,7 @@ export interface CommissionCalc {
 export type ServiceCommissionRule =
   CommissionCalc | { readonly kind: 'ZERO' } | { readonly kind: 'FOLLOW_PLAN' };
 
-/** The employee's share after the remaining mills are distributed; counts tells whether the line value enters the accumulator. */
+/** The employee's share after the remaining minor units are distributed; counts tells whether the line value enters the accumulator. */
 export interface CommissionPricingLine {
   readonly netShare: bigint;
   readonly shareBps: bigint;

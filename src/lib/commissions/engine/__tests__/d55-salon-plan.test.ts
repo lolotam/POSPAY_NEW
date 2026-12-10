@@ -65,13 +65,13 @@ describe('D-55 real salon plan — 5% above twice the salary', () => {
     expect(validateCommissionPlan(salonPlan)).toEqual({ ok: true });
   });
 
-  it('a fraction of a mill rounds to the nearest mill', () => {
-    // 0.555 × 5% = 0.02775 dinar = 27.75 fils → 28 fils.
+  it('a fraction of a minor unit rounds to the nearest minor unit', () => {
+    // 0.555 × 5% = 0.02775 currency unit = 27.75 minor units → 28 minor units.
     expectPeriod([BigInt(1000000), BigInt(555)], [salary500], [BigInt(0), BigInt(28)], BigInt(28));
   });
 
-  it('exactly half a mill rounds away from zero', () => {
-    // 10 fils × 5% = 0.5 fils exactly → 1 fils (half-even or floor would have given zero).
+  it('exactly half a minor unit rounds away from zero', () => {
+    // 10 minor units × 5% = 0.5 minor units exactly → 1 minor unit (half-even or floor would have given zero).
     expectPeriod([BigInt(1000000), BigInt(10)], [salary500], [BigInt(0), BigInt(1)], BigInt(1));
   });
 

@@ -1,12 +1,12 @@
 import type { LinePerformerShare } from './commission-types';
 
 /**
- * Distributes the net of the line in mills with a floor per share and the remainder
+ * Distributes the net of the line in minor units with a floor per share and the remainder
  * by ascending identity, so the total equals the net exactly.
  *
  * @param net The non-negative net; a slot value for a service sold in a package
  * @param performers The performers with unique identities and shares summing to 10000 bps
- * @returns The shares in mills ordered by employee identity, without touching the inputs
+ * @returns The shares in minor units ordered by employee identity, without touching the inputs
  */
 export function allocateLineShares(
   net: bigint,

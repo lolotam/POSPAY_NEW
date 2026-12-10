@@ -53,7 +53,7 @@ it.each([
     [BigInt(5000), BigInt(5000)],
     [BigInt(50_000_000_000_000), BigInt(49_999_999_999_999)],
   ],
-] as const)('CE1-SHARES allocates %s mills exactly by employee id', (net, bps, expected) => {
+] as const)('CE1-SHARES allocates %s minor units exactly by employee id', (net, bps, expected) => {
   const performers = bps.map((shareBps, index) => ({ employeeId: `employee-${index}`, shareBps }));
   const original = performers.map((performer) => Object.freeze(performer)).reverse();
   const shares = allocateLineShares(net, Object.freeze(original));

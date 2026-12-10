@@ -51,6 +51,57 @@ Checked against the code, not only the gap analysis (some of its rows are older 
 ### 4.4 Commission rules (≈1400 lines) — money
 Rule types PER_ITEM_PCT (on the service), REVENUE_PCT (of the staff member's revenue), TIERED (bands by period sales). Extends or replaces `commission_rates` (choice S4). Rules only; no computation here.
 
+**The engine.** The money rules are not written again here: they are ported unchanged from the pure engine of the previous monorepo into `src/lib/commissions/engine` (ADR-0054) — the plan types, the validator (`validateCommissionPlan`, `validateWireCommissionPlan`), the plan-version selection (`selectCommissionPlanVersion`), the override resolution (`resolveServiceCommissionRule`), the tier evaluators (`computeTierNumerator`, `computeMarginalTierNumerator`), the invoice-discount allocation (`allocateInvoiceDiscount`) and the period computation (`computePeriod`). The engine is pure: no database, no framework, and the money is a bigint of minor units. Station 4.4 writes the rules and validates them with the engine's validator; the computation arrives with 4.5.
+
+**The tables** (choice S4, option 2 — owner, 2026-12-10). Three new tables; `commission_rates`, `commissions` and `commission_payouts` stay exactly as they are for the auto service.
+
+| Table | Holds | Keys and references |
+|---|---|---|
+| `commission_plans` | the named rule set a manager writes: `id`, `tenant_id`, `name`, `description`, `plan` (jsonb, the body), `is_active`, `created_by`, `created_at`, `updated_at` | UNIQUE (tenant_id, name); FK tenant_id → tenants(id), created_by → users(id) |
+| `commission_plan_versions` | the assignment of a plan to a staff member from a date, with the body frozen: `id`, `tenant_id`, `plan_id`, `user_id`, `version`, `effective_from`, `whole_period`, `plan` (jsonb), `created_by`, `created_at` | UNIQUE (tenant_id, user_id, version); composite FK (tenant_id, plan_id) → commission_plans(tenant_id, id) ON DELETE CASCADE; composite FK (tenant_id, user_id) → users(tenant_id, id) |
+| `commission_service_overrides` | the exception of one service for one staff member: `id`, `tenant_id`, `user_id`, `service_id`, `rule_kind`, `rule_pct_bps`, `rule_fixed_amount`, `effective_from`, `created_by`, `created_at` | UNIQUE (tenant_id, user_id, service_id, effective_from); composite FK (tenant_id, user_id) → users(tenant_id, id); composite FK (tenant_id, service_id) → items(tenant_id, id) — a salon service is an item (4.2) |
+
+All three carry `tenant_id` NOT NULL, ENABLE + FORCE RLS, the standard `tenant_isolation_policy` TO app_user, GRANT SELECT/INSERT/UPDATE/DELETE and REVOKE TRUNCATE/TRIGGER/REFERENCES — the same shape as `drizzle/0152_salon_sale_item_performers.sql`. The CHECKs: the body is a jsonb object and carries the three parts; the tiers are either off or a mode, an accumulator and a list of steps; every percentage of the body is between 0 and 10000 basis points; every threshold is AMOUNT, SESSIONS or SALARY_MULTIPLE; the override carries a percentage only with its `rule_pct_bps` and an amount only with its `rule_fixed_amount`; the dates are not before 2000. The draft of the migration is `docs/pospay/specs/salon-4-4-migration.draft.sql` (the number is assigned by the PM).
+
+**The rule types in the plan model.** The body of a plan is the shape the engine validates (`CommissionPlanWire`): `base`, `tiers` and `package_sale`.
+
+| Rule type | Plan body |
+|---|---|
+| PER_ITEM_PCT | `base` enabled with a PCT calc (basis points): a percentage of the net of every line the person served |
+| REVENUE_PCT | `tiers` enabled, mode WHOLE, accumulator AMOUNT, one step at 0 with a PCT calc: a percentage of the revenue of the period |
+| TIERED | `tiers` enabled, mode MARGINAL (decision T1), accumulator AMOUNT (bands by sales) or SESSIONS (bands by sessions), with ascending steps |
+
+A step carries a threshold (`from`) of kind AMOUNT (a literal amount), SESSIONS (a count) or SALARY_MULTIPLE (integer hundredths of the salary: "2.00" is twice the salary) and a calc (PCT in basis points, or FIXED in minor units). The validator refuses what it does not know, with its named codes: mixed threshold kinds, descending steps, an enabled tier with no step, a percentage outside 0…10000. `package_sale` stays disabled: packages are stage P4.
+
+**Precedence (decision P1).** A per-service override beats the plan of the staff member, which beats nothing. `resolveServiceCommissionRule` takes the override of the (staff, service) whose effective date has arrived — the newest creation, then the greatest id wins — and falls back to the plan of the staff member; a line that needs a plan and has none is the named error NO_PLAN.
+
+**The tiers are marginal (decision T1).** The rate of a band applies only to the slice of sales inside that band: `computeMarginalTierNumerator` splits the line at the band boundaries and prices every slice with the rate of the band it lies in. A line that reaches a band with a fixed amount keeps the band it started from for the whole line.
+
+**The versions.** A version is a snapshot: the body of the plan at the moment of the assignment, the date it starts at, the sequence number of the staff member and the flag that extends it to the whole month of that date. The engine picks the version of a staff member by the business date of the line, then by the newest creation, then by the greatest version — it never sorts by the effective dates to choose the winner. A version that is in effect is never edited: a change is a new version with a later date, and the database refuses the update of a version whose date has arrived.
+
+**The invoice discount.** An invoice-level discount is allocated to the lines in proportion to their net before the commission: `allocateInvoiceDiscount` floors every share and hands the remaining minor units to the largest remainder, so the allocated amounts add up to the discount exactly; a line with a net of zero or less receives nothing.
+
+**The currency.** The money columns are numeric(14,3) for every Gulf currency, so the engine works in integer thousandths (`MINOR_PER_UNIT` = 1000) and the result is stored at scale 3. Rounding to the decimals of the currency of the tenant (2 for SAR, AED and QAR) happens only at the payout in 4.6, never in the engine.
+
+**Who may manage the rules.** The existing permission `manageCommissions` (`src/lib/auth/roles.ts`: owner, manager, sales_manager); no new permission is added. Reading the plan of a staff member needs no permission of its own.
+
+**The API.** Planned routes, in the shape of the existing commission routes of `src/app/api/commission-rates`:
+
+- `GET`/`POST` `/api/commission-plans` — the plans of the company, and the creation of one.
+- `GET`/`PATCH`/`DELETE` `/api/commission-plans/[id]` — one plan; PATCH writes the body of the head, the versions keep their own copy.
+- `GET`/`POST` `/api/commission-plans/[id]/versions` — the versions of a plan, and the assignment of a version to a staff member from a date.
+- `GET` `/api/commission-plan-versions/[id]` — one version; there is no PUT and no PATCH: a version in effect is never edited.
+- `GET`/`POST` `/api/commission-service-overrides` — the overrides, and the creation of one.
+- `DELETE` `/api/commission-service-overrides/[id]` — an override that is not in effect yet.
+
+Every route reads its body with `validateBody()`, runs its tenant work inside `withAuthTenant`, and asks for `manageCommissions`. The plan body is refused when `validateWireCommissionPlan` refuses it, and the answer carries the named code of the engine.
+
+**The screens.** Built from the ui-sdk components, with the text of a new `commissions` namespace (`messages/ar/commissions.json` and `messages/en/commissions.json`, registered in `NAMESPACES` in `src/i18n/messages.ts`); Arabic is the default locale. Three screens: the list of the plans, the builder of a plan (base, tiers, the package sale) and the overrides of a staff member. They are checked at 390, 820, 1024 and 1440 pixels in RTL and in LTR: no horizontal scroll of the page, touch targets of at least 44 pixels, and a table keeps every column and scrolls inside its own box.
+
+**Out of scope.** The computation at the sale (4.5), the statement and the payout (4.6), the packages and the gift cards (stage P4), and the old `commission_rates` of the auto service.
+
+**Tests.** The engine test suite stays green (it is the money rules). Route tests: a plan is created, a body the validator refuses is refused with its named code, a version is created for a staff member from a date, the edit of a version in effect is refused, an override is created and an override without its value is refused, and nothing of another company is read or written. A PGlite migration test of the three tables against the draft: the CHECKs refuse what they must, the trigger refuses the edit of a rule in effect, and the RLS of the three tables isolates them. The parity tests of the schema (`schema-catalog`, `schema-indexes`, `schema-nullability`) and `rls-coverage` pass as soon as the migration carries the three tables. The key parity of the new namespace.
+
 ### 4.5 Automatic commission (≈1400 lines) — money, needs 1.10
 Computed inside the sale transaction from 4.3 served-by and 4.4 rules; split between several staff on one line; a return writes negative commission rows linked to the original. Fixed 3-decimal half-up rounding per line.
 
@@ -117,6 +168,8 @@ Not now (owner brief 2026-12-05): commissions, attendance, payroll and appointme
 - **S4 Commission rules.** (1) Extend `commission_rates` with a rule type and tiers. (2) New `commission_rules` table, old one kept for auto service.
 - **S5 Module flags.** (1) Add `salonOnly` now; super-admin module control (gap §9) replaces all such flags later. (2) Wait for module control.
 - **S6 Laundry.** (1) Not in this stage. (2) Add the `laundry` enum value in the same 4.1 migration.
+- **T1 Tier mode.** (1) Marginal: the rate of a band applies only to the slice of sales inside that band. (2) Whole: the rate of the band reached applies to the whole amount. *Decided: option 1* (owner, 2026-12-10).
+- **P1 Precedence.** (1) The per-service override beats the plan of the staff member, which beats nothing. (2) The plan of the staff member first. *Decided: option 1* (owner, 2026-12-10).
 
 ### Decisions
 
@@ -126,6 +179,11 @@ Not now (owner brief 2026-12-05): commissions, attendance, payroll and appointme
 | S3 Salon terms | Option 2 — add only salon keys now; the other business types move to the i18n terminology namespace later | owner, 2026-12-07 |
 | S5 Module flags | Option 2 — wait for super-admin module control; 4.1 adds no `salonOnly` flag and salon simply matches none of the type-specific flags | owner, 2026-12-07 |
 | S6 Laundry | Option 1 — not in this stage; laundry gets its own stage and its own enum value | owner, 2026-12-07 |
+| S4 Commission rules | Option 2 — new `commission_plans`, `commission_plan_versions` and `commission_service_overrides` tables; `commission_rates` stays for the auto service, untouched | owner, 2026-12-10, via PM |
+| T1 Tier mode | Marginal — the rate of a band applies only to the slice of sales inside that band | owner, 2026-12-10, via PM |
+| P1 Precedence | The per-service override beats the plan of the staff member, which beats nothing | owner, 2026-12-10, via PM |
+| Invoice discount | An invoice-level discount is allocated to the lines in proportion to their line net (largest remainder, exact sum) before the commission | owner, 2026-12-10, via PM |
+| Currency | The money columns are scale 3 for every Gulf currency: the engine works in integer thousandths and stores the result at scale 3; rounding to the decimals of the currency of the tenant (2 for SAR, AED and QAR) happens only at the payout (4.6), never in the engine | owner, 2026-12-10, via PM |
 
 ## 7. Not in this stage
 

@@ -2,6 +2,9 @@
 // the money rules (ADR-0054).
 export { advanceAmountAccumulator } from './amount-accumulator';
 export { computeCalcNumerator } from './commission-calc';
+// The money primitives of the engine: the API reads the amounts of the database
+// and the screens of the builder show them at the same scale (thousandths).
+export { assertMoney, MINOR_PER_UNIT, parseMoney, roundMills } from './domain';
 export type {
   AmountTierStep,
   CommissionCalc,

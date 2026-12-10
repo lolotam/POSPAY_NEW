@@ -36,7 +36,7 @@ export function projectedSale(patch: Partial<ProjectedPackageSale> = {}): Projec
  *
  * @param employeeId The employee who owns the artificial salary
  * @param effectiveFrom The salary effective date of the scenario
- * @param amount The salary amount in mills
+ * @param amount The salary amount in minor units
  * @returns A valid salary record as an input of the assembly
  */
 export function salaryEntry(

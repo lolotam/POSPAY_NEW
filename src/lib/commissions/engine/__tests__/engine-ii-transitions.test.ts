@@ -163,7 +163,7 @@ it.each([
   const resolved = resolveCommissionPlan(plan, BigInt(1001));
   expect(resolved.ok).toBe(true);
   if (!resolved.ok) return;
-  const spy = jest.spyOn(kernel, 'roundKwd');
+  const spy = jest.spyOn(kernel, 'roundMills');
   try {
     expect(
       computeFollowPlanLine(
@@ -178,7 +178,7 @@ it.each([
   }
 });
 
-it('WHOLE signed half mills mirror each other through the selected-plan seam', () => {
+it('WHOLE signed half minor units mirror each other through the selected-plan seam', () => {
   const plan = {
     base: { enabled: true, calc: pct(BigInt(2500)) },
     tiers: {
@@ -188,7 +188,7 @@ it('WHOLE signed half mills mirror each other through the selected-plan seam', (
       steps: [{ from: BigInt(1), calc: pct(BigInt(2500)) }],
     },
   } as const;
-  // ±1 × (25% + 25%) = ±0.5; rounding away from zero gives ±1 mill.
+  // ±1 × (25% + 25%) = ±0.5; rounding away from zero gives ±1 minor unit.
   expect(computeFollowPlanLine(line({ netShare: BigInt(1) }), plan, BigInt(0), BigInt(1))).toBe(
     BigInt(1),
   );

@@ -23,7 +23,7 @@ describe('allocateInvoiceDiscount', () => {
     );
   });
 
-  it('gives the leftover mills to the largest remainder', () => {
+  it('gives the leftover minor units to the largest remainder', () => {
     const allocation = allocateInvoiceDiscount(
       [line('a', BigInt(1000)), line('b', BigInt(2000))],
       BigInt(10),

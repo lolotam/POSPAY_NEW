@@ -60,7 +60,7 @@ it.each([
 });
 
 it('CE1-ROUND adds exact base and tier fractions before rounding once', () => {
-  // The base 0.25 mills + the tier 0.25 mills = half a mill, not the sum of two rounded zeros.
+  // The base 0.25 minor units + the tier 0.25 minor units = half a minor unit, not the sum of two rounded zeros.
   const tiny: MarginalAmountPlan = {
     base: { enabled: true, calc: pct(BigInt(2500)) },
     tiers: {
@@ -123,7 +123,7 @@ it.each([
   [{ kind: 'PCT', value: BigInt(5000) }, BigInt(1)],
   [{ kind: 'FIXED', value: BigInt(1) }, BigInt(1)],
 ] satisfies [ServiceCommissionRule, bigint][])(
-  'CE1-ROUND override %o needs no plan, including half mills',
+  'CE1-ROUND override %o needs no plan, including half minor units',
   (rule, amount) => {
     expect(
       computeLineCommission(line(BigInt(1), BigInt(5000)), rule, null, BigInt(0)),
@@ -153,9 +153,9 @@ it.each([
 });
 
 it.each(['ZERO', 'PCT', 'FIXED', 'FOLLOW_PLAN'] as const)(
-  'CE1-ROUND %s calls shared roundKwd exactly once',
+  'CE1-ROUND %s calls shared roundMills exactly once',
   (kind) => {
-    const spy = jest.spyOn(kernel, 'roundKwd');
+    const spy = jest.spyOn(kernel, 'roundMills');
     try {
       const rule: ServiceCommissionRule =
         kind === 'PCT' || kind === 'FIXED' ? { kind, value: BigInt(1) } : { kind };

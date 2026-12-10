@@ -8,9 +8,9 @@ import { fixed, line, pct, period, sale, version } from './engine-ii-fixtures';
 it.each([
   // ZERO replaces the base and the tier: zero.
   [{ kind: 'ZERO' }, BigInt(0)],
-  // Half the share 50000 × 5% = 2500 mills.
+  // Half the share 50000 × 5% = 2500 minor units.
   [pct(BigInt(500)), BigInt(2500)],
-  // The fixed 2000 × half of the performer share = 1000 mills.
+  // The fixed 2000 × half of the performer share = 1000 minor units.
   [fixed(BigInt(2000)), BigInt(1000)],
   // Without an override: the base 50000 × 10% = 5000 and the fixed tier 2000 × half =
   // 1000; 6000.
@@ -127,7 +127,7 @@ it('ties, permutation and late insertion change only chronological pricing, neve
 });
 
 it.each([
-  // 5 ÷ 2 floors to 2 per employee; the remaining mill goes to the first one: 3 + 2 = 5.
+  // 5 ÷ 2 floors to 2 per employee; the remaining minor unit goes to the first one: 3 + 2 = 5.
   { net: BigInt(5), bps: [BigInt(5000), BigInt(5000)], shares: [BigInt(3), BigInt(2)] },
   // 7 × [3333,3333,3334] ÷ 10000 floors to [2,2,2]; the remainder goes to the first one:
   // 3 + 2 + 2 = 7.
@@ -167,7 +167,7 @@ it('package redemption prices literal slot unit values and sums rounded lines', 
 });
 
 it('tiny base plus WHOLE tier rounds once per line; total is the sum of rounded lines', () => {
-  const spy = jest.spyOn(kernel, 'roundKwd');
+  const spy = jest.spyOn(kernel, 'roundMills');
   try {
     const selected = version({
       base: { enabled: true, calc: pct(BigInt(2500)) },
@@ -178,7 +178,7 @@ it('tiny base plus WHOLE tier rounds once per line; total is the sum of rounded 
         steps: [{ from: { kind: 'SESSIONS', value: BigInt(1) }, calc: pct(BigInt(2500)) }],
       },
     });
-    // Each mill × (25% + 25%) = half a mill → 1; the two lines add up to 2 and not 1.
+    // Each minor unit × (25% + 25%) = half a minor unit → 1; the two lines add up to 2 and not 1.
     expect(
       computePeriod(
         period({

@@ -26,7 +26,7 @@ export function parseSalaryMultiple(
  * @param employeeId The employee the period is calculated for
  * @param periodLastDay The last activity day of the period, decided by the caller
  * @param salaries The salary dates with one row per employee and date, per §4
- * @returns The salary in mills, or null when it is missing; a zero salary is an existing value
+ * @returns The salary in minor units, or null when it is missing; a zero salary is an existing value
  */
 export function selectSalaryOnLastDay(
   employeeId: string,
@@ -65,7 +65,7 @@ export function selectSalaryEntryOnLastDay<Sal extends CommissionSalary>(
  * keeps a fractional salary bound without rounding.
  *
  * @param plan A valid plan that passed the validator; disabled tiers need no salary
- * @param salaryOnLastDay The last day salary in mills, or null when it is missing
+ * @param salaryOnLastDay The last day salary in minor units, or null when it is missing
  * @returns A plan with exact bounds on a shared scale, or NO_SALARY per D-57
  */
 export function resolveCommissionPlan(

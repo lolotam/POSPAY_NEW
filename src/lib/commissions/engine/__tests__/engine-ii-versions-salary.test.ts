@@ -42,7 +42,7 @@ it('salary selection uses latest effective date through the last day, scoped by 
     { employeeId: 'employee-a', effectiveFrom: '2026-11-01', amount: BigInt(900000) },
     { employeeId: 'employee-a', effectiveFrom: '2026-10-31', amount: BigInt(1001) },
   ];
-  // The 31 October salary is 1001 mills; the November salary and the other employee do not enter October.
+  // The 31 October salary is 1001 minor units; the November salary and the other employee do not enter October.
   expect(selectSalaryOnLastDay('employee-a', '2026-10-31', salaries)).toBe(BigInt(1001));
   expect(selectSalaryOnLastDay('employee-a', '2026-09-30', salaries)).toBeNull();
   expect(
@@ -52,19 +52,19 @@ it('salary selection uses latest effective date through the last day, scoped by 
   ).toBe(BigInt(0));
 });
 
-it('fractional-mill salary threshold stays exact through marginal pricing', () => {
+it('fractional minor unit salary threshold stays exact through marginal pricing', () => {
   const input = period({
     lines: [line({ netShare: BigInt(2000) })],
     versions: [salaryPlan],
     salaries: [{ employeeId: 'employee-a', effectiveFrom: '2026-10-31', amount: BigInt(1001) }],
   });
-  // 1.25 × 1001 = 1251.25; (2000 − 1251.25) × 10% = 74.875 → 75 mills.
+  // 1.25 × 1001 = 1251.25; (2000 − 1251.25) × 10% = 74.875 → 75 minor units.
   expect(computePeriod(input)).toEqual({
     ok: true,
     perSource: new Map([['line:a', BigInt(75)]]),
     total: BigInt(75),
   });
-  // The exact threshold on the scale of 100 is 125125; this is not 1251 rounded mills.
+  // The exact threshold on the scale of 100 is 125125; this is not 1251 rounded minor units.
   expect(resolveCommissionPlan(salaryPlan, BigInt(1001))).toEqual({
     ok: true,
     plan: {
@@ -92,7 +92,7 @@ it('WHOLE does not prematurely reach a fractional salary threshold', () => {
     versions: [version({ base: { enabled: false }, tiers })],
     salaries: [{ employeeId: 'employee-a', effectiveFrom: '2026-10-01', amount: BigInt(1001) }],
   });
-  // 1251 < 1251.25: zero; adding one mill lifts 1252 over the threshold and pays the fixed 2000.
+  // 1251 < 1251.25: zero; adding one minor unit lifts 1252 over the threshold and pays the fixed 2000.
   expect(computePeriod(input)).toEqual({
     ok: true,
     perSource: new Map([['line:a', BigInt(0)]]),

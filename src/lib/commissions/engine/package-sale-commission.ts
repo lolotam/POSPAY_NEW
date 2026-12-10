@@ -1,4 +1,4 @@
-import { roundKwd } from './domain';
+import { roundMills } from './domain';
 
 import type { CommissionLineResult } from './commission-types';
 import type { CommissionPackageSale, CommissionPlan } from './plan-types';
@@ -31,9 +31,9 @@ export function computePackageSaleCommission(
   if (plan === null) return { ok: false, code: 'NO_PLAN' };
   const remaining = sale.pricePaid - sale.refundedAmount;
   if (!plan.packageSale.enabled || sale.pricePaid === zero || remaining === zero) {
-    return { ok: true, amount: roundKwd(zero, BigInt(1)) };
+    return { ok: true, amount: roundMills(zero, BigInt(1)) };
   }
   const calc = plan.packageSale.calc;
   const exact = calculators[calc.kind](calc.value, remaining, sale.pricePaid);
-  return { ok: true, amount: roundKwd(exact.numerator, exact.denominator) };
+  return { ok: true, amount: roundMills(exact.numerator, exact.denominator) };
 }

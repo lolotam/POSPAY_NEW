@@ -1,4 +1,4 @@
-import { roundKwd } from './domain';
+import { roundMills } from './domain';
 
 import { computeCalcNumerator } from './commission-calc';
 import type {
@@ -18,7 +18,7 @@ import { computeTierNumerator } from './tier-evaluators';
  * @param plan A selected plan with exact resolved bounds and no rounding
  * @param before The accumulator of the chosen type before this line
  * @param final The final accumulator for WHOLE pricing; the default keeps the engine I callers working
- * @returns The commission in mills after a single rounding away from zero at the half
+ * @returns The commission in minor units after a single rounding away from zero at the half
  */
 export function computeFollowPlanLine(
   line: CommissionPricingLine,
@@ -31,13 +31,13 @@ export function computeFollowPlanLine(
   const scale = plan.tiers.enabled ? (plan.tiers.thresholdScale ?? one) : one;
   const base = plan.base.enabled ? computeCalcNumerator(plan.base.calc, line) * scale : BigInt(0);
   const tiers = computeTierNumerator(line, plan.tiers, before, final);
-  return roundKwd(base + tiers, tenThousand * scale);
+  return roundMills(base + tiers, tenThousand * scale);
 }
 
 /**
  * Prices the line with the selected rule; an override replaces the plan, and a
  * missing plan for FOLLOW_PLAN is an error and not a zero. Every successful path
- * ends with a single rounding for the line, ZERO included, so that half a mill is
+ * ends with a single rounding for the line, ZERO included, so that half a minor unit is
  * handled the same way everywhere.
  *
  * @param line The effective share, the performer share and the participation flag
@@ -45,7 +45,7 @@ export function computeFollowPlanLine(
  * @param plan A plan selected beforehand, or null when there is none; it is only needed with FOLLOW_PLAN
  * @param before The accumulator of the chosen type before the line; it is not changed here
  * @param final The final accumulator of the period for WHOLE
- * @returns The commission in mills, or NO_PLAN; the accumulator and the commission parts are never rounded on their own
+ * @returns The commission in minor units, or NO_PLAN; the accumulator and the commission parts are never rounded on their own
  */
 export function computeLineCommission(
   line: CommissionPricingLine,
@@ -61,5 +61,5 @@ export function computeLineCommission(
   }
   const zero = BigInt(0);
   const numerator = rule.kind === 'ZERO' ? zero : computeCalcNumerator(rule, line);
-  return { ok: true, amount: roundKwd(numerator, BigInt(10000)) };
+  return { ok: true, amount: roundMills(numerator, BigInt(10000)) };
 }

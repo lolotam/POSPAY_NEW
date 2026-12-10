@@ -11,7 +11,7 @@ const steps = (
 ];
 
 it.each([
-  // PCT→PCT: 50000 × 5% + 50000 × 10% = 7500 mills.
+  // PCT→PCT: 50000 × 5% + 50000 × 10% = 7500 minor units.
   [pct(BigInt(500)), pct(BigInt(1000)), 'MARGINAL', BigInt(7500)],
   // PCT→FIXED: touching the fixed tier keeps the old percentage, 100000 × 5% = 5000.
   [pct(BigInt(500)), fixed(BigInt(2000)), 'MARGINAL', BigInt(5000)],

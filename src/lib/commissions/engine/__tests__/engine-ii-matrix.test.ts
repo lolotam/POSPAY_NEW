@@ -11,7 +11,7 @@ const thresholdRows = [
 const expectations = [
   // Without base and without tiers: zero + zero = zero in every type and every mode.
   { mode: 'MARGINAL', base: false, tiers: false, amounts: [BigInt(0), BigInt(0)], total: BigInt(0) },
-  // The base 100000 × 1% = 1000 per line; the total is 2000 mills.
+  // The base 100000 × 1% = 1000 per line; the total is 2000 minor units.
   {
     mode: 'MARGINAL',
     base: true,
@@ -19,7 +19,7 @@ const expectations = [
     amounts: [BigInt(1000), BigInt(1000)],
     total: BigInt(2000),
   },
-  // The threshold is one hundred dinars or one session or one salary: the first is
+  // The threshold is one hundred currency units or one session or one salary: the first is
   // zero and the second 100000 × 10% = 10000.
   {
     mode: 'MARGINAL',
@@ -38,7 +38,7 @@ const expectations = [
   },
   // Both components are disabled: zero + zero = zero even in WHOLE.
   { mode: 'WHOLE', base: false, tiers: false, amounts: [BigInt(0), BigInt(0)], total: BigInt(0) },
-  // The base alone is 1000 per line, the total is 2000 mills.
+  // The base alone is 1000 per line, the total is 2000 minor units.
   {
     mode: 'WHOLE',
     base: true,

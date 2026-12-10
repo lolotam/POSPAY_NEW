@@ -150,8 +150,8 @@ describe('D-55 massage therapist — 1% of every session', () => {
     expectPeriod(massagePlan, [BigInt(15000)], [salary200], [BigInt(150)], BigInt(150));
   });
 
-  it('M3 rounds each line to the nearest mill, and an exact half away from zero', () => {
-    // 12.345 × 1% = 123.45 fils → 123. And 0.050 × 1% = 0.5 fils exactly → 1.
+  it('M3 rounds each line to the nearest minor unit, and an exact half away from zero', () => {
+    // 12.345 × 1% = 123.45 minor units → 123. And 0.050 × 1% = 0.5 minor units exactly → 1.
     expectPeriod(massagePlan, [BigInt(12345), BigInt(50)], [salary200], [BigInt(123), BigInt(1)], BigInt(124));
   });
 
