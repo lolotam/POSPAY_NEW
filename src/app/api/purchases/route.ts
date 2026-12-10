@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { purchases, purchaseItems, suppliers, warehouses, users, purchaseOrders } from '@/lib/db/schema'
 import { eq, and, ilike, sql, desc, asc, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -297,9 +297,8 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      // Generate purchase number with lock
-      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-      const purchaseNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseInvoice, `PI-${dateStr}-`)
+      // Generate purchase number from daily counter
+      const purchaseNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PI', new Date())
 
       // Create purchase invoice
       // Station 1.9, K6: the invoice lands in the branch of the receiving

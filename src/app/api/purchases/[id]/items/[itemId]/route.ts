@@ -9,7 +9,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseItemSchema } from '@/lib/validation/schemas/purchases'
 import { z } from 'zod'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { addMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
@@ -49,7 +49,7 @@ export async function PUT(
 
       // Station 1.9, K6: the invoice is a row of a branch, so the branch it
       // carries has to be inside the scope of the person before it is written.
-      assertRowInScope(scopeOf(session), purchase)
+      assertRowFoundInScope(scopeOf(session), purchase)
 
       if (!purchase) {
         return NextResponse.json({ error: 'Purchase not found' }, { status: 404 })
@@ -187,7 +187,7 @@ export async function DELETE(
 
       // Station 1.9, K6: the invoice is a row of a branch, so the branch it
       // carries has to be inside the scope of the person before it is written.
-      assertRowInScope(scopeOf(session), purchase)
+      assertRowFoundInScope(scopeOf(session), purchase)
 
       if (!purchase) {
         return NextResponse.json({ error: 'Purchase not found' }, { status: 404 })

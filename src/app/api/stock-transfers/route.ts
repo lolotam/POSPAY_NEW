@@ -12,6 +12,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { stockTransfersListSchema, createStockTransferSchema } from '@/lib/validation/schemas/stock'
 import { resolveBranch } from '@/lib/branches/operations'
 import { stockTransferInsert } from '@/lib/branches/inserts'
+import { nextYearlyCounterNumber } from '@/lib/db/document-number'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilterAny, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
@@ -216,27 +217,8 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Generate transfer number with advisory lock to prevent duplicates
-      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('stock_transfer_' || ${session.user.tenantId}))`)
-      const year = new Date().getFullYear()
-      const [lastTransfer] = await db
-        .select({ transferNo: stockTransfers.transferNo })
-        .from(stockTransfers)
-        .where(and(
-          eq(stockTransfers.tenantId, session.user.tenantId),
-          ilike(stockTransfers.transferNo, `ST${year}%`)
-        ))
-        .orderBy(desc(stockTransfers.transferNo))
-        .limit(1)
-
-      let nextNum = 1
-      if (lastTransfer?.transferNo) {
-        const match = lastTransfer.transferNo.match(/ST\d{4}(\d+)/)
-        if (match) {
-          nextNum = parseInt(match[1], 10) + 1
-        }
-      }
-      const transferNo = `ST${year}${String(nextNum).padStart(5, '0')}`
+      // Generate transfer number from per-tenant yearly counter (safe under branch RLS, B26)
+      const transferNo = await nextYearlyCounterNumber(db, session.user.tenantId, 'ST', new Date())
 
       // Station 1.9, K6: the transfer leaves the source, so the branch of the
       // source has to be inside the scope of the person.

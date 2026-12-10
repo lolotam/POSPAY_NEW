@@ -10,7 +10,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
 import { z } from 'zod'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Recalculate and update purchase order totals
@@ -70,7 +70,7 @@ export async function PUT(
 
     // Station 1.9, K6: the order is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), order)
+    assertRowFoundInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
@@ -181,7 +181,7 @@ export async function DELETE(
 
     // Station 1.9, K6: the order is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), order)
+    assertRowFoundInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }

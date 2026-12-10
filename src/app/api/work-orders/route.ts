@@ -11,7 +11,7 @@ import { MoneyRangeError, MoneyScaleError, addMoney, mulMoney, parseMoneyInput, 
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextCounterNumber } from '@/lib/db/document-number'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
@@ -381,7 +381,7 @@ export async function POST(request: NextRequest) {
       }
 
       // withTenant already runs in one transaction: the order number lock and all inserts share it, no nested transaction
-      const orderNo = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.workOrder)
+      const orderNo = await nextCounterNumber(db, session.user.tenantId, 'WO')
 
       // Station 1.9, K6: the work order lands in this branch, so the branch
       // has to be inside the scope of the person.

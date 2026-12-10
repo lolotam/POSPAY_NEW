@@ -20,7 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -283,13 +283,8 @@ export async function PUT(
           .where(eq(workOrders.id, id))
           .for('update')
 
-      if (!currentWorkOrder) {
-        throw new Error('NOT_FOUND')
-      }
-
-      // Station 1.9, K6: the work order is a row of a branch, so the branch it
-      // carries has to be inside the scope of the person before it is written.
-      assertRowInScope(scopeOf(session), currentWorkOrder)
+      // Station 1.9b, B27: fail when RLS hides the work order.
+      assertRowFoundInScope(scopeOf(session), currentWorkOrder)
 
       // Optimistic locking - check if record was modified since client fetched it
       if (expectedUpdatedAt) {
@@ -635,9 +630,8 @@ export async function PUT(
         })
 
         for (const linkedAppt of linkedAppointmentsList) {
-          // Station 1.9, K6: the linked appointment is a row of a branch, so
-          // its branch has to be inside the scope of the person.
-          assertRowInScope(scopeOf(session), linkedAppt)
+          // Station 1.9b, B27: the linked appointment must exist and be in scope.
+          assertRowFoundInScope(scopeOf(session), linkedAppt)
 
           if (appointmentAction === 'cancel') {
             // Cancel the linked appointment too
@@ -903,18 +897,12 @@ export async function DELETE(
           .where(eq(workOrders.id, id))
           .for('update')
 
-        if (!workOrder) {
-          throw new Error('NOT_FOUND')
-        }
+        // Station 1.9b, B27: fail when RLS hides the work order before any write.
+        assertRowFoundInScope(scopeOf(session), workOrder)
 
         if (workOrder.status !== 'draft') {
           throw new Error('NOT_DRAFT')
         }
-
-        // Station 1.9, K6: the work order is a row of a branch, so the branch
-        // it carries has to be inside the scope of the person before it is
-        // deleted.
-        assertRowInScope(scopeOf(session), workOrder)
 
         // Issue 5: Clear workOrderId from linked appointments before deletion
         const clearedAppointments = await tx.update(appointments)

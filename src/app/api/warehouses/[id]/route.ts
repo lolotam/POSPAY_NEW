@@ -10,7 +10,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertWarehouseBranchAgreement, hierarchyErrorResponse, lockHierarchy } from '@/lib/branches'
-import { assertRowInScope, requireCompanyScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireCompanyScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 
 // GET single warehouse with summary
 export async function GET(
@@ -107,13 +107,8 @@ export async function PUT(
         where: and(eq(warehouses.id, id), eq(warehouses.tenantId, session!.user.tenantId)),
       })
 
-      if (!existing) {
-        return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 })
-      }
-
-      // Station 1.9, K6: a scoped person may edit only the stock locations of
-      // their own branches.
-      assertRowInScope(scopeOf(session!), existing)
+      // Station 1.9b, B27: fail when the row is missing or out of scope.
+      assertRowFoundInScope(scopeOf(session!), existing)
 
       // Station 1.9b, backlog 7: the default stock location is a company-wide
       // flag. Setting it resets the default of every other stock location of
@@ -274,14 +269,8 @@ export async function DELETE(
         where: eq(warehouses.id, id),
       })
 
-      if (!existing) {
-        return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 })
-      }
-
-      // Station 1.9, K6: a scoped person may delete only the stock locations of
-      // their own branches. The registers of the stock location sit on the
-      // same branch, so the check answers for them too.
-      assertRowInScope(scopeOf(session!), existing)
+      // Station 1.9b, B27: fail when the row is missing or out of scope.
+      assertRowFoundInScope(scopeOf(session!), existing)
 
       // Cannot delete default warehouse
       if (existing.isDefault) {

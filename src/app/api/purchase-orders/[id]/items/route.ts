@@ -13,7 +13,7 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addPurchaseItemSchema, updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 /**
@@ -164,7 +164,7 @@ export async function POST(
 
     // Station 1.9, K6: the order is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), order)
+    assertRowFoundInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
@@ -290,7 +290,7 @@ export async function PUT(
 
     // Station 1.9, K6: the order is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), order)
+    assertRowFoundInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
@@ -395,7 +395,7 @@ export async function DELETE(
 
     // Station 1.9, K6: the order is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), order)
+    assertRowFoundInScope(scopeOf(session), order)
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }

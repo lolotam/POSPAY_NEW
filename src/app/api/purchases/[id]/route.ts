@@ -19,7 +19,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET single purchase with items
@@ -176,7 +176,7 @@ export async function PUT(
 
       // Station 1.9, K6: the invoice is a row of a branch, so the branch it
       // carries has to be inside the scope of the person before it is written.
-      assertRowInScope(scopeOf(session), currentPurchase)
+      assertRowFoundInScope(scopeOf(session), currentPurchase)
 
       if (!currentPurchase) {
         return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
@@ -529,7 +529,7 @@ export async function PUT(
 
       // Station 1.9, K6: the invoice is a row of a branch, so the branch it
       // carries has to be inside the scope of the person before it is written.
-      assertRowInScope(scopeOf(session), currentPurchase)
+      assertRowFoundInScope(scopeOf(session), currentPurchase)
 
       if (!currentPurchase) {
         return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
@@ -912,7 +912,7 @@ export async function PUT(
 
     // Station 1.9, K6: the invoice is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), currentPurchase)
+    assertRowFoundInScope(scopeOf(session), currentPurchase)
 
     if (!currentPurchase) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
@@ -1056,7 +1056,7 @@ export async function DELETE(
 
     // Station 1.9, K6: the invoice is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), currentPurchase)
+    assertRowFoundInScope(scopeOf(session), currentPurchase)
 
     if (!currentPurchase) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }

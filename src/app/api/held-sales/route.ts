@@ -16,6 +16,7 @@ import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/r
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { heldSaleInsert } from '@/lib/branches/inserts'
+import { nextCounterNumber } from '@/lib/db/document-number'
 import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET all held sales for the tenant
@@ -182,18 +183,8 @@ export async function POST(request: NextRequest) {
 
       // Create held sale in transaction with atomic number generation (RLS scopes)
       const result = await db.transaction(async (tx) => {
-        // Advisory lock to prevent duplicate hold numbers under concurrency
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('held_sale_' || ${session.user.tenantId}))`)
-
-        // Generate hold number atomically
-        const [maxResult] = await tx
-          .select({ maxNo: sql<string>`MAX(${heldSales.holdNumber})` })
-          .from(heldSales)
-          .where(eq(heldSales.tenantId, session.user.tenantId))
-
-        const lastHoldNo = maxResult?.maxNo
-        const nextNumber = lastHoldNo ? parseInt(lastHoldNo.replace(/\D/g, '')) + 1 : 1
-        const holdNumber = `HOLD-${String(nextNumber).padStart(4, '0')}`
+        // Generate hold number from per-tenant counter (safe under branch RLS, B26)
+        const holdNumber = await nextCounterNumber(tx, session.user.tenantId, 'HOLD')
 
         // Station 1.9, K6: the hold lands in this branch, so the branch has to
         // be inside the scope of the person.

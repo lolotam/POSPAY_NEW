@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import { supplierQuotations, supplierQuotationItems, purchaseOrders, purchaseOrderItems } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
@@ -99,8 +99,7 @@ export async function POST(
       throw error
     }
 
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-    const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseOrder, `PO-${dateStr}-`)
+    const orderNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PO', new Date())
 
     // Station 1.9, K6: the order lands in the branch of the receiving stock
     // location, so that branch has to be inside the scope of the person.

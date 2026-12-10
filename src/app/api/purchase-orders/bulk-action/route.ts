@@ -7,7 +7,7 @@ import { eq, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { purchaseOrderBulkActionSchema } from '@/lib/validation/schemas/purchases'
-import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
 import { BranchRowNotFoundError, BranchScopeError } from '@/lib/branches/errors'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -47,13 +47,13 @@ export async function POST(request: NextRequest) {
       .from(purchaseOrders)
       .where(inArray(purchaseOrders.id, orderIds))
 
-    // Station 1.9b (spec 4.6, backlog 2): every order of the batch is a row of
-    // a branch, so the branch it carries has to be inside the scope of the
-    // person BEFORE the first order of the batch is written or broadcast. A
-    // refusal rolls the whole batch back and answers 403, and the answer never
-    // names the order it refused.
-    for (const order of orders) {
-      assertRowInScope(scopeOf(session), order)
+    // Station 1.9b (spec 4.6, backlog 2, B27): every requested order of the
+    // batch must exist (not hidden by RLS) and be in scope BEFORE any order is
+    // written or broadcast. A missing or out-of-scope row rolls the whole batch
+    // back and answers 404 ROW_NOT_FOUND / 403 without leaking any orderNo.
+    const ordersById = new Map(orders.map((order) => [order.id, order]))
+    for (const orderId of orderIds) {
+      assertRowFoundInScope(scopeOf(session), ordersById.get(orderId))
     }
 
     let processed = 0
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
         // Station 1.9, K6: every order of the batch is a row of a branch, so
         // its branch has to be inside the scope of the person before it is
         // written.
-        assertRowInScope(scopeOf(session), order)
+        assertRowFoundInScope(scopeOf(session), order)
 
         if (action === 'delete') {
           // Only draft orders can be deleted

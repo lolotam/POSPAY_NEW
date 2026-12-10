@@ -16,7 +16,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowInScope, scopeOf, visibleRow, type BranchScope } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf, visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all items for a restaurant order
@@ -147,9 +147,8 @@ async function recalculateOrderTotals(
   const total = addMoney(addMoney(subtotal, exclusiveTax, currency), tipAmount, currency)
 
   // Update order totals
-  // Station 1.9, K6: the order is a row of a branch, so the branch it carries
-  // has to be inside the scope of the person before it is written.
-  assertRowInScope(scope, currentOrder)
+  // Station 1.9b, B27: fail when RLS hides the restaurant order.
+  assertRowFoundInScope(scope, currentOrder)
 
   await db.update(restaurantOrders)
     .set({
@@ -200,14 +199,8 @@ export async function POST(
           .where(eq(restaurantOrders.id, orderId))
           .for('update')
 
-        if (!order) {
-          throw new Error('NOT_FOUND')
-        }
-
-        // Station 1.9, K6: the order is a row of a branch, so the branch it
-        // carries has to be inside the scope of the person BEFORE the lines
-        // are written (B15).
-        assertRowInScope(scopeOf(session), order)
+        // Station 1.9b, B27: fail when RLS hides the restaurant order BEFORE lines are written (B15).
+        assertRowFoundInScope(scopeOf(session), order)
 
         if (order.status !== 'open') {
           throw new Error('ORDER_NOT_OPEN')

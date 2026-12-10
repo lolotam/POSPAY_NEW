@@ -24,7 +24,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
-import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST convert work order to invoice
 export async function POST(
@@ -99,9 +99,8 @@ export async function POST(
         },
       })
 
-      if (!workOrder) {
-        return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
-      }
+      // Station 1.9b, B27: fail when RLS hides the work order.
+      assertRowFoundInScope(scopeOf(session), workOrder)
 
       // W2: Optimistic locking - check if work order was modified since client fetched it
       if (expectedUpdatedAt) {
@@ -309,13 +308,8 @@ export async function POST(
           ))
           .for('update')
 
-        if (!lockedWO) {
-          return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
-        }
-
-        // Station 1.9, K6: the work order is a row of a branch, so the branch it
-        // carries has to be inside the scope of the person before it is written.
-        assertRowInScope(scopeOf(session), lockedWO)
+        // Station 1.9b, B27: fail when RLS hides the work order under lock.
+        assertRowFoundInScope(scopeOf(session), lockedWO)
 
         if (
           lockedWO.total !== workOrder.total ||

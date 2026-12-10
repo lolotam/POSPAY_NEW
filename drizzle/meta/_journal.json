@@ -1051,6 +1051,13 @@
       "when": 1796844834662,
       "tag": "0149_salon_item_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1796850000000,
+      "tag": "0150_branch_rls_operational",
+      "breakpoints": true
     }
   ]
 }

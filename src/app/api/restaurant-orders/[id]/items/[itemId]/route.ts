@@ -14,7 +14,7 @@ import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { resolveTaxTemplatesForItems, getDefaultTaxTemplate, getEffectiveTaxTemplate } from '@/lib/utils/tax-template-resolver'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
-import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { z } from 'zod'
 
@@ -96,9 +96,8 @@ async function recalculateOrderTotals(
   const total = addMoney(addMoney(subtotal, exclusiveTax, currency), tipAmount, currency)
 
   // Update order totals
-  // Station 1.9, K6: the order is a row of a branch, so the branch it carries
-  // has to be inside the scope of the person before it is written.
-  assertRowInScope(scope, currentOrder)
+  // Station 1.9b, B27: fail when RLS hides the restaurant order.
+  assertRowFoundInScope(scope, currentOrder)
 
   await db.update(restaurantOrders)
     .set({
@@ -192,15 +191,8 @@ export async function PUT(
           where: eq(restaurantOrders.id, orderId),
         })
 
-        if (!order) {
-          throw new Error('ORDER_NOT_FOUND')
-        }
-
-        // Station 1.9, K6: the order is a row of a branch, so the branch it
-        // carries has to be inside the scope of the person BEFORE the line is
-        // written. The check runs on every PUT, not only when the quantity
-        // changes (station 1.9b backlog item 3).
-        assertRowInScope(scopeOf(session), order)
+        // Station 1.9b, B27: fail when RLS hides the restaurant order BEFORE lines are written (B15).
+        assertRowFoundInScope(scopeOf(session), order)
 
         // Get the item
         const [currentItem] = await tx
@@ -347,14 +339,8 @@ export async function DELETE(
           where: eq(restaurantOrders.id, orderId),
         })
 
-        if (!order) {
-          throw new Error('ORDER_NOT_FOUND')
-        }
-
-        // Station 1.9, K6: the order is a row of a branch, so the branch it
-        // carries has to be inside the scope of the person BEFORE the lines
-        // are deleted (B15).
-        assertRowInScope(scopeOf(session), order)
+        // Station 1.9b, B27: fail when RLS hides the restaurant order BEFORE lines are deleted (B15).
+        assertRowFoundInScope(scopeOf(session), order)
 
         if (order.status !== 'open') {
           throw new Error('ORDER_NOT_OPEN')

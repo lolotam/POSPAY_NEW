@@ -18,7 +18,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
@@ -164,9 +164,8 @@ export async function PUT(
           ))
           .for('update')
 
-        if (!currentOrder) {
-          throw new Error('NOT_FOUND')
-        }
+        // Station 1.9b, B27: fail when RLS hides the restaurant order.
+        assertRowFoundInScope(scopeOf(session), currentOrder)
 
         // Optimistic locking check
         if (expectedUpdatedAt) {
@@ -183,10 +182,6 @@ export async function PUT(
         // the stamp of the site the order was taken at. The invoice of the
         // order and the stock movements of its recipes carry that branch.
         const orderBranchId = currentOrder.branchId
-
-        // Station 1.9, K6: the order is a row of a branch, so the branch it
-        // carries has to be inside the scope of the person before it is written.
-        assertRowInScope(scopeOf(session), currentOrder)
 
         // ── The sale that invoices the order (station 1.10, R3) ──────────────────
         // The POS pays the sale and completes the order afterwards. The totals of the
@@ -744,9 +739,8 @@ export async function DELETE(
           ))
           .for('update')
 
-        if (!currentOrder) {
-          throw new Error('NOT_FOUND')
-        }
+        // Station 1.9b, B27: fail when RLS hides the restaurant order before any read/write.
+        assertRowFoundInScope(scopeOf(session), currentOrder)
 
         // Only allow deletion if status is 'open' and no items
         if (currentOrder.status !== 'open') {
@@ -765,12 +759,6 @@ export async function DELETE(
         if (items.length > 0) {
           throw new Error('CANNOT_DELETE_WITH_ITEMS')
         }
-
-        // Station 1.9, K6: the order is a row of a branch, so the branch it
-        // carries has to be inside the scope of the person BEFORE the
-        // kitchen order, the table and the order itself are touched
-        // (station 1.9, fix round 2, item 4).
-        assertRowInScope(scopeOf(session), currentOrder)
 
         // Delete kitchen order first (cascade)
         const kitchenOrder = await tx.query.kitchenOrders.findFirst({

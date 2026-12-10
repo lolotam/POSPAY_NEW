@@ -17,6 +17,7 @@ import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branche
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { restaurantOrderInsert } from '@/lib/branches/inserts'
+import { nextCounterNumber } from '@/lib/db/document-number'
 import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // GET all restaurant orders for the tenant (with pagination)
@@ -239,18 +240,8 @@ export async function POST(request: NextRequest) {
             : await resolveBranch(tenantDb, session.user.tenantId, { kind: 'default' })
         const orderBranchId = branchIdOf(orderBranch)
 
-        // Advisory lock to prevent duplicate order numbers under concurrency
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('restaurant_order_' || ${session.user.tenantId}))`)
-
-        // Generate order number atomically
-        const [maxResult] = await tx
-          .select({ maxNo: sql<string>`MAX(${restaurantOrders.orderNo})` })
-          .from(restaurantOrders)
-          .where(eq(restaurantOrders.tenantId, session.user.tenantId))
-
-        const lastOrderNo = maxResult?.maxNo
-        const nextNumber = lastOrderNo ? parseInt(lastOrderNo.replace(/\D/g, '')) + 1 : 1
-        const orderNo = `RO-${String(nextNumber).padStart(6, '0')}`
+        // Generate order number from per-tenant counter (safe under branch RLS, B26)
+        const orderNo = await nextCounterNumber(tx, session.user.tenantId, 'RO')
 
         // Station 1.9, K6: the order lands in this branch, so the branch has
         // to be inside the scope of the person.

@@ -3,7 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderServices, workOrderParts, items, warehouseStock, warehouses } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { MoneyRangeError, MoneyScaleError, mulMoney, toDbAmount } from '@/lib/money'
@@ -413,7 +413,7 @@ export async function POST(
             `Policy #: ${estimate.policyNumber || 'N/A'}\n` +
             `Incident: ${estimate.incidentDescription || 'N/A'}`
 
-        const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.workOrder)
+        const orderNo = await nextCounterNumber(tx, session.user.tenantId, 'WO')
 
         // Station 1.8: the branch of this work order is the branch of the
         // stock location of the estimate it comes from, and the default

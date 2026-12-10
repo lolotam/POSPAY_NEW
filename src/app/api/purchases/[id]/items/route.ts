@@ -13,7 +13,7 @@ import { addMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
-import { assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
@@ -166,7 +166,7 @@ export async function POST(
 
     // Station 1.9, K6: the invoice is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
-    assertRowInScope(scopeOf(session), purchase)
+    assertRowFoundInScope(scopeOf(session), purchase)
 
     if (!purchase) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }

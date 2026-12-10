@@ -310,7 +310,7 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
   // ==================== 5. 403 BRANCH_OUT_OF_SCOPE ====================
 
   describe('5. 403 BRANCH_OUT_OF_SCOPE across routes (not 500)', () => {
-    it('POST /api/accounting/payment-entries/[id]/cancel returns 403 BRANCH_OUT_OF_SCOPE for an out-of-scope purchase and rolls back GL reversal', async () => {
+    it('POST /api/accounting/payment-entries/[id]/cancel returns 404 ROW_NOT_FOUND for an RLS-hidden out-of-scope purchase and rolls back GL reversal', async () => {
       const purchaseId = crypto.randomUUID()
       const peId = crypto.randomUUID()
 
@@ -390,8 +390,8 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
         idParams(peId)
       )
 
-      expect(res.status).toBe(403)
-      expect(await res.json()).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+      expect(res.status).toBe(404)
+      expect(await res.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
 
       const [peRows, glRows] = await withoutTenant((tx) =>
         Promise.all([
@@ -403,7 +403,7 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
       expect(glRows).toHaveLength(2)
     })
 
-    it('POST /api/accounting/payment-reconciliation/reconcile returns 403 BRANCH_OUT_OF_SCOPE for an out-of-scope purchase and rolls back allocation', async () => {
+    it('POST /api/accounting/payment-reconciliation/reconcile returns 404 ROW_NOT_FOUND for an RLS-hidden out-of-scope purchase and rolls back allocation', async () => {
       const purchaseId = crypto.randomUUID()
       const peId = crypto.randomUUID()
 
@@ -454,8 +454,8 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
         })
       )
 
-      expect(res.status).toBe(403)
-      expect(await res.json()).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+      expect(res.status).toBe(404)
+      expect(await res.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
 
       const [refs, peRows, purchaseRows] = await withoutTenant((tx) =>
         Promise.all([

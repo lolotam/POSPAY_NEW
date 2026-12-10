@@ -14,7 +14,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addWorkOrderPartSchema, updateWorkOrderPartSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 // Helper function to get available stock for a specific warehouse
 async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string, warehouseId: string | null, excludeWorkOrderId?: string) {
@@ -217,7 +217,7 @@ async function recalculateWorkOrderTotals(db: TenantDb, workOrderId: string, ten
     ))
     .limit(1)
 
-  assertRowInScope(scope, workOrder ?? null)
+  assertRowFoundInScope(scope, workOrder ?? null)
 
   await db.update(workOrders)
     .set({
@@ -275,14 +275,8 @@ export async function POST(
       .where(eq(workOrders.id, workOrderId))
       .for('update')
 
-    if (!workOrder) {
-      return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
-    }
-
-    // Station 1.9, K6: the work order is a row of a branch, so the branch it
-    // carries has to be inside the scope of the person before a part is
-    // written.
-    assertRowInScope(scopeOf(session), workOrder)
+    // Station 1.9b, B27: fail when RLS hides the work order.
+    assertRowFoundInScope(scopeOf(session), workOrder)
 
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {
@@ -451,14 +445,8 @@ export async function PUT(
       .where(eq(workOrders.id, workOrderId))
       .for('update')
 
-    if (!workOrder) {
-      return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
-    }
-
-    // Station 1.9, K6: the work order is a row of a branch, so the branch it
-    // carries has to be inside the scope of the person before a part is
-    // written.
-    assertRowInScope(scopeOf(session), workOrder)
+    // Station 1.9b, B27: fail when RLS hides the work order.
+    assertRowFoundInScope(scopeOf(session), workOrder)
 
     // Optimistic locking (checked after lock)
     if (expectedUpdatedAt) {
@@ -595,14 +583,8 @@ export async function DELETE(
       .where(eq(workOrders.id, workOrderId))
       .for('update')
 
-    if (!workOrder) {
-      return { error: NextResponse.json({ error: 'Work order not found' }, { status: 404 }) }
-    }
-
-    // Station 1.9, K6: the work order is a row of a branch, so the branch it
-    // carries has to be inside the scope of the person before a part is
-    // written.
-    assertRowInScope(scopeOf(session), workOrder)
+    // Station 1.9b, B27: fail when RLS hides the work order.
+    assertRowFoundInScope(scopeOf(session), workOrder)
 
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {

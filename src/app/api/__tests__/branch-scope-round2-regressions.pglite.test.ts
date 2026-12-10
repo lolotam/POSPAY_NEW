@@ -813,7 +813,7 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
       expect(movements).toHaveLength(0)
     })
 
-    it('PUT /api/restaurant-orders/[id] returns 403 BRANCH_OUT_OF_SCOPE and leaves branch-B warehouse_stock.current_stock unchanged', async () => {
+    it('PUT /api/restaurant-orders/[id] returns 404 ROW_NOT_FOUND when RLS hides a branch-B order and leaves branch-B warehouse_stock.current_stock unchanged', async () => {
       const orderId = crypto.randomUUID()
       const recipeId = crypto.randomUUID()
 
@@ -872,8 +872,8 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
       )
 
       expect(res).toBeDefined()
-      expect(res!.status).toBe(403)
-      expect(await res!.json()).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+      expect(res!.status).toBe(404)
+      expect(await res!.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
 
       const [stockRows, orderRows, movements, salesRows] = await withoutTenant((tx) =>
         Promise.all([
@@ -936,7 +936,7 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
       expect(whRow.name).toBe('WH B')
     })
 
-    it('DELETE handler: DELETE /api/restaurant-orders/[id] returns 403 BRANCH_OUT_OF_SCOPE without touching kitchen order, table, or broadcasting', async () => {
+    it('DELETE handler: DELETE /api/restaurant-orders/[id] returns 404 ROW_NOT_FOUND when RLS hides a branch-B order without touching kitchen order, table, or broadcasting', async () => {
       const orderId = crypto.randomUUID()
       const tableId = crypto.randomUUID()
       const kitchenOrderId = crypto.randomUUID()
@@ -978,8 +978,8 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
       )
 
       expect(res).toBeDefined()
-      expect(res!.status).toBe(403)
-      expect(await res!.json()).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+      expect(res!.status).toBe(404)
+      expect(await res!.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
 
       const [orders, kitchens, tables] = await withoutTenant((tx) =>

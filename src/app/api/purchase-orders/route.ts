@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { purchaseOrders, purchaseOrderItems, suppliers, warehouses, users } from '@/lib/db/schema'
 import { eq, and, ilike, sql, desc, asc, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -247,8 +247,7 @@ export async function POST(request: NextRequest) {
       throw error
     }
 
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-    const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseOrder, `PO-${dateStr}-`)
+    const orderNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PO', new Date())
 
     // Create purchase order
     // Station 1.9, K6: the order lands in the branch of its receiving stock

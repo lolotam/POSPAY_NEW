@@ -18,7 +18,7 @@ import { branchIdOf, lockBoundShift, resolveBranch } from '@/lib/branches/operat
 import { assertStampsAgree } from '@/lib/branches/writers'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
-import { assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single held sale (for recall)
@@ -134,7 +134,8 @@ export async function PUT(
             eq(heldSales.tenantId, session.user.tenantId),
           ))
 
-        if (!snapshot) return { error: null, status: 404, row: null }
+        // Station 1.9b, B27: fail when RLS hides the hold.
+        assertRowFoundInScope(scopeOf(session), snapshot)
 
         // Station 1.8, K7: the shift of a hold is bound. It can neither be
         // rebound nor cleared, and an omitted field keeps the stored value.
@@ -231,7 +232,8 @@ export async function PUT(
           ))
           .for('update')
 
-        if (!currentHold) return { error: null, status: 404, row: null }
+        // Station 1.9b, B27: fail when RLS hides the hold under the row lock.
+        assertRowFoundInScope(scopeOf(session), currentHold)
 
         // The binding that was read before the lock is compared again under
         // it: a hold that another cashier rebound in the meantime is stale.
@@ -304,11 +306,6 @@ export async function PUT(
           }
           throw error
         }
-
-        // Station 1.9, K6: the hold is a row of a branch, so the branch it
-        // carries has to be inside the scope of the person before it is
-        // written.
-        assertRowInScope(scopeOf(session), currentHold)
 
         // The hold number is kept: the hold of the cashier stays the same hold.
         // F7: the hold is held again, so its expiry is renewed with the policy of a
@@ -407,11 +404,8 @@ export async function DELETE(
         ))
         .limit(1)
 
-      if (!hold) {
-        return NextResponse.json({ error: 'Held sale not found' }, { status: 404 })
-      }
-
-      assertRowInScope(scopeOf(session), hold)
+      // Station 1.9b, B27: fail when RLS hides the hold.
+      assertRowFoundInScope(scopeOf(session), hold)
 
       const [deleted] = await db.delete(heldSales)
         .where(and(
