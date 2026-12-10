@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { History, Loader2 } from 'lucide-react'
@@ -21,24 +22,15 @@ interface MovementRow {
   notes: string | null
 }
 
-const TYPE_LABELS: Record<string, string> = { in: 'In', out: 'Out', adjustment: 'Adjustment' }
 const TYPE_COLORS: Record<string, string> = {
   in: 'text-pp-success bg-pp-success-soft',
   out: 'text-pp-danger bg-pp-danger-soft',
   adjustment: 'text-pp-warning bg-pp-warning-soft',
 }
 
-const exportColumns: ExportColumn[] = [
-  { key: 'date', header: 'Date', format: 'date', width: 18 },
-  { key: 'itemName', header: 'Item', width: 25 },
-  { key: 'sku', header: 'SKU', width: 15 },
-  { key: 'type', header: 'Type', width: 12 },
-  { key: 'qtyIn', header: 'Qty In', format: 'number', width: 10 },
-  { key: 'qtyOut', header: 'Qty Out', format: 'number', width: 10 },
-  { key: 'referenceType', header: 'Reference', width: 15 },
-]
-
 export default function StockMovementPage() {
+  const t = useTranslations('reports.stockMovement')
+  const tc = useTranslations('reports.common')
   // The branch the reports are read of (station 1.8): the choice of the
   // header, remembered for the user.
   const company = useCompanyOptional()
@@ -61,7 +53,7 @@ export default function StockMovementPage() {
   }, [branchId])
 
   async function handleGenerate() {
-    if (!fromDate || !toDate) { toast.error('Please select both dates'); return }
+    if (!fromDate || !toDate) { toast.error(tc('messages.selectBothDates')); return }
     setLoading(true)
     try {
       const params = new URLSearchParams({ fromDate, toDate })
@@ -69,45 +61,66 @@ export default function StockMovementPage() {
       if (branchId) params.set('branchId', branchId)
       const res = await fetch(`/api/reports/stock-movement?${params}`)
       if (res.ok) setData(await res.json())
-      else toast.error('Failed to generate report')
-    } catch { toast.error('Error generating report') }
+      else toast.error(tc('messages.failedToGenerate'))
+    } catch { toast.error(tc('messages.errorGenerating')) }
     finally { setLoading(false) }
   }
 
   const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
+  // The type of the movement comes from the API: the raw value stays for the
+  // logic and the request, the label that is shown is translated.
+  function typeLabel(type: string): string {
+    if (type === 'in') return t('types.in')
+    if (type === 'out') return t('types.out')
+    if (type === 'adjustment') return t('types.adjustment')
+    return type
+  }
+
+  // The export columns are built here: the header is a translated text, the
+  // key stays the value of the API.
+  const exportColumns: ExportColumn[] = [
+    { key: 'date', header: t('columns.date'), format: 'date', width: 18 },
+    { key: 'itemName', header: t('columns.item'), width: 25 },
+    { key: 'sku', header: t('columns.sku'), width: 15 },
+    { key: 'type', header: t('columns.type'), width: 12 },
+    { key: 'qtyIn', header: t('columns.qtyIn'), format: 'number', width: 10 },
+    { key: 'qtyOut', header: t('columns.qtyOut'), format: 'number', width: 10 },
+    { key: 'referenceType', header: t('columns.reference'), width: 15 },
+  ]
+
   return (
     <ReportPageLayout
-      title="Stock Movement"
+      title={t('title')}
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.fromDate')}</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.toDate')}</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Type</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('filters.type')}</label>
             <select value={movementType} onChange={(e) => setMovementType(e.target.value)} className={inputClass}>
-              <option value="">All</option>
-              <option value="in">Stock In</option>
-              <option value="out">Stock Out</option>
-              <option value="adjustment">Adjustment</option>
+              <option value="">{tc('filters.all')}</option>
+              <option value="in">{t('filters.stockIn')}</option>
+              <option value="out">{t('filters.stockOut')}</option>
+              <option value="adjustment">{t('filters.adjustment')}</option>
             </select>
           </div>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <History size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       }
       loading={loading}
       hasData={!!data && data.length > 0}
       emptyIcon={<History size={40} />}
-      emptyMessage="Select a date range to view stock movements."
+      emptyMessage={t('messages.empty')}
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       exportData={data as any}
       exportColumns={exportColumns}
@@ -119,12 +132,12 @@ export default function StockMovementPage() {
             <table className="w-full">
               <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Date</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Item</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Type</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Qty In</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Qty Out</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Reference</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.date')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.item')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.type')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.qtyIn')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.qtyOut')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.reference')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -133,16 +146,16 @@ export default function StockMovementPage() {
                     <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{new Date(row.date).toLocaleDateString()}</td>
                     <td className="px-4 py-2.5 text-sm text-pp-fg">
                       {row.itemName}
-                      <span className="ms-2 text-xs text-pp-fg-muted font-mono">{row.sku}</span>
+                      <span className="ms-2 text-xs text-pp-fg-muted font-mono"><bdi dir="ltr">{row.sku}</bdi></span>
                     </td>
                     <td className="px-4 py-2.5">
                       <span className={`px-2 py-0.5 text-xs rounded-full font-medium ${TYPE_COLORS[row.type] || ''}`}>
-                        {TYPE_LABELS[row.type] || row.type}
+                        {typeLabel(row.type)}
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono text-pp-success">{row.qtyIn || '-'}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono text-pp-danger">{row.qtyOut || '-'}</td>
-                    <td className="px-4 py-2.5 text-sm text-pp-fg-muted">{row.referenceType}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-muted"><bdi dir="ltr">{row.referenceType}</bdi></td>
                   </tr>
                 ))}
               </tbody>

@@ -3,6 +3,7 @@
 import { ReactNode } from 'react'
 import Link from 'next/link'
 import { Home, ChevronRight, Loader2 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { ReportExportButton } from './ReportExportButton'
 import { SaveReportButton } from './SaveReportButton'
@@ -52,13 +53,14 @@ export function ReportPageLayout({
   loading,
   hasData,
   emptyIcon,
-  emptyMessage = 'Select filters and click Generate to view the report.',
+  emptyMessage,
 }: ReportPageLayoutProps) {
+  const t = useTranslations('reports.shell')
   const { tenantSlug } = useCompany()
 
   const defaultBreadcrumbs = [
-    { label: 'Accounting', href: `/c/${tenantSlug}/accounting` },
-    { label: 'Reports' },
+    { label: t('breadcrumb.accounting'), href: `/c/${tenantSlug}/accounting` },
+    { label: t('breadcrumb.reports') },
   ]
 
   const crumbs = breadcrumbs || defaultBreadcrumbs
@@ -69,7 +71,7 @@ export function ReportPageLayout({
       <div className="text-sm text-pp-fg-muted flex flex-wrap items-center gap-2">
         <Link
           href={`/c/${tenantSlug}/dashboard`}
-          aria-label="Dashboard"
+          aria-label={t('breadcrumb.dashboard')}
           className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
         >
           <Home size={14} />
@@ -120,7 +122,7 @@ export function ReportPageLayout({
       {loading && (
         <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <Loader2 size={32} className="mx-auto mb-3 text-pp-primary animate-spin" />
-          <p className="text-pp-fg-muted">Generating report...</p>
+          <p className="text-pp-fg-muted">{t('generating')}</p>
         </div>
       )}
 
@@ -150,7 +152,7 @@ export function ReportPageLayout({
       {!loading && !hasData && (
         <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           {emptyIcon && <div className="mx-auto mb-3 text-pp-fg-muted">{emptyIcon}</div>}
-          <p className="text-pp-fg-muted">{emptyMessage}</p>
+          <p className="text-pp-fg-muted">{emptyMessage ?? t('emptyDefault')}</p>
         </div>
       )}
     </div>

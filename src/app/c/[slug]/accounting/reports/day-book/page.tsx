@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { BookText, Loader2 } from 'lucide-react'
@@ -42,17 +43,23 @@ function formatCurrency(amount: number, currency: string): string {
   return displayMoney(amount, currency)
 }
 
-const exportColumns: ExportColumn[] = [
-  { key: 'postingDate', header: 'Date', width: 12 },
-  { key: 'voucherType', header: 'Voucher Type', width: 15 },
-  { key: 'voucherNumber', header: 'Voucher #', width: 15 },
-  { key: 'accountName', header: 'Account', width: 25 },
-  { key: 'accountNumber', header: 'Acc #', width: 10 },
-  { key: 'debit', header: 'Debit', format: 'currency', width: 15 },
-  { key: 'credit', header: 'Credit', format: 'currency', width: 15 },
-]
+// The voucher type is a value the API sends. The label that is shown is
+// translated; the raw value stays the value of the report, and a type the
+// API invents on the fly is shown as it came.
+const VOUCHER_TYPE_KEYS: Record<string, string> = {
+  sale: 'voucherTypes.sale',
+  purchase: 'voucherTypes.purchase',
+  payment: 'voucherTypes.payment',
+  payment_entry: 'voucherTypes.paymentEntry',
+  journal: 'voucherTypes.journal',
+  journal_entry: 'voucherTypes.journalEntry',
+  refund: 'voucherTypes.refund',
+  stock_adjustment: 'voucherTypes.stockAdjustment',
+}
 
 export default function DayBookPage() {
+  const t = useTranslations('reports.dayBook')
+  const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -60,58 +67,75 @@ export default function DayBookPage() {
   const [loading, setLoading] = useState(false)
 
   async function handleGenerate() {
-    if (!fromDate || !toDate) { toast.error('Please select both dates'); return }
+    if (!fromDate || !toDate) { toast.error(tc('messages.selectBothDates')); return }
     setLoading(true)
     try {
       const params = new URLSearchParams({ fromDate, toDate })
       const res = await fetch(`/api/reports/day-book?${params}`)
       if (res.ok) setData(await res.json())
-      else toast.error('Failed to generate report')
-    } catch { toast.error('Error generating report') }
+      else toast.error(tc('messages.failedToGenerate'))
+    } catch { toast.error(tc('messages.errorGenerating')) }
     finally { setLoading(false) }
   }
 
   const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
+  // The export columns are built here: the header is a translated text, the
+  // key stays the value of the API.
+  const exportColumns: ExportColumn[] = [
+    { key: 'postingDate', header: t('columns.date'), width: 12 },
+    { key: 'voucherType', header: t('columns.voucherType'), width: 15 },
+    { key: 'voucherNumber', header: t('columns.voucherNumber'), width: 15 },
+    { key: 'accountName', header: t('columns.account'), width: 25 },
+    { key: 'accountNumber', header: t('columns.accountNumber'), width: 10 },
+    { key: 'debit', header: t('columns.debit'), format: 'currency', width: 15 },
+    { key: 'credit', header: t('columns.credit'), format: 'currency', width: 15 },
+  ]
+
+  function voucherTypeLabel(voucherType: string): string {
+    const key = VOUCHER_TYPE_KEYS[voucherType]
+    return key ? t(key as Parameters<typeof t>[0]) : voucherType.replace(/_/g, ' ')
+  }
+
   return (
     <ReportPageLayout
-      title="Day Book"
+      title={t('title')}
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.fromDate')}</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.toDate')}</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <BookText size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       }
       loading={loading}
       hasData={!!data && data.data.length > 0}
       emptyIcon={<BookText size={40} />}
-      emptyMessage="Select a date range and click Generate to view the day book."
+      emptyMessage={t('messages.emptyHint')}
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       exportData={data?.data as any}
       exportColumns={exportColumns}
       exportName="Day Book"
       summaryCards={data ? <>
-        <SummaryCard label="Total Debits" value={formatCurrency(data.summary.totalDebits, currency)} color="blue" />
-        <SummaryCard label="Total Credits" value={formatCurrency(data.summary.totalCredits, currency)} color="green" />
-        <SummaryCard label="Transactions" value={data.summary.transactionCount.toString()} color="purple" />
-        <SummaryCard label="Voucher Types" value={data.voucherSummary.length.toString()} color="amber" />
+        <SummaryCard label={t('summary.totalDebits')} value={formatCurrency(data.summary.totalDebits, currency)} color="blue" />
+        <SummaryCard label={t('summary.totalCredits')} value={formatCurrency(data.summary.totalCredits, currency)} color="green" />
+        <SummaryCard label={t('summary.transactions')} value={data.summary.transactionCount.toString()} color="purple" />
+        <SummaryCard label={t('summary.voucherTypes')} value={data.voucherSummary.length.toString()} color="amber" />
       </> : undefined}
       chart={data && data.voucherSummary.length > 0 ? (
         <BarChart
-          labels={data.voucherSummary.map((d) => d.voucherType.replace(/_/g, ' '))}
+          labels={data.voucherSummary.map((d) => voucherTypeLabel(d.voucherType))}
           datasets={[
-            { label: 'Debit', data: data.voucherSummary.map((d) => d.totalDebit) },
-            { label: 'Credit', data: data.voucherSummary.map((d) => d.totalCredit) },
+            { label: t('columns.debit'), data: data.voucherSummary.map((d) => d.totalDebit) },
+            { label: t('columns.credit'), data: data.voucherSummary.map((d) => d.totalCredit) },
           ]}
           height={250}
           color="blue"
@@ -124,22 +148,22 @@ export default function DayBookPage() {
           {data.voucherSummary.length > 0 && (
             <div className="bg-pp-surface rounded border border-pp-border">
               <div className="px-4 py-3 border-b border-pp-border">
-                <p className="text-sm font-semibold text-pp-fg">Summary by Voucher Type</p>
+                <p className="text-sm font-semibold text-pp-fg">{t('sections.summaryByVoucherType')}</p>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Voucher Type</th>
-                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Count</th>
-                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Total Debit</th>
-                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Total Credit</th>
+                      <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.voucherType')}</th>
+                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.count')}</th>
+                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.totalDebit')}</th>
+                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.totalCredit')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.voucherSummary.map((row, i) => (
                       <tr key={i} className="border-t border-pp-border">
-                        <td className="px-4 py-2.5 text-sm text-pp-fg capitalize">{row.voucherType.replace(/_/g, ' ')}</td>
+                        <td className="px-4 py-2.5 text-sm text-pp-fg capitalize">{voucherTypeLabel(row.voucherType)}</td>
                         <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.count}</td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.totalDebit, currency)}</td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.totalCredit, currency)}</td>
@@ -154,28 +178,28 @@ export default function DayBookPage() {
           {/* Detailed Entries */}
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border">
-              <p className="text-sm font-semibold text-pp-fg">All Entries</p>
+              <p className="text-sm font-semibold text-pp-fg">{t('sections.allEntries')}</p>
             </div>
             <div className="overflow-x-auto list-container-xl">
               <table className="w-full">
                 <thead className="table-sticky-header bg-pp-surface-2">
                   <tr>
-                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Date</th>
-                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Voucher Type</th>
-                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Voucher #</th>
-                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Account</th>
-                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Debit</th>
-                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Credit</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.date')}</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.voucherType')}</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.voucherNumber')}</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.account')}</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.debit')}</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.credit')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.data.map((row, i) => (
                     <tr key={i} className="border-t border-pp-border">
                       <td className="px-4 py-2.5 text-sm text-pp-fg">{row.postingDate}</td>
-                      <td className="px-4 py-2.5 text-sm text-pp-fg-soft capitalize">{row.voucherType.replace(/_/g, ' ')}</td>
-                      <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.voucherNumber}</td>
+                      <td className="px-4 py-2.5 text-sm text-pp-fg-soft capitalize">{voucherTypeLabel(row.voucherType)}</td>
+                      <td className="px-4 py-2.5 text-sm text-pp-fg-soft"><bdi dir="ltr">{row.voucherNumber}</bdi></td>
                       <td className="px-4 py-2.5 text-sm text-pp-fg">
-                        <span className="text-pp-fg-muted text-xs me-1">{row.accountNumber}</span>
+                        <span className="text-pp-fg-muted text-xs me-1"><bdi dir="ltr">{row.accountNumber}</bdi></span>
                         {row.accountName}
                       </td>
                       <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{row.debit > 0 ? formatCurrency(row.debit, currency) : '-'}</td>
@@ -185,7 +209,7 @@ export default function DayBookPage() {
                 </tbody>
                 <tfoot className="bg-pp-surface-2">
                   <tr className="border-t-2 border-pp-border">
-                    <td colSpan={4} className="px-4 py-2.5 text-sm font-bold text-pp-fg">Total</td>
+                    <td colSpan={4} className="px-4 py-2.5 text-sm font-bold text-pp-fg">{t('summary.total')}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.summary.totalDebits, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.summary.totalCredits, currency)}</td>
                   </tr>

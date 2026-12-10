@@ -1,1 +1,1191 @@
-{}
+{
+  "shell": {
+    "breadcrumb": {
+      "dashboard": "Dashboard",
+      "accounting": "Accounting",
+      "reports": "Reports"
+    },
+    "generating": "Generating report...",
+    "emptyDefault": "Select filters and click Generate to view the report.",
+    "export": {
+      "label": "Export",
+      "excel": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "print": "Print / PDF"
+    },
+    "save": {
+      "label": "Save",
+      "title": "Save Report Filters",
+      "namePlaceholder": "Report name...",
+      "nameLabel": "Report name",
+      "cancel": "Cancel",
+      "confirm": "Save",
+      "nameRequired": "Please enter a name",
+      "success": "Report saved successfully",
+      "failed": "Failed to save report",
+      "error": "Error saving report"
+    }
+  },
+  "common": {
+    "filters": {
+      "fromDate": "From Date",
+      "toDate": "To Date",
+      "asOfDate": "As of Date",
+      "generate": "Generate",
+      "groupBy": "Group By",
+      "all": "All",
+      "costCenter": "Cost Center",
+      "allCostCenters": "All Cost Centers",
+      "account": "Account",
+      "selectAccount": "Select account..."
+    },
+    "messages": {
+      "selectBothDates": "Please select both dates",
+      "selectBothFromAndToDates": "Please select both from and to dates",
+      "selectAsOfDate": "Please select an as-of date",
+      "selectAccountRequired": "Please select an account",
+      "failedToGenerate": "Failed to generate report",
+      "errorGenerating": "Error generating report"
+    },
+    "paymentMethods": {
+      "cash": "Cash",
+      "card": "Card",
+      "bankTransfer": "Bank Transfer",
+      "giftCard": "Gift Card",
+      "online": "Online",
+      "knet": "KNET",
+      "mobilePayment": "Mobile Payment",
+      "credit": "Store Credit",
+      "onAccount": "On Account"
+    },
+    "columns": {
+      "date": "Date",
+      "amount": "Amount",
+      "total": "Total",
+      "status": "Status",
+      "type": "Type",
+      "category": "Category",
+      "customer": "Customer",
+      "supplier": "Supplier",
+      "item": "Item",
+      "sku": "SKU",
+      "revenue": "Revenue",
+      "cost": "Cost",
+      "remarks": "Remarks",
+      "quantity": "Quantity"
+    }
+  },
+  "trialBalance": {
+    "title": "Trial Balance",
+    "caption": "Trial Balance Report",
+    "columns": {
+      "accountNumber": "Account Number",
+      "accountName": "Account Name",
+      "opening": "Opening",
+      "period": "Period",
+      "closing": "Closing",
+      "debit": "Debit",
+      "credit": "Credit",
+      "openingDebit": "Opening Debit",
+      "openingCredit": "Opening Credit",
+      "periodDebit": "Period Debit",
+      "periodCredit": "Period Credit",
+      "closingDebit": "Closing Debit",
+      "closingCredit": "Closing Credit"
+    },
+    "summary": {
+      "totals": "Totals"
+    },
+    "messages": {
+      "failedToGenerate": "Failed to generate trial balance",
+      "errorGenerating": "Error generating trial balance",
+      "noData": "No data available for the selected period.",
+      "emptyHint": "Select a date range and click Generate to view the trial balance."
+    }
+  },
+  "balanceSheet": {
+    "title": "Balance Sheet",
+    "columns": {
+      "section": "Section",
+      "accountNumber": "Account #",
+      "account": "Account",
+      "balance": "Balance",
+      "current": "Current",
+      "comparison": "Comparison",
+      "change": "Change"
+    },
+    "sections": {
+      "assets": "Assets",
+      "liabilities": "Liabilities",
+      "equity": "Equity"
+    },
+    "filters": {
+      "compareAsOfDate": "Compare As of Date"
+    },
+    "summary": {
+      "totalSection": "Total {section}",
+      "totalAssets": "Total Assets",
+      "totalLiabilities": "Total Liabilities",
+      "totalEquity": "Total Equity (incl. Net Profit)",
+      "totalLiabilitiesAndEquity": "Total Liabilities + Equity",
+      "netProfitCurrentPeriod": "Net Profit (Current Period)",
+      "vs": "vs {amount}"
+    },
+    "messages": {
+      "failedToGenerate": "Failed to generate balance sheet",
+      "errorGenerating": "Error generating balance sheet",
+      "noAccountsWithBalances": "No accounts with balances.",
+      "noEquityAccounts": "No equity accounts with balances.",
+      "balanceWarning": "Warning: Balance sheet does not balance. Difference: {amount}",
+      "emptyHint": "Select an as-of date and click Generate to view the balance sheet."
+    }
+  },
+  "profitAndLoss": {
+    "title": "Profit & Loss",
+    "columns": {
+      "type": "Type",
+      "accountNumber": "Account #",
+      "account": "Account",
+      "amount": "Amount",
+      "current": "Current",
+      "comparison": "Comparison",
+      "variance": "Variance",
+      "percent": "%"
+    },
+    "sections": {
+      "income": "Income",
+      "incomeAccounts": "Income accounts",
+      "expenses": "Expenses",
+      "expenseAccounts": "Expense accounts"
+    },
+    "filters": {
+      "compareWith": "Compare With",
+      "noComparison": "No Comparison",
+      "previousPeriod": "Previous Period",
+      "samePeriodLastYear": "Same Period Last Year"
+    },
+    "summary": {
+      "totalIncome": "Total Income",
+      "totalExpenses": "Total Expenses",
+      "netProfit": "Net Profit",
+      "netLoss": "Net Loss",
+      "vs": "vs {amount}"
+    },
+    "messages": {
+      "failedToGenerate": "Failed to generate P&L report",
+      "errorGenerating": "Error generating P&L report",
+      "noIncomeTransactions": "No income transactions for this period.",
+      "noExpenseTransactions": "No expense transactions for this period.",
+      "emptyHint": "Select a date range and click Generate to view the profit and loss report."
+    }
+  },
+  "cashFlow": {
+    "title": "Cash Flow Statement",
+    "columns": {
+      "section": "Section",
+      "description": "Description",
+      "amount": "Amount"
+    },
+    "sections": {
+      "operating": "A. Cash Flow from Operating Activities",
+      "operatingCaption": "Operating activities cash flow",
+      "operatingTotal": "Net Cash from Operating Activities",
+      "investing": "B. Cash Flow from Investing Activities",
+      "investingCaption": "Investing activities cash flow",
+      "investingTotal": "Net Cash from Investing Activities",
+      "financing": "C. Cash Flow from Financing Activities",
+      "financingCaption": "Financing activities cash flow",
+      "financingTotal": "Net Cash from Financing Activities"
+    },
+    "summary": {
+      "netCashFlowTotal": "Net Cash Flow (A + B + C)",
+      "netCashFlow": "Net Cash Flow",
+      "cashBalanceSummary": "Cash balance summary",
+      "openingCashBalance": "Opening Cash Balance",
+      "closingCashBalance": "Closing Cash Balance"
+    },
+    "labels": {
+      "cashFromSales": "Cash from Sales",
+      "cashPaidForPurchases": "Cash paid for Purchases",
+      "cashPayments": "Cash Payments",
+      "cashRefunds": "Cash Refunds",
+      "journalEntries": "Journal Entries",
+      "proceedsFromAssetSales": "Proceeds from Asset Sales",
+      "purchaseOfFixedAssets": "Purchase of Fixed Assets",
+      "capitalEquityInflows": "Capital / Equity Inflows",
+      "capitalEquityWithdrawals": "Capital / Equity Withdrawals"
+    },
+    "messages": {
+      "failedToGenerate": "Failed to generate cash flow statement",
+      "errorGenerating": "Error generating cash flow statement",
+      "noOperatingItems": "No operating activity items for this period.",
+      "noInvestingItems": "No investing activity items for this period.",
+      "noFinancingItems": "No financing activity items for this period.",
+      "emptyHint": "Select a date range and click Generate to view the cash flow statement."
+    }
+  },
+  "generalLedger": {
+    "title": "General Ledger",
+    "columns": {
+      "date": "Date",
+      "voucherType": "Voucher Type",
+      "voucherNumber": "Voucher #",
+      "debit": "Debit",
+      "credit": "Credit",
+      "balance": "Balance",
+      "remarks": "Remarks"
+    },
+    "summary": {
+      "openingBalance": "Opening Balance",
+      "totalDebit": "Total Debit",
+      "totalCredit": "Total Credit",
+      "closingBalance": "Closing Balance"
+    },
+    "voucherTypes": {
+      "sale": "Sale",
+      "purchase": "Purchase",
+      "payment": "Payment",
+      "paymentEntry": "Payment Entry",
+      "journal": "Journal",
+      "journalEntry": "Journal Entry",
+      "refund": "Refund",
+      "stockAdjustment": "Stock Adjustment"
+    },
+    "rootTypes": {
+      "asset": "Asset",
+      "liability": "Liability",
+      "income": "Income",
+      "expense": "Expense",
+      "equity": "Equity"
+    },
+    "messages": {
+      "emptyHint": "Select a date range and account, then click Generate to view the general ledger."
+    }
+  },
+  "dayBook": {
+    "title": "Day Book",
+    "columns": {
+      "date": "Date",
+      "voucherType": "Voucher Type",
+      "voucherNumber": "Voucher #",
+      "account": "Account",
+      "accountNumber": "Acc #",
+      "debit": "Debit",
+      "credit": "Credit",
+      "count": "Count",
+      "totalDebit": "Total Debit",
+      "totalCredit": "Total Credit"
+    },
+    "summary": {
+      "totalDebits": "Total Debits",
+      "totalCredits": "Total Credits",
+      "transactions": "Transactions",
+      "voucherTypes": "Voucher Types",
+      "total": "Total"
+    },
+    "sections": {
+      "summaryByVoucherType": "Summary by Voucher Type",
+      "allEntries": "All Entries"
+    },
+    "voucherTypes": {
+      "sale": "Sale",
+      "purchase": "Purchase",
+      "payment": "Payment",
+      "paymentEntry": "Payment Entry",
+      "journal": "Journal",
+      "journalEntry": "Journal Entry",
+      "refund": "Refund",
+      "stockAdjustment": "Stock Adjustment"
+    },
+    "messages": {
+      "emptyHint": "Select a date range and click Generate to view the day book."
+    }
+  },
+  "accountsReceivable": {
+    "title": "Accounts Receivable Aging",
+    "caption": "Accounts Receivable Aging Report",
+    "columns": {
+      "customer": "Customer",
+      "customerName": "Customer Name",
+      "type": "Type",
+      "reference": "Reference #",
+      "date": "Date",
+      "aging": "Aging",
+      "amount": "Amount",
+      "paidAllocated": "Paid / Allocated",
+      "outstanding": "Outstanding",
+      "status": "Status",
+      "current": "Current (0-30)",
+      "days31to60": "31-60",
+      "days61to90": "61-90",
+      "over90": "Over 90",
+      "netTotal": "Net Total",
+      "netTotals": "Net Totals",
+      "invoice": "Invoice",
+      "credit": "Credit",
+      "unallocated": "Unallocated"
+    },
+    "buckets": {
+      "current": "0-30",
+      "days31to60": "31-60",
+      "days61to90": "61-90",
+      "over90": "90+"
+    },
+    "status": {
+      "pending": "Pending",
+      "partial": "Partial",
+      "completed": "Completed",
+      "void": "Void"
+    },
+    "messages": {
+      "hasCredits": "has credits",
+      "empty": "No outstanding receivables as of the selected date.",
+      "hint": "Select an as-of date and click Generate to view the accounts receivable aging report."
+    }
+  },
+  "accountsPayable": {
+    "title": "Accounts Payable Aging",
+    "caption": "Accounts Payable Aging Report",
+    "columns": {
+      "supplier": "Supplier",
+      "supplierName": "Supplier Name",
+      "supplierInvoiceNo": "Supplier Inv #",
+      "type": "Type",
+      "reference": "Reference #",
+      "date": "Date",
+      "aging": "Aging",
+      "amount": "Amount",
+      "paidAllocated": "Paid / Allocated",
+      "outstanding": "Outstanding",
+      "status": "Status",
+      "current": "Current (0-30)",
+      "days31to60": "31-60",
+      "days61to90": "61-90",
+      "over90": "Over 90",
+      "netTotal": "Net Total",
+      "netTotals": "Net Totals",
+      "invoice": "Invoice",
+      "credit": "Credit",
+      "unallocated": "Unallocated"
+    },
+    "buckets": {
+      "current": "0-30",
+      "days31to60": "31-60",
+      "days61to90": "61-90",
+      "over90": "90+"
+    },
+    "status": {
+      "draft": "Draft",
+      "pending": "Pending",
+      "partial": "Partial",
+      "paid": "Paid",
+      "cancelled": "Cancelled"
+    },
+    "messages": {
+      "hasCredits": "has credits",
+      "empty": "No outstanding payables as of the selected date.",
+      "hint": "Select an as-of date and click Generate to view the accounts payable aging report."
+    }
+  },
+  "agedPayables": {
+    "title": "Aged Payables",
+    "subtitle": "Outstanding supplier balances by aging period",
+    "summary": {
+      "current": "Current (0-30d)",
+      "days31to60": "31-60 Days",
+      "days61to90": "61-90 Days",
+      "over90": "Over 90 Days",
+      "totalPayables": "Total Payables",
+      "suppliers": "{count, plural, one {# supplier} other {# suppliers}}"
+    },
+    "columns": {
+      "supplier": "Supplier",
+      "current": "Current (0-30d)",
+      "days31to60": "31-60 Days",
+      "days61to90": "61-90 Days",
+      "over90": "Over 90 Days",
+      "total": "Total"
+    },
+    "messages": {
+      "empty": "No outstanding payables"
+    }
+  },
+  "supplierPerformance": {
+    "title": "Supplier Performance",
+    "subtitle": "Overview of supplier activity and metrics",
+    "filters": {
+      "clear": "Clear"
+    },
+    "summary": {
+      "activeSuppliers": "Active Suppliers",
+      "totalOrderValue": "Total Order Value",
+      "totalPurchased": "Total Purchased",
+      "outstandingBalance": "Outstanding Balance"
+    },
+    "columns": {
+      "supplier": "Supplier",
+      "orders": "Orders",
+      "orderValue": "Order Value",
+      "invoices": "Invoices",
+      "purchased": "Purchased",
+      "outstanding": "Outstanding"
+    },
+    "messages": {
+      "loading": "Loading...",
+      "empty": "No supplier activity found"
+    }
+  },
+  "itemProfitability": {
+    "title": "Item Profitability",
+    "columns": {
+      "item": "Item",
+      "sku": "SKU",
+      "costPrice": "Cost Price",
+      "sellingPrice": "Selling Price",
+      "sellPrice": "Sell Price",
+      "cost": "Cost",
+      "marginPercent": "Margin %",
+      "qtySold": "Qty Sold",
+      "revenue": "Revenue",
+      "profit": "Profit"
+    },
+    "summary": {
+      "totalRevenue": "Total Revenue",
+      "totalProfit": "Total Profit",
+      "avgMargin": "Avg Margin",
+      "items": "Items"
+    },
+    "messages": {
+      "empty": "Select a date range to view item profitability.",
+      "unknown": "Unknown"
+    }
+  },
+  "itemVelocity": {
+    "title": "Item Velocity",
+    "filters": {
+      "velocity": "Velocity",
+      "fastMoving": "Fast Moving",
+      "normal": "Normal",
+      "slowMoving": "Slow Moving",
+      "deadStock": "Dead Stock"
+    },
+    "velocity": {
+      "fast": "Fast",
+      "normal": "Normal",
+      "slow": "Slow",
+      "dead": "Dead"
+    },
+    "columns": {
+      "item": "Item",
+      "sku": "SKU",
+      "category": "Category",
+      "stock": "Stock",
+      "qtySold": "Qty Sold",
+      "revenue": "Revenue",
+      "lastSale": "Last Sale",
+      "velocity": "Velocity"
+    },
+    "summary": {
+      "fastMoving": "Fast Moving",
+      "normal": "Normal",
+      "slowMoving": "Slow Moving",
+      "deadStock": "Dead Stock"
+    },
+    "messages": {
+      "empty": "Select a date range to view item velocity.",
+      "never": "Never",
+      "daysAgo": "{count, plural, one {# day ago} other {# days ago}}",
+      "uncategorized": "Uncategorized"
+    }
+  },
+  "marginAnalysis": {
+    "title": "Margin Analysis",
+    "filters": {
+      "item": "Item",
+      "category": "Category"
+    },
+    "columns": {
+      "name": "Name",
+      "sku": "SKU",
+      "item": "Item",
+      "category": "Category",
+      "revenue": "Revenue",
+      "cost": "Cost",
+      "grossProfit": "Gross Profit",
+      "marginPercent": "Margin %",
+      "unitsSold": "Units Sold",
+      "total": "Total"
+    },
+    "summary": {
+      "totalRevenue": "Total Revenue",
+      "totalCost": "Total Cost",
+      "grossProfit": "Gross Profit",
+      "overallMargin": "Overall Margin"
+    },
+    "messages": {
+      "empty": "Select a date range and grouping to view margin analysis.",
+      "unknown": "Unknown"
+    }
+  },
+  "foodCostAnalysis": {
+    "title": "Food Cost Analysis",
+    "columns": {
+      "item": "Item",
+      "itemName": "Item Name",
+      "category": "Category",
+      "qtySold": "Qty Sold",
+      "revenue": "Revenue",
+      "cost": "Cost",
+      "foodCostPercent": "Food Cost %",
+      "grossProfit": "Gross Profit"
+    },
+    "summary": {
+      "foodCostPercent": "Food Cost %",
+      "totalRevenue": "Total Revenue",
+      "totalCost": "Total Cost",
+      "grossProfit": "Gross Profit",
+      "totalItems": "Total ({count, plural, one {# item} other {# items}})"
+    },
+    "messages": {
+      "empty": "Select a date range to view food cost analysis.",
+      "unknown": "Unknown",
+      "uncategorized": "Uncategorized"
+    }
+  },
+  "expenseReport": {
+    "title": "Expense Report",
+    "columns": {
+      "accountNumber": "Account #",
+      "accountName": "Account Name",
+      "amount": "Amount",
+      "totalAmount": "Total Amount",
+      "entries": "Entries",
+      "percentOfTotal": "% of Total",
+      "total": "Total"
+    },
+    "summary": {
+      "totalExpenses": "Total Expenses",
+      "topCategory": "Top Category",
+      "expenseAccounts": "Expense Accounts"
+    },
+    "messages": {
+      "empty": "Select a date range and click Generate to view expenses.",
+      "unknown": "Unknown",
+      "notAvailable": "N/A"
+    }
+  },
+  "taxReport": {
+    "title": "Tax Report",
+    "columns": {
+      "month": "Month",
+      "sales": "Sales",
+      "salesTotal": "Sales Total",
+      "taxCollected": "Tax Collected",
+      "purchases": "Purchases",
+      "purchaseTotal": "Purchase Total",
+      "taxPaid": "Tax Paid",
+      "netTax": "Net Tax",
+      "total": "Total"
+    },
+    "summary": {
+      "taxCollected": "Tax Collected",
+      "taxPaid": "Tax Paid",
+      "netTaxLiability": "Net Tax Liability"
+    },
+    "messages": {
+      "empty": "Select a date range to view the tax report."
+    }
+  },
+  "salesSummary": {
+    "title": "Sales Summary",
+    "columns": {
+      "sales": "Sales",
+      "totalSales": "Total Sales",
+      "returns": "Returns",
+      "netSales": "Net Sales",
+      "orders": "Orders",
+      "period": "Period"
+    },
+    "summary": {
+      "totalSales": "Total Sales",
+      "returns": "Returns",
+      "netSales": "Net Sales",
+      "avgOrderValue": "Avg Order Value"
+    },
+    "filters": {
+      "groupByOptions": {
+        "day": "Day",
+        "week": "Week",
+        "month": "Month",
+        "customer": "Customer",
+        "salesperson": "Salesperson",
+        "paymentMethod": "Payment Method"
+      }
+    },
+    "messages": {
+      "empty": "Select a date range and click Generate to view the sales summary.",
+      "unknown": "Unknown",
+      "walkIn": "Walk-in"
+    }
+  },
+  "dailySales": {
+    "title": "Daily Sales",
+    "columns": {
+      "totalSales": "Total Sales",
+      "orders": "Orders",
+      "avgOrder": "Avg Order"
+    },
+    "summary": {
+      "totalSales": "Total Sales",
+      "totalOrders": "Total Orders",
+      "avgDailySales": "Avg Daily Sales",
+      "days": "Days"
+    },
+    "messages": {
+      "empty": "Select a date range to view daily sales breakdown."
+    }
+  },
+  "categorySales": {
+    "title": "Category Sales",
+    "columns": {
+      "items": "Items",
+      "qtySold": "Qty Sold",
+      "contribution": "Contribution",
+      "contributionPercent": "Contribution %"
+    },
+    "summary": {
+      "totalRevenue": "Total Revenue",
+      "categories": "Categories",
+      "uniqueItems": "Unique Items"
+    },
+    "messages": {
+      "empty": "Select a date range to view category sales.",
+      "unknown": "Unknown"
+    }
+  },
+  "salesByItem": {
+    "title": "Sales by Item",
+    "columns": {
+      "qtySold": "Qty Sold",
+      "qtyReturned": "Qty Returned",
+      "returned": "Returned",
+      "avgPrice": "Avg Price"
+    },
+    "messages": {
+      "empty": "Select a date range and click Generate to view sales by item.",
+      "unknown": "Unknown"
+    }
+  },
+  "salesByCustomer": {
+    "title": "Sales by Customer",
+    "columns": {
+      "orders": "Orders",
+      "totalSpent": "Total Spent",
+      "avgOrder": "Avg Order",
+      "lastOrder": "Last Order"
+    },
+    "messages": {
+      "empty": "Select a date range to view sales by customer.",
+      "unknown": "Unknown"
+    }
+  },
+  "salesPipeline": {
+    "title": "Sales Pipeline",
+    "columns": {
+      "stage": "Stage",
+      "count": "Count",
+      "conversionRate": "Conversion Rate",
+      "value": "Value"
+    },
+    "summary": {
+      "vehiclesListed": "Vehicles Listed",
+      "testDrives": "Test Drives",
+      "salesClosed": "Sales Closed",
+      "overallConversion": "Overall Conversion"
+    },
+    "sections": {
+      "conversionFunnel": "Conversion Funnel",
+      "testDrivesByStatus": "Test Drives by Status",
+      "currentInventoryByStatus": "Current Inventory by Status"
+    },
+    "stages": {
+      "vehiclesListed": "Vehicles Listed",
+      "testDrives": "Test Drives",
+      "completedSales": "Completed Sales"
+    },
+    "statuses": {
+      "scheduled": "Scheduled",
+      "completed": "Completed",
+      "cancelled": "Cancelled",
+      "noShow": "No Show",
+      "available": "Available",
+      "reserved": "Reserved",
+      "sold": "Sold",
+      "inTransit": "In Transit",
+      "inPreparation": "In Preparation"
+    },
+    "messages": {
+      "empty": "Select a date range to view the sales pipeline funnel.",
+      "noTestDrives": "No test drives in this period",
+      "noInventory": "No inventory data"
+    }
+  },
+  "serviceRevenue": {
+    "title": "Service Revenue",
+    "columns": {
+      "service": "Service",
+      "jobs": "Jobs",
+      "hours": "Hours",
+      "revenue": "Revenue"
+    },
+    "summary": {
+      "serviceRevenue": "Service Revenue",
+      "partsRevenue": "Parts Revenue",
+      "grandTotal": "Grand Total",
+      "services": "Services"
+    },
+    "messages": {
+      "empty": "Select a date range to view service revenue.",
+      "generalService": "General Service",
+      "unknown": "Unknown"
+    }
+  },
+  "technicianPerformance": {
+    "title": "Technician Performance",
+    "columns": {
+      "technician": "Technician",
+      "completed": "Completed",
+      "total": "Total",
+      "rate": "Rate",
+      "totalJobs": "Total Jobs",
+      "completionPercent": "Completion %",
+      "revenue": "Revenue",
+      "avgJobValue": "Avg Job Value"
+    },
+    "summary": {
+      "totalRevenue": "Total Revenue",
+      "totalJobs": "Total Jobs",
+      "completed": "Completed",
+      "completionRate": "Completion Rate"
+    },
+    "messages": {
+      "empty": "Select a date range to view technician performance.",
+      "unassigned": "Unassigned",
+      "unknown": "Unknown"
+    }
+  },
+  "tableTurnover": {
+    "title": "Table Turnover",
+    "columns": {
+      "table": "Table",
+      "capacity": "Capacity",
+      "orders": "Orders",
+      "customers": "Customers",
+      "revenue": "Revenue",
+      "avgOrder": "Avg Order",
+      "revPerSeat": "Rev/Seat"
+    },
+    "summary": {
+      "totalRevenue": "Total Revenue",
+      "totalOrders": "Total Orders",
+      "totalCustomers": "Total Customers",
+      "tables": "Tables"
+    },
+    "messages": {
+      "empty": "Select a date range to view table turnover.",
+      "unknown": "Unknown"
+    }
+  },
+  "menuPerformance": {
+    "title": "Menu Performance",
+    "columns": {
+      "menuItem": "Menu Item",
+      "category": "Category",
+      "qtyOrdered": "Qty Ordered",
+      "orders": "Orders",
+      "revenue": "Revenue"
+    },
+    "summary": {
+      "totalRevenue": "Total Revenue",
+      "totalOrdered": "Total Ordered",
+      "menuItems": "Menu Items"
+    },
+    "messages": {
+      "empty": "Select a date range to view menu performance.",
+      "uncategorized": "Uncategorized",
+      "unknown": "Unknown"
+    }
+  },
+  "peakHours": {
+    "title": "Peak Hours Analysis",
+    "columns": {
+      "hour": "Hour",
+      "orders": "Orders",
+      "revenue": "Revenue",
+      "avgOrderValue": "Avg Order Value",
+      "volume": "Volume",
+      "total": "Total"
+    },
+    "summary": {
+      "peakHour": "Peak Hour",
+      "totalOrders": "Total Orders",
+      "totalRevenue": "Total Revenue",
+      "avgHourlyRevenue": "Avg Hourly Revenue"
+    },
+    "messages": {
+      "empty": "Select a date range and click Generate to view peak hours analysis.",
+      "peak": "PEAK"
+    }
+  },
+  "jobCardProfitability": {
+    "title": "Job Card Profitability",
+    "columns": {
+      "workOrderNo": "Work Order #",
+      "customer": "Customer",
+      "vehicle": "Vehicle",
+      "partsCost": "Parts Cost",
+      "labor": "Labor",
+      "laborRevenue": "Labor Revenue",
+      "totalBilled": "Total Billed",
+      "profit": "Profit",
+      "margin": "Margin",
+      "marginPercent": "Margin %",
+      "revenue": "Revenue",
+      "cost": "Cost"
+    },
+    "summary": {
+      "totalRevenue": "Total Revenue",
+      "totalCost": "Total Cost",
+      "totalProfit": "Total Profit",
+      "avgMargin": "Avg Margin",
+      "totalJobs": "Total ({count, plural, one {# job} other {# jobs}})"
+    },
+    "messages": {
+      "empty": "Select a date range to view job card profitability.",
+      "walkIn": "Walk-in"
+    }
+  },
+  "partsUsage": {
+    "title": "Parts Usage Report",
+    "columns": {
+      "partName": "Part Name",
+      "sku": "SKU",
+      "qtyUsed": "Qty Used",
+      "totalCost": "Total Cost",
+      "workOrders": "Work Orders",
+      "quantity": "Quantity",
+      "total": "Total"
+    },
+    "summary": {
+      "totalPartsUsed": "Total Parts Used",
+      "totalCost": "Total Cost",
+      "uniqueParts": "Unique Parts"
+    },
+    "messages": {
+      "empty": "Select a date range to view parts usage from work orders.",
+      "unknownPart": "Unknown Part",
+      "unknown": "Unknown"
+    }
+  },
+  "purchaseSummary": {
+    "title": "Purchase Summary",
+    "filters": {
+      "month": "Month",
+      "supplier": "Supplier"
+    },
+    "columns": {
+      "period": "Period",
+      "month": "Month",
+      "supplier": "Supplier",
+      "purchases": "Purchases",
+      "returns": "Returns",
+      "net": "Net",
+      "orders": "Orders",
+      "totalPurchases": "Total Purchases",
+      "netPurchases": "Net Purchases"
+    },
+    "summary": {
+      "totalPurchases": "Total Purchases",
+      "returns": "Returns",
+      "netPurchases": "Net Purchases",
+      "orders": "Orders"
+    },
+    "messages": {
+      "empty": "Select a date range to view purchase summary."
+    }
+  },
+  "purchaseBySupplier": {
+    "title": "Purchase by Supplier",
+    "columns": {
+      "supplier": "Supplier",
+      "orders": "Orders",
+      "totalAmount": "Total Amount",
+      "outstanding": "Outstanding",
+      "lastPurchase": "Last Purchase"
+    },
+    "messages": {
+      "empty": "Select a date range to view purchases by supplier."
+    }
+  },
+  "stockBalance": {
+    "title": "Stock Balance",
+    "filters": {
+      "belowReorderOnly": "Below reorder level only"
+    },
+    "columns": {
+      "item": "Item",
+      "sku": "SKU",
+      "category": "Category",
+      "stock": "Stock",
+      "currentStock": "Current Stock",
+      "reorderLevel": "Reorder Level",
+      "costPrice": "Cost Price",
+      "stockValue": "Stock Value"
+    },
+    "summary": {
+      "totalItems": "Total Items",
+      "totalStockValue": "Total Stock Value",
+      "belowReorder": "Below Reorder"
+    },
+    "messages": {
+      "empty": "Click Generate to view current stock balances."
+    }
+  },
+  "stockMovement": {
+    "title": "Stock Movement",
+    "filters": {
+      "type": "Type",
+      "stockIn": "Stock In",
+      "stockOut": "Stock Out",
+      "adjustment": "Adjustment"
+    },
+    "types": {
+      "in": "In",
+      "out": "Out",
+      "adjustment": "Adjustment"
+    },
+    "columns": {
+      "date": "Date",
+      "item": "Item",
+      "sku": "SKU",
+      "type": "Type",
+      "qtyIn": "Qty In",
+      "qtyOut": "Qty Out",
+      "reference": "Reference"
+    },
+    "messages": {
+      "empty": "Select a date range to view stock movements."
+    }
+  },
+  "shrinkageReport": {
+    "title": "Shrinkage Report",
+    "columns": {
+      "stockTake": "Stock Take",
+      "stockTakeNumber": "Stock Take #",
+      "date": "Date",
+      "item": "Item",
+      "sku": "SKU",
+      "expected": "Expected",
+      "actual": "Actual",
+      "variance": "Variance",
+      "costPrice": "Cost Price",
+      "varianceValue": "Variance Value",
+      "varianceValueAbs": "Variance Value (Abs)"
+    },
+    "summary": {
+      "shortageValue": "Shortage Value",
+      "excessValue": "Excess Value",
+      "netVariance": "Net Variance",
+      "itemsAffected": "Items Affected"
+    },
+    "messages": {
+      "empty": "Select a date range to view stock take shrinkage.",
+      "unknown": "Unknown"
+    }
+  },
+  "vehicleAging": {
+    "title": "Vehicle Aging Report",
+    "columns": {
+      "stockNo": "Stock #",
+      "make": "Make",
+      "model": "Model",
+      "year": "Year",
+      "vin": "VIN",
+      "status": "Status",
+      "condition": "Condition",
+      "acquired": "Acquired",
+      "days": "Days",
+      "listPrice": "List Price",
+      "vehicle": "Vehicle",
+      "vehicles": "Vehicles",
+      "agingBucket": "Aging Bucket",
+      "totalValue": "Total Value"
+    },
+    "summary": {
+      "totalVehicles": "Total Vehicles",
+      "avgDaysInInventory": "Avg Days in Inventory",
+      "totalInventoryValue": "Total Inventory Value",
+      "over120Days": "120+ Days"
+    },
+    "buckets": {
+      "days0to30": "0-30 days",
+      "days31to60": "31-60 days",
+      "days61to90": "61-90 days",
+      "days91to120": "91-120 days",
+      "days120plus": "120+ days"
+    },
+    "statuses": {
+      "available": "Available",
+      "reserved": "Reserved",
+      "sold": "Sold",
+      "inTransit": "In Transit",
+      "inPreparation": "In Preparation"
+    },
+    "conditions": {
+      "new": "New",
+      "used": "Used",
+      "certifiedPreowned": "Certified Pre-Owned",
+      "demo": "Demo"
+    },
+    "messages": {
+      "empty": "Click Generate to view vehicle aging inventory.",
+      "notAvailable": "N/A"
+    },
+    "sections": {
+      "agingSummary": "Aging Summary"
+    }
+  },
+  "warrantyTracker": {
+    "title": "Warranty Tracker",
+    "columns": {
+      "date": "Date",
+      "customer": "Customer",
+      "vehicle": "Vehicle",
+      "warrantyType": "Warranty Type",
+      "provider": "Provider",
+      "cost": "Cost",
+      "status": "Status",
+      "invoice": "Invoice",
+      "vin": "VIN"
+    },
+    "summary": {
+      "totalClaims": "Total Claims",
+      "totalCost": "Total Cost",
+      "avgCostPerClaim": "Avg Cost / Claim",
+      "warrantyTypes": "Warranty Types"
+    },
+    "warrantyTypes": {
+      "manufacturer": "Manufacturer",
+      "extended": "Extended",
+      "certifiedPreowned": "Certified Pre-Owned",
+      "powertrain": "Powertrain"
+    },
+    "statuses": {
+      "active": "Active",
+      "expired": "Expired",
+      "claimed": "Claimed",
+      "cancelled": "Cancelled"
+    },
+    "messages": {
+      "empty": "Select a date range to view warranty claims.",
+      "walkIn": "Walk-in",
+      "notAvailable": "N/A"
+    },
+    "charts": {
+      "claimsByType": "Claims by Type"
+    }
+  },
+  "wasteAnalysis": {
+    "title": "Waste Analysis",
+    "columns": {
+      "date": "Date",
+      "item": "Item",
+      "sku": "SKU",
+      "category": "Category",
+      "qty": "Qty",
+      "qtyWasted": "Qty Wasted",
+      "costPrice": "Cost Price",
+      "totalValue": "Total Value",
+      "reason": "Reason"
+    },
+    "summary": {
+      "totalWasteValue": "Total Waste Value",
+      "itemsWasted": "Items Wasted",
+      "records": "Records",
+      "topWastedItem": "Top Wasted Item"
+    },
+    "reasons": {
+      "waste": "Waste",
+      "writeOff": "Write-off",
+      "damage": "Damage",
+      "expired": "Expired",
+      "adjustment": "Adjustment"
+    },
+    "messages": {
+      "empty": "Select a date range to view waste and write-off analysis.",
+      "uncategorized": "Uncategorized",
+      "notAvailable": "N/A"
+    },
+    "charts": {
+      "wasteValueByCategory": "Waste Value by Category"
+    }
+  },
+  "paymentCollection": {
+    "title": "Payment Collection",
+    "columns": {
+      "paymentMethod": "Payment Method",
+      "amount": "Amount",
+      "transactions": "Transactions",
+      "percentage": "Percentage",
+      "percent": "%",
+      "total": "Total"
+    },
+    "summary": {
+      "totalCollected": "Total Collected",
+      "transactions": "Transactions",
+      "paymentMethods": "Payment Methods"
+    },
+    "messages": {
+      "empty": "Select a date range to view payment collection breakdown."
+    }
+  },
+  "savedReports": {
+    "title": "Saved Reports",
+    "messages": {
+      "loading": "Loading saved reports...",
+      "empty": "No saved reports yet. Use the Save button on any report to save filter configurations.",
+      "deleteConfirm": "Delete this saved report?",
+      "deleted": "Report deleted",
+      "failedToDelete": "Failed to delete report",
+      "errorDeleting": "Error deleting report",
+      "savedOn": "Saved {date}",
+      "open": "Open",
+      "delete": "Delete"
+    },
+    "reportTypes": {
+      "profitAndLoss": "Profit & Loss",
+      "balanceSheet": "Balance Sheet",
+      "trialBalance": "Trial Balance",
+      "cashFlow": "Cash Flow",
+      "accountsReceivable": "Accounts Receivable",
+      "accountsPayable": "Accounts Payable",
+      "salesSummary": "Sales Summary",
+      "salesByItem": "Sales by Item",
+      "salesByCustomer": "Sales by Customer",
+      "dailySales": "Daily Sales",
+      "paymentCollection": "Payment Collection",
+      "taxReport": "Tax Report",
+      "stockBalance": "Stock Balance",
+      "stockMovement": "Stock Movement",
+      "purchaseSummary": "Purchase Summary",
+      "purchaseBySupplier": "Purchase by Supplier",
+      "itemProfitability": "Item Profitability",
+      "serviceRevenue": "Service Revenue",
+      "technicianPerformance": "Technician Performance",
+      "tableTurnover": "Table Turnover",
+      "menuPerformance": "Menu Performance",
+      "categorySales": "Category Sales",
+      "itemVelocity": "Item Velocity"
+    }
+  }
+}

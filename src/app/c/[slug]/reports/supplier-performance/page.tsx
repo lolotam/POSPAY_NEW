@@ -5,8 +5,9 @@ import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Home, ChevronRight, Loader2, TrendingUp } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { useTranslations } from 'next-intl'
 
 interface SupplierPerformance {
   id: string
@@ -19,6 +20,9 @@ interface SupplierPerformance {
 }
 
 export default function SupplierPerformancePage() {
+  const t = useTranslations('reports.supplierPerformance')
+  const tc = useTranslations('reports.common')
+  const ts = useTranslations('reports.shell')
   const { tenantSlug, currency } = useCompany()
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<SupplierPerformance[]>([])
@@ -58,48 +62,52 @@ export default function SupplierPerformancePage() {
       <div className="flex flex-wrap items-center gap-2 text-sm text-pp-fg-muted">
         <Link
           href={`/c/${tenantSlug}/dashboard`}
-          aria-label="Dashboard"
+          aria-label={ts('breadcrumb.dashboard')}
           className="hover:text-pp-fg inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
         >
           <Home className="h-4 w-4" />
         </Link>
         <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
-        <span className="text-pp-fg font-medium">Supplier Performance</span>
+        <span className="text-pp-fg font-medium">{t('title')}</span>
       </div>
 
       <div>
-        <h1 className="text-2xl font-bold text-pp-fg">Supplier Performance</h1>
-        <p className="text-sm text-pp-fg-muted mt-1">Overview of supplier activity and metrics</p>
+        <h1 className="text-2xl font-bold text-pp-fg">{t('title')}</h1>
+        <p className="text-sm text-pp-fg-muted mt-1">{t('subtitle')}</p>
       </div>
 
       {/* Filters */}
       <div className="flex flex-wrap gap-3 items-end">
         <div className="w-full sm:w-auto">
-          <label className="text-xs text-pp-fg-muted">From</label>
+          <label className="text-xs text-pp-fg-muted">{tc('filters.fromDate')}</label>
           <Input
             type="date"
+            data-pospay-input=""
             value={fromDate}
-            onChange={e => setFromDate(e.target.value)}
-            className="mt-1 w-full sm:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            onValueChange={(value) => setFromDate(value)}
+            className="mt-1 flex w-full sm:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 rounded border border-pp-border px-3 py-2 text-[16px] sm:text-[16px] md:text-sm shadow-sm bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary disabled:cursor-not-allowed disabled:opacity-50"
           />
         </div>
         <div className="w-full sm:w-auto">
-          <label className="text-xs text-pp-fg-muted">To</label>
+          <label className="text-xs text-pp-fg-muted">{tc('filters.toDate')}</label>
           <Input
             type="date"
+            data-pospay-input=""
             value={toDate}
-            onChange={e => setToDate(e.target.value)}
-            className="mt-1 w-full sm:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            onValueChange={(value) => setToDate(value)}
+            className="mt-1 flex w-full sm:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 rounded border border-pp-border px-3 py-2 text-[16px] sm:text-[16px] md:text-sm shadow-sm bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary disabled:cursor-not-allowed disabled:opacity-50"
           />
         </div>
         {(fromDate || toDate) && (
           <Button
             type="button"
-            variant="ghost"
+            data-pospay-button=""
+            data-variant="ghost"
+            pendingAnnouncement=""
             onClick={() => { setFromDate(''); setToDate('') }}
-            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
+            className="inline-flex h-auto min-h-[44px] xl:h-8 xl:min-h-0 items-center justify-center gap-2 whitespace-nowrap rounded px-3 py-1.5 text-sm font-medium transition-colors text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg active:bg-pp-surface-3 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60"
           >
-            Clear
+            {t('filters.clear')}
           </Button>
         )}
       </div>
@@ -107,19 +115,19 @@ export default function SupplierPerformancePage() {
       {/* Summary cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="bg-pp-surface rounded border border-pp-border p-4">
-          <p className="text-xs text-pp-fg-muted">Active Suppliers</p>
+          <p className="text-xs text-pp-fg-muted">{t('summary.activeSuppliers')}</p>
           <p className="text-2xl font-bold text-pp-fg mt-1">{data.length}</p>
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-4">
-          <p className="text-xs text-pp-fg-muted">Total Order Value</p>
+          <p className="text-xs text-pp-fg-muted">{t('summary.totalOrderValue')}</p>
           <p className="text-2xl font-bold text-pp-fg mt-1">{displayMoney(totalOrderValue, currency, { symbol: true })}</p>
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-4">
-          <p className="text-xs text-pp-fg-muted">Total Purchased</p>
+          <p className="text-xs text-pp-fg-muted">{t('summary.totalPurchased')}</p>
           <p className="text-2xl font-bold text-pp-fg mt-1">{displayMoney(totalPurchased, currency, { symbol: true })}</p>
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-4">
-          <p className="text-xs text-pp-fg-muted">Outstanding Balance</p>
+          <p className="text-xs text-pp-fg-muted">{t('summary.outstandingBalance')}</p>
           <p className="text-2xl font-bold text-pp-danger mt-1">{displayMoney(totalOutstanding, currency, { symbol: true })}</p>
         </div>
       </div>
@@ -130,12 +138,12 @@ export default function SupplierPerformancePage() {
           <table className="w-full text-xs md:text-sm">
             <thead className="sticky top-0 z-10 bg-pp-surface-2">
               <tr className="border-b border-pp-border bg-pp-surface-2">
-                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Supplier</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Orders</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Order Value</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Invoices</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Purchased</th>
-                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Outstanding</th>
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">{t('columns.supplier')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">{t('columns.orders')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">{t('columns.orderValue')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">{t('columns.invoices')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">{t('columns.purchased')}</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">{t('columns.outstanding')}</th>
               </tr>
             </thead>
             <tbody>
@@ -143,14 +151,14 @@ export default function SupplierPerformancePage() {
                 <tr>
                   <td colSpan={6} className="px-4 py-12 text-center text-pp-fg-muted">
                     <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" />
-                    Loading...
+                    {t('messages.loading')}
                   </td>
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-12 text-center text-pp-fg-muted">
                     <TrendingUp className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                    <p>No supplier activity found</p>
+                    <p>{t('messages.empty')}</p>
                   </td>
                 </tr>
               ) : (

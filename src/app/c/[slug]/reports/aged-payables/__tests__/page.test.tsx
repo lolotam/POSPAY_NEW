@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 jest.mock('next/server', () => ({
@@ -17,6 +17,7 @@ jest.mock('next/navigation', () => ({
 }))
 
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
+import { renderWithIntl } from '@/test-utils/intl'
 import AgedPayablesPage from '@/app/c/[slug]/reports/aged-payables/page'
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
@@ -160,7 +161,7 @@ describe('AgedPayablesPage', () => {
   it('fetches aged payables on mount and renders KWD 3-decimal bucket cells, summary cards, and totals row', async () => {
     const today = new Date().toISOString().slice(0, 10)
 
-    render(
+    renderWithIntl(
       <CompanyContextProvider value={KWD_COMPANY}>
         <AgedPayablesPage />
       </CompanyContextProvider>,
@@ -210,7 +211,7 @@ describe('AgedPayablesPage', () => {
     const user = userEvent.setup({ delay: null })
     const today = new Date().toISOString().slice(0, 10)
 
-    render(
+    renderWithIntl(
       <CompanyContextProvider value={KWD_COMPANY}>
         <AgedPayablesPage />
       </CompanyContextProvider>,

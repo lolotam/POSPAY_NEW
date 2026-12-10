@@ -9,6 +9,7 @@ import { useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { ReportExportButton } from '@/components/reports/ReportExportButton'
 import type { ExportColumn } from '@/lib/reports/export'
+import { useTranslations } from 'next-intl'
 
 interface AccountRow {
   accountNumber: string
@@ -50,6 +51,9 @@ function getComparisonAmount(rows: AccountRow[], accountName: string, accountNum
 }
 
 export default function ProfitAndLossPage() {
+  const t = useTranslations('reports.profitAndLoss')
+  const tc = useTranslations('reports.common')
+  const ts = useTranslations('reports.shell')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
@@ -77,7 +81,7 @@ export default function ProfitAndLossPage() {
 
   async function handleGenerate() {
     if (!fromDate || !toDate) {
-      toast.error('Please select both from and to dates')
+      toast.error(tc('messages.selectBothFromAndToDates'))
       return
     }
     setLoading(true)
@@ -114,10 +118,10 @@ export default function ProfitAndLossPage() {
         setData(result)
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to generate P&L report')
+        toast.error(err.error || t('messages.failedToGenerate'))
       }
     } catch {
-      toast.error('Error generating P&L report')
+      toast.error(t('messages.errorGenerating'))
     } finally {
       setLoading(false)
     }
@@ -126,10 +130,10 @@ export default function ProfitAndLossPage() {
   const hasComparison = !!data?.comparison
 
   const exportColumns: ExportColumn[] = [
-    { key: 'type', header: 'Type', width: 10 },
-    { key: 'accountNumber', header: 'Account #', width: 15 },
-    { key: 'accountName', header: 'Account', width: 30 },
-    { key: 'amount', header: 'Amount', format: 'currency', width: 15 },
+    { key: 'type', header: t('columns.type'), width: 10 },
+    { key: 'accountNumber', header: t('columns.accountNumber'), width: 15 },
+    { key: 'accountName', header: t('columns.account'), width: 30 },
+    { key: 'amount', header: t('columns.amount'), format: 'currency', width: 15 },
   ]
 
   const exportData = data ? [
@@ -176,17 +180,17 @@ export default function ProfitAndLossPage() {
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Accounting
+          {ts('breadcrumb.accounting')}
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
-        <span className="text-pp-fg-muted">Reports</span>
+        <span className="text-pp-fg-muted">{ts('breadcrumb.reports')}</span>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
-        <span className="text-pp-fg font-medium">Profit &amp; Loss</span>
+        <span className="text-pp-fg font-medium">{t('title')}</span>
       </div>
 
       {/* Title + Export */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-pp-fg">Profit &amp; Loss</h1>
+        <h1 className="text-xl font-semibold text-pp-fg">{t('title')}</h1>
         {data && <ReportExportButton data={exportData} columns={exportColumns} reportName="Profit and Loss" />}
       </div>
 
@@ -195,7 +199,7 @@ export default function ProfitAndLossPage() {
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px]">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              From Date
+              {tc('filters.fromDate')}
             </label>
             <input
               type="date"
@@ -206,7 +210,7 @@ export default function ProfitAndLossPage() {
           </div>
           <div className="flex-1 min-w-[180px]">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              To Date
+              {tc('filters.toDate')}
             </label>
             <input
               type="date"
@@ -217,14 +221,14 @@ export default function ProfitAndLossPage() {
           </div>
           <div className="flex-1 min-w-[180px]">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Cost Center
+              {tc('filters.costCenter')}
             </label>
             <select
               value={costCenterId}
               onChange={(e) => setCostCenterId(e.target.value)}
               className={inputClass}
             >
-              <option value="">All Cost Centers</option>
+              <option value="">{tc('filters.allCostCenters')}</option>
               {costCentersList.map((cc) => (
                 <option key={cc.id} value={cc.id}>{cc.name}</option>
               ))}
@@ -236,20 +240,20 @@ export default function ProfitAndLossPage() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <TrendingUp size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
           <div className="flex-1 min-w-[180px]">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Compare With
+              {t('filters.compareWith')}
             </label>
             <select
               value={compareMode}
               onChange={(e) => setCompareMode(e.target.value as 'none' | 'previous' | 'same_period_last_year')}
               className={inputClass}
             >
-              <option value="none">No Comparison</option>
-              <option value="previous">Previous Period</option>
-              <option value="same_period_last_year">Same Period Last Year</option>
+              <option value="none">{t('filters.noComparison')}</option>
+              <option value="previous">{t('filters.previousPeriod')}</option>
+              <option value="same_period_last_year">{t('filters.samePeriodLastYear')}</option>
             </select>
           </div>
         </div>
@@ -261,34 +265,34 @@ export default function ProfitAndLossPage() {
           {/* Income Section */}
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border bg-pp-success-soft rounded-t-lg">
-              <h2 className="text-sm font-semibold text-pp-success">Income</h2>
+              <h2 className="text-sm font-semibold text-pp-success">{t('sections.income')}</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
-                <caption className="sr-only">Income accounts</caption>
+                <caption className="sr-only">{t('sections.incomeAccounts')}</caption>
                 <thead className="bg-pp-surface-2">
                   <tr>
                     <th scope="col" className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">
-                      Account
+                      {t('columns.account')}
                     </th>
                     {hasComparison ? (
                       <>
                         <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                          Current
+                          {t('columns.current')}
                         </th>
                         <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                          Comparison
+                          {t('columns.comparison')}
                         </th>
                         <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                          Variance
+                          {t('columns.variance')}
                         </th>
                         <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                          %
+                          {t('columns.percent')}
                         </th>
                       </>
                     ) : (
                       <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                        Amount
+                        {t('columns.amount')}
                       </th>
                     )}
                   </tr>
@@ -297,7 +301,7 @@ export default function ProfitAndLossPage() {
                   {data.income.length === 0 ? (
                     <tr>
                       <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-pp-fg-muted">
-                        No income transactions for this period.
+                        {t('messages.noIncomeTransactions')}
                       </td>
                     </tr>
                   ) : (
@@ -310,7 +314,7 @@ export default function ProfitAndLossPage() {
                           <td className="px-4 py-2.5">
                             <span className="text-sm text-pp-fg">{row.accountName}</span>
                             <span className="ms-2 text-xs text-pp-fg-muted font-mono">
-                              {row.accountNumber}
+                              <bdi dir="ltr">{row.accountNumber}</bdi>
                             </span>
                           </td>
                           <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
@@ -336,7 +340,7 @@ export default function ProfitAndLossPage() {
                         <td className="px-4 py-2.5">
                           <span className="text-sm text-pp-fg">{cr.accountName}</span>
                           <span className="ms-2 text-xs text-pp-fg-muted font-mono">
-                            {cr.accountNumber}
+                            <bdi dir="ltr">{cr.accountNumber}</bdi>
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
@@ -353,7 +357,7 @@ export default function ProfitAndLossPage() {
                 <tfoot>
                   <tr className="border-t-2 border-pp-success bg-pp-success-soft">
                     <td className="px-4 py-3 text-sm font-semibold text-pp-success">
-                      Total Income
+                      {t('summary.totalIncome')}
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-success">
                       {displayMoney(data.totalIncome, currency, { symbol: true })}
@@ -375,34 +379,34 @@ export default function ProfitAndLossPage() {
           {/* Expenses Section */}
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border bg-pp-danger-soft rounded-t-lg">
-              <h2 className="text-sm font-semibold text-pp-danger">Expenses</h2>
+              <h2 className="text-sm font-semibold text-pp-danger">{t('sections.expenses')}</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
-                <caption className="sr-only">Expense accounts</caption>
+                <caption className="sr-only">{t('sections.expenseAccounts')}</caption>
                 <thead className="bg-pp-surface-2">
                   <tr>
                     <th scope="col" className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">
-                      Account
+                      {t('columns.account')}
                     </th>
                     {hasComparison ? (
                       <>
                         <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                          Current
+                          {t('columns.current')}
                         </th>
                         <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                          Comparison
+                          {t('columns.comparison')}
                         </th>
                         <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                          Variance
+                          {t('columns.variance')}
                         </th>
                         <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                          %
+                          {t('columns.percent')}
                         </th>
                       </>
                     ) : (
                       <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                        Amount
+                        {t('columns.amount')}
                       </th>
                     )}
                   </tr>
@@ -411,7 +415,7 @@ export default function ProfitAndLossPage() {
                   {data.expenses.length === 0 ? (
                     <tr>
                       <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-pp-fg-muted">
-                        No expense transactions for this period.
+                        {t('messages.noExpenseTransactions')}
                       </td>
                     </tr>
                   ) : (
@@ -424,7 +428,7 @@ export default function ProfitAndLossPage() {
                           <td className="px-4 py-2.5">
                             <span className="text-sm text-pp-fg">{row.accountName}</span>
                             <span className="ms-2 text-xs text-pp-fg-muted font-mono">
-                              {row.accountNumber}
+                              <bdi dir="ltr">{row.accountNumber}</bdi>
                             </span>
                           </td>
                           <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
@@ -451,7 +455,7 @@ export default function ProfitAndLossPage() {
                         <td className="px-4 py-2.5">
                           <span className="text-sm text-pp-fg">{cr.accountName}</span>
                           <span className="ms-2 text-xs text-pp-fg-muted font-mono">
-                            {cr.accountNumber}
+                            <bdi dir="ltr">{cr.accountNumber}</bdi>
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
@@ -468,7 +472,7 @@ export default function ProfitAndLossPage() {
                 <tfoot>
                   <tr className="border-t-2 border-pp-danger bg-pp-danger-soft">
                     <td className="px-4 py-3 text-sm font-semibold text-pp-danger">
-                      Total Expenses
+                      {t('summary.totalExpenses')}
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-danger">
                       {displayMoney(data.totalExpenses, currency, { symbol: true })}
@@ -499,7 +503,7 @@ export default function ProfitAndLossPage() {
                   ? 'text-pp-success'
                   : 'text-pp-danger'
               }`}>
-                {data.netProfitLoss >= 0 ? 'Net Profit' : 'Net Loss'}
+                {data.netProfitLoss >= 0 ? t('summary.netProfit') : t('summary.netLoss')}
               </span>
               <div className="flex items-center gap-6">
                 <span className={`text-lg font-bold font-mono tabular-nums ${
@@ -512,7 +516,7 @@ export default function ProfitAndLossPage() {
                 {hasComparison && (
                   <>
                     <span className="text-sm text-pp-fg-muted font-mono tabular-nums">
-                      vs {displayMoney(Math.abs(data.comparison!.netProfitLoss), currency, { symbol: true })}
+                      {t('summary.vs', { amount: displayMoney(Math.abs(data.comparison!.netProfitLoss), currency, { symbol: true }) })}
                     </span>
                     {(() => {
                       const variance = data.netProfitLoss - data.comparison!.netProfitLoss
@@ -542,7 +546,7 @@ export default function ProfitAndLossPage() {
         <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <TrendingUp size={40} className="mx-auto mb-3 text-pp-fg-muted" />
           <p className="text-pp-fg-muted">
-            Select a date range and click Generate to view the profit and loss report.
+            {t('messages.emptyHint')}
           </p>
         </div>
       )}

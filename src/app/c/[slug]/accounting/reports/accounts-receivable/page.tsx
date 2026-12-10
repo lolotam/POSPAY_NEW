@@ -7,6 +7,7 @@ import { Home, ChevronRight as ChevronRightIcon, ChevronDown, Users, Loader2 } f
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
 import { ReportExportButton } from '@/components/reports/ReportExportButton'
+import { useTranslations } from 'next-intl'
 
 interface ARInvoice {
   id: string
@@ -65,6 +66,10 @@ function formatNetAmount(amount: number, currency: string): string {
 }
 
 export default function AccountsReceivablePage() {
+  const t = useTranslations('reports.accountsReceivable')
+  const tc = useTranslations('reports.common')
+  const ts = useTranslations('reports.shell')
+  const tn = useTranslations('nav')
   const { tenantSlug, currency } = useCompany()
   const [asOfDate, setAsOfDate] = useState('')
   const [data, setData] = useState<ARData | null>(null)
@@ -73,7 +78,7 @@ export default function AccountsReceivablePage() {
 
   async function handleGenerate() {
     if (!asOfDate) {
-      toast.error('Please select an as-of date')
+      toast.error(tc('messages.selectAsOfDate'))
       return
     }
     setLoading(true)
@@ -88,10 +93,10 @@ export default function AccountsReceivablePage() {
         })
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to generate AR aging report')
+        toast.error(err.error || tc('messages.failedToGenerate'))
       }
     } catch {
-      toast.error('Error generating AR aging report')
+      toast.error(tc('messages.errorGenerating'))
     } finally {
       setLoading(false)
     }
@@ -106,6 +111,27 @@ export default function AccountsReceivablePage() {
     })
   }
 
+  // The aging bucket is a code from the API: the label is translated,
+  // the code itself stays for the logic.
+  function agingBucketLabel(bucket: string) {
+    if (bucket === 'current') return t('buckets.current')
+    if (bucket === 'over90') return t('buckets.over90')
+    if (bucket === '31-60') return t('buckets.days31to60')
+    if (bucket === '61-90') return t('buckets.days61to90')
+    return bucket
+  }
+
+  // The status is a code from the API: the label is translated, the code
+  // itself stays for the logic and for the export.
+  function statusLabel(status: string | null) {
+    if (!status) return '-'
+    if (status === 'pending') return t('status.pending')
+    if (status === 'partial') return t('status.partial')
+    if (status === 'completed') return t('status.completed')
+    if (status === 'void') return t('status.void')
+    return status
+  }
+
   const inputClass =
     'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
 
@@ -118,17 +144,17 @@ export default function AccountsReceivablePage() {
         </Link>
         <ChevronRightIcon size={14} className="rtl:-scale-x-100" />
         <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Accounting
+          {ts('breadcrumb.accounting')}
         </Link>
         <ChevronRightIcon size={14} className="rtl:-scale-x-100" />
-        <span className="text-pp-fg-muted">Reports</span>
+        <span className="text-pp-fg-muted">{ts('breadcrumb.reports')}</span>
         <ChevronRightIcon size={14} className="rtl:-scale-x-100" />
-        <span className="text-pp-fg font-medium">Accounts Receivable</span>
+        <span className="text-pp-fg font-medium">{tn('labels.accountsReceivable')}</span>
       </div>
 
       {/* Title + Export */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-pp-fg">Accounts Receivable Aging</h1>
+        <h1 className="text-xl font-semibold text-pp-fg">{t('title')}</h1>
         {data && data.rows.length > 0 && <ReportExportButton
           data={data.rows.flatMap(row => [
             { customerName: row.customerName, type: '', ref: '', date: '', amount: '', paid: '', outstanding: '', status: '', current: row.current, days31to60: row.days31to60, days61to90: row.days61to90, over90: row.over90, total: row.total },
@@ -136,19 +162,19 @@ export default function AccountsReceivablePage() {
             ...row.payments.map(pmt => ({ customerName: '', type: 'Credit', ref: pmt.entryNumber, date: pmt.date, amount: pmt.totalAmount, paid: pmt.allocatedAmount, outstanding: -pmt.unallocated, status: pmt.sourceType === 'journal_entry' ? 'JE' : 'PE', current: '', days31to60: '', days61to90: '', over90: '', total: '' })),
           ]) as unknown as Record<string, unknown>[]}
           columns={[
-            { key: 'customerName', header: 'Customer', width: 20 },
-            { key: 'type', header: 'Type', width: 8 },
-            { key: 'ref', header: 'Reference #', width: 12 },
-            { key: 'date', header: 'Date', width: 10 },
-            { key: 'amount', header: 'Amount', format: 'currency' as const, width: 12 },
-            { key: 'paid', header: 'Paid/Allocated', format: 'currency' as const, width: 12 },
-            { key: 'outstanding', header: 'Outstanding', format: 'currency' as const, width: 12 },
-            { key: 'status', header: 'Status', width: 10 },
-            { key: 'current', header: 'Current (0-30)', format: 'currency' as const, width: 12 },
-            { key: 'days31to60', header: '31-60', format: 'currency' as const, width: 10 },
-            { key: 'days61to90', header: '61-90', format: 'currency' as const, width: 10 },
-            { key: 'over90', header: 'Over 90', format: 'currency' as const, width: 10 },
-            { key: 'total', header: 'Net Total', format: 'currency' as const, width: 12 },
+            { key: 'customerName', header: t('columns.customer'), width: 20 },
+            { key: 'type', header: t('columns.type'), width: 8 },
+            { key: 'ref', header: t('columns.reference'), width: 12 },
+            { key: 'date', header: t('columns.date'), width: 10 },
+            { key: 'amount', header: t('columns.amount'), format: 'currency' as const, width: 12 },
+            { key: 'paid', header: t('columns.paidAllocated'), format: 'currency' as const, width: 12 },
+            { key: 'outstanding', header: t('columns.outstanding'), format: 'currency' as const, width: 12 },
+            { key: 'status', header: t('columns.status'), width: 10 },
+            { key: 'current', header: t('columns.current'), format: 'currency' as const, width: 12 },
+            { key: 'days31to60', header: t('columns.days31to60'), format: 'currency' as const, width: 10 },
+            { key: 'days61to90', header: t('columns.days61to90'), format: 'currency' as const, width: 10 },
+            { key: 'over90', header: t('columns.over90'), format: 'currency' as const, width: 10 },
+            { key: 'total', header: t('columns.netTotal'), format: 'currency' as const, width: 12 },
           ]}
           reportName="Accounts Receivable Aging"
         />}
@@ -159,7 +185,7 @@ export default function AccountsReceivablePage() {
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px] max-w-xs">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              As of Date
+              {tc('filters.asOfDate')}
             </label>
             <input
               type="date"
@@ -174,7 +200,7 @@ export default function AccountsReceivablePage() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       </div>
@@ -183,27 +209,27 @@ export default function AccountsReceivablePage() {
       {data && (
         <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
           <table className="w-full">
-            <caption className="sr-only">Accounts Receivable Aging Report</caption>
+            <caption className="sr-only">{t('caption')}</caption>
             <thead className="bg-pp-surface-2">
               <tr>
                 <th scope="col" className="w-8 px-2 py-3"></th>
                 <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                  Customer Name
+                  {t('columns.customerName')}
                 </th>
                 <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                  Current (0-30)
+                  {t('columns.current')}
                 </th>
                 <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                  31-60
+                  {t('columns.days31to60')}
                 </th>
                 <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                  61-90
+                  {t('columns.days61to90')}
                 </th>
                 <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                  Over 90
+                  {t('columns.over90')}
                 </th>
                 <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                  Net Total
+                  {t('columns.netTotal')}
                 </th>
               </tr>
             </thead>
@@ -211,7 +237,7 @@ export default function AccountsReceivablePage() {
               {data.rows.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
-                    No outstanding receivables as of the selected date.
+                    {t('messages.empty')}
                   </td>
                 </tr>
               ) : (
@@ -235,7 +261,7 @@ export default function AccountsReceivablePage() {
                           {row.customerName}
                           {hasCredits && (
                             <span className="ms-2 text-[10px] px-1.5 py-0.5 rounded bg-pp-success-soft text-pp-success">
-                              has credits
+                              {t('messages.hasCredits')}
                             </span>
                           )}
                         </td>
@@ -262,22 +288,22 @@ export default function AccountsReceivablePage() {
                               <table className="w-full">
                                 <thead>
                                   <tr className="text-xs text-pp-fg-muted">
-                                    <th className="text-start py-1.5 px-3 font-medium">Type</th>
-                                    <th className="text-start py-1.5 px-3 font-medium">Reference #</th>
-                                    <th className="text-start py-1.5 px-3 font-medium">Date</th>
-                                    <th className="text-start py-1.5 px-3 font-medium">Aging</th>
-                                    <th className="text-end py-1.5 px-3 font-medium">Amount</th>
-                                    <th className="text-end py-1.5 px-3 font-medium">Paid / Allocated</th>
-                                    <th className="text-end py-1.5 px-3 font-medium">Outstanding</th>
-                                    <th className="text-start py-1.5 px-3 font-medium">Status</th>
+                                    <th className="text-start py-1.5 px-3 font-medium">{t('columns.type')}</th>
+                                    <th className="text-start py-1.5 px-3 font-medium">{t('columns.reference')}</th>
+                                    <th className="text-start py-1.5 px-3 font-medium">{t('columns.date')}</th>
+                                    <th className="text-start py-1.5 px-3 font-medium">{t('columns.aging')}</th>
+                                    <th className="text-end py-1.5 px-3 font-medium">{t('columns.amount')}</th>
+                                    <th className="text-end py-1.5 px-3 font-medium">{t('columns.paidAllocated')}</th>
+                                    <th className="text-end py-1.5 px-3 font-medium">{t('columns.outstanding')}</th>
+                                    <th className="text-start py-1.5 px-3 font-medium">{t('columns.status')}</th>
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {/* Invoice rows */}
                                   {row.invoices.map((inv) => (
                                     <tr key={inv.id} className="border-t border-pp-border text-xs">
-                                      <td className="py-1.5 px-3 text-pp-fg-soft">Invoice</td>
-                                      <td className="py-1.5 px-3 text-pp-fg-soft">{inv.invoiceNo || '-'}</td>
+                                      <td className="py-1.5 px-3 text-pp-fg-soft">{t('columns.invoice')}</td>
+                                      <td className="py-1.5 px-3 text-pp-fg-soft"><bdi dir="ltr">{inv.invoiceNo || '-'}</bdi></td>
                                       <td className="py-1.5 px-3 text-pp-fg-soft">{inv.date}</td>
                                       <td className="py-1.5 px-3">
                                         <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${
@@ -286,21 +312,21 @@ export default function AccountsReceivablePage() {
                                           inv.agingBucket === '61-90' ? 'bg-pp-warning-soft text-pp-warning' :
                                           'bg-pp-danger-soft text-pp-danger'
                                         }`}>
-                                          {inv.agingBucket === 'current' ? '0-30' : inv.agingBucket === 'over90' ? '90+' : inv.agingBucket}
+                                          {agingBucketLabel(inv.agingBucket)}
                                         </span>
                                       </td>
                                       <td className="py-1.5 px-3 text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(inv.total, currency)}</td>
                                       <td className="py-1.5 px-3 text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(inv.paidAmount, currency)}</td>
                                       <td className="py-1.5 px-3 text-end font-mono tabular-nums font-medium text-pp-fg">{formatCurrency(inv.outstanding, currency)}</td>
-                                      <td className="py-1.5 px-3 text-pp-fg-soft capitalize">{inv.status || '-'}</td>
+                                      <td className="py-1.5 px-3 text-pp-fg-soft capitalize">{statusLabel(inv.status)}</td>
                                     </tr>
                                   ))}
                                   {/* Payment credit rows */}
                                   {row.payments.map((pmt) => (
                                     <tr key={pmt.id} className="border-t border-pp-border text-xs bg-pp-success-soft/50">
-                                      <td className="py-1.5 px-3 text-pp-success font-medium">Credit</td>
+                                      <td className="py-1.5 px-3 text-pp-success font-medium">{t('columns.credit')}</td>
                                       <td className="py-1.5 px-3 text-pp-success">
-                                        {pmt.entryNumber}
+                                        <bdi dir="ltr">{pmt.entryNumber}</bdi>
                                         <span className={`ms-1.5 inline-block px-1 py-0.5 rounded text-[10px] font-medium ${
                                           pmt.sourceType === 'journal_entry'
                                             ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
@@ -317,13 +343,13 @@ export default function AccountsReceivablePage() {
                                           pmt.agingBucket === '61-90' ? 'bg-pp-warning-soft text-pp-warning' :
                                           'bg-pp-danger-soft text-pp-danger'
                                         }`}>
-                                          {pmt.agingBucket === 'current' ? '0-30' : pmt.agingBucket === 'over90' ? '90+' : pmt.agingBucket}
+                                          {agingBucketLabel(pmt.agingBucket)}
                                         </span>
                                       </td>
                                       <td className="py-1.5 px-3 text-end font-mono tabular-nums text-pp-success">{formatCurrency(pmt.totalAmount, currency)}</td>
                                       <td className="py-1.5 px-3 text-end font-mono tabular-nums text-pp-success">{formatCurrency(pmt.allocatedAmount, currency)}</td>
                                       <td className="py-1.5 px-3 text-end font-mono tabular-nums font-medium text-pp-success">({formatCurrency(pmt.unallocated, currency)})</td>
-                                      <td className="py-1.5 px-3 text-pp-success text-[10px]">Unallocated</td>
+                                      <td className="py-1.5 px-3 text-pp-success text-[10px]">{t('columns.unallocated')}</td>
                                     </tr>
                                   ))}
                                 </tbody>
@@ -342,7 +368,7 @@ export default function AccountsReceivablePage() {
                 <tr className="border-t-2 border-pp-border bg-pp-surface-2">
                   <td className="w-8 px-2 py-3"></td>
                   <td className="px-4 py-3 text-sm font-semibold text-pp-fg">
-                    Net Totals
+                    {t('columns.netTotals')}
                   </td>
                   <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${data.totals.current < 0 ? 'text-pp-success' : 'text-pp-fg'}`}>
                     {formatNetAmount(data.totals.current, currency)}
@@ -370,7 +396,7 @@ export default function AccountsReceivablePage() {
         <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <Users size={40} className="mx-auto mb-3 text-pp-fg-muted" />
           <p className="text-pp-fg-muted">
-            Select an as-of date and click Generate to view the accounts receivable aging report.
+            {t('messages.hint')}
           </p>
         </div>
       )}

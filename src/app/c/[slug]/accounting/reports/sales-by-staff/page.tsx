@@ -135,7 +135,7 @@ export default function SalesByStaffPage() {
       emptyMessage={t('empty')}
       exportData={(data ?? []).map((row) => ({ ...row, staffName: staffLabel(row) }))}
       exportColumns={exportColumns}
-      exportName={t('title')}
+      exportName="sales-by-staff"
       chart={top10.length > 0 && chartHasValues ? (
         <BarChart
           labels={top10.map((d) => staffLabel(d).slice(0, 20))}

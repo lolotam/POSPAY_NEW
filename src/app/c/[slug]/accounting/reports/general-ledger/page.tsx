@@ -7,6 +7,7 @@ import { BookOpen, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
 import type { ExportColumn } from '@/lib/reports/export'
+import { useTranslations } from 'next-intl'
 
 interface AccountOption {
   id: string
@@ -46,17 +47,31 @@ function formatCurrency(amount: number, currency: string): string {
   return displayMoney(amount, currency)
 }
 
-const exportColumns: ExportColumn[] = [
-  { key: 'postingDate', header: 'Date', width: 12 },
-  { key: 'voucherType', header: 'Voucher Type', width: 15 },
-  { key: 'voucherNumber', header: 'Voucher #', width: 15 },
-  { key: 'debit', header: 'Debit', format: 'currency', width: 15 },
-  { key: 'credit', header: 'Credit', format: 'currency', width: 15 },
-  { key: 'balance', header: 'Balance', format: 'currency', width: 15 },
-  { key: 'remarks', header: 'Remarks', width: 25 },
-]
+// The voucher type and the root type are values the API sends. The label that
+// is shown is translated; the raw value stays the value of the report, and a
+// type the API invents on the fly is shown as it came.
+const VOUCHER_TYPE_KEYS: Record<string, string> = {
+  sale: 'voucherTypes.sale',
+  purchase: 'voucherTypes.purchase',
+  payment: 'voucherTypes.payment',
+  payment_entry: 'voucherTypes.paymentEntry',
+  journal: 'voucherTypes.journal',
+  journal_entry: 'voucherTypes.journalEntry',
+  refund: 'voucherTypes.refund',
+  stock_adjustment: 'voucherTypes.stockAdjustment',
+}
+
+const ROOT_TYPE_KEYS: Record<string, string> = {
+  asset: 'rootTypes.asset',
+  liability: 'rootTypes.liability',
+  income: 'rootTypes.income',
+  expense: 'rootTypes.expense',
+  equity: 'rootTypes.equity',
+}
 
 export default function GeneralLedgerPage() {
+  const t = useTranslations('reports.generalLedger')
+  const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -85,37 +100,57 @@ export default function GeneralLedgerPage() {
   }, [])
 
   async function handleGenerate() {
-    if (!fromDate || !toDate) { toast.error('Please select both dates'); return }
-    if (!accountId) { toast.error('Please select an account'); return }
+    if (!fromDate || !toDate) { toast.error(tc('messages.selectBothDates')); return }
+    if (!accountId) { toast.error(tc('messages.selectAccountRequired')); return }
     setLoading(true)
     try {
       const params = new URLSearchParams({ fromDate, toDate, accountId })
       const res = await fetch(`/api/reports/general-ledger?${params}`)
       if (res.ok) setData(await res.json())
-      else toast.error('Failed to generate report')
-    } catch { toast.error('Error generating report') }
+      else toast.error(tc('messages.failedToGenerate'))
+    } catch { toast.error(tc('messages.errorGenerating')) }
     finally { setLoading(false) }
   }
 
   const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
+  const exportColumns: ExportColumn[] = [
+    { key: 'postingDate', header: t('columns.date'), width: 12 },
+    { key: 'voucherType', header: t('columns.voucherType'), width: 15 },
+    { key: 'voucherNumber', header: t('columns.voucherNumber'), width: 15 },
+    { key: 'debit', header: t('columns.debit'), format: 'currency', width: 15 },
+    { key: 'credit', header: t('columns.credit'), format: 'currency', width: 15 },
+    { key: 'balance', header: t('columns.balance'), format: 'currency', width: 15 },
+    { key: 'remarks', header: t('columns.remarks'), width: 25 },
+  ]
+
+  function voucherTypeLabel(voucherType: string): string {
+    const key = VOUCHER_TYPE_KEYS[voucherType]
+    return key ? t(key as Parameters<typeof t>[0]) : voucherType.replace(/_/g, ' ')
+  }
+
+  function rootTypeLabel(rootType: string): string {
+    const key = ROOT_TYPE_KEYS[rootType]
+    return key ? t(key as Parameters<typeof t>[0]) : rootType
+  }
+
   return (
     <ReportPageLayout
-      title="General Ledger"
+      title={t('title')}
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.fromDate')}</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.toDate')}</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[200px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Account</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.account')}</label>
             <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className={inputClass}>
-              <option value="">Select account...</option>
+              <option value="">{tc('filters.selectAccount')}</option>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>{a.accountNumber} - {a.name}</option>
               ))}
@@ -123,58 +158,58 @@ export default function GeneralLedgerPage() {
           </div>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <BookOpen size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       }
       loading={loading}
       hasData={!!data}
       emptyIcon={<BookOpen size={40} />}
-      emptyMessage="Select a date range and account, then click Generate to view the general ledger."
+      emptyMessage={t('messages.emptyHint')}
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       exportData={data?.data as any}
       exportColumns={exportColumns}
       exportName="General Ledger"
       summaryCards={data ? <>
-        <SummaryCard label="Opening Balance" value={formatCurrency(data.summary.openingBalance, currency)} color="blue" />
-        <SummaryCard label="Total Debit" value={formatCurrency(data.summary.totalDebit, currency)} color="green" />
-        <SummaryCard label="Total Credit" value={formatCurrency(data.summary.totalCredit, currency)} color="red" />
-        <SummaryCard label="Closing Balance" value={formatCurrency(data.summary.closingBalance, currency)} color="purple" />
+        <SummaryCard label={t('summary.openingBalance')} value={formatCurrency(data.summary.openingBalance, currency)} color="blue" />
+        <SummaryCard label={t('summary.totalDebit')} value={formatCurrency(data.summary.totalDebit, currency)} color="green" />
+        <SummaryCard label={t('summary.totalCredit')} value={formatCurrency(data.summary.totalCredit, currency)} color="red" />
+        <SummaryCard label={t('summary.closingBalance')} value={formatCurrency(data.summary.closingBalance, currency)} color="purple" />
       </> : undefined}
     >
       {data && (
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border">
             <p className="text-sm font-medium text-pp-fg">
-              {data.account.accountNumber} - {data.account.name}
-              <span className="ms-2 text-xs text-pp-fg-muted">({data.account.rootType})</span>
+              <bdi dir="ltr">{data.account.accountNumber}</bdi> - {data.account.name}
+              <span className="ms-2 text-xs text-pp-fg-muted">({rootTypeLabel(data.account.rootType)})</span>
             </p>
           </div>
           <div className="overflow-x-auto list-container-xl">
             <table className="w-full">
               <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Date</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Voucher Type</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Voucher #</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Debit</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Credit</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Balance</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Remarks</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.date')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.voucherType')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.voucherNumber')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.debit')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.credit')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.balance')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.remarks')}</th>
                 </tr>
               </thead>
               <tbody>
                 {/* Opening balance row */}
                 <tr className="bg-pp-info-soft">
-                  <td colSpan={5} className="px-4 py-2.5 text-sm font-semibold text-pp-fg">Opening Balance</td>
+                  <td colSpan={5} className="px-4 py-2.5 text-sm font-semibold text-pp-fg">{t('summary.openingBalance')}</td>
                   <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-primary">{formatCurrency(data.summary.openingBalance, currency)}</td>
                   <td></td>
                 </tr>
                 {data.data.map((row, i) => (
                   <tr key={i} className="border-t border-pp-border">
                     <td className="px-4 py-2.5 text-sm text-pp-fg">{row.postingDate}</td>
-                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft capitalize">{row.voucherType.replace(/_/g, ' ')}</td>
-                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.voucherNumber}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft capitalize">{voucherTypeLabel(row.voucherType)}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft"><bdi dir="ltr">{row.voucherNumber}</bdi></td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{row.debit > 0 ? formatCurrency(row.debit, currency) : '-'}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{row.credit > 0 ? formatCurrency(row.credit, currency) : '-'}</td>
                     <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold ${row.balance >= 0 ? 'text-pp-success' : 'text-pp-danger'}`}>{formatCurrency(row.balance, currency)}</td>
@@ -184,7 +219,7 @@ export default function GeneralLedgerPage() {
               </tbody>
               <tfoot className="bg-pp-surface-2">
                 <tr className="border-t-2 border-pp-border">
-                  <td colSpan={3} className="px-4 py-2.5 text-sm font-bold text-pp-fg">Closing Balance</td>
+                  <td colSpan={3} className="px-4 py-2.5 text-sm font-bold text-pp-fg">{t('summary.closingBalance')}</td>
                   <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.summary.totalDebit, currency)}</td>
                   <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.summary.totalCredit, currency)}</td>
                   <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold ${data.summary.closingBalance >= 0 ? 'text-pp-success' : 'text-pp-danger'}`}>{formatCurrency(data.summary.closingBalance, currency)}</td>

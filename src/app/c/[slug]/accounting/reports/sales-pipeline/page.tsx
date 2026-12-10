@@ -6,6 +6,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { Filter, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
+import { useTranslations } from 'next-intl'
 import type { ExportColumn } from '@/lib/reports/export'
 import BarChart from '@/components/workspace/charts/BarChart'
 
@@ -36,71 +37,101 @@ function formatCurrency(amount: number, currency: string): string {
 
 const FUNNEL_COLORS = ['#3b82f6', '#f59e0b', '#22c55e']
 
-const exportColumns: ExportColumn[] = [
-  { key: 'stage', header: 'Stage', width: 25 },
-  { key: 'count', header: 'Count', format: 'number', width: 12 },
-  { key: 'value', header: 'Value', format: 'currency', width: 18 },
-]
-
 export default function SalesPipelinePage() {
   const { currency } = useCurrency()
+  const t = useTranslations('reports.salesPipeline')
+  const tc = useTranslations('reports.common')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<PipelineData | null>(null)
   const [loading, setLoading] = useState(false)
 
   async function handleGenerate() {
-    if (!fromDate || !toDate) { toast.error('Please select both dates'); return }
+    if (!fromDate || !toDate) { toast.error(tc('messages.selectBothDates')); return }
     setLoading(true)
     try {
       const params = new URLSearchParams({ fromDate, toDate })
       const res = await fetch(`/api/reports/sales-pipeline?${params}`)
       if (res.ok) setData(await res.json())
-      else toast.error('Failed to generate report')
-    } catch { toast.error('Error generating report') }
+      else toast.error(tc('messages.failedToGenerate'))
+    } catch { toast.error(tc('messages.errorGenerating')) }
     finally { setLoading(false) }
   }
 
   const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
+  const exportColumns: ExportColumn[] = [
+    { key: 'stage', header: t('columns.stage'), width: 25 },
+    { key: 'count', header: t('columns.count'), format: 'number', width: 12 },
+    { key: 'value', header: t('columns.value'), format: 'currency', width: 18 },
+  ]
+
+  // The stages of the funnel, in the language of the screen. The report names
+  // the stage in English and the screen shows that name in its own language.
+  const STAGE_LABELS: Record<string, string> = {
+    'Vehicles Listed': t('stages.vehiclesListed'),
+    'Test Drives': t('stages.testDrives'),
+    'Completed Sales': t('stages.completedSales'),
+  }
+
+  // The status of a test drive and the status of a vehicle of the inventory,
+  // in the language of the screen. The report sends the raw code and the
+  // screen shows the name of the status.
+  const TEST_DRIVE_STATUS_LABELS: Record<string, string> = {
+    scheduled: t('statuses.scheduled'),
+    completed: t('statuses.completed'),
+    cancelled: t('statuses.cancelled'),
+    no_show: t('statuses.noShow'),
+  }
+
+  const INVENTORY_STATUS_LABELS: Record<string, string> = {
+    available: t('statuses.available'),
+    reserved: t('statuses.reserved'),
+    sold: t('statuses.sold'),
+    in_transit: t('statuses.inTransit'),
+    in_preparation: t('statuses.inPreparation'),
+  }
+
+  const stageLabel = (stage: string): string => STAGE_LABELS[stage] ?? stage
+
   return (
     <ReportPageLayout
-      title="Sales Pipeline"
+      title={t('title')}
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.fromDate')}</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.toDate')}</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Filter size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       }
       loading={loading}
       hasData={!!data}
       emptyIcon={<Filter size={40} />}
-      emptyMessage="Select a date range to view the sales pipeline funnel."
+      emptyMessage={t('messages.empty')}
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       exportData={data?.funnel as any}
       exportColumns={exportColumns}
       exportName="Sales Pipeline"
       summaryCards={data ? <>
-        <SummaryCard label="Vehicles Listed" value={data.summary.totalInventoryAdded.toString()} color="blue" />
-        <SummaryCard label="Test Drives" value={data.summary.totalTestDrives.toString()} color="amber" />
-        <SummaryCard label="Sales Closed" value={data.summary.totalSales.toString()} color="green" />
-        <SummaryCard label="Overall Conversion" value={`${data.summary.overallConversionRate}%`} color="purple" />
+        <SummaryCard label={t('summary.vehiclesListed')} value={data.summary.totalInventoryAdded.toString()} color="blue" />
+        <SummaryCard label={t('summary.testDrives')} value={data.summary.totalTestDrives.toString()} color="amber" />
+        <SummaryCard label={t('summary.salesClosed')} value={data.summary.totalSales.toString()} color="green" />
+        <SummaryCard label={t('summary.overallConversion')} value={`${data.summary.overallConversionRate}%`} color="purple" />
       </> : undefined}
       chart={data ? (
         <BarChart
-          labels={data.funnel.map(f => f.stage)}
+          labels={data.funnel.map(f => stageLabel(f.stage))}
           datasets={[{
-            label: 'Count',
+            label: t('columns.count'),
             data: data.funnel.map(f => f.count),
             colors: FUNNEL_COLORS,
           }]}
@@ -114,16 +145,16 @@ export default function SalesPipelinePage() {
           {/* Funnel Table */}
           <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <div className="p-4 border-b border-pp-border">
-              <h3 className="text-sm font-semibold text-pp-fg">Conversion Funnel</h3>
+              <h3 className="text-sm font-semibold text-pp-fg">{t('sections.conversionFunnel')}</h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-pp-surface-2">
                   <tr>
-                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Stage</th>
-                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Count</th>
-                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Conversion Rate</th>
-                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Value</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.stage')}</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.count')}</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.conversionRate')}</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.value')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -132,7 +163,7 @@ export default function SalesPipelinePage() {
                     const rate = prevCount > 0 && i > 0 ? ((stage.count / prevCount) * 100).toFixed(1) : '-'
                     return (
                       <tr key={stage.stage} className="border-t border-pp-border">
-                        <td className="px-4 py-2.5 text-sm font-medium text-pp-fg">{stage.stage}</td>
+                        <td className="px-4 py-2.5 text-sm font-medium text-pp-fg">{stageLabel(stage.stage)}</td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{stage.count}</td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-primary">{rate === '-' ? '-' : `${rate}%`}</td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{stage.value !== null ? formatCurrency(stage.value, currency) : '-'}</td>
@@ -149,26 +180,26 @@ export default function SalesPipelinePage() {
             {/* Test Drives by Status */}
             <div className="bg-pp-surface rounded border border-pp-border">
               <div className="p-4 border-b border-pp-border">
-                <h3 className="text-sm font-semibold text-pp-fg">Test Drives by Status</h3>
+                <h3 className="text-sm font-semibold text-pp-fg">{t('sections.testDrivesByStatus')}</h3>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Status</th>
-                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Count</th>
+                      <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{tc('columns.status')}</th>
+                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.count')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {Object.entries(data.testDrivesByStatus).map(([status, count]) => (
                       <tr key={status} className="border-t border-pp-border">
-                        <td className="px-4 py-2.5 text-sm text-pp-fg capitalize">{status.replace(/_/g, ' ')}</td>
+                        <td className="px-4 py-2.5 text-sm text-pp-fg capitalize">{TEST_DRIVE_STATUS_LABELS[status] ?? status}</td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{count}</td>
                       </tr>
                     ))}
                     {Object.keys(data.testDrivesByStatus).length === 0 && (
                       <tr>
-                        <td colSpan={2} className="px-4 py-4 text-sm text-center text-pp-fg-muted">No test drives in this period</td>
+                        <td colSpan={2} className="px-4 py-4 text-sm text-center text-pp-fg-muted">{t('messages.noTestDrives')}</td>
                       </tr>
                     )}
                   </tbody>
@@ -179,26 +210,26 @@ export default function SalesPipelinePage() {
             {/* Current Inventory by Status */}
             <div className="bg-pp-surface rounded border border-pp-border">
               <div className="p-4 border-b border-pp-border">
-                <h3 className="text-sm font-semibold text-pp-fg">Current Inventory by Status</h3>
+                <h3 className="text-sm font-semibold text-pp-fg">{t('sections.currentInventoryByStatus')}</h3>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Status</th>
-                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Count</th>
+                      <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{tc('columns.status')}</th>
+                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.count')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {Object.entries(data.inventoryByStatus).map(([status, count]) => (
                       <tr key={status} className="border-t border-pp-border">
-                        <td className="px-4 py-2.5 text-sm text-pp-fg capitalize">{status.replace(/_/g, ' ')}</td>
+                        <td className="px-4 py-2.5 text-sm text-pp-fg capitalize">{INVENTORY_STATUS_LABELS[status] ?? status}</td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{count}</td>
                       </tr>
                     ))}
                     {Object.keys(data.inventoryByStatus).length === 0 && (
                       <tr>
-                        <td colSpan={2} className="px-4 py-4 text-sm text-center text-pp-fg-muted">No inventory data</td>
+                        <td colSpan={2} className="px-4 py-4 text-sm text-center text-pp-fg-muted">{t('messages.noInventory')}</td>
                       </tr>
                     )}
                   </tbody>

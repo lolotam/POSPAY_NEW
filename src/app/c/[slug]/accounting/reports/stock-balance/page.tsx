@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -27,17 +28,9 @@ function formatCurrency(amount: number, currency: string): string {
   return displayMoney(amount, currency)
 }
 
-const exportColumns: ExportColumn[] = [
-  { key: 'itemName', header: 'Item', width: 25 },
-  { key: 'sku', header: 'SKU', width: 15 },
-  { key: 'categoryName', header: 'Category', width: 15 },
-  { key: 'currentStock', header: 'Current Stock', format: 'number', width: 12 },
-  { key: 'minStock', header: 'Reorder Level', format: 'number', width: 12 },
-  { key: 'costPrice', header: 'Cost Price', format: 'currency', width: 12 },
-  { key: 'stockValue', header: 'Stock Value', format: 'currency', width: 15 },
-]
-
 export default function StockBalancePage() {
+  const t = useTranslations('reports.stockBalance')
+  const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   // The branch the reports are read of (station 1.8): the choice of the
   // header, remembered for the user.
@@ -66,8 +59,8 @@ export default function StockBalancePage() {
       if (branchId) params.set('branchId', branchId)
       const res = await fetch(`/api/reports/stock-balance?${params}`)
       if (res.ok) setData(await res.json())
-      else toast.error('Failed to generate report')
-    } catch { toast.error('Error generating report') }
+      else toast.error(tc('messages.failedToGenerate'))
+    } catch { toast.error(tc('messages.errorGenerating')) }
     finally { setLoading(false) }
   }
 
@@ -75,33 +68,45 @@ export default function StockBalancePage() {
   const belowReorderCount = data?.filter((d) => d.belowReorder).length || 0
   const totalItems = data?.length || 0
 
+  // The export columns are built here: the header is a translated text, the
+  // key stays the value of the API.
+  const exportColumns: ExportColumn[] = [
+    { key: 'itemName', header: t('columns.item'), width: 25 },
+    { key: 'sku', header: t('columns.sku'), width: 15 },
+    { key: 'categoryName', header: t('columns.category'), width: 15 },
+    { key: 'currentStock', header: t('columns.currentStock'), format: 'number', width: 12 },
+    { key: 'minStock', header: t('columns.reorderLevel'), format: 'number', width: 12 },
+    { key: 'costPrice', header: t('columns.costPrice'), format: 'currency', width: 12 },
+    { key: 'stockValue', header: t('columns.stockValue'), format: 'currency', width: 15 },
+  ]
+
   return (
     <ReportPageLayout
-      title="Stock Balance"
+      title={t('title')}
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={belowReorder} onChange={(e) => setBelowReorder(e.target.checked)} className="rounded border-pp-border-strong" />
-            <span className="text-sm text-pp-fg-soft">Below reorder level only</span>
+            <span className="text-sm text-pp-fg-soft">{t('filters.belowReorderOnly')}</span>
           </label>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Package size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       }
       loading={loading}
       hasData={!!data && data.length > 0}
       emptyIcon={<Package size={40} />}
-      emptyMessage="Click Generate to view current stock balances."
+      emptyMessage={t('messages.empty')}
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       exportData={data as any}
       exportColumns={exportColumns}
       exportName="Stock Balance"
       summaryCards={data ? <>
-        <SummaryCard label="Total Items" value={totalItems.toString()} color="blue" />
-        <SummaryCard label="Total Stock Value" value={formatCurrency(totalValue, currency)} color="green" />
-        <SummaryCard label="Below Reorder" value={belowReorderCount.toString()} color="red" />
+        <SummaryCard label={t('summary.totalItems')} value={totalItems.toString()} color="blue" />
+        <SummaryCard label={t('summary.totalStockValue')} value={formatCurrency(totalValue, currency)} color="green" />
+        <SummaryCard label={t('summary.belowReorder')} value={belowReorderCount.toString()} color="red" />
       </> : undefined}
     >
       {data && (
@@ -110,13 +115,13 @@ export default function StockBalancePage() {
             <table className="w-full">
               <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Item</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">SKU</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Category</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Stock</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Reorder Lvl</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Cost Price</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Stock Value</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.item')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.sku')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.category')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.stock')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.reorderLevel')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.costPrice')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.stockValue')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -128,7 +133,7 @@ export default function StockBalancePage() {
                         {row.itemName}
                       </div>
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-pp-fg-muted font-mono">{row.sku}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-muted font-mono"><bdi dir="ltr">{row.sku}</bdi></td>
                     <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.categoryName}</td>
                     <td className={`px-4 py-2.5 text-sm text-end font-semibold ${row.belowReorder ? 'text-pp-danger' : 'text-pp-fg'}`}>{row.currentStock}</td>
                     <td className="px-4 py-2.5 text-sm text-end text-pp-fg-muted">{row.minStock}</td>

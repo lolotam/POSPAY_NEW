@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { SaveReportButton } from '@/components/reports/SaveReportButton'
 import { toast } from '@/components/ui/toast'
@@ -25,7 +26,7 @@ describe('SaveReportButton', () => {
   it('opens popover on click with submit disabled until a non-empty name is entered', async () => {
     const user = userEvent.setup({ delay: null })
 
-    render(
+    renderWithIntl(
       <SaveReportButton
         reportType="aged-payables"
         currentFilters={{ asOfDate: '2026-12-04' }}
@@ -61,7 +62,7 @@ describe('SaveReportButton', () => {
 
     const filters = { asOfDate: '2026-12-04', supplierId: 'sup-1' }
 
-    render(
+    renderWithIntl(
       <SaveReportButton
         reportType="aged-payables"
         currentFilters={filters}
@@ -107,7 +108,7 @@ describe('SaveReportButton', () => {
         }),
     )
 
-    render(
+    renderWithIntl(
       <SaveReportButton
         reportType="trial-balance"
         currentFilters={{ period: '2026-12' }}
@@ -144,7 +145,7 @@ describe('SaveReportButton', () => {
       json: async () => ({ error: 'Server error' }),
     })
 
-    render(
+    renderWithIntl(
       <SaveReportButton
         reportType="profit-and-loss"
         currentFilters={{ startDate: '2026-01-01' }}
@@ -168,7 +169,7 @@ describe('SaveReportButton', () => {
     const user = userEvent.setup({ delay: null })
     ;(global.fetch as jest.Mock).mockRejectedValue(new Error('Network down'))
 
-    render(
+    renderWithIntl(
       <SaveReportButton
         reportType="balance-sheet"
         currentFilters={{ asOfDate: '2026-12-04' }}
@@ -190,7 +191,7 @@ describe('SaveReportButton', () => {
   it('closes popover on Cancel or clicking outside without calling fetch', async () => {
     const user = userEvent.setup({ delay: null })
 
-    render(
+    renderWithIntl(
       <div>
         <span>Outside Area</span>
         <SaveReportButton

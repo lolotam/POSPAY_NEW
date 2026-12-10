@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { ReportExportButton } from '@/components/reports/ReportExportButton'
 import { exportToExcel, exportToCSV, exportToPrint, type ExportColumn } from '@/lib/reports/export'
@@ -28,7 +29,7 @@ describe('ReportExportButton', () => {
   it('disables Export button when data is empty and does not open menu', async () => {
     const user = userEvent.setup({ delay: null })
 
-    render(
+    renderWithIntl(
       <ReportExportButton
         data={[]}
         columns={COLUMNS}
@@ -48,7 +49,7 @@ describe('ReportExportButton', () => {
   it('opens dropdown options and only shows Print / PDF when printElementId is provided', async () => {
     const user = userEvent.setup({ delay: null })
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <ReportExportButton
         data={ROWS}
         columns={COLUMNS}
@@ -83,7 +84,7 @@ describe('ReportExportButton', () => {
         }),
     )
 
-    render(
+    renderWithIntl(
       <ReportExportButton
         data={ROWS}
         columns={COLUMNS}
@@ -109,7 +110,7 @@ describe('ReportExportButton', () => {
   it('calls exportToCSV with data, columns, and reportName and closes dropdown', async () => {
     const user = userEvent.setup({ delay: null })
 
-    render(
+    renderWithIntl(
       <ReportExportButton
         data={ROWS}
         columns={COLUMNS}
@@ -128,7 +129,7 @@ describe('ReportExportButton', () => {
   it('calls exportToPrint with printElementId and closes dropdown', async () => {
     const user = userEvent.setup({ delay: null })
 
-    render(
+    renderWithIntl(
       <ReportExportButton
         data={ROWS}
         columns={COLUMNS}
@@ -148,7 +149,7 @@ describe('ReportExportButton', () => {
   it('closes dropdown when clicking outside', async () => {
     const user = userEvent.setup({ delay: null })
 
-    render(
+    renderWithIntl(
       <div>
         <span>Outside Area</span>
         <ReportExportButton
