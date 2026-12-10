@@ -18,6 +18,9 @@ export interface Item {
   pluCode?: string | null
   coreCharge?: string | null
   taxTemplateId?: string | null
+  // Station 4.2: a service is an item of kind 'service'. The POS shows the
+  // picker of the performers on the lines of a service.
+  kind?: 'product' | 'service'
 }
 
 export interface Category {
@@ -41,6 +44,27 @@ export interface TaxBreakdownItem {
   includedInPrice: boolean
 }
 
+/**
+ * One performer of a line of the cart (station 4.3).
+ *
+ * The share of the line is in basis points: the shares of a line add up to
+ * 10000 (100%).
+ */
+export interface PerformerShare {
+  userId: string
+  shareBps: number
+  // The name of the person, for the screen only. A person who is not in the
+  // staff of the branch any more (a return line, a hold of another branch)
+  // is shown with the name the server knows.
+  fullName?: string
+}
+
+/** A person of the branch, for the picker of the performers. */
+export interface StaffOption {
+  id: string
+  fullName: string
+}
+
 export interface CartItem {
   cartLineId: string
   itemId: string
@@ -59,6 +83,13 @@ export interface CartItem {
   taxAmount?: number
   taxBreakdown?: TaxBreakdownItem[]
   serialNumberIds?: string[]
+  // Station 4.3: the people who served this line, and the kind of the item
+  // (the picker shows on the lines of a service, and on every line of a
+  // salon). A return line carries the line of the original sale it comes
+  // from, because the server copies the performers of that exact line.
+  performers?: PerformerShare[]
+  itemKind?: 'product' | 'service'
+  originalSaleItemId?: string
 }
 
 export interface Customer {
@@ -117,7 +148,12 @@ export interface SaleForReturn {
     unitPrice: string
     total: string
     serialNumberIds?: string[] | null
-    item?: { isGiftCard?: boolean } | null
+    // The kind of the item and whether it is a gift card: the picker of the
+    // performers shows on the lines of a service.
+    item?: { isGiftCard?: boolean; kind?: 'product' | 'service' | null } | null
+    // Station 4.3: the people who served the line of the original sale.
+    // The answer of the API carries the person and the share only.
+    performers?: Array<{ userId: string; shareBps: number; user?: { id: string; fullName: string } | null }> | null
   }>
 }
 
@@ -153,6 +189,17 @@ export interface ReturnLineData {
   discount: string | null
   taxAmount: string | null
   taxBreakdown?: unknown
+  /**
+   * Station 4.3: the id of the line. The screen matches a return line on the
+   * line of the original sale it comes from, and not on the item and the price.
+   */
+  id?: string
+  /**
+   * Station 4.3: the line of the original sale this line comes from. It is
+   * empty for a line that was sold, and for a line that was returned before
+   * the column existed.
+   */
+  originalSaleItemId?: string | null
 }
 
 /**
@@ -206,6 +253,8 @@ export interface PaymentMethodConfig {
 export interface ActiveShift {
   id: string
   entryNumber: string
+  /** The branch the shift happens at (station 1.8): the staff of that branch. */
+  branchId?: string | null
   openingTime: string
   status: string
   posProfile?: {

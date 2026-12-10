@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { uuidSchema, optionalUuid, currencyAmountSchema } from './common'
+import { uuidSchema, optionalUuid, currencyAmountSchema, performersSchema } from './common'
 
 // ==================== HELD SALES ====================
 
@@ -18,6 +18,9 @@ export const createHeldSaleSchema = z.object({
     quantity: z.coerce.number().positive('Quantity must be greater than zero'),
     unitPrice: currencyAmountSchema,
     total: currencyAmountSchema,
+    // Station 4.3: the hold keeps the performers of its lines, and the sale
+    // that consumes the hold checks them again.
+    performers: performersSchema,
   })).min(1, 'Cart items are required').max(500),
   subtotal: currencyAmountSchema.default('0'),
   notes: z.string().max(5000).nullish(),

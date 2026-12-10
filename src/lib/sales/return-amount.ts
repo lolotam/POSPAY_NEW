@@ -18,6 +18,7 @@
 import { absMoney, addMoney, allocate, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, moneyText, proratedRefund } from '@/lib/utils/money-values'
 import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem } from '@/lib/utils/tax-template'
+import { normalizePerformers, performersSignature, type PerformerShare } from '@/lib/sales/performers'
 
 /** One line of the cart of a sale, as the request carries it. */
 export interface ExpandedCartItem {
@@ -35,6 +36,18 @@ export interface ExpandedCartItem {
   taxAmount?: number
   taxTemplateId?: string | null
   taxBreakdown?: TaxBreakdownItem[] | null
+  /**
+   * Station 4.3: the people who served this line, with their share.
+   *
+   * A line without performers is not assigned: it carries no people.
+   */
+  performers?: PerformerShare[]
+  /**
+   * Station 4.3: the line of the original sale a return line comes from.
+   *
+   * A sold line has no original line: the field is empty for it.
+   */
+  originalSaleItemId?: string
 }
 
 /**
@@ -51,6 +64,20 @@ export interface ReturnSourceLine {
   taxAmount: string | null
   /** The tax of the line, split over the components of the template. */
   taxBreakdown?: unknown
+  /**
+   * Station 4.3: the id of the line (the id of the row of sale_items).
+   *
+   * A return line names the line of the original sale it comes from, and the
+   * match of the lines runs on that id.
+   */
+  id?: string
+  /**
+   * Station 4.3: the line of the original sale this line comes from.
+   *
+   * It is empty for a line that was sold, and for a line that was returned
+   * before the column existed.
+   */
+  originalSaleItemId?: string | null
 }
 
 /** One line of the cart of the return: what the cashier picked. */
@@ -60,6 +87,13 @@ export interface ReturnCartLine {
   unitPrice: string | number
   quantity: number
   serialNumberIds?: string[]
+  /**
+   * Station 4.3: the line of the original sale this return line comes from.
+   *
+   * When the request names it, the line is matched on that id and on nothing
+   * else: the same service sold twice for two different people is two lines.
+   */
+  originalSaleItemId?: string | null
 }
 
 /** One line of the return, with the money it carries. */
@@ -130,6 +164,23 @@ export function computeReturnAmount(input: {
   cartLines: readonly ReturnCartLine[]
   /** The cost price of an item, for the line of the return. */
   costPriceOf?: (itemId: string) => string | number
+  /**
+   * Station 4.3: the people who served a line of the original sale.
+   *
+   * A return line copies the people of the line it comes from: they are not
+   * chosen again and they are not checked against the branch of the return.
+   * The screen of the return does not know the people of the sale, so the
+   * function works without them and the lines it answers carry none.
+   */
+  performersOf?: (saleItemId: string) => readonly PerformerShare[]
+  /**
+   * Station 4.3: the items that are gift cards.
+   *
+   * A gift card is not returnable. The block applies to the line of the
+   * original sale the return comes from and not only to the item the request
+   * names: a request may name a service and point at the line of a gift card.
+   */
+  giftCardItemIds?: ReadonlySet<string>
   currency: string
 }): { ok: true; amount: ReturnAmount } | { ok: false; error: ReturnAmountError } {
   const { currency } = input
@@ -237,7 +288,19 @@ export function computeReturnAmount(input: {
     const fallback = lineStates.filter(
       (state) => matchesItem(state) && state.origQty - state.returnedQty > 0,
     )
-    attributeExistingReturnItem(existingLine, exactPrice.length > 0 ? exactPrice : fallback)
+    // Station 4.3: a return line knows the line of the original sale it came
+    // from. When it is known, that exact line carries the quantity that is
+    // already returned. The item and the price are only the fallback for the
+    // lines that were returned before the column existed.
+    const byOriginalLine = existingLine.originalSaleItemId
+      ? lineStates.filter(
+          (state) => state.item.id === existingLine.originalSaleItemId && matchesItem(state),
+        )
+      : []
+    const candidates = byOriginalLine.length > 0
+      ? byOriginalLine
+      : (exactPrice.length > 0 ? exactPrice : fallback)
+    attributeExistingReturnItem(existingLine, candidates)
   }
 
   const storedSaleSubtotalText = absMoney(input.originalSubtotal, currency)
@@ -256,17 +319,42 @@ export function computeReturnAmount(input: {
       (cartItem.itemId && state.item.itemId === cartItem.itemId) ||
       state.item.itemName === cartItem.name
 
-    const candidateExact = lineStates.find(
+    // Station 4.3: the request names the line of the original sale this
+    // return line comes from. That exact line is the one the performers are
+    // copied from: matching the line by item and price would copy the wrong
+    // people when the same service was sold twice for two different people.
+    const candidateById = cartItem.originalSaleItemId
+      ? lineStates.find(
+          (state) => state.item.id === cartItem.originalSaleItemId && matchesItem(state),
+        )
+      : undefined
+
+    if (cartItem.originalSaleItemId && !candidateById) {
+      return {
+        ok: false,
+        error: {
+          code: 'RETURN_LINE_NOT_IN_SALE',
+          message: `Line "${cartItem.name}" is not a line of the original sale`,
+        },
+      }
+    }
+
+    // The lines of the original sale this return line can come from: the
+    // lines of the same item and the same price first, and the lines of the
+    // same item when no line has that price.
+    const priceCandidates = lineStates.filter(
       (state) =>
         matchesItem(state) &&
         compareMoney(state.item.unitPrice, cartItem.unitPrice, currency) === 0 &&
         state.origQty - state.returnedQty > 0,
     )
-    const candidateFallback = lineStates.find(
+    const itemCandidates = lineStates.filter(
       (state) => matchesItem(state) && state.origQty - state.returnedQty > 0,
     )
+    const candidateExact = priceCandidates[0]
+    const candidateFallback = itemCandidates[0]
     const anyMatch = lineStates.find(matchesItem)
-    const matchedState = candidateExact || candidateFallback || anyMatch
+    const matchedState = candidateById || candidateExact || candidateFallback || anyMatch
 
     if (!matchedState) {
       return {
@@ -277,6 +365,48 @@ export function computeReturnAmount(input: {
         },
       }
     }
+
+    // Station 4.3: a gift card is not returnable. The block applies to the
+    // line of the original sale the return comes from and not only to the
+    // item the request names: a request may name a service and point at the
+    // line of a gift card.
+    const originalItemId = matchedState.item.itemId
+    if (originalItemId && input.giftCardItemIds?.has(originalItemId)) {
+      return {
+        ok: false,
+        error: {
+          code: 'GIFT_CARD_NOT_RETURNABLE',
+          message: `Gift card item "${cartItem.name}" cannot be returned`,
+        },
+      }
+    }
+
+    // Station 4.3: the performers of the original line are copied. They are
+    // not chosen again and they are not checked against the branch of the
+    // return.
+    //
+    // When the request names the line of the original sale, that line is the
+    // only candidate. When it does not, the copy is only made when every
+    // candidate carries the same people: a service that was sold twice for
+    // two different people must not be returned against the people of the
+    // first one. The line of an ambiguous match stays not assigned.
+    const performersOf = input.performersOf
+    const performerCandidates = candidateById
+      ? [candidateById]
+      : (priceCandidates.length > 0 ? priceCandidates : itemCandidates)
+    const matchedPerformers = performersOf && matchedState.item.id
+      ? performersOf(matchedState.item.id)
+      : []
+    const performersAreUnambiguous = performersOf
+      ? performerCandidates.length > 0 &&
+        performerCandidates.every((candidate) =>
+          performersSignature(
+            candidate.item.id ? performersOf(candidate.item.id) : [],
+          ) === performersSignature(matchedPerformers))
+      : false
+    const copiedPerformers = performersAreUnambiguous
+      ? normalizePerformers(matchedPerformers)
+      : []
 
     const maxReturnable = matchedState.origQty - matchedState.returnedQty
     if (returnQty > maxReturnable) {
@@ -374,6 +504,11 @@ export function computeReturnAmount(input: {
         taxAmount: moneyNumber(lineTaxRefund, currency),
         taxTemplateId: (matchedState.item as { taxTemplateId?: string | null }).taxTemplateId || null,
         taxBreakdown: lineTaxBreakdown.length > 0 ? lineTaxBreakdown : null,
+        // Station 4.3: the line of the original sale this return line comes
+        // from, and the people of that line (or none, when the match is
+        // ambiguous: see the candidates above).
+        originalSaleItemId: matchedState.item.id,
+        performers: copiedPerformers,
       },
       lineTotalRefund,
       lineTaxRefund,

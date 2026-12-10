@@ -25,6 +25,7 @@ import { computeReturnRefundPlan, computeTenderChannels, saleRefundRows, type Re
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
 import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
+import { publicPerformers } from '@/lib/sales/performers'
 
 // GET single sale
 export async function GET(
@@ -51,6 +52,14 @@ export async function GET(
           items: {
             with: {
               item: true,
+              // Station 4.3: the people who served the line, with their name
+              // (the name comes from the join to the user, so a renamed
+              // person shows the new name).
+              performers: {
+                with: {
+                  user: { columns: { id: true, fullName: true } },
+                },
+              },
             },
           },
           // Station 3.4 (decision D3): the tenders in one order, the same
@@ -247,6 +256,13 @@ export async function GET(
 
       return NextResponse.json({
         ...sale,
+        // Station 4.3: the performers of a line are answered as the person
+        // and their share. The rows of the table (the tenant, the line and the
+        // moment) stay in the database.
+        items: (sale.items ?? []).map((item) => ({
+          ...item,
+          performers: publicPerformers(item.performers),
+        })),
         payments: filteredPayments,
         // Station 3.4 (decision D3): what can still be refunded on every
         // tender of the sale.
@@ -278,6 +294,11 @@ export async function GET(
             discount: item.discount,
             taxAmount: item.taxAmount,
             taxBreakdown: item.taxBreakdown,
+            // Station 4.3: the id of the line and the line of the original
+            // sale it comes from. The screen of the return matches the lines
+            // on them, the way the server does.
+            id: item.id,
+            originalSaleItemId: item.originalSaleItemId,
           })),
         })),
       })

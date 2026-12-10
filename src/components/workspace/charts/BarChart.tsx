@@ -33,21 +33,31 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
 
   const themeColor = THEME_COLORS[color] || THEME_COLORS.blue
 
-  const { maxValue, yTicks, hasData } = useMemo(() => {
+  const { maxValue, minValue, yTicks, hasData } = useMemo(() => {
     const allValues = datasets.flatMap(d => d.data.map(v => Number(v) || 0))
     if (allValues.length === 0 || allValues.every(v => v === 0)) {
-      return { maxValue: 0, yTicks: [0], hasData: false }
+      return { maxValue: 0, minValue: 0, yTicks: [0], hasData: false }
     }
     const rawMax = Math.max(...allValues)
+    const rawMin = Math.min(...allValues)
     // Round up to a nice number
-    const magnitude = Math.pow(10, Math.floor(Math.log10(rawMax || 1)))
+    const magnitude = Math.pow(10, Math.floor(Math.log10(Math.max(Math.abs(rawMax), Math.abs(rawMin)) || 1)))
     const niceMax = Math.ceil(rawMax / magnitude) * magnitude || 1
     const tickCount = 5
     const ticks: number[] = []
+    if (rawMin < 0) {
+      // A negative value: the zero line stands inside the chart, and the
+      // ticks go from the lowest value to the highest one.
+      const niceMin = Math.floor(rawMin / magnitude) * magnitude
+      for (let i = 0; i <= tickCount; i++) {
+        ticks.push(Math.round(niceMin + ((niceMax - niceMin) / tickCount) * i))
+      }
+      return { maxValue: niceMax, minValue: niceMin, yTicks: ticks, hasData: true }
+    }
     for (let i = 0; i <= tickCount; i++) {
       ticks.push(Math.round((niceMax / tickCount) * i))
     }
-    return { maxValue: niceMax, yTicks: ticks, hasData: true }
+    return { maxValue: niceMax, minValue: 0, yTicks: ticks, hasData: true }
   }, [datasets])
 
   if (!labels.length || !datasets.length || !hasData) {
@@ -70,6 +80,15 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
   const paddingBottom = 60
   const chartWidth = svgWidth - paddingLeft - paddingRight
   const chartHeight = svgHeight - paddingTop - paddingBottom
+
+  // The scale of the chart: from the lowest value to the highest one. The
+  // bars stand on the zero line of that scale: up for a positive value, down
+  // for a negative one. With only positive values the zero line is the
+  // bottom of the chart, as it always was.
+  const scaleHeight = maxValue - minValue
+  const zeroY = scaleHeight > 0
+    ? paddingTop + chartHeight * (maxValue / scaleHeight)
+    : paddingTop + chartHeight
 
   const datasetCount = datasets.length
   const groupCount = labels.length
@@ -101,7 +120,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
       >
         {/* Gridlines */}
         {yTicks.map((tick) => {
-          const y = paddingTop + chartHeight - (tick / maxValue) * chartHeight
+          const y = zeroY - (tick / scaleHeight) * chartHeight
           return (
             <g key={`grid-${tick}`}>
               <line
@@ -129,9 +148,9 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
         {/* X-axis baseline */}
         <line
           x1={paddingLeft}
-          y1={paddingTop + chartHeight}
+          y1={zeroY}
           x2={svgWidth - paddingRight}
-          y2={paddingTop + chartHeight}
+          y2={zeroY}
           stroke="var(--pp-border-strong)"
           strokeWidth={1}
         />
@@ -140,9 +159,11 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
         {datasets.map((dataset, di) =>
           dataset.data.map((rawValue, bi) => {
             const value = Number(rawValue) || 0
-            const barHeight = maxValue > 0 ? (value / maxValue) * chartHeight : 0
+            // The bar stands on the zero line: up for a positive value, down
+            // for a negative one.
+            const barHeight = scaleHeight > 0 ? (Math.abs(value) / scaleHeight) * chartHeight : 0
             const x = paddingLeft + bi * groupWidth + barGroupOffset + di * (barWidth + barGap)
-            const y = paddingTop + chartHeight - barHeight
+            const y = value >= 0 ? zeroY - barHeight : zeroY
             const barColor = dataset.colors?.[bi]
               || (datasetCount > 1 ? DEFAULT_COLORS[di % DEFAULT_COLORS.length] : themeColor)
             const isHovered = hoveredBar?.datasetIndex === di && hoveredBar?.barIndex === bi
@@ -172,7 +193,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
                   <g>
                     <rect
                       x={x + barWidth / 2 - 30}
-                      y={y - 28}
+                      y={value >= 0 ? y - 28 : y + barHeight + 6}
                       width={60}
                       height={22}
                       rx={4}
@@ -180,7 +201,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
                     />
                     <text
                       x={x + barWidth / 2}
-                      y={y - 13}
+                      y={value >= 0 ? y - 13 : y + barHeight + 21}
                       textAnchor="middle"
                       fill="white"
                       fontSize={11}

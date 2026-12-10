@@ -3,7 +3,7 @@ import {
   uuidSchema, optionalUuid, paginatedSearchSchema,
   cartItemSchema, recordablePaymentMethodSchema, discountTypeSchema,
   salesOrderStatusSchema, optimisticLockSchema, positiveCurrencySchema,
-  currencyAmountSchema,
+  currencyAmountSchema, performersSchema, dateStringSchema, branchIdParamSchema,
 } from './common'
 
 // ==================== SALES ====================
@@ -39,6 +39,13 @@ const saleCartItemSchema = cartItemSchema.extend({
   serialNumberIds: z.array(uuidSchema).optional(),
   batchId: optionalUuid,
   notes: z.string().max(500).optional(),
+  // Station 4.3: the people who served this line, with their share of it.
+  // A line without performers is not assigned.
+  performers: performersSchema,
+  // Station 4.3: the line of the original sale a return line comes from. The
+  // performers of a return line are copied from that exact line, never chosen
+  // again and never matched by item and price.
+  originalSaleItemId: optionalUuid,
 })
 
 /**
@@ -159,6 +166,18 @@ export const createSaleSchema = z.object({
 })
 
 // ==================== SALES ORDERS ====================
+
+// GET /api/reports/sales-by-staff
+// The dates are checked here: a date that is not a date is a bad request and
+// never a failed query.
+export const salesByStaffQuerySchema = z.object({
+  fromDate: dateStringSchema,
+  toDate: dateStringSchema,
+  branchId: branchIdParamSchema,
+}).refine(
+  (data) => data.fromDate <= data.toDate,
+  { message: 'fromDate must be before toDate', path: ['toDate'] },
+)
 
 // GET /api/sales-orders
 export const salesOrdersListSchema = paginatedSearchSchema.extend({

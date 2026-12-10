@@ -2624,7 +2624,63 @@ export const saleItems = pgTable('sale_items', {
   taxBreakdown: jsonb('tax_breakdown'),
   total: decimal('total', { precision: 14, scale: 3 }).notNull(),
   serialNumberIds: jsonb('serial_number_ids').$type<string[]>(),
-})
+  // Station 4.3: the line of the original sale a return line comes from. A
+  // partial return is matched on this id, so a second return of the same
+  // invoice is not taken from the first line of the same item and price.
+  originalSaleItemId: uuid('original_sale_item_id'),
+}, (table) => [
+  // Station 4.3: the target of the composite foreign key of sale_item_performers.
+  // The line and the performer of a line always belong to the same tenant.
+  unique('sale_items_tenant_id_id_key').on(table.tenantId, table.id),
+  // Station 4.3: a return line names the line of the original sale it comes
+  // from. The key is composite (the tenant is on both sides), so a line can
+  // never name a line of another company. The column stays nullable: a sold
+  // line has no original line.
+  foreignKey({
+    name: 'sale_items_tenant_id_original_sale_item_id_fkey',
+    columns: [table.tenantId, table.originalSaleItemId],
+    foreignColumns: [table.tenantId, table.id],
+  }),
+  index('idx_sale_items_tenant_original').on(table.tenantId, table.originalSaleItemId),
+])
+
+// The performers of a sale line (station 4.3).
+//
+// One line may be served by several people: one row per performer, with the
+// share of the line that belongs to them. The shares of a line add up to 10000
+// (100%): a rule of the server inside the sale transaction, and a deferred
+// constraint trigger of the database.
+//
+// The tenant is on both sides of every key, so a line can never name a person
+// of another company.
+export const saleItemPerformers = pgTable('sale_item_performers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  saleItemId: uuid('sale_item_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  // The share of the line, in basis points: 10000 is the whole line.
+  shareBps: integer('share_bps').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_sale_item_performers_tenant_user').on(table.tenantId, table.userId),
+  index('idx_sale_item_performers_tenant_sale_item').on(table.tenantId, table.saleItemId),
+  // A share is a part of the line: never zero, never more than the whole line.
+  check('sale_item_performers_share_bps_check', sql`${table.shareBps} BETWEEN 1 AND 10000`),
+  foreignKey({
+    name: 'sale_item_performers_sale_item_fk',
+    columns: [table.tenantId, table.saleItemId],
+    foreignColumns: [saleItems.tenantId, saleItems.id],
+  }).onDelete('cascade'),
+  // The person is deactivated, never deleted, so the reference refuses the delete.
+  foreignKey({
+    name: 'sale_item_performers_tenant_id_user_id_users_tenant_id_id_fk',
+    columns: [table.tenantId, table.userId],
+    foreignColumns: [users.tenantId, users.id],
+  }),
+  // The same person is not twice on the same line.
+  unique('sale_item_performers_tenant_id_sale_item_id_user_id_key')
+    .on(table.tenantId, table.saleItemId, table.userId),
+])
 
 export const payments = pgTable('payments', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -4465,6 +4521,8 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   posProfileUsers: many(posProfileUsers),
   posOpeningEntries: many(posOpeningEntries),
   scopes: many(userScopes),
+  // Station 4.3: the lines this person served.
+  saleItemPerformances: many(saleItemPerformers),
 }))
 
 // Customer relations
@@ -4921,10 +4979,27 @@ export const salesRelations = relations(sales, ({ one, many }) => ({
 }))
 
 // Sale Items relations
-export const saleItemsRelations = relations(saleItems, ({ one }) => ({
+export const saleItemsRelations = relations(saleItems, ({ one, many }) => ({
   tenant: one(tenants, { fields: [saleItems.tenantId], references: [tenants.id] }),
   sale: one(sales, { fields: [saleItems.saleId], references: [sales.id] }),
   item: one(items, { fields: [saleItems.itemId], references: [items.id] }),
+  // Station 4.3: the people who served this line.
+  performers: many(saleItemPerformers),
+}))
+
+// Sale Item Performers relations (station 4.3)
+export const saleItemPerformersRelations = relations(saleItemPerformers, ({ one }) => ({
+  tenant: one(tenants, { fields: [saleItemPerformers.tenantId], references: [tenants.id] }),
+  saleItem: one(saleItems, {
+    fields: [saleItemPerformers.tenantId, saleItemPerformers.saleItemId],
+    references: [saleItems.tenantId, saleItems.id],
+  }),
+  // The name of the performer comes from the join to the user (Q4): a renamed
+  // person shows the new name on the receipt.
+  user: one(users, {
+    fields: [saleItemPerformers.tenantId, saleItemPerformers.userId],
+    references: [users.tenantId, users.id],
+  }),
 }))
 
 // Payment relations

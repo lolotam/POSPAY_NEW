@@ -192,6 +192,7 @@
     "sales": "المبيعات",
     "salesByCustomer": "المبيعات حسب العميل",
     "salesByItem": "المبيعات حسب الصنف",
+    "salesByStaff": "المبيعات حسب الموظف",
     "salesHistory": "سجل المبيعات",
     "salesInvoices": "فواتير المبيعات",
     "salesOrders": "أوامر البيع",

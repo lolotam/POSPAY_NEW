@@ -92,7 +92,15 @@
     "sendToKitchen": "إرسال إلى المطبخ",
     "clear": "تفريغ",
     "hold": "تعليق",
-    "processRefund": "تنفيذ الاسترداد"
+    "processRefund": "تنفيذ الاسترداد",
+    "servedBy": "مُنفِّذ الخدمة",
+    "shareTotal": "المجموع: <bdi>{percent}%</bdi>",
+    "addPerformer": "إضافة مُنفِّذ",
+    "removePerformer": "إزالة مُنفِّذ",
+    "shareLabel": "حصة {name}",
+    "staffForNewLines": "الموظفون للأسطر الجديدة",
+    "staffForNewLinesPlaceholder": "غير مُسند",
+    "staffForNewLinesNone": "غير مُسند"
   },
   "orderType": {
     "dineIn": "محلي",
