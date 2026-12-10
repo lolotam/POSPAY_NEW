@@ -8,7 +8,9 @@
  * - Two-ended events (stock-transfer) are delivered if either branch is in scope.
  * - Non-branch entity types (e.g. category, customer) are delivered regardless of scope.
  * - Station 1.9c.i (QA-041): `account` reaches a company connection only and `item`
- *   is filtered by branch, on WS and SSE.
+ *   is filtered by branch, on WS and SSE. Codex review P2: the `account` event is
+ *   published with the branch inside the scope of the scoped connection too, and the
+ *   full `item` payload of the company connection is compared on both transports.
  * - Company-wide connection keeps full payload including `data`.
  * - `notifyDataChange`, `broadcastChange`, and `logAndBroadcast` forward `branchIds`.
  */
@@ -391,6 +393,10 @@ describe('Station 1.9b.ii (B16, B17, B19, B25): branch-filtered realtime deliver
     // whatever branch ids the publish call carries.
     notifyDataChange(TENANT_ID, 'account', 'updated', 'acc-1', { name: 'Cash', balance: '100.000' })
     notifyDataChange(TENANT_ID, 'account', 'updated', 'acc-2', { name: 'Bank' }, [BRANCH_B])
+    // Codex review P2: the publish call carries the branch of the scoped listener
+    // itself. A classification that treats `account` as a branch entity type
+    // (or as no special type at all) delivers this event to the scoped connection.
+    notifyDataChange(TENANT_ID, 'account', 'updated', 'acc-3', { name: 'Petty cash', balance: '7.500' }, [BRANCH_A])
     // An item moves in the branch of the scoped person.
     notifyDataChange(TENANT_ID, 'item', 'updated', 'item-a', { name: 'Widget', costPrice: '5.000' }, [BRANCH_A])
     // An item moves in another branch.
@@ -408,17 +414,55 @@ describe('Station 1.9b.ii (B16, B17, B19, B25): branch-filtered realtime deliver
       timestamp: expect.any(Number),
     })
     expect(sseScopedAEvents.map((e) => e.id)).toEqual(['item-a'])
-    expect(sseScopedAEvents[0]).not.toHaveProperty('data')
+    // Codex review P2: the whole event of the scoped connection, on both transports,
+    // so a payload that leaks back into it fails the test.
+    expect(sseScopedAEvents[0]).toEqual({
+      type: 'item',
+      action: 'updated',
+      tenantId: TENANT_ID,
+      id: 'item-a',
+      timestamp: expect.any(Number),
+    })
+
+    // Codex review P2: no account event reaches the scoped connection, not even the
+    // one published with the branch inside its own scope (WS and SSE).
+    expect(wsScopedA.sent.filter((e) => e.type === 'account')).toEqual([])
+    expect(sseScopedAEvents.filter((e) => e.type === 'account')).toEqual([])
 
     // An empty scope receives neither an account event nor an item event (fail closed)
     expect(wsEmpty.sent).toEqual([])
     expect(sseEmptyEvents).toEqual([])
 
     // The company connection keeps every event with its payload (R-D5)
-    expect(wsCompany.sent.map((e) => e.id)).toEqual(['acc-1', 'acc-2', 'item-a', 'item-b', 'item-master'])
+    expect(wsCompany.sent.map((e) => e.id)).toEqual(['acc-1', 'acc-2', 'acc-3', 'item-a', 'item-b', 'item-master'])
     expect(wsCompany.sent[0].data).toEqual({ name: 'Cash', balance: '100.000' })
-    expect(sseCompanyEvents.map((e) => e.id)).toEqual(['acc-1', 'acc-2', 'item-a', 'item-b', 'item-master'])
+    expect(sseCompanyEvents.map((e) => e.id)).toEqual(['acc-1', 'acc-2', 'acc-3', 'item-a', 'item-b', 'item-master'])
     expect(sseCompanyEvents[0].data).toEqual({ name: 'Cash', balance: '100.000' })
+
+    // Codex review P2: the full item payload reaches the company connection on both
+    // transports, and the same event is identity-only for the scoped connection.
+    expect(wsCompany.sent[3]).toEqual({
+      type: 'item',
+      action: 'updated',
+      tenantId: TENANT_ID,
+      id: 'item-a',
+      data: { name: 'Widget', costPrice: '5.000' },
+      timestamp: expect.any(Number),
+    })
+    expect(sseCompanyEvents[3]).toEqual({
+      type: 'item',
+      action: 'updated',
+      tenantId: TENANT_ID,
+      id: 'item-a',
+      data: { name: 'Widget', costPrice: '5.000' },
+      timestamp: expect.any(Number),
+    })
+    expect(wsCompany.sent[4].data).toEqual({ name: 'Gadget', costPrice: '9.000' })
+    expect(sseCompanyEvents[4].data).toEqual({ name: 'Gadget', costPrice: '9.000' })
+    expect(wsCompany.sent[5].data).toEqual({ name: 'Thing' })
+    expect(sseCompanyEvents[5].data).toEqual({ name: 'Thing' })
+    expect(wsScopedA.sent[0]).not.toHaveProperty('data')
+    expect(sseScopedAEvents[0]).not.toHaveProperty('data')
 
     wsCompany.close()
     wsScopedA.close()

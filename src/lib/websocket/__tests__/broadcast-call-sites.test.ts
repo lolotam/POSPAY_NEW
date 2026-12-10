@@ -81,6 +81,25 @@ const ITEM_EXEMPT_HANDLERS: ReadonlySet<string> = new Set([
   'src/app/api/items/bulk-price-update/route.ts#POST',
 ])
 
+/**
+ * The publishes of a computed entity type that are company-wide on purpose
+ * (Codex review P2 of station 1.9c.i).
+ *
+ * A computed entity type may name any type, `item` included, so the check of
+ * an empty `branchIds` has to reach it as well: an operational publisher that
+ * passes `item` through a variable would otherwise slip past the ratchet while
+ * its event is dropped for every scoped listener (B17). The two sites below
+ * publish a bulk job that spans every branch of the company, and their empty
+ * `branchIds` is the wanted answer.
+ *
+ * Every key is `<file>#<fn>`; the test below proves that each of them is a
+ * computed publish site the scanner refused, so the list cannot rot.
+ */
+const COMPANY_WIDE_COMPUTED_PUBLISHES: ReadonlySet<string> = new Set([
+  'src/lib/import-export/run-import-job.ts#logAndBroadcast',
+  'src/app/api/export/route.ts#logAndBroadcast',
+])
+
 const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
 
 interface MissingBranchIdsSite {
@@ -106,6 +125,8 @@ interface ScanResult {
   missing: MissingBranchIdsSite[]
   /** Every `item` site without `branchIds`, exempt or not. */
   itemSitesWithoutBranchIds: ItemSiteWithoutBranchIds[]
+  /** The computed publish sites refused for an empty `branchIds` and allowed by name. */
+  companyWideComputed: MissingBranchIdsSite[]
 }
 
 /** The exported handlers of a file, with the range of their declaration. */
@@ -250,7 +271,13 @@ function canBeEmpty(expr: ts.Expression | undefined, sf: ts.SourceFile, depth = 
  * @param content - The source of the file
  */
 function scanSource(rel: string, content: string): ScanResult {
-  const result: ScanResult = { totalMandatory: 0, totalVariable: 0, missing: [], itemSitesWithoutBranchIds: [] }
+  const result: ScanResult = {
+    totalMandatory: 0,
+    totalVariable: 0,
+    missing: [],
+    itemSitesWithoutBranchIds: [],
+    companyWideComputed: [],
+  }
 
   if (
     !content.includes('logAndBroadcast') &&
@@ -285,9 +312,14 @@ function scanSource(rel: string, content: string): ScanResult {
             ? node.arguments[5]
             : branchIdsOf(optionsArg, sf)
 
+          // Codex review P2: a computed entity type may name a branch-bound
+          // type (`item` included), so the empty-branchIds check applies to it
+          // exactly as it does to a literal one.
+          const mayBeBranchBound = !isLiteral || mandatory.length > 0
+
           let problem: MissingBranchIdsSite['problem'] | null = null
           if (!branchIdsExpr) problem = 'missing'
-          else if (mandatory.length > 0 && canBeEmpty(branchIdsExpr, sf)) problem = 'possibly-empty'
+          else if (mayBeBranchBound && canBeEmpty(branchIdsExpr, sf)) problem = 'possibly-empty'
 
           if (problem) {
             const handlerKey = handlerKeyAt(rel, handlerRanges, node.getStart(sf))
@@ -302,14 +334,23 @@ function scanSource(rel: string, content: string): ScanResult {
             const exempt =
               isItem && problem === 'missing' && handlerKey !== null && ITEM_EXEMPT_HANDLERS.has(handlerKey)
 
-            if (!exempt) {
-              result.missing.push({
-                file: rel,
-                fn,
-                entityType: isLiteral ? mandatory.join(',') : '<computed>',
-                line,
-                problem,
-              })
+            // Codex review P2: an intended company-wide publish of a computed
+            // entity type is allowed by name only; nothing else escapes.
+            const companyWide =
+              !isLiteral && problem === 'possibly-empty' && COMPANY_WIDE_COMPUTED_PUBLISHES.has(`${rel}#${fn}`)
+
+            const site: MissingBranchIdsSite = {
+              file: rel,
+              fn,
+              entityType: isLiteral ? mandatory.join(',') : '<computed>',
+              line,
+              problem,
+            }
+
+            if (companyWide) {
+              result.companyWideComputed.push(site)
+            } else if (!exempt) {
+              result.missing.push(site)
             }
           }
         }
@@ -323,7 +364,13 @@ function scanSource(rel: string, content: string): ScanResult {
 }
 
 function findCallSites(): ScanResult {
-  const total: ScanResult = { totalMandatory: 0, totalVariable: 0, missing: [], itemSitesWithoutBranchIds: [] }
+  const total: ScanResult = {
+    totalMandatory: 0,
+    totalVariable: 0,
+    missing: [],
+    itemSitesWithoutBranchIds: [],
+    companyWideComputed: [],
+  }
 
   for (const filePath of collectSourceFiles(SRC_ROOT)) {
     const rel = path.relative(REPO_ROOT, filePath).replace(/\\/g, '/')
@@ -334,6 +381,7 @@ function findCallSites(): ScanResult {
     total.totalVariable += scan.totalVariable
     total.missing.push(...scan.missing)
     total.itemSitesWithoutBranchIds.push(...scan.itemSitesWithoutBranchIds)
+    total.companyWideComputed.push(...scan.companyWideComputed)
   }
 
   return total
@@ -420,6 +468,42 @@ describe('Station 1.9b.ii (B18): the scanner refuses the call sites that drop th
     expect(conditional.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
     expect(noValue.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
     expect(identifier.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
+  })
+
+  it('refuses an empty branchIds of a computed entity type that may be item (Codex review P2)', () => {
+    const literal = scanSource(
+      'synthetic.ts',
+      source("logAndBroadcast(tenantId, entityType, 'updated', 'id', { branchIds: [] })"),
+    )
+    const identifier = scanSource(
+      'synthetic.ts',
+      source('const ids: string[] = []\nlogAndBroadcast(tenantId, entityType, \'updated\', \'id\', { branchIds: ids })'),
+    )
+    const conditional = scanSource(
+      'synthetic.ts',
+      source("logAndBroadcast(tenantId, entityType, 'updated', 'id', { branchIds: branchId ? [branchId] : [] })"),
+    )
+
+    // A computed entity type may be `item`, so the empty branchIds is refused
+    // exactly as it is for the literal `item`.
+    expect(literal.totalVariable).toBe(1)
+    expect(literal.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
+    expect(literal.missing[0].entityType).toBe('<computed>')
+    expect(identifier.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
+    expect(conditional.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
+  })
+
+  it('allows an intended company-wide publish of a computed entity type by name only (Codex review P2)', () => {
+    const body = source("logAndBroadcast(tenantId, entityType, 'updated', 'id', { branchIds: [] })")
+    const allowed = scanSource('src/app/api/export/route.ts', body)
+    const other = scanSource('src/app/api/some-other-route/route.ts', body)
+
+    expect(allowed.missing).toEqual([])
+    expect(allowed.companyWideComputed.map((site) => site.problem)).toEqual(['possibly-empty'])
+
+    // The same call in a file the allowlist does not name stays an offender.
+    expect(other.companyWideComputed).toEqual([])
+    expect(other.missing.map((site) => site.problem)).toEqual(['possibly-empty'])
   })
 
   it('accepts a branchIds of a branch-bound type that cannot be empty', () => {
@@ -514,6 +598,24 @@ function attachmentValidatorsWithoutBranch(): string[] {
 describe('Station 1.9b.ii (B16): attachment validators answer the branch of the parent', () => {
   it('every attachment route a scoped person may reach answers the branch of the parent', () => {
     expect(attachmentValidatorsWithoutBranch()).toEqual([])
+  })
+})
+
+describe('Codex review P2: the computed publish sites that may name item', () => {
+  const scan = findCallSites()
+
+  it('no computed publish site of the repository passes a branchIds that can be empty', () => {
+    expect(
+      scan.missing.filter((site) => site.entityType === '<computed>' && site.problem === 'possibly-empty'),
+    ).toEqual([])
+  })
+
+  it('the allowlist names exactly the computed publish sites that publish company-wide with an empty branchIds', () => {
+    const keys = [...new Set(scan.companyWideComputed.map((site) => `${site.file}#${site.fn}`))].sort()
+
+    // Every allowlisted key is a site the scanner really refused: a stale entry fails here.
+    expect(keys).toEqual([...COMPANY_WIDE_COMPUTED_PUBLISHES].sort())
+    expect(scan.companyWideComputed.filter((site) => site.problem !== 'possibly-empty')).toEqual([])
   })
 })
 
