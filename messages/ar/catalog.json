@@ -1,0 +1,26 @@
+{
+  "kind": {
+    "label": "النوع",
+    "product": "منتج",
+    "service": "خدمة"
+  },
+  "duration": {
+    "label": "المدة (بالدقائق)",
+    "placeholder": "مثال: 30"
+  },
+  "durationUnit": "دقيقة",
+  "durationLabel": "{count} دقيقة",
+  "filter": {
+    "label": "النوع",
+    "all": "كل الأنواع",
+    "product": "المنتجات",
+    "service": "الخدمات"
+  },
+  "column": {
+    "kind": "النوع",
+    "duration": "المدة"
+  },
+  "errors": {
+    "durationRequired": "تحتاج الخدمة إلى مدة بالدقائق (1-1440)."
+  }
+}

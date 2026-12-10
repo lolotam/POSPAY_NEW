@@ -18,6 +18,7 @@ import { branchOfWarehouse } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET warehouse stock (with pagination)
 export async function GET(
@@ -181,6 +182,14 @@ export async function POST(
 
       if (!item) {
         return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+      }
+
+      // Salon 4.2: services carry no stock.
+      const serviceItems = await findServiceItems(tx, session!.user.tenantId, [itemId])
+      if (serviceItems.length > 0) {
+        return NextResponse.json(serviceItemResponse(
+          `"${serviceItems[0].name}" is a service and cannot be given a stock.`
+        ), { status: 400 })
       }
 
       // Get or create stock record with FOR UPDATE lock

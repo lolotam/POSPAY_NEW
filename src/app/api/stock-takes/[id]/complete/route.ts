@@ -6,13 +6,13 @@ import { stockTakes, stockTakeItems, warehouseStock, stockMovements } from '@/li
 import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postStockAdjustmentToGL } from '@/lib/accounting/auto-post'
-import { logError } from '@/lib/ai/error-logger'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { findServiceItems } from '@/lib/items/item-kind'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 
 // POST - Complete stock take: apply variance adjustments to stock
@@ -67,8 +67,19 @@ export async function POST(
       .from(stockTakeItems)
       .where(eq(stockTakeItems.stockTakeId, id))
 
-    // Verify all items are counted
-    const uncounted = allItems.filter(i => i.countedQuantity === null)
+    // Salon 4.2: services carry no stock. The services are taken out before
+    // the counted check, so a service never blocks the completion.
+    const countedItemIds = allItems
+      .map((item) => item.itemId)
+      .filter((value): value is string => Boolean(value))
+
+    const serviceItems = await findServiceItems(tx, session.user.tenantId, countedItemIds)
+    const serviceItemIds = new Set(serviceItems.map((item) => item.id))
+
+    // Verify all items are counted (a service carries no stock, so it is skipped)
+    const uncounted = allItems.filter(
+      (i) => i.countedQuantity === null && !serviceItemIds.has(i.itemId)
+    )
     if (uncounted.length > 0) {
       return { error: NextResponse.json({
         error: `${uncounted.length} item(s) have not been counted yet`
@@ -81,8 +92,14 @@ export async function POST(
 
     // Apply adjustments for items with variance
     let adjustmentCount = 0
+    let skippedServices = 0
 
     for (const item of allItems) {
+      if (serviceItemIds.has(item.itemId)) {
+        skippedServices++
+        continue
+      }
+
       const variance = parseFloat(item.variance || '0')
       if (variance === 0) continue
 
@@ -163,6 +180,7 @@ export async function POST(
         success: true,
         message: `Stock take completed. ${adjustmentCount} adjustment(s) applied.`,
         adjustmentCount,
+        skippedServices,
       }
     }
   })

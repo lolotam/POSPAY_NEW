@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory } from '@/lib/db/schema'
+import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory, itemBatches, itemSerialNumbers } from '@/lib/db/schema'
 import { eq, and, sql, ne } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { checkPriceChangeAnomalies } from '@/lib/ai/anomaly-detector'
@@ -16,6 +16,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import { resolveItemKind, isItemKindCheckViolation } from '@/lib/items/item-kind'
 
 // GET single item
 export async function GET(
@@ -83,7 +84,11 @@ export async function PUT(
     const parsed = await validateBody(request, updateItemSchema)
     if (!parsed.success) return parsed.response
     const {
-      name, sku, barcode, categoryId, costPrice, sellingPrice, unit, isActive, trackStock, trackSerialNumbers, expectedUpdatedAt,
+      name, sku, barcode, categoryId, costPrice, sellingPrice, unit, isActive, trackStock, trackBatches, trackSerialNumbers, expectedUpdatedAt,
+      // Stock fields: they are read to refuse a service, never written for a product.
+      currentStock, minStock, reorderQty, binLocation,
+      // Salon station 4.2
+      kind, durationMinutes,
       // Auto parts fields
       oemPartNumber, alternatePartNumbers, brand, condition,
       supplierId, supplierPartNumber, leadTimeDays, weight, dimensions, warrantyMonths, imageUrl, supersededBy,
@@ -165,6 +170,71 @@ export async function PUT(
           }
         }
 
+        // Salon station 4.2: a service has a duration and is never
+        // stock-tracked. The kind of the item is the kind it has today unless
+        // the request names another one.
+        // A service that is not changed keeps the duration it has, so a
+        // client that edits the price of a service does not have to repeat
+        // the duration.
+        const kindUnchanged = kind === undefined || kind === null || kind === currentItem.kind
+        const effectiveDuration = durationMinutes === undefined && kindUnchanged && currentItem.kind === 'service'
+          ? currentItem.durationMinutes
+          : durationMinutes
+
+        const kindResult = resolveItemKind({
+          kind,
+          durationMinutes: effectiveDuration,
+          trackStock,
+          trackBatches,
+          trackSerialNumbers,
+          currentStock,
+          minStock,
+          reorderQty,
+          binLocation,
+        }, currentItem.kind)
+        if (!kindResult.ok) {
+          throw new Error(`ITEM_KIND:${kindResult.error}`)
+        }
+
+        // A product that becomes a service may not keep stock, batches or
+        // serial numbers: they would contradict the rules of a service.
+        if (kindResult.kind === 'service' && currentItem.kind !== 'service') {
+          // The stock is checked row by row: a sum would let a positive
+          // row and a negative row cancel each other out.
+          const [stockRow] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(warehouseStock)
+            .where(and(
+              eq(warehouseStock.tenantId, session!.user.tenantId),
+              eq(warehouseStock.itemId, id),
+              sql`CAST(${warehouseStock.currentStock} AS DECIMAL) <> 0 OR CAST(${warehouseStock.reservedStock} AS DECIMAL) <> 0`
+            ))
+
+          const [batchRow] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(itemBatches)
+            .where(and(
+              eq(itemBatches.tenantId, session!.user.tenantId),
+              eq(itemBatches.itemId, id)
+            ))
+
+          const [serialRow] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(itemSerialNumbers)
+            .where(and(
+              eq(itemSerialNumbers.tenantId, session!.user.tenantId),
+              eq(itemSerialNumbers.itemId, id)
+            ))
+
+          const hasStock = (stockRow?.count ?? 0) > 0
+          const hasBatches = (batchRow?.count ?? 0) > 0
+          const hasSerials = (serialRow?.count ?? 0) > 0
+
+          if (hasStock || hasBatches || hasSerials) {
+            throw new Error('ITEM_KIND:This item still has stock, batches or serial numbers, so it cannot become a service.')
+          }
+        }
+
         // Check for duplicate barcode (excluding current item) - RLS scopes
         if (barcode) {
           const existingBarcode = await tx.query.items.findFirst({
@@ -188,8 +258,14 @@ export async function PUT(
             sellingPrice: toDbAmount(sellingPriceAmount.value, currency, { integerDigits: 11 }),
             unit: unit || 'pcs',
             isActive: isActive !== undefined ? isActive : true,
-            trackStock: trackStock !== undefined ? trackStock : true,
-            trackSerialNumbers: trackSerialNumbers !== undefined ? trackSerialNumbers : undefined,
+            // A service is never stock-tracked, so the three flags are forced off.
+            trackStock: kindResult.kind === 'service' ? false : (trackStock !== undefined ? trackStock : true),
+            trackBatches: kindResult.kind === 'service' ? false : (trackBatches !== undefined ? trackBatches : undefined),
+            trackSerialNumbers: kindResult.kind === 'service' ? false : (trackSerialNumbers !== undefined ? trackSerialNumbers : undefined),
+            // Salon station 4.2
+            kind: kindResult.kind,
+            // A service that becomes a product loses its duration.
+            durationMinutes: kindResult.durationMinutes,
             // Auto parts fields
             oemPartNumber: oemPartNumber || null,
             alternatePartNumbers: alternatePartNumbers || null,
@@ -282,6 +358,19 @@ export async function PUT(
     // A price that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
       return NextResponse.json({ error: error.message }, { status: 400 })
+    }
+
+    // The rules of a service that the request breaks.
+    if (message.startsWith('ITEM_KIND:')) {
+      return NextResponse.json({ error: message.slice('ITEM_KIND:'.length) }, { status: 400 })
+    }
+
+    // The check constraints of the service rules are the backstop of the
+    // route, so their refusal is a bad request as well.
+    if (isItemKindCheckViolation(error)) {
+      return NextResponse.json({
+        error: 'The item breaks the rules of a service: it needs a duration and cannot be stock-tracked.',
+      }, { status: 400 })
     }
 
     if (message === 'NOT_FOUND') {

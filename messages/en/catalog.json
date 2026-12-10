@@ -1,0 +1,26 @@
+{
+  "kind": {
+    "label": "Type",
+    "product": "Product",
+    "service": "Service"
+  },
+  "duration": {
+    "label": "Duration (min)",
+    "placeholder": "e.g. 30"
+  },
+  "durationUnit": "min",
+  "durationLabel": "{count} min",
+  "filter": {
+    "label": "Type",
+    "all": "All types",
+    "product": "Products",
+    "service": "Services"
+  },
+  "column": {
+    "kind": "Type",
+    "duration": "Duration"
+  },
+  "errors": {
+    "durationRequired": "A service needs a duration in minutes (1-1440)."
+  }
+}

@@ -18,6 +18,8 @@ export const itemsListSchema = paginatedSearchSchema.extend({
   includeInactive: z.string().optional().transform(v => v === 'true'),
   inStockOnly: z.string().optional().transform(v => v === 'true'),
   ids: z.string().max(5000).optional(),
+  // Salon station 4.2: the kind filter of the catalog.
+  kind: z.enum(['product', 'service']).optional(),
 })
 
 // POST /api/items
@@ -48,6 +50,11 @@ export const createItemSchema = z.object({
   trackStock: z.boolean().optional(),
   trackBatches: z.boolean().optional(),
   trackSerialNumbers: z.boolean().optional(),
+
+  // Salon station 4.2: a product is a good the company keeps, a service is
+  // something the company performs and lasts a number of minutes.
+  kind: z.enum(['product', 'service']).optional(),
+  durationMinutes: z.coerce.number().int().min(1).max(1440).optional(),
 
   // Supplier
   supplierId: optionalUuid,

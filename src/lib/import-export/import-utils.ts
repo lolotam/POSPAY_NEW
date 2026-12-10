@@ -302,6 +302,12 @@ export function validateRows(
   const importFields = getImportFields(config, businessType)
   const _fieldsByKey = new Map(importFields.map(f => [f.key, f]))
 
+  // Salon station 4.2: the items are the only entity that leaves an empty
+  // cell alone in an update, so the rules of the kind and the duration can
+  // read the state of the stored row. Every other entity keeps the
+  // default handling of `pospay/main`.
+  const keepsTheStoredValueInUpdate = config.name === 'items'
+
   const validRows: ParsedRow[] = []
   const invalidRows: ParsedRow[] = []
   const allErrors: ImportError[] = []
@@ -360,8 +366,10 @@ export function validateRows(
       }
 
       if (!transformedValue) {
-        // Apply default value if empty
-        if (field.defaultValue) {
+        // Apply the default value if the cell is empty. Every entity but
+        // the items writes the default in an update too, the way
+        // `pospay/main` does.
+        if (field.defaultValue && (mode === 'insert' || !keepsTheStoredValueInUpdate)) {
           data[field.key] = field.defaultValue
         }
         continue
@@ -413,7 +421,12 @@ export function validateRows(
           break
         }
         case 'enum': {
-          if (field.enumValues && !field.enumValues.includes(transformedValue)) {
+          // A field with aliases accepts the labels of the two languages and
+          // stores the value of the database.
+          const alias = field.enumAliases?.[transformedValue.toLowerCase()]
+          if (alias) {
+            data[field.key] = alias
+          } else if (field.enumValues && !field.enumValues.includes(transformedValue)) {
             errors.push({
               row: rowIndex,
               column: field.label,

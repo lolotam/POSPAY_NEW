@@ -113,6 +113,7 @@ describe('salon seed data (PGlite)', () => {
       .from(schema.items)
       .where(eq(schema.items.tenantId, SALON_TENANT_ID))
 
+    expect(rows).toHaveLength(6)
     expect(rows.map((row) => row.name).sort()).toEqual([
       'Blow-dry',
       'Colour',
@@ -123,6 +124,8 @@ describe('salon seed data (PGlite)', () => {
     ])
 
     for (const row of rows) {
+      expect(row.kind).toBe('service')
+      expect(row.durationMinutes).toBe(30)
       expect(row.trackStock).toBe(false)
       expect(row.trackBatches).toBe(false)
       expect(row.trackSerialNumbers).toBe(false)

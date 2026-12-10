@@ -4,7 +4,9 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Plus, Trash2, Eye, RefreshCw, Warehouse, Download, Upload, X, Barcode } from 'lucide-react'
+import { Plus, Trash2, Eye, RefreshCw, Warehouse, Download, Upload, X, Barcode, ChevronDown, Check } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import { ItemFormModal } from '@/components/modals'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { ImportWizard } from '@/components/import-export/ImportWizard'
@@ -49,6 +51,10 @@ interface Item {
   trackStock: boolean
   trackBatches: boolean
   trackSerialNumbers: boolean
+  // Salon station 4.2: a product is a good the company keeps, a service is
+  // something the company performs and lasts a number of minutes.
+  kind?: 'product' | 'service'
+  durationMinutes?: number | null
   category: Category | null
   // Auto parts fields
   oemPartNumber: string | null
@@ -123,6 +129,7 @@ interface WarehouseStockDetails {
 
 export default function ItemsPage() {
   const t = useTerminology()
+  const tc = useTranslations('catalog')
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
   const searchParams = useSearchParams()
@@ -133,6 +140,8 @@ export default function ItemsPage() {
   const [warehouseFilter, setWarehouseFilter] = useState<string | null>(null)
   const [expiringFilter, setExpiringFilter] = useState(false)
   const [inStockOnly, setInStockOnly] = useState(false)
+  // Salon station 4.2: the kind filter of the catalog.
+  const [kindFilter, setKindFilter] = useState<'all' | 'product' | 'service'>('all')
 
   // Multi-select for label printing
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set())
@@ -164,6 +173,7 @@ export default function ItemsPage() {
       ...(warehouseFilter && { warehouseId: warehouseFilter }),
       ...(expiringFilter && { expiringBefore: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0] }),
       ...(inStockOnly && { inStockOnly: 'true' }),
+      ...(kindFilter !== 'all' && { kind: kindFilter }),
     },
   })
 
@@ -189,6 +199,7 @@ export default function ItemsPage() {
     try {
       const params = new URLSearchParams({ all: 'true', includeInactive: 'true' })
       if (warehouseFilter) params.set('warehouseId', warehouseFilter)
+      if (kindFilter !== 'all') params.set('kind', kindFilter)
       const res = await fetch(`/api/items?${params}`)
       if (res.ok) {
         const data = await res.json()
@@ -199,7 +210,7 @@ export default function ItemsPage() {
     } finally {
       setAllItemsLoading(false)
     }
-  }, [isLowStockFilter, warehouseFilter])
+  }, [isLowStockFilter, warehouseFilter, kindFilter])
 
   // Track currently viewed item for reservation auto-refresh
   const currentReservationItemId = useRef<string | null>(null)
@@ -339,16 +350,26 @@ export default function ItemsPage() {
     })
   }, [items, localSearch, isLowStockFilter])
 
+  // Salon station 4.2: the three kinds the catalog filter offers.
+  const kindFilterOptions = useMemo(() => ([
+    { value: 'all' as const, label: tc('filter.all') },
+    { value: 'product' as const, label: tc('filter.product') },
+    { value: 'service' as const, label: tc('filter.service') },
+  ]), [tc])
+  const kindFilterLabel = (value: 'all' | 'product' | 'service') =>
+    kindFilterOptions.find((option) => option.value === value)?.label ?? tc('filter.all')
+
   const { tenantSlug, currency } = useCompany()
   const company = useCompanyOptional()
   const isSupermarket = company?.businessType === 'supermarket'
 
-  const hasFilters = !!warehouseFilter || isLowStockFilter || expiringFilter || inStockOnly
+  const hasFilters = !!warehouseFilter || isLowStockFilter || expiringFilter || inStockOnly || kindFilter !== 'all'
 
   function clearFilters() {
     setWarehouseFilter(null)
     setExpiringFilter(false)
     setInStockOnly(false)
+    setKindFilter('all')
     if (isLowStockFilter) {
       router.push(`/c/${tenantSlug}/items`)
     }
@@ -432,6 +453,47 @@ export default function ItemsPage() {
             placeholder="All Warehouses"
             size="sm"
           />
+          {/* Salon station 4.2: the kind filter of the catalog. */}
+          <Select<string>
+            value={kindFilter}
+            onValueChange={(value) => {
+              setKindFilter(value === 'service' ? 'service' : value === 'product' ? 'product' : 'all')
+              setPage(1)
+            }}
+            itemToLabel={(value) => kindFilterOptions.find((option) => option.value === value)?.label ?? tc('filter.all')}
+          >
+            <SelectTrigger
+              aria-label={tc('filter.label')}
+              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg flex items-center justify-between gap-2"
+            >
+              <SelectValue className="truncate">
+                {() => <span className="truncate">{kindFilterLabel(kindFilter)}</span>}
+              </SelectValue>
+              <ChevronDown size={16} className="text-pp-fg-muted flex-shrink-0" aria-hidden="true" />
+            </SelectTrigger>
+            <SelectContent
+              side="bottom"
+              align="start"
+              sideOffset={4}
+              className="z-50 min-w-[var(--anchor-width)] max-w-[calc(100dvw-1rem)] [--list-h:var(--available-height)] max-h-[min(var(--list-h,15rem),15rem)] overflow-y-auto bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md text-pp-fg"
+            >
+              {kindFilterOptions.map((option) => (
+                <SelectItem
+                  key={option.value}
+                  value={option.value}
+                  label={option.label}
+                  className="w-full px-3 py-2 min-h-[44px] xl:min-h-0 text-start flex items-center gap-2 cursor-pointer outline-none transition-colors data-highlighted:bg-pp-surface-2"
+                >
+                  <span className="w-4 flex-shrink-0">
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check size={16} aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </span>
+                  <span className="flex-1 truncate">{option.label}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <select
             value={isLowStockFilter ? 'low-stock' : inStockOnly ? 'in-stock' : expiringFilter ? 'expiring' : ''}
             onChange={(e) => {
@@ -503,6 +565,8 @@ export default function ItemsPage() {
               <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">{t.category}</th>
               <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Cost</th>
               <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Price</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">{tc('column.kind')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">{tc('column.duration')}</th>
               <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Stock</th>
               <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Reserved</th>
               <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Available</th>
@@ -515,7 +579,7 @@ export default function ItemsPage() {
           <tbody>
             {filteredItems.length === 0 ? (
               <tr>
-                <td colSpan={isSupermarket ? 14 : 11} className="px-4 py-8 text-center text-pp-fg-muted">
+                <td colSpan={isSupermarket ? 16 : 13} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search ? 'No items match your search' : 'No items yet. Add your first item!'}
                 </td>
               </tr>
@@ -562,6 +626,16 @@ export default function ItemsPage() {
                   <td className="px-4 py-3 text-pp-fg-soft">{item.category?.name || '-'}</td>
                   <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.costPrice), currency)}</td>
                   <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(item.sellingPrice), currency)}</td>
+                  <td className="px-4 py-3 text-pp-fg-soft">
+                    {item.kind === 'service' ? tc('kind.service') : tc('kind.product')}
+                  </td>
+                  <td className="px-4 py-3 text-pp-fg-soft">
+                    {item.kind === 'service' && item.durationMinutes ? (
+                      tc('durationLabel', { count: item.durationMinutes })
+                    ) : (
+                      <span className="text-pp-fg-muted">-</span>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-end">
                     {item.trackStock ? (
                       <button
@@ -578,7 +652,9 @@ export default function ItemsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-end">
-                    {parseFloat(item.reservedStock) > 0 ? (
+                    {!item.trackStock ? (
+                      <span className="text-pp-fg-muted">-</span>
+                    ) : parseFloat(item.reservedStock) > 0 ? (
                       <button
                         type="button"
                         onClick={(e) => { e.stopPropagation(); viewReservations(item.id) }}
@@ -593,9 +669,13 @@ export default function ItemsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-end">
-                    <span className={parseFloat(item.availableStock) <= parseFloat(item.minStock) ? 'text-pp-danger font-medium' : 'text-pp-success font-medium'}>
-                      {parseFloat(item.availableStock).toFixed(0)}
-                    </span>
+                    {!item.trackStock ? (
+                      <span className="text-pp-fg-muted">-</span>
+                    ) : (
+                      <span className={parseFloat(item.availableStock) <= parseFloat(item.minStock) ? 'text-pp-danger font-medium' : 'text-pp-success font-medium'}>
+                        {parseFloat(item.availableStock).toFixed(0)}
+                      </span>
+                    )}
                   </td>
                   {isSupermarket && (
                     <td className="px-4 py-3 text-pp-fg-soft">{item.pluCode ? <bdi dir="ltr">{item.pluCode}</bdi> : '-'}</td>

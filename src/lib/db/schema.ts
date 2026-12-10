@@ -1893,6 +1893,11 @@ export const categories = pgTable('categories', {
 // Part condition enum for auto parts
 export const partConditionEnum = pgEnum('part_condition', ['new', 'refurbished', 'used'])
 
+// What an item in the catalog is: a good the company holds, or a service it
+// performs (salon station 4.2). Every row of the table keeps the kind, so a
+// sale line, a tax line and a report read the same way for both.
+export const itemKindEnum = pgEnum('item_kind', ['product', 'service'])
+
 export const items = pgTable('items', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
@@ -1922,6 +1927,11 @@ export const items = pgTable('items', {
   trackSerialNumbers: boolean('track_serial_numbers').notNull().default(false),
   unit: varchar('unit', { length: 50 }).default('pcs'),
   isWeighable: boolean('is_weighable').notNull().default(false),
+
+  // Salon station 4.2: a service is an item the company performs, not a good
+  // it holds. Its duration is in minutes and it is never stock-tracked.
+  kind: itemKindEnum('kind').notNull().default('product'),
+  durationMinutes: integer('duration_minutes'),
 
   // Supplier
   supplierId: uuid('supplier_id'), // Primary supplier (reference added in relations)
@@ -1973,6 +1983,11 @@ export const items = pgTable('items', {
   index('idx_items_track_serial_numbers').on(table.tenantId).where(sql`${table.trackSerialNumbers} = true`),
   uniqueIndex('items_tenant_barcode_unique').on(table.tenantId, table.barcode).where(sql`${table.barcode} IS NOT NULL AND ${table.barcode} != ''`),
   uniqueIndex('items_tenant_sku_unique').on(table.tenantId, table.sku).where(sql`${table.sku} IS NOT NULL AND ${table.sku} != ''`),
+  // A service always states how long it takes and is never stock-tracked; a
+  // product never carries a service duration.
+  check('items_service_duration', sql`${table.kind} <> 'service' OR (${table.durationMinutes} IS NOT NULL AND ${table.durationMinutes} > 0)`),
+  check('items_product_no_duration', sql`${table.kind} = 'service' OR ${table.durationMinutes} IS NULL`),
+  check('items_service_no_stock', sql`${table.kind} <> 'service' OR (${table.trackStock} = false AND ${table.trackBatches} = false AND ${table.trackSerialNumbers} = false)`),
 ])
 
 export const stockMovements = pgTable('stock_movements', {

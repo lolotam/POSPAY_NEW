@@ -17,6 +17,7 @@ import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireAnyBranchAccess, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single stock transfer
@@ -162,6 +163,22 @@ export async function PUT(
 
           const permError = requirePermission(session, 'manageInventory')
           if (permError) return permError
+
+          // Salon 4.2: services carry no stock. The check runs before any
+          // write, so a rejected update changes nothing.
+          if (updatedItems) {
+            const serviceItems = await findServiceItems(
+              db,
+              session.user.tenantId,
+              updatedItems.map((item) => item.itemId)
+            )
+
+            if (serviceItems.length > 0) {
+              return NextResponse.json(serviceItemResponse(
+                `"${serviceItems[0].name}" is a service and cannot be moved between stock locations.`
+              ), { status: 400 })
+            }
+          }
 
           // Update notes if provided
           if (notes !== undefined) {

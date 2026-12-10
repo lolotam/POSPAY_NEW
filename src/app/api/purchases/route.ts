@@ -22,6 +22,7 @@ import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET all purchases for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -238,6 +239,18 @@ export async function POST(request: NextRequest) {
 
       if (!warehouse) {
         return { error: NextResponse.json({ error: 'Warehouse not found' }, { status: 404 }) }
+      }
+
+      // Salon 4.2: services carry no stock.
+      const purchasedItemIds = (items ?? [])
+        .map((item) => item.itemId)
+        .filter((value): value is string => Boolean(value))
+
+      const serviceItems = await findServiceItems(tx, session.user.tenantId, purchasedItemIds)
+      if (serviceItems.length > 0) {
+        return { error: NextResponse.json(serviceItemResponse(
+          `A purchase cannot buy a service: ${serviceItems.map((item) => item.name).join(', ')}.`
+        ), { status: 400 }) }
       }
 
       // Station 1.8: the branch of this invoice is the branch of the stock

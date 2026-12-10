@@ -15,6 +15,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { assertRowInScope, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // Recalculate and update purchase totals (dual mode: template or manual flat tax)
 async function recalculateTotals(db: TenantDb, tenantId: string, purchaseId: string) {
@@ -163,6 +164,16 @@ export async function POST(
 
     if (purchase.status !== 'draft') {
       return { error: NextResponse.json({ error: 'Items can only be added to draft purchases' }, { status: 400 }) }
+    }
+
+    // Salon 4.2: services carry no stock.
+    if (itemId) {
+      const serviceItems = await findServiceItems(db, session.user.tenantId, [itemId])
+      if (serviceItems.length > 0) {
+        return { error: NextResponse.json(serviceItemResponse(
+          `"${serviceItems[0].name}" is a service and cannot be bought.`
+        ), { status: 400 }) }
+      }
     }
 
     const itemTax = Math.max(0, tax || 0)

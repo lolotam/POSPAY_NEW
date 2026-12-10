@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
-import { itemSerialNumbers, serialNumberMovements, warehouses } from '@/lib/db/schema'
+import { itemSerialNumbers, serialNumberMovements, warehouses, items as itemsTable } from '@/lib/db/schema'
 import { eq, and, sql, ilike, desc } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -15,6 +15,7 @@ import {
 import { validateSearchParams, validateBody, validateParams } from '@/lib/validation/helpers'
 import { itemSerialNumbersListSchema, createItemSerialNumbersSchema } from '@/lib/validation/schemas/items'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET - List serial numbers for an item (paginated)
 export async function GET(
@@ -155,6 +156,24 @@ export async function POST(
     const userId = session!.user.id
 
     return await withTenantTransaction(session!, async (tx) => {
+      const [item] = await tx
+        .select({ id: itemsTable.id })
+        .from(itemsTable)
+        .where(eq(itemsTable.id, itemId))
+        .limit(1)
+
+      if (!item) {
+        return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+      }
+
+      // Salon 4.2: services carry no stock.
+      const serviceItems = await findServiceItems(tx, tenantId, [itemId])
+      if (serviceItems.length > 0) {
+        return NextResponse.json(serviceItemResponse(
+          `"${serviceItems[0].name}" is a service and cannot have serial numbers.`
+        ), { status: 400 })
+      }
+
       // Check for duplicate serial numbers within this item
       const duplicates = await checkDuplicateSerials(tx, itemId, parsedSerials)
       if (duplicates.length > 0) {

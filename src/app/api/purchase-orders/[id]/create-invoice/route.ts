@@ -20,6 +20,7 @@ import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // POST create invoice from purchase order
 export async function POST(
@@ -137,6 +138,15 @@ export async function POST(
 
     if (orderItems.length === 0) {
       return { error: NextResponse.json({ error: 'Purchase order has no items' }, { status: 400 }) }
+    }
+
+    // Salon 4.2: services carry no stock.
+    const linkedItemIds = orderItems.map(item => item.itemId).filter((value): value is string => Boolean(value))
+    const serviceItems = await findServiceItems(tx, session.user.tenantId, linkedItemIds)
+    if (serviceItems.length > 0) {
+      return { error: NextResponse.json(serviceItemResponse(
+        `Cannot invoice a service into a stock location: ${serviceItems.map(item => item.name).join(', ')}.`
+      ), { status: 400 }) }
     }
 
     // Issue #37: Validate received quantities before processing

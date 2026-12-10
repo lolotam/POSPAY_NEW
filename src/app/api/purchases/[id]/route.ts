@@ -20,6 +20,7 @@ import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 
 // GET single purchase with items
 export async function GET(
@@ -564,6 +565,18 @@ export async function PUT(
         .select()
         .from(purchaseItems)
         .where(eq(purchaseItems.purchaseId, id))
+
+      // Salon 4.2: services carry no stock.
+      const purchasedItemIds = purchaseItemsList
+        .map((item) => item.itemId)
+        .filter((value): value is string => Boolean(value))
+
+      const serviceItems = await findServiceItems(tx, session.user.tenantId, purchasedItemIds)
+      if (serviceItems.length > 0) {
+        return { error: NextResponse.json(serviceItemResponse(
+          `A purchase cannot put a service into the stock: ${serviceItems.map((item) => item.name).join(', ')}.`
+        ), { status: 400 }) }
+      }
 
       // Try template-based tax calculation
       const lineItems = purchaseItemsList.map(item => ({

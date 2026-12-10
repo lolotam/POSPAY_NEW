@@ -665,6 +665,10 @@ async function seedSalonServices(
       trackStock: false,
       trackBatches: false,
       trackSerialNumbers: false,
+      // Salon station 4.2: the seeded services are services, and they start
+      // with the default duration of a salon service.
+      kind: 'service',
+      durationMinutes: 30,
       isActive: true,
     }))
   )
