@@ -224,7 +224,7 @@ export async function POST(request: NextRequest) {
         if (
           isUniqueViolation(
             error,
-            'commission_service_overrides_tenant_id_user_id_service_id_effective_from_key',
+            'commission_service_overrides_user_service_date_key',
           )
         ) {
           return commissionErrorResponse(

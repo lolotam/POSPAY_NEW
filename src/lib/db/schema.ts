@@ -3331,7 +3331,7 @@ export const commissionPlanVersions = pgTable('commission_plan_versions', {
   // The staff member is deactivated, never deleted, so the reference refuses
   // the delete.
   foreignKey({
-    name: 'commission_plan_versions_tenant_id_user_id_users_tenant_id_id_fk',
+    name: 'commission_plan_versions_user_fk',
     columns: [table.tenantId, table.userId],
     foreignColumns: [users.tenantId, users.id],
   }),
@@ -3397,12 +3397,12 @@ export const commissionServiceOverrides = pgTable('commission_service_overrides'
   unique('commission_service_overrides_tenant_id_id_key').on(table.tenantId, table.id),
   // One override per staff member, per service, per date: two rows with the
   // same date would leave the reader guessing which one is the current rule.
-  unique('commission_service_overrides_tenant_id_user_id_service_id_effective_from_key')
+  unique('commission_service_overrides_user_service_date_key')
     .on(table.tenantId, table.userId, table.serviceId, table.effectiveFrom),
   // The staff member is deactivated, never deleted, so the reference refuses
   // the delete.
   foreignKey({
-    name: 'commission_service_overrides_tenant_id_user_id_users_tenant_id_id_fk',
+    name: 'commission_service_overrides_user_fk',
     columns: [table.tenantId, table.userId],
     foreignColumns: [users.tenantId, users.id],
   }),

@@ -160,10 +160,10 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conname = 'commission_plan_versions_tenant_id_user_id_users_tenant_id_id_fk'
+    WHERE conname = 'commission_plan_versions_user_fk'
       AND conrelid = 'public.commission_plan_versions'::regclass
   ) THEN
-    ALTER TABLE "commission_plan_versions" ADD CONSTRAINT "commission_plan_versions_tenant_id_user_id_users_tenant_id_id_fk" FOREIGN KEY ("tenant_id","user_id") REFERENCES "public"."users"("tenant_id","id") ON DELETE no action ON UPDATE no action;
+    ALTER TABLE "commission_plan_versions" ADD CONSTRAINT "commission_plan_versions_user_fk" FOREIGN KEY ("tenant_id","user_id") REFERENCES "public"."users"("tenant_id","id") ON DELETE no action ON UPDATE no action;
   END IF;
 END $$;
 --> statement-breakpoint
@@ -247,10 +247,10 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conname = 'commission_service_overrides_tenant_id_user_id_users_tenant_id_id_fk'
+    WHERE conname = 'commission_service_overrides_user_fk'
       AND conrelid = 'public.commission_service_overrides'::regclass
   ) THEN
-    ALTER TABLE "commission_service_overrides" ADD CONSTRAINT "commission_service_overrides_tenant_id_user_id_users_tenant_id_id_fk" FOREIGN KEY ("tenant_id","user_id") REFERENCES "public"."users"("tenant_id","id") ON DELETE no action ON UPDATE no action;
+    ALTER TABLE "commission_service_overrides" ADD CONSTRAINT "commission_service_overrides_user_fk" FOREIGN KEY ("tenant_id","user_id") REFERENCES "public"."users"("tenant_id","id") ON DELETE no action ON UPDATE no action;
   END IF;
 END $$;
 --> statement-breakpoint
@@ -293,10 +293,10 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conname = 'commission_service_overrides_tenant_id_user_id_service_id_effective_from_key'
+    WHERE conname = 'commission_service_overrides_user_service_date_key'
       AND conrelid = 'public.commission_service_overrides'::regclass
   ) THEN
-    ALTER TABLE "commission_service_overrides" ADD CONSTRAINT "commission_service_overrides_tenant_id_user_id_service_id_effective_from_key" UNIQUE("tenant_id","user_id","service_id","effective_from");
+    ALTER TABLE "commission_service_overrides" ADD CONSTRAINT "commission_service_overrides_user_service_date_key" UNIQUE("tenant_id","user_id","service_id","effective_from");
   END IF;
 END $$;
 --> statement-breakpoint
