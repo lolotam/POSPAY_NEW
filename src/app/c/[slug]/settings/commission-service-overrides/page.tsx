@@ -246,11 +246,18 @@ export default function CommissionServiceOverridesPage() {
         setFormError(t('overrides.validation.amountRequired'))
         return
       }
-      if (!/^\d+(\.\d{1,3})?$/.test(trimmed)) {
-        setFormError(t('overrides.validation.amountRequired'))
+      // A fixed rule carries a money text of three decimals: a text that is
+      // not a number, or a number with more decimals than the money of the
+      // engine, is told apart from a missing amount.
+      if (!/^\d+(\.\d+)?$/.test(trimmed)) {
+        setFormError(t('overrides.validation.amountInvalid'))
         return
       }
       const [whole = '0', fraction = ''] = trimmed.split('.')
+      if (fraction.length > 3) {
+        setFormError(t('overrides.validation.amountInvalid'))
+        return
+      }
       ruleFixedAmount = `${whole.replace(/^0+(?=\d)/, '')}.${fraction.padEnd(3, '0')}`
     }
 

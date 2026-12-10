@@ -92,7 +92,8 @@ const SESSIONS_SHAPE = /^\d+$/
  *
  * The person writes a percentage with at most two decimals, so the basis
  * points are always a whole number and the conversion never rounds a value the
- * person did not write.
+ * person did not write. A percentage with more decimals is not a percentage of
+ * this editor, so it is refused instead of rounded.
  *
  * @param percent The percentage as the person typed it
  * @returns The basis points, or null when the text is not a percentage
@@ -100,6 +101,8 @@ const SESSIONS_SHAPE = /^\d+$/
 export function percentToBps(percent: string): number | null {
   const text = percent.trim()
   if (!PERCENT_SHAPE.test(text)) return null
+  const fraction = text.split('.')[1] ?? ''
+  if (fraction.length > 2) return null
   const value = Number(text)
   if (!Number.isFinite(value) || value > 100) return null
   return Math.round(value * 100)

@@ -173,6 +173,77 @@ describe('CommissionServiceOverridesPage', () => {
     })
   })
 
+  it('shows the dedicated message when the fixed amount is not a valid amount', async () => {
+    const user = userEvent.setup()
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/commission-service-overrides?')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [],
+            pagination: { page: 1, pageSize: 25, total: 0, totalPages: 0 },
+          }),
+        } as Response
+      }
+      if (url === '/api/users') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            { id: 'staff-1', fullName: 'Amina Ali', role: 'technician', isActive: true },
+          ],
+        } as Response
+      }
+      if (url.startsWith('/api/items?')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ id: 'svc-1', name: 'Haircut', kind: 'service' }],
+        } as Response
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response
+    }) as unknown as typeof fetch
+
+    renderWithIntl(
+      <CompanyContextProvider value={makeCompany('owner')}>
+        <CommissionServiceOverridesPage />
+      </CompanyContextProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('No override yet')).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: 'New override' }))
+    const dialog = await screen.findByRole('dialog')
+
+    const staffSelect = within(dialog).getByRole('combobox', { name: /Staff member/i })
+    await user.click(staffSelect)
+    await user.click(await screen.findByRole('option', { name: 'Amina Ali' }))
+
+    const serviceSelect = within(dialog).getByRole('combobox', { name: /Service/i })
+    await user.click(serviceSelect)
+    await user.click(await screen.findByRole('option', { name: 'Haircut' }))
+
+    // The fixed rule is chosen instead of the percentage.
+    const ruleKindSelect = within(dialog).getByRole('combobox', { name: /Rule/i })
+    await user.click(ruleKindSelect)
+    await user.click(await screen.findByRole('option', { name: 'A fixed amount' }))
+
+    const amountInput = within(dialog).getByRole('textbox', { name: 'Amount' })
+    await user.type(amountInput, '5.1234')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+    const expectedMessage = 'Enter a valid amount with at most 3 decimals'
+    await waitFor(() => {
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(expectedMessage)
+    })
+  })
+
   it('shows the translated message on 409 COMMISSION_OVERRIDE_EXISTS', async () => {
     const user = userEvent.setup()
 

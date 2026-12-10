@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { commissionPlans } from '@/lib/db/schema'
-import { and, desc, eq, ilike, sql } from 'drizzle-orm'
+import { commissionPlans, commissionPlanVersions } from '@/lib/db/schema'
+import { and, desc, eq, ilike, inArray, sql } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
@@ -85,8 +85,38 @@ export async function GET(request: NextRequest) {
         .limit(all ? 1000 : pageSize)
         .offset(all ? 0 : offset)
 
+      // The number of the staff on every plan of the page: one grouped read of
+      // the versions, so the list does not ask the versions of every plan one
+      // by one. The tenant is named in the read as well as in the RLS.
+      const planIds = rows.map((row) => row.id)
+      const staffCounts = new Map<string, number>()
+      if (planIds.length > 0) {
+        const counts = await db
+          .select({
+            planId: commissionPlanVersions.planId,
+            staffCount: sql<number>`count(distinct ${commissionPlanVersions.userId})::int`,
+          })
+          .from(commissionPlanVersions)
+          .where(
+            and(
+              eq(commissionPlanVersions.tenantId, session.user.tenantId),
+              inArray(commissionPlanVersions.planId, planIds),
+            ),
+          )
+          .groupBy(commissionPlanVersions.planId)
+
+        for (const row of counts) {
+          staffCounts.set(row.planId, Number(row.staffCount))
+        }
+      }
+
+      const data = rows.map((row) => ({
+        ...row,
+        staffCount: staffCounts.get(row.id) ?? 0,
+      }))
+
       return NextResponse.json({
-        data: rows,
+        data,
         pagination: { page, pageSize, total, totalPages },
       })
     })

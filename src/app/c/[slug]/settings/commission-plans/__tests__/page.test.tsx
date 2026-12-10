@@ -115,18 +115,10 @@ describe('CommissionPlansPage', () => {
                 createdBy: 'user-1',
                 createdAt: '2026-12-01T00:00:00.000Z',
                 updatedAt: '2026-12-01T00:00:00.000Z',
+                staffCount: 2,
               },
             ],
             pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
-          }),
-        } as Response
-      }
-      if (url.includes('/versions?all=true')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            data: [{ userId: 'staff-1' }, { userId: 'staff-2' }],
           }),
         } as Response
       }

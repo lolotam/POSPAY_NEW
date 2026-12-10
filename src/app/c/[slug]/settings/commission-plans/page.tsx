@@ -32,6 +32,8 @@ interface PlanRow {
   createdBy: string
   createdAt: string
   updatedAt: string
+  /** The number of the staff on the plan, as the list of the API answers it. */
+  staffCount: number
 }
 
 interface PlansPagination {
@@ -84,7 +86,6 @@ export default function CommissionPlansPage() {
     total: 0,
     totalPages: 0,
   })
-  const [staffCounts, setStaffCounts] = useState<Record<string, number>>({})
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
   const [searchInput, setSearchInput] = useState('')
@@ -102,25 +103,6 @@ export default function CommissionPlansPage() {
   const [submitting, setSubmitting] = useState(false)
 
   const messageOf = useCallback((key: string) => t(key as Parameters<typeof t>[0]), [t])
-
-  // The number of the staff of every plan of the page: the API of the list
-  // carries no number, so the versions of every plan are read.
-  const loadStaffCounts = useCallback(async (ids: string[]) => {
-    const entries = await Promise.all(
-      ids.map(async (id) => {
-        try {
-          const res = await fetch(`/api/commission-plans/${id}/versions?all=true`)
-          if (!res.ok) return [id, 0] as const
-          const body = await res.json()
-          const rows: Array<{ userId: string }> = body?.data ?? []
-          return [id, new Set(rows.map((row) => row.userId)).size] as const
-        } catch {
-          return [id, 0] as const
-        }
-      }),
-    )
-    return Object.fromEntries(entries)
-  }, [])
 
   const loadPlans = useCallback(async () => {
     if (!canManage) return
@@ -144,7 +126,6 @@ export default function CommissionPlansPage() {
       setPlans(rows)
       setPagination(body?.pagination ?? { page, pageSize, total: 0, totalPages: 0 })
       setPageError(null)
-      setStaffCounts(await loadStaffCounts(rows.map((row) => row.id)))
     } catch {
       const message = messageOf('errors.networkError')
       setPageError(message)
@@ -153,7 +134,7 @@ export default function CommissionPlansPage() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [canManage, loadStaffCounts, messageOf, page, pageSize, search])
+  }, [canManage, messageOf, page, pageSize, search])
 
   // The search waits for the reader to stop typing.
   useEffect(() => {
@@ -365,7 +346,7 @@ export default function CommissionPlansPage() {
                       </Badge>
                     </td>
                     <td className="px-2.5 py-2.5 text-end tabular-nums whitespace-nowrap text-pp-fg sm:px-4">
-                      {staffCounts[plan.id] ?? 0}
+                      {plan.staffCount ?? 0}
                     </td>
                     <td className="px-2.5 py-2.5 whitespace-nowrap text-pp-fg-soft sm:px-4">
                       <RuleSummary body={plan.plan} />

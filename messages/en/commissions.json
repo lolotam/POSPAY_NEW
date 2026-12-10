@@ -210,6 +210,7 @@
       "percentRange": "The percentage must be between 0 and 100",
       "percentPrecision": "The percentage accepts at most two decimals",
       "amountRequired": "The amount is required",
+      "amountInvalid": "Enter a valid amount with at most 3 decimals",
       "dateRequired": "The date is required"
     },
     "toasts": {

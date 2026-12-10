@@ -28,12 +28,17 @@ describe('plan-body conversions and builder', () => {
       expect(bpsToPercent(bps!)).toBe(expectedRoundTrip)
     })
 
-    it.each(['', '  ', '100.01', '150', '-1', 'abc', '12.', '.5'])(
+    it.each(['', '  ', '100.01', '150', '-1', 'abc', '12.', '.5', '12.345', '0.005'])(
       'rejects invalid percent %j in percentToBps',
       (invalid) => {
         expect(percentToBps(invalid)).toBeNull()
       },
     )
+
+    it('refuses a percentage with more than two decimals instead of rounding it', () => {
+      expect(percentToBps('12.345')).toBeNull()
+      expect(percentToBps('12.34')).toBe(1234)
+    })
   })
 
   describe('money 3 decimals (amountText)', () => {

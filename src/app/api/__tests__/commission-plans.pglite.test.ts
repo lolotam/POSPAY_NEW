@@ -416,6 +416,52 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     expect(detail.versionCount).toBe(0)
   })
 
+  it('lists the plans with the number of the staff on every plan', async () => {
+    const planRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Counted Plan',
+        plan: validPlanBody(1500),
+      }),
+    )
+    const plan = (await planRes.json()) as { id: string }
+
+    const otherRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Empty Plan',
+        plan: validPlanBody(1000),
+      }),
+    )
+    const other = (await otherRes.json()) as { id: string }
+
+    // Two versions of one staff member and one version of another: the count
+    // is the number of the staff, not the number of the versions.
+    for (const [userId, effectiveFrom] of [
+      [USER_A_STAFF_1, '2026-12-01'],
+      [USER_A_STAFF_1, '2026-12-10'],
+      [USER_A_STAFF_2, '2026-12-01'],
+    ] as const) {
+      const verRes = await createPlanVersion(
+        makeRequest(`http://localhost/api/commission-plans/${plan.id}/versions`, 'POST', {
+          userId,
+          effectiveFrom,
+          wholePeriod: false,
+        }),
+        { params: Promise.resolve({ id: plan.id }) },
+      )
+      expect(verRes.status).toBe(201)
+    }
+
+    const listRes = await listPlans(makeRequest('http://localhost/api/commission-plans', 'GET'))
+    expect(listRes.status).toBe(200)
+    const body = (await listRes.json()) as {
+      data: Array<{ id: string; staffCount: number }>
+    }
+    const counted = body.data.find((row) => row.id === plan.id)
+    const empty = body.data.find((row) => row.id === other.id)
+    expect(counted?.staffCount).toBe(2)
+    expect(empty?.staffCount).toBe(0)
+  })
+
   it('refuses an invalid plan body with 400 COMMISSION_PLAN_INVALID', async () => {
     const res = await createPlan(
       makeRequest('http://localhost/api/commission-plans', 'POST', {
