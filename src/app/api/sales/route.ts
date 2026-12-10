@@ -326,7 +326,15 @@ async function pageReturns(
         branchId: sales.branchId,
       })
       .from(sales)
-      .where(and(eq(sales.isReturn, true), inArray(sales.returnAgainst, originalSaleIds)))
+      .where(and(
+        eq(sales.isReturn, true),
+        // A return that was voided took nothing back: it is not a return of
+        // the sale any more (station 3.4, decision D5). The list tells the
+        // same story as the screen of the sale and as the server that
+        // refuses the void of a sale that has an active return.
+        ne(sales.status, 'void'),
+        inArray(sales.returnAgainst, originalSaleIds),
+      ))
   )
 
   for (const row of rows) {

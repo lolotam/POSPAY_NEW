@@ -164,7 +164,10 @@ export async function GET(
           const receivedByUser = Array.isArray(p.receivedByUser) ? p.receivedByUser[0] : p.receivedByUser
           return {
             id: p.id,
-            amount: p.amount,
+            // The amount of a receipt is written at the decimals of the
+            // currency, so the answer carries the same text the money module
+            // works with (QA-049).
+            amount: moneyText(p.amount, currency),
             method: p.method,
             reference: p.reference,
             receivedBy: receivedByUser?.fullName || null,

@@ -78,10 +78,18 @@ export async function GET(
         return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
       }
 
-      // Filter payment data to only include safe fields
+      // The currency of the tenant decides the decimals of every amount of the
+      // answer, the receipts of the sale included (QA-049).
+      const currency = await getTenantCurrency(db, session.user.tenantId).catch(
+        () => DEFAULT_CURRENCY_CODE,
+      )
+
+      // Filter payment data to only include safe fields. The amount of a
+      // receipt is written at the decimals of the currency, so the answer
+      // carries the same text the money module works with (QA-049).
       const filteredPayments = (sale.payments || []).map(p => ({
         id: p.id,
-        amount: p.amount,
+        amount: moneyText(p.amount, currency),
         method: p.method,
         reference: p.reference,
         receivedBy: p.receivedBy,
@@ -93,9 +101,6 @@ export async function GET(
       // payment entries that were allocated to it and the journal entries
       // that were reconciled with it. A journal entry that was cancelled is
       // not a payment of the sale.
-      const currency = await getTenantCurrency(db, session.user.tenantId).catch(
-        () => DEFAULT_CURRENCY_CODE,
-      )
       // Station 1.9, K7 and station 3.4, D4: the payments that were allocated to the sale, the
       // refunds that were already made against it and the overpayment that
       // was credited to the customer may live in ANOTHER branch (a payment

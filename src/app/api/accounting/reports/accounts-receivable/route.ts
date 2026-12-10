@@ -11,7 +11,8 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 
 export async function GET(request: NextRequest) {
   try {
@@ -108,10 +109,33 @@ export async function GET(request: NextRequest) {
         const saleDate = new Date(sale.saleDate)
         const daysDiff = Math.floor((today.getTime() - saleDate.getTime()) / (1000 * 60 * 60 * 24))
         const saleTotal = moneyText(sale.total ?? 0, currency)
-        const salePaid = moneyText(sale.paidAmount ?? 0, currency)
-        const outstanding = subMoney(saleTotal, salePaid, currency)
+
+        // Station 3.4 (decision D4): one definition decides what is still due:
+        // the payments of the sale, the payment entries that were allocated to
+        // it, the journal entries that were reconciled with it and the
+        // receivable that the returns already took down. The report used to
+        // read the header of the sale alone, so an invoice whose money sits in
+        // its payment rows looked unpaid, and an invoice that was returned in
+        // full kept its outstanding (QA-046).
+        //
+        // The scope comes first (station 1.9b): this report has no branch
+        // dimension, so the scope of the company is the scope of the read.
+        const allocations = await readSalePaymentAllocations(
+          COMPANY_SCOPE,
+          db,
+          session.user.tenantId,
+          sale.saleId,
+          currency,
+        )
+        const { outstanding } = saleOutstanding(saleTotal, allocations, currency)
 
         if (compareMoney(outstanding, 0, currency) <= 0) continue
+
+        // What the invoice is settled with: the money that was paid for it and
+        // the receivable that the returns already took down. The row adds up:
+        // the amount of the invoice without what settled it is what is still
+        // due.
+        const salePaid = subMoney(saleTotal, outstanding, currency)
 
         const key = sale.customerId || 'walk-in'
         if (!customerAging[key]) {

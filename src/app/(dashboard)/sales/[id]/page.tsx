@@ -21,7 +21,15 @@ import { formatItemLabel, buildItemSearchOption, type SearchableItem } from '@/l
 import { sortPerformersForDisplay } from '@/lib/sales/performers'
 import { labelWithValue } from '@/lib/utils/label'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
+import { builtinReasonKey } from '@/components/modals/cancellation-reasons'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+
+/**
+ * The reason the server writes for a return: the number of the invoice of the
+ * return, and the sentence that says it answers an invoice.
+ */
+const RETURN_REASON_PATTERN = /^Return (\S+)( against original sale)?$/
 
 interface SaleItemData {
   id: string
@@ -63,6 +71,10 @@ interface SaleData {
   total: string
   paidAmount: string
   paymentMethod: string
+  /** The cash the cashier handed over (station 3.4, decision D2). */
+  cashTendered: string | null
+  /** The change the cashier gave back. */
+  changeAmount: string | null
   status: string
   notes: string | null
   voidReason: string | null
@@ -74,6 +86,8 @@ interface SaleData {
   user: { fullName: string } | null
   items: SaleItemData[]
   payments: PaymentData[]
+  /** The returns that are posted against the sale (station 3.4, decision D5). */
+  returns?: { id: string; total: string }[]
 }
 
 interface RefundData {
@@ -832,15 +846,45 @@ export default function SalesInvoiceDetailPage() {
   const jeAllocatedTotal = jeAllocationsData.reduce(
     (sum, je) => sum + parseFloat(je.allocatedAmount), 0
   )
-  const computedTotalPaid = serverTotals
-    ? parseFloat(serverTotals.totalPaid)
-    : Math.round((directPaymentsTotal + peAllocatedTotal + jeAllocatedTotal) * 100) / 100
+  const grossPaid = directPaymentsTotal + peAllocatedTotal + jeAllocatedTotal
+  // QA-045: the change the cashier gave back is not money that paid the
+  // invoice. The receipts that were written before the applied share of the
+  // receipt existed still carry the change inside them, so the page takes it
+  // out: the invoice was paid with what was left of the money.
+  const changeAmount = parseFloat(sale.changeAmount ?? '0') || 0
+  const cashTendered = parseFloat(sale.cashTendered ?? '0') || 0
+  const serverPaid = serverTotals ? parseFloat(serverTotals.totalPaid) : null
+  const serverCarriesChange =
+    serverPaid !== null && changeAmount > 0 && Math.abs(serverPaid - grossPaid) < 0.0005
+  const computedTotalPaid =
+    serverPaid === null
+      ? Math.max(0, grossPaid - changeAmount)
+      : serverCarriesChange
+        ? Math.max(0, serverPaid - changeAmount)
+        : serverPaid
   const balanceDue = serverTotals
     ? parseFloat(serverTotals.balanceDue)
     : parseFloat(sale.total) - computedTotalPaid
   const isVoid = sale.status === 'void'
   const canPay = !isVoid && !sale.isReturn && (sale.status === 'pending' || sale.status === 'partial')
-  const canVoid = !isVoid && !sale.isReturn
+  // Station 3.4 (decision D5): a sale that has an active return is not voided
+  // (the mistake is corrected with a return, not with a void), so the action
+  // is not offered and the reason is told (QA-047).
+  const hasActiveReturn = (sale.returns?.length ?? 0) > 0
+  const canVoid = !isVoid && !sale.isReturn && !hasActiveReturn
+  // The caption of a reason that the product knows: the reason that was
+  // stored keeps the text of the tenant, a built-in reason is read in the
+  // language of the screen (QA-047).
+  const reasonCaption = (reason: string | null | undefined): string => {
+    if (!reason) return '-'
+    const key = builtinReasonKey(reason)
+    if (key) return t(key)
+    // The reason the server writes for a return is a fixed sentence: the
+    // screen says it in the language of the screen.
+    const match = RETURN_REASON_PATTERN.exec(reason)
+    if (match) return t('salesInvoice.returnReasonOfInvoice', { invoiceNo: match[1] })
+    return reason
+  }
 
   return (
     <div className="min-h-dvh bg-pp-surface-2 -m-5 overflow-x-clip">
@@ -864,7 +908,7 @@ export default function SalesInvoiceDetailPage() {
       {/* Header */}
       <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 flex-wrap">
             <h1 className="text-xl font-semibold text-pp-fg"><bdi dir="ltr">{sale.invoiceNo}</bdi></h1>
             <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border ${status.bgColor} ${status.color}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${status.dotColor}`} />
@@ -872,6 +916,9 @@ export default function SalesInvoiceDetailPage() {
             </span>
             {sale.isReturn && (
               <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-danger-soft text-pp-danger">{t('salesInvoice.returnBadge')}</span>
+            )}
+            {!sale.isReturn && hasActiveReturn && (
+              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-warning-soft text-pp-warning">{t('salesInvoice.activeReturnBadge')}</span>
             )}
             {sale.salesOrderId && linkedOrderNo && (
               <Link
@@ -909,6 +956,25 @@ export default function SalesInvoiceDetailPage() {
               <Ban size={14} />
               {t('salesInvoice.void')}
             </button>
+          )}
+          {!isVoid && !sale.isReturn && hasActiveReturn && (
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <span {...props} className="inline-flex">
+                    <button
+                      disabled
+                      aria-label={t('salesInvoice.void')}
+                      className="min-h-[44px] xl:min-h-0 px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded opacity-60 cursor-not-allowed flex items-center gap-1.5"
+                    >
+                      <Ban size={14} />
+                      {t('salesInvoice.void')}
+                    </button>
+                  </span>
+                )}
+              />
+              <TooltipContent>{t('salesInvoice.voidBlockedByReturnTitle')}</TooltipContent>
+            </Tooltip>
           )}
           {isVoid && (
             <span className="text-sm text-pp-fg-muted">{t('salesInvoice.voidedReadOnly')}</span>
@@ -1005,6 +1071,18 @@ export default function SalesInvoiceDetailPage() {
                         <span>{t('salesInvoice.paid')}</span>
                         <span>{displayMoney(computedTotalPaid, currency)}</span>
                       </div>
+                      {cashTendered > 0 && (
+                        <div className="flex justify-between text-sm text-pp-fg-muted">
+                          <span>{t('salesInvoice.tendered')}</span>
+                          <span>{displayMoney(cashTendered, currency)}</span>
+                        </div>
+                      )}
+                      {changeAmount > 0 && (
+                        <div className="flex justify-between text-sm text-pp-fg-muted">
+                          <span>{t('salesInvoice.change')}</span>
+                          <span>{displayMoney(changeAmount, currency)}</span>
+                        </div>
+                      )}
                       {balanceDue > 0.01 && (
                         <div className="flex justify-between text-sm font-medium text-pp-warning">
                           <span>{t('salesInvoice.summaryBalanceDue')}</span>
@@ -1126,8 +1204,10 @@ export default function SalesInvoiceDetailPage() {
                                 {refund.method}
                               </span>
                             </td>
-                            <td className="px-4 py-2 text-pp-fg-soft text-[12px] md:text-xs max-w-[200px] truncate">
-                              {refund.reason || '-'}
+                            <td className="px-4 py-2">
+                              <span className="inline-block max-w-[200px] truncate px-2 py-0.5 rounded text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
+                                {reasonCaption(refund.reason)}
+                              </span>
                             </td>
                             <td className="px-4 py-2 text-pp-fg-soft text-[12px] md:text-xs">
                               {refund.processedByName || '-'}
@@ -1158,7 +1238,7 @@ export default function SalesInvoiceDetailPage() {
           {isVoid && sale.voidReason && (
             <div className="bg-pp-danger-soft rounded border border-pp-danger px-4 py-3">
               <p className="text-sm font-medium text-pp-danger">{t('salesInvoice.voidReason')}</p>
-              <p className="text-sm text-pp-danger mt-1">{sale.voidReason}</p>
+              <p className="text-sm text-pp-danger mt-1">{reasonCaption(sale.voidReason)}</p>
               {sale.voidedAt && <p className="text-xs text-pp-danger mt-1">{t('salesInvoice.voidedOn', { date: formatDate(sale.voidedAt) })}</p>}
             </div>
           )}
