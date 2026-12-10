@@ -72,7 +72,7 @@
     "src/app/api/export/template/route.ts": "tenant-session-no-db",
     "src/app/api/geoip/route.ts": "public",
     "src/app/api/health/route.ts": "public",
-    "src/app/api/import/execute/route.ts": "tenant-session-no-db",
+
     "src/app/api/import/jobs/[jobId]/route.ts": "tenant-session-no-db",
     "src/app/api/import/parse-headers/route.ts": "tenant-session-no-db",
     "src/app/api/invites/[token]/accept/route.ts": "auth-flow",

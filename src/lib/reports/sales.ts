@@ -299,7 +299,7 @@ export async function getPaymentCollection(
   // entry settles. A collection that belongs to no sale of the branch
   // (an advance, a purchase refund) is not part of the branch.
   const branchCondition = saleBranch
-    ? sql`
+    ? sql`(
         (${glEntries.voucherType} = 'sale' AND EXISTS (
           SELECT 1 FROM ${sales}
           WHERE ${sales}.id = ${glEntries.voucherId}
@@ -322,7 +322,7 @@ export async function getPaymentCollection(
             AND r.reference_type = 'sale'
             AND ${saleBranch}
         ))
-      `
+      )`
     : undefined
 
   const glData = await db.select({

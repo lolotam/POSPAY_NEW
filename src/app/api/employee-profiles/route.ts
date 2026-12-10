@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { employeeProfilesListSchema, createEmployeeProfileSchema } from '@/lib/validation/schemas/hr'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET all employee profiles for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -28,6 +30,10 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Build where clause conditions
       const conditions = []
 
@@ -123,6 +129,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/employee-profiles', error)
     return NextResponse.json({ error: 'Failed to fetch employee profiles' }, { status: 500 })
   }
@@ -157,6 +167,10 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Check for duplicate userId (one profile per user per tenant, RLS scopes the query)
       const existingProfile = await db.query.employeeProfiles.findFirst({
         where: eq(employeeProfiles.userId, userId),
@@ -202,6 +216,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newProfile)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/employee-profiles', error)
     return NextResponse.json({ error: 'Failed to create employee profile' }, { status: 500 })
   }

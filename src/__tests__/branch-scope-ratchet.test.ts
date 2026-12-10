@@ -23,7 +23,11 @@ import {
   SYSTEM_PATH_ALLOWLIST,
   UNFILTERED_READ_ALLOWLIST,
 } from '@/lib/branches/scope-coverage'
-import { enumerateHandlers, type EnumeratedHandler } from '@/lib/branches/handler-enumeration'
+import {
+  enumerateHandlers,
+  unenumeratedHandlerExports,
+  type EnumeratedHandler,
+} from '@/lib/branches/handler-enumeration'
 
 const REPO_ROOT = path.resolve(__dirname, '../..')
 const SRC_ROOT = path.join(REPO_ROOT, 'src')
@@ -236,7 +240,15 @@ describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
   const MARKERS_BY_DISPOSITION: Record<string, readonly string[]> = {
     F: ['branchFilter', 'branchFilterAny', 'resolveBranchFilter'],
     D: ['visibleRow'],
-    P: ['visibleRow', 'branchFilter', 'branchFilterAny', 'assertRowFoundInScope', 'assertRowInScope'],
+    P: [
+      'visibleRow',
+      'branchFilter',
+      'branchFilterAny',
+      'assertRowFoundInScope',
+      'assertRowInScope',
+      'documentInScope',
+      'assertDocumentInScope',
+    ],
     W: ['warehouseBranchFilter', 'requireBranchAccess', 'visibleRow'],
     B: [
       'requireBranchAccess',
@@ -294,13 +306,25 @@ describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
   }
 
   it('1. every enumerated handler has a manifest entry and every entry names a handler that exists', () => {
+    // Round 1 (Carbon finding 1): the entry is required for EVERY person
+    // handler, not only for the handlers that touch a branch-stamped or a
+    // child table. A handler whose closure names no branch table used to be
+    // invisible to this rule, so a whole family could stay open to a scoped
+    // person without the ratchet noticing.
     const missing = handlers
-      .filter((handler) => handler.touchesBranchData && !HANDLER_DISPOSITIONS[handler.key])
+      .filter((handler) => !HANDLER_DISPOSITIONS[handler.key])
       .map((handler) => handler.key)
     const stale = Object.keys(HANDLER_DISPOSITIONS).filter((key) => !byKey.has(key))
 
     expect(missing).toEqual([])
     expect(stale).toEqual([])
+  })
+
+  it('1a. no exported handler of a person route escapes the enumeration', () => {
+    // The enumeration parses three export shapes. A handler exported in any
+    // other shape would never reach rule 1, so the raw source is read a second
+    // time and every exported HTTP method has to be in the enumerated list.
+    expect(unenumeratedHandlerExports(REPO_ROOT, handlers)).toEqual([])
   })
 
   it('2. the closure of a handler names a marker of the kind its disposition requires', () => {
@@ -332,6 +356,27 @@ describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
 
       if (!hasMarker && !passesScopeToLibrary) {
         violations.push(`${key}: disposition ${entry.d} needs one of ${required.join(', ')}`)
+      }
+    }
+
+    expect(violations).toEqual([])
+  })
+
+  it('6. a handler that opens a purpose branch declares it in the manifest', () => {
+    // Review round 1 (M4 finding 2): a handler may step over its own branch
+    // filter for one declared purpose (OD-7). Rule 2 only asks for a marker in
+    // the closure, so such a bypass would stay invisible while the handler
+    // answers rows the disposition says it filters. A bypass has to be written
+    // in the manifest.
+    const violations: string[] = []
+
+    for (const [key, entry] of Object.entries(HANDLER_DISPOSITIONS)) {
+      const handler = byKey.get(key)
+      if (!handler) continue
+
+      const opensPurpose = /purpose\s*===\s*['"][a-z-]+['"]/.test(handler.closure)
+      if (opensPurpose && !(entry.reason && entry.reason.trim().length > 0)) {
+        violations.push(`${key}: a purpose branch needs a written reason in the manifest`)
       }
     }
 

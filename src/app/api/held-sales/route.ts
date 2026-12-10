@@ -183,12 +183,13 @@ export async function POST(request: NextRequest) {
 
       // Create held sale in transaction with atomic number generation (RLS scopes)
       const result = await db.transaction(async (tx) => {
+        // Station 1.9, K6: the hold lands in this branch, so the branch has to
+        // be inside the scope of the person. Station 1.9b, B15: the check runs
+        // before the counter is written, so a refused request consumes no number.
+        requireBranchAccess(scopeOf(session), holdBranchId)
+
         // Generate hold number from per-tenant counter (safe under branch RLS, B26)
         const holdNumber = await nextCounterNumber(tx, session.user.tenantId, 'HOLD')
-
-        // Station 1.9, K6: the hold lands in this branch, so the branch has to
-        // be inside the scope of the person.
-        requireBranchAccess(scopeOf(session), holdBranchId)
 
         const [newHeldSale] = await tx.insert(heldSales).values(heldSaleInsert({
           tenantId: session.user.tenantId,

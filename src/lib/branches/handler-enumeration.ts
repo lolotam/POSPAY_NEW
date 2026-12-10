@@ -52,6 +52,8 @@ export const SCOPE_MARKERS: readonly string[] = [
   'requireAnyBranchAccess',
   'requireCompanyScope',
   'requireCompanyScreen',
+  'documentInScope',
+  'assertDocumentInScope',
 ]
 
 const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
@@ -242,6 +244,70 @@ function exportedHandlers(source: string): Array<{ method: string; body: string;
   }
 
   return handlers
+}
+
+/**
+ * The HTTP methods a route file exports, read from the raw source.
+ *
+ * `exportedHandlers` only understands the three shapes it parses. A handler
+ * exported in another shape (`export { GET }`, `export { handler as POST }`,
+ * `export const GET = withAuth(handler)` is not one of them) would never reach
+ * the manifest, and a handler that never reaches the manifest is a handler the
+ * ratchet cannot fail on. This second, deliberately naive reader looks for every
+ * exported name of an HTTP method, whatever the shape of the export is, so the
+ * ratchet can prove that the parsed list is complete.
+ */
+function exportedMethodNames(source: string): string[] {
+  const names = new Set<string>()
+  const method = '(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)'
+
+  for (const match of source.matchAll(new RegExp(`export\\s+(?:async\\s+)?function\\s+${method}\\b`, 'g'))) {
+    names.add(match[1])
+  }
+  for (const match of source.matchAll(new RegExp(`export\\s+(?:const|let|var)\\s+${method}\\s*=`, 'g'))) {
+    names.add(match[1])
+  }
+  // `export { GET, POST as PUT }` and `export { GET } from './x'`.
+  for (const match of source.matchAll(/export\s*\{([^}]*)\}/g)) {
+    for (const part of match[1].split(',')) {
+      const pieces = part.trim().split(/\s+as\s+/)
+      const exported = (pieces[1] ?? pieces[0] ?? '').trim()
+      if (HTTP_METHODS.has(exported)) names.add(exported)
+    }
+  }
+
+  return [...names]
+}
+
+/**
+ * The HTTP methods a person route file exports that the enumeration did not
+ * report.
+ *
+ * A non-empty result means a handler escaped the manifest: the ratchet fails on
+ * it, so the escape can never be silent (review round 1, Carbon finding 1).
+ *
+ * @param repoRoot - The root of the repository
+ * @param handlers - The handlers the enumeration reported
+ */
+export function unenumeratedHandlerExports(
+  repoRoot: string,
+  handlers: readonly EnumeratedHandler[]
+): string[] {
+  const known = new Set(handlers.map((handler) => handler.key))
+  const missing: string[] = []
+
+  for (const filePath of collectRouteFiles(path.join(repoRoot, 'src', 'app', 'api'), [])) {
+    const relPath = path.relative(repoRoot, filePath).replace(/\\/g, '/')
+    if (SYSTEM_ROUTE_GROUPS.includes(routeGroup(relPath))) continue
+
+    const source = stripComments(fs.readFileSync(filePath, 'utf8'))
+    for (const method of exportedMethodNames(source)) {
+      const key = `${relPath}#${method}`
+      if (!known.has(key)) missing.push(key)
+    }
+  }
+
+  return missing.sort()
 }
 
 /** The symbols a file imports from `@/lib/db/schema`, with their local names. */

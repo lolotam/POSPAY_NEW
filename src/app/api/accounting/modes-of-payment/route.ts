@@ -8,6 +8,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { modesOfPaymentListSchema, createModeOfPaymentSchema } from '@/lib/validation/schemas/accounting'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 function attachAccount(rows: { accountId: string | null; accountName: string | null; accountNumber: string | null }[]) {
   return rows.map(({ accountId, accountName, accountNumber, ...rest }) => ({
@@ -17,10 +19,15 @@ function attachAccount(rows: { accountId: string | null; accountName: string | n
 }
 
 export async function GET(request: NextRequest) {
+  try {
   const qp = validateSearchParams(request, modesOfPaymentListSchema)
   if (!qp.success) return qp.response
 
   const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const { search, all, enabled: enabledOnly } = qp.data
 
     const conditions = []
@@ -72,10 +79,21 @@ export async function GET(request: NextRequest) {
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   return result
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 export async function POST(request: NextRequest) {
+  try {
   const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const denied = requirePermission(session, 'manageAccounting')
     if (denied) return denied
 
@@ -102,4 +120,10 @@ export async function POST(request: NextRequest) {
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   return result
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

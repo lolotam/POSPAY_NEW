@@ -595,7 +595,7 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
   // ==================== 7. ACCOUNTING RLS ROLLBACK ====================
 
   describe('7. Accounting writes referencing a sale hidden by RLS roll back completely', () => {
-    it('POST /api/accounting/payment-entries/[id]/submit rolls back GL entries when referenced sale is hidden by RLS', async () => {
+    it('POST /api/accounting/payment-entries/[id]/submit refuses a scoped person before any write (OD-3)', async () => {
       const saleBId = crypto.randomUUID()
       const peId = crypto.randomUUID()
 
@@ -647,8 +647,11 @@ describe('Station 1.9a: 403 BRANCH_OUT_OF_SCOPE routes and accounting RLS rollba
         idParams(peId)
       )
 
-      expect(res.status).toBe(404)
-      expect(await res.json()).toMatchObject({ reason: 'ROW_NOT_FOUND' })
+      // Station 1.9b (OD-3): the accounting screens are company-only, so a
+      // scoped person is refused before any read and before any write; the
+      // rollback of the ledger stays as the defence behind that refusal.
+      expect(res.status).toBe(403)
+      expect(await res.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
 
       const [peRows, glRows, ledgerRows, saleRows] = await withoutTenant((tx) =>
         Promise.all([

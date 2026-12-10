@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { workOrders, workOrderServices, workOrderParts, items, vehicles, customers, warehouseStock, sales } from '@/lib/db/schema'
+import { workOrders, workOrderServices, workOrderParts, items, vehicles, customers, warehouseStock, warehouses, sales } from '@/lib/db/schema'
 import { eq, desc, and, sql, or, ilike, inArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { requirePermission } from '@/lib/auth/roles'
@@ -19,11 +19,11 @@ import { workOrdersListSchema, createWorkOrderSchema } from '@/lib/validation/sc
 import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 
 // Helper function to get available stock (current - reserved from draft work orders)
 // Requires RLS-aware db connection to be passed in
-async function getAvailableStock(db: TenantDb, itemId: string) {
+async function getAvailableStock(db: TenantDb, itemId: string, scope: BranchScope) {
   const item = await db.query.items.findFirst({
     where: eq(items.id, itemId),
   })
@@ -40,19 +40,30 @@ async function getAvailableStock(db: TenantDb, itemId: string) {
     .where(
       and(
         eq(workOrderParts.itemId, itemId),
-        eq(workOrders.status, 'draft')
+        eq(workOrders.status, 'draft'),
+        // Station 1.9b, B5: a reservation of a branch outside the scope of the
+        // person is not part of the stock this person may read.
+        branchFilter(scope, workOrders.branchId)
       )
     )
 
   const reserved = parseFloat(reservedResult[0]?.reservedQty || '0')
 
-  // Get aggregated stock from all warehouses
+  // Station 1.9b, B5: the stock is summed over the warehouses of the branches
+  // of the person. A company-wide person still reads every warehouse, so the
+  // answer of a company user does not change.
   const [stockData] = await db
     .select({
       totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
     })
     .from(warehouseStock)
-    .where(eq(warehouseStock.itemId, itemId))
+    .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+    .where(
+      and(
+        eq(warehouseStock.itemId, itemId),
+        warehouseBranchFilter(scope, warehouses.branchId)
+      )
+    )
   const current = parseFloat(stockData?.totalStock || '0')
 
   return {
@@ -308,9 +319,42 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // Station 1.8: the branch of this work order is the branch of its own
+      // stock location, and the default branch of the company when it has
+      // none. The resolver locks the stock location FOR SHARE, so it cannot
+      // move between this decision and the insert below.
+      //
+      // Station 1.9b, B15: the branch is resolved and refused here, before any
+      // read of the stock and before the counter is written, so a person
+      // outside the branch reads no stock of another branch and consumes no
+      // order number.
+      let workOrderBranchId: string | null = null
+      try {
+        if (warehouseId) {
+          workOrderBranchId = await branchOfWarehouse(
+            db,
+            session.user.tenantId,
+            warehouseId
+          )
+        } else {
+          workOrderBranchId = await branchOfDefault(
+            db,
+            session.user.tenantId
+          )
+        }
+      } catch (error) {
+        const conflict = hierarchyErrorResponse(error)
+        if (conflict) return conflict
+        throw error
+      }
+
+      // Station 1.9, K6: the work order lands in this branch, so the branch
+      // has to be inside the scope of the person.
+      requireBranchAccess(scopeOf(session), workOrderBranchId)
+
       // Validate stock availability for all parts before transaction
       for (const part of parts) {
-        const { available, itemName } = await getAvailableStock(db, part.itemId)
+        const { available, itemName } = await getAvailableStock(db, part.itemId, scopeOf(session))
         if (part.quantity > available) {
           return NextResponse.json({
             error: `Insufficient stock for "${itemName}". Available: ${available.toFixed(0)}, Requested: ${part.quantity}`
@@ -356,36 +400,8 @@ export async function POST(request: NextRequest) {
 
       const { subtotal, taxAmount, total } = calculateTotals(services, parts, currency)
 
-      // Station 1.8: the branch of this work order is the branch of its own
-      // stock location, and the default branch of the company when it has
-      // none. The resolver locks the stock location FOR SHARE, so it cannot
-      // move between this decision and the insert below.
-      let workOrderBranchId: string | null = null
-      try {
-        if (warehouseId) {
-          workOrderBranchId = await branchOfWarehouse(
-            db,
-            session.user.tenantId,
-            warehouseId
-          )
-        } else {
-          workOrderBranchId = await branchOfDefault(
-            db,
-            session.user.tenantId
-          )
-        }
-      } catch (error) {
-        const conflict = hierarchyErrorResponse(error)
-        if (conflict) return conflict
-        throw error
-      }
-
       // withTenant already runs in one transaction: the order number lock and all inserts share it, no nested transaction
       const orderNo = await nextCounterNumber(db, session.user.tenantId, 'WO')
-
-      // Station 1.9, K6: the work order lands in this branch, so the branch
-      // has to be inside the scope of the person.
-      requireBranchAccess(scopeOf(session), workOrderBranchId)
 
       const [result] = await db.insert(workOrders).values(workOrderInsert({
         tenantId: session.user.tenantId,

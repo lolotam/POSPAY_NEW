@@ -11,6 +11,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { invalidateStorageCache } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { bulkFileOperationSchema } from '@/lib/validation/schemas/files'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST bulk operations on files
 export async function POST(request: NextRequest) {
@@ -41,6 +43,10 @@ export async function POST(request: NextRequest) {
     const { ip, userAgent } = getRequestMeta(request)
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       let affected = 0
 
       switch (action) {
@@ -192,6 +198,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, affected })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/files/bulk', error)
     return NextResponse.json({ error: 'Failed to perform bulk operation' }, { status: 500 })
   }

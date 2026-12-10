@@ -8,6 +8,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { updateModuleAccessSchema } from '@/lib/validation/schemas/settings'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(_request: NextRequest) {
   try {
@@ -17,6 +19,10 @@ export async function GET(_request: NextRequest) {
     }
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const result = await db.query.moduleAccess.findMany({
         orderBy: (m, { asc }) => [asc(m.moduleKey), asc(m.role)],
       })
@@ -24,6 +30,10 @@ export async function GET(_request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/module-access', error)
     return NextResponse.json({ error: 'Failed to fetch module access' }, { status: 500 })
   }
@@ -44,6 +54,10 @@ export async function PUT(request: NextRequest) {
     const { entries } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       for (const entry of entries) {
         const existing = await db.query.moduleAccess.findFirst({
           where: and(
@@ -81,6 +95,10 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/module-access', error)
     return NextResponse.json({ error: 'Failed to update module access' }, { status: 500 })
   }

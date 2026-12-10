@@ -9,6 +9,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { resetRolePermissionsSchema } from '@/lib/validation/schemas/role-permissions'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // POST /api/role-permissions/reset — Reset a role's permissions to system defaults
 export async function POST(request: Request) {
@@ -30,6 +32,10 @@ export async function POST(request: Request) {
     }
 
     await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       await db.delete(rolePermissionOverrides).where(
         and(
           eq(rolePermissionOverrides.role, role as typeof rolePermissionOverrides.role.enumValues[number]),
@@ -42,6 +48,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/role-permissions/reset', error)
     return NextResponse.json({ error: 'Failed to reset role permissions' }, { status: 500 })
   }

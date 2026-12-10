@@ -8,6 +8,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST toggle star/unstar on a file
 export async function POST(
@@ -28,6 +30,10 @@ export async function POST(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const file = await db.query.files.findFirst({
         where: eq(files.id, id),
         columns: { id: true, isStarred: true },
@@ -50,6 +56,10 @@ export async function POST(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/files/[id]/star', error)
     return NextResponse.json({ error: 'Failed to toggle star' }, { status: 500 })
   }

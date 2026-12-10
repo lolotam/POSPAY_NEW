@@ -9,6 +9,8 @@ import type { WorkspaceBlock, WorkspaceConfig } from '@/lib/workspace/types'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { updateWorkspaceSchema } from '@/lib/validation/schemas/settings'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 /**
  * Resolve relative hrefs in workspace blocks by prepending the tenant base path.
@@ -64,6 +66,10 @@ export async function GET(
     let existing: { blocks: unknown } | undefined
     try {
       existing = await withTenant(session, async (db) => {
+        // Station 1.9b: a screen with no branch dimension is a company screen:
+        // a scoped person is refused before any read (B7, OD-3).
+        requireCompanyScreen(scopeOf(session))
+
         return db.query.workspaceConfigs.findFirst({
           where: and(
             eq(workspaceConfigs.userId, session.user.id),
@@ -71,7 +77,11 @@ export async function GET(
           ),
         })
       })
-    } catch {
+    } catch (error) {
+      // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+      const refusal = hierarchyErrorResponse(error)
+      if (refusal) return refusal
+
       // Table may not exist yet (migration not run) - fall back to defaults
     }
 
@@ -101,6 +111,10 @@ export async function GET(
     }
     return NextResponse.json({ config })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/workspace/[key]', error)
     return NextResponse.json({ error: 'Failed to fetch workspace config' }, { status: 500 })
   }
@@ -123,6 +137,10 @@ export async function PUT(
     const blocks = parsed.data.blocks as unknown as WorkspaceBlock[]
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const now = new Date()
 
       const [upserted] = await db
@@ -160,6 +178,10 @@ export async function PUT(
       return NextResponse.json({ config })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/workspace/[key]', error)
     return NextResponse.json({ error: 'Failed to save workspace config' }, { status: 500 })
   }
@@ -179,6 +201,10 @@ export async function DELETE(
     const { key } = await params
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       await db
         .delete(workspaceConfigs)
         .where(
@@ -191,6 +217,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/workspace/[key]', error)
     return NextResponse.json({ error: 'Failed to delete workspace config' }, { status: 500 })
   }

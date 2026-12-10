@@ -247,12 +247,14 @@ export async function POST(request: NextRequest) {
       throw error
     }
 
-    const orderNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PO', new Date())
-
     // Create purchase order
     // Station 1.9, K6: the order lands in the branch of its receiving stock
     // location, so that branch has to be inside the scope of the person.
+    // Station 1.9b, B15: the check runs before the counter is written, so a
+    // refused request consumes no number.
     requireBranchAccess(scopeOf(session), orderBranchId)
+
+    const orderNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PO', new Date())
 
     const [newOrder] = await tx.insert(purchaseOrders).values(purchaseOrderInsert({
       tenantId: session.user.tenantId,

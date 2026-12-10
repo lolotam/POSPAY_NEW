@@ -12,6 +12,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateAccountSchema } from '@/lib/validation/schemas/accounting'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(
   request: NextRequest,
@@ -28,6 +30,9 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
       const account = await db.query.chartOfAccounts.findFirst({
         where: eq(chartOfAccounts.id, id),
         with: { children: true },
@@ -40,6 +45,9 @@ export async function GET(
       return NextResponse.json(account)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/accounts/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch account' }, { status: 500 })
   }
@@ -65,6 +73,9 @@ export async function PUT(
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
       // The currency of the tenant decides the decimals of the balance.
       const currency = await getTenantCurrency(db, tenantId)
 
@@ -148,6 +159,9 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/accounts/[id]', error)
     return NextResponse.json({ error: 'Failed to update account' }, { status: 500 })
   }
@@ -168,6 +182,9 @@ export async function DELETE(
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
       // Fetch the account
       const account = await db.query.chartOfAccounts.findFirst({
         where: eq(chartOfAccounts.id, id),
@@ -223,6 +240,9 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/accounts/[id]', error)
     return NextResponse.json({ error: 'Failed to delete account' }, { status: 500 })
   }

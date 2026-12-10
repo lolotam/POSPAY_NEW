@@ -16,6 +16,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateFiscalYearSchema } from '@/lib/validation/schemas/accounting'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
@@ -30,6 +32,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
       const fy = await db.query.fiscalYears.findFirst({
         where: eq(fiscalYears.id, id),
       })
@@ -39,6 +44,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json(fy)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/fiscal-years/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch fiscal year' }, { status: 500 })
   }
@@ -59,6 +67,9 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
       const existing = await db.query.fiscalYears.findFirst({
         where: eq(fiscalYears.id, id),
       })
@@ -127,6 +138,9 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/fiscal-years/[id]', error)
     return NextResponse.json({ error: 'Failed to update fiscal year' }, { status: 500 })
   }
@@ -144,6 +158,9 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
       // Check dependencies before deletion
       const dependencies: string[] = []
 
@@ -193,6 +210,9 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/fiscal-years/[id]', error)
     return NextResponse.json({ error: 'Failed to delete fiscal year' }, { status: 500 })
   }

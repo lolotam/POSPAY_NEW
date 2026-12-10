@@ -22,6 +22,10 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, search, all, status, sortBy, sortOrder: sortOrderParam } = parsed.data
 
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const conditions: ReturnType<typeof eq>[] = []
 
       if (search) {
@@ -109,6 +113,10 @@ export async function GET(request: NextRequest) {
     if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     console.error('Error fetching purchase requisitions:', error)
     return NextResponse.json({ error: 'Failed to fetch purchase requisitions' }, { status: 500 })
   }

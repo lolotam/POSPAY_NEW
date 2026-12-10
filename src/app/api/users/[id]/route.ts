@@ -12,6 +12,8 @@ import { validateBody } from '@/lib/validation'
 import { updateUserSchema } from '@/lib/validation/schemas/users'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET single user by ID
 export async function GET(
@@ -30,6 +32,10 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const user = await db.query.users.findFirst({
         where: eq(users.id, id),
         columns: {
@@ -51,6 +57,10 @@ export async function GET(
       return NextResponse.json(user)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch user' }, { status: 500 })
   }
@@ -80,6 +90,10 @@ export async function PUT(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Use transaction with FOR UPDATE lock for optimistic locking
       const result = await db.transaction(async (tx) => {
         // Get current user with lock (RLS scopes the query)
@@ -192,6 +206,10 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const message = error instanceof Error ? error.message : ''
     logError('api/users/[id]', error)
 
@@ -256,6 +274,10 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Check user exists (RLS scopes the query)
       const user = await db.query.users.findFirst({
         where: eq(users.id, id),
@@ -294,6 +316,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users/[id]', error)
     return NextResponse.json({ error: 'Failed to delete user' }, { status: 500 })
   }

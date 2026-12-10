@@ -10,9 +10,12 @@ import { bulkPriceUpdateSchema } from '@/lib/validation/schemas/items'
 import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST - Apply bulk price updates
 export async function POST(request: NextRequest) {
+  try {
   const parsed = await validateBody(request, bulkPriceUpdateSchema)
   if (!parsed.success) return parsed.response
   const { updates } = parsed.data
@@ -20,6 +23,11 @@ export async function POST(request: NextRequest) {
   const result = await withAuthTenantTransaction(async (session, tx) => {
     const permError = requirePermission(session, 'manageItems')
     if (permError) return { error: permError }
+
+    // Station 1.9b: the prices of the items are the pricing of the whole
+    // company, so the screen is a company screen: a scoped person is refused
+    // before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
@@ -107,4 +115,10 @@ export async function POST(request: NextRequest) {
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

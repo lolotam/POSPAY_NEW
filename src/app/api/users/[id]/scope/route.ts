@@ -4,7 +4,8 @@ import { authWithCompany, type CompanySession } from '@/lib/auth'
 import { canModifyUser, hasPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction, type TenantDb } from '@/lib/db'
 import { activities, branches, userScopes, users } from '@/lib/db/schema'
-import { loadBranchScope } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { loadBranchScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { SCOPED_MODE_AVAILABLE } from '@/lib/branches/scope-coverage'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
@@ -192,6 +193,10 @@ export async function GET(
     const { id: userId } = paramsParsed.data
 
     const outcome = await withTenantTransaction(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const tenantId = session.user.tenantId
 
       // The caller must be a company-wide person, exactly like the write.
@@ -235,6 +240,10 @@ export async function GET(
 
     return NextResponse.json(outcome.payload)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users/[id]/scope', error)
     return NextResponse.json(
       { error: 'Failed to fetch the scope of the user', reason: 'SCOPE_READ_FAILED' },
@@ -271,6 +280,10 @@ export async function PUT(
     const branchIds = [...new Set(parsed.data.branchIds)]
 
     const outcome = await withTenantTransaction(session, async (db): Promise<ScopeOutcome> => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const tenantId = session.user.tenantId
 
       // The caller must be a company-wide person. Its scope is read from the
@@ -444,6 +457,10 @@ export async function PUT(
 
     return NextResponse.json(outcome.payload)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users/[id]/scope', error)
     return NextResponse.json(
       { error: 'Failed to update the scope of the user', reason: 'SCOPE_WRITE_FAILED' },

@@ -14,6 +14,8 @@ import { payrollRunsListSchema, createPayrollRunSchema } from '@/lib/validation/
 import { MoneyRangeError, MoneyScaleError, addMoney, roundMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -30,6 +32,10 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, year, status } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = []
       if (year) conditions.push(eq(payrollRuns.payrollYear, year))
       if (status) conditions.push(eq(payrollRuns.status, status))
@@ -57,6 +63,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/payroll-runs', error)
     return NextResponse.json({ error: 'Failed to fetch payroll runs' }, { status: 500 })
   }
@@ -86,6 +96,10 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     return await withTenantTransaction(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const monthStr = String(payrollMonth).padStart(2, '0')
       const startDate = `${payrollYear}-${monthStr}-01`
@@ -324,6 +338,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ...updatedRun, warnings })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/payroll-runs', error)
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
       return NextResponse.json({ error: error.message }, { status: 400 })

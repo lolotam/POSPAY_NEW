@@ -179,7 +179,10 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Invalid transfer source' }, { status: 400 })
       }
 
-      // Validate items and stock availability (RLS scopes all queries)
+      // Validate the items themselves (RLS scopes all queries). The service
+      // check of Salon 4.2 stays first: a service is refused with 400 whatever
+      // the branch of the person is.
+      const itemNames = new Map<string, string>()
       for (const item of transferItems) {
         // Check item exists
         const itemExists = await db.query.items.findFirst({
@@ -189,6 +192,7 @@ export async function POST(request: NextRequest) {
         if (!itemExists) {
           return NextResponse.json({ error: `Item ${item.itemId} not found` }, { status: 404 })
         }
+        itemNames.set(item.itemId, itemExists.name)
 
         // Salon 4.2: services carry no stock.
         const serviceItems = await findServiceItems(db, session.user.tenantId, [item.itemId])
@@ -197,8 +201,18 @@ export async function POST(request: NextRequest) {
             `"${serviceItems[0].name}" is a service and cannot be moved between stock locations.`
           ), { status: 400 })
         }
+      }
 
-        // Check stock availability in source warehouse (FOR UPDATE to prevent over-commit)
+      // Station 1.9, K6: the transfer leaves the source, so the branch of the
+      // source has to be inside the scope of the person. Station 1.9b, review
+      // round 1 (Carbon finding 5): the check runs BEFORE the first lock or
+      // read of the stock of the source and before the counter is written, so
+      // a scoped person cannot read the stock of another branch through the
+      // "Insufficient stock" answer and no number is consumed by a refusal.
+      requireBranchAccess(scopeOf(session), transferEnds.fromBranchId)
+
+      // Check stock availability in source warehouse (FOR UPDATE to prevent over-commit)
+      for (const item of transferItems) {
         const [stock] = await db
           .select()
           .from(warehouseStock)
@@ -212,17 +226,13 @@ export async function POST(request: NextRequest) {
 
         if (available < item.quantity) {
           return NextResponse.json({
-            error: `Insufficient stock for ${itemExists.name}. Available: ${available}, Requested: ${item.quantity}`
+            error: `Insufficient stock for ${itemNames.get(item.itemId)}. Available: ${available}, Requested: ${item.quantity}`
           }, { status: 400 })
         }
       }
 
       // Generate transfer number from per-tenant yearly counter (safe under branch RLS, B26)
       const transferNo = await nextYearlyCounterNumber(db, session.user.tenantId, 'ST', new Date())
-
-      // Station 1.9, K6: the transfer leaves the source, so the branch of the
-      // source has to be inside the scope of the person.
-      requireBranchAccess(scopeOf(session), transferEnds.fromBranchId)
 
       // Create the transfer
       const [newTransfer] = await db.insert(stockTransfers).values(stockTransferInsert({

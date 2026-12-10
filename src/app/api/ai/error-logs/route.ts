@@ -6,8 +6,11 @@ import { aiErrorLogs, users } from '@/lib/db/schema'
 import { desc, eq, and, sql, isNull, isNotNull } from 'drizzle-orm'
 import { validateBody } from '@/lib/validation/helpers'
 import { updateErrorLogSchema } from '@/lib/validation/schemas/ai'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(request: NextRequest) {
+  try {
   const session = await authWithCompany()
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -27,6 +30,10 @@ export async function GET(request: NextRequest) {
   const includeStats = searchParams.get('includeStats') === 'true'
 
   return await withTenant(session, async (db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const conditions = []
 
     if (level) {
@@ -125,10 +132,17 @@ export async function GET(request: NextRequest) {
       ...(stats ? { stats } : {}),
     })
   })
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // Update error resolution status
 export async function PUT(request: NextRequest) {
+  try {
   const session = await authWithCompany()
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -142,6 +156,10 @@ export async function PUT(request: NextRequest) {
   const { id, action, resolutionStatus, resolutionNotes } = parsed.data
 
   return await withTenant(session, async (db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     // User-reported logs: only sys-control can change status; tenant users cannot change after submit
     const [existing] = await db
       .select({ errorSource: aiErrorLogs.errorSource })
@@ -193,4 +211,10 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({ success: true })
   })
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

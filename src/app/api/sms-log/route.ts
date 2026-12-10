@@ -7,6 +7,8 @@ import { notificationLogs, users } from '@/lib/db/schema'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation'
 import { smsLogListSchema } from '@/lib/validation/schemas/settings'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET - Get SMS logs with pagination
 export async function GET(request: Request) {
@@ -18,6 +20,10 @@ export async function GET(request: Request) {
     const offset = (page - 1) * pageSize
 
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const permError = requirePermission(session, 'viewActivityLogs')
       if (permError) return { error: permError }
 
@@ -95,6 +101,10 @@ export async function GET(request: Request) {
 
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/sms-log', error)
     return NextResponse.json({ error: 'Failed to fetch SMS logs' }, { status: 500 })
   }

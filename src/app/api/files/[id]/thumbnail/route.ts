@@ -6,6 +6,8 @@ import { eq } from 'drizzle-orm'
 import { getFromR2, keyFromUrl, cdnUrl } from '@/lib/files'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const SAFE_INLINE_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -42,6 +44,10 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const file = await db.query.files.findFirst({
         where: eq(files.id, id),
         columns: {
@@ -140,7 +146,11 @@ export async function GET(
 
       return new NextResponse(new Uint8Array(r2File.buffer), { headers })
     })
-  } catch {
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     return NextResponse.json({ error: 'Failed to load thumbnail' }, { status: 500 })
   }
 }

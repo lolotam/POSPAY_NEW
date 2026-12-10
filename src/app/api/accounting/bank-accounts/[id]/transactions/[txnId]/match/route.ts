@@ -10,6 +10,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { matchBankTransactionSchema } from '@/lib/validation/schemas/accounting'
 import { z } from 'zod'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(
   request: NextRequest,
@@ -33,6 +35,10 @@ export async function POST(
     if (quotaError) return quotaError
 
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
       // Verify bank account exists
       const account = await db.query.bankAccounts.findFirst({
         where: eq(bankAccounts.id, id),
@@ -75,6 +81,9 @@ export async function POST(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/bank-accounts/[id]/transactions/[txnId]/match', error)
     return NextResponse.json({ error: 'Failed to match bank transaction' }, { status: 500 })
   }

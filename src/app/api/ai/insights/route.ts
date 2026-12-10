@@ -57,7 +57,9 @@ export async function GET() {
       const weekAgo = new Date(todayStart.getTime() - 7 * 86400000)
       const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
       const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-      const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0)
+      // The end of the last month is the END of its last day: midnight of
+      // that day would leave the sales of that whole day out of the last month.
+      const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999)
 
       // Fetch metrics in parallel
       const [

@@ -10,6 +10,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateSearchParams, validateParams } from '@/lib/validation/helpers'
 import { addFilesToCollectionSchema, removeFileFromCollectionParamsSchema } from '@/lib/validation/schemas/files'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST add files to collection
 export async function POST(
@@ -36,6 +38,10 @@ export async function POST(
     const { fileIds } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Verify collection exists
       const collection = await db.query.collections.findFirst({
         where: eq(collections.id, id),
@@ -85,6 +91,10 @@ export async function POST(
       return NextResponse.json({ success: true, added: valuesToInsert.length })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/collections/[id]/files', error)
     return NextResponse.json({ error: 'Failed to add files to collection' }, { status: 500 })
   }
@@ -109,6 +119,10 @@ export async function DELETE(
     const { fileId } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Verify collection exists
       const collection = await db.query.collections.findFirst({
         where: eq(collections.id, id),
@@ -133,6 +147,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/collections/[id]/files', error)
     return NextResponse.json({ error: 'Failed to remove file from collection' }, { status: 500 })
   }

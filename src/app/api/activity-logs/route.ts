@@ -7,6 +7,8 @@ import { eq, and, desc, gte, lte, sql, inArray } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation'
 import { activityLogsListSchema } from '@/lib/validation/schemas/users'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // X4: GET activity logs with pagination and filters
 export async function GET(request: NextRequest) {
@@ -27,6 +29,10 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Build where conditions (RLS handles tenantId filtering)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const conditions: any[] = []
@@ -83,6 +89,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/activity-logs', error)
     return NextResponse.json({ error: 'Failed to fetch activity logs' }, { status: 500 })
   }

@@ -9,6 +9,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { updateRolePermissionsSchema } from '@/lib/validation/schemas/role-permissions'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET /api/role-permissions — List all overrides for the tenant
 export async function GET() {
@@ -22,6 +24,10 @@ export async function GET() {
     if (permError) return permError
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const [overrides, roles] = await Promise.all([
         db.select().from(rolePermissionOverrides).where(
           and(isNotNull(rolePermissionOverrides.role))
@@ -61,6 +67,10 @@ export async function GET() {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/role-permissions', error)
     return NextResponse.json({ error: 'Failed to fetch role permissions' }, { status: 500 })
   }
@@ -99,6 +109,10 @@ export async function PUT(request: Request) {
     }
 
     await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Delete existing overrides for this role
       await db.delete(rolePermissionOverrides).where(
         and(
@@ -139,6 +153,10 @@ export async function PUT(request: Request) {
 
     return NextResponse.json({ success: true })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/role-permissions', error)
     return NextResponse.json({ error: 'Failed to update role permissions' }, { status: 500 })
   }

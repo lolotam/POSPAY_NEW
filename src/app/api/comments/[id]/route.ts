@@ -7,6 +7,9 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import type { EntityType } from '@/lib/websocket/events'
+import { scopeOf } from '@/lib/branches/scope'
+import { assertDocumentInScope, documentBranches } from '@/lib/branches/document-scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // DELETE /api/comments/[id]
 export async function DELETE(
@@ -19,6 +22,24 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b, disposition P: a comment carries no branch, so the
+      // document it belongs to is loaded first and a scoped person who may not
+      // reach that document is refused before anything is deleted.
+      const scope = scopeOf(session)
+      if (scope.mode !== 'company') {
+        const [comment] = await db
+          .select({
+            documentType: documentComments.documentType,
+            documentId: documentComments.documentId,
+          })
+          .from(documentComments)
+          .where(eq(documentComments.id, id))
+        if (!comment) {
+          return { error: NextResponse.json({ error: 'Comment not found or you are not the author' }, { status: 404 }) }
+        }
+        assertDocumentInScope(scope, await documentBranches(db, comment.documentType, comment.documentId))
+      }
+
       // Only the comment author can delete their own comment
       const [deleted] = await db
         .delete(documentComments)
@@ -50,6 +71,9 @@ export async function DELETE(
 
     return NextResponse.json({ success: true })
   } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/comments/[id]/DELETE', error)
     return NextResponse.json({ error: 'Failed to delete comment' }, { status: 500 })
   }

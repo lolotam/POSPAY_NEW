@@ -240,12 +240,13 @@ export async function POST(request: NextRequest) {
             : await resolveBranch(tenantDb, session.user.tenantId, { kind: 'default' })
         const orderBranchId = branchIdOf(orderBranch)
 
+        // Station 1.9, K6: the order lands in this branch, so the branch has
+        // to be inside the scope of the person. Station 1.9b, B15: the check
+        // runs before the counter is written, so a refused request consumes no number.
+        requireBranchAccess(scopeOf(session), orderBranchId)
+
         // Generate order number from per-tenant counter (safe under branch RLS, B26)
         const orderNo = await nextCounterNumber(tx, session.user.tenantId, 'RO')
-
-        // Station 1.9, K6: the order lands in this branch, so the branch has
-        // to be inside the scope of the person.
-        requireBranchAccess(scopeOf(session), orderBranchId)
 
         // Create the restaurant order
         const orderResult = await tx.insert(restaurantOrders).values(restaurantOrderInsert({

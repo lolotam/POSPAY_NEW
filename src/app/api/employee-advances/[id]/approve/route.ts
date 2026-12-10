@@ -13,6 +13,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { mulDivMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function POST(
   request: NextRequest,
@@ -38,6 +40,10 @@ export async function POST(
     const { approvedAmount, approvalNotes } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const advance = await db.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),
@@ -74,6 +80,10 @@ export async function POST(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/employee-advances/[id]/approve', error)
     return NextResponse.json({ error: 'Failed to approve employee advance' }, { status: 500 })
   }

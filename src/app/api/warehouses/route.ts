@@ -39,12 +39,10 @@ export async function GET(request: NextRequest) {
         ]
         if (search) {
           const escaped = escapeLikePattern(search)
-          destConditions.push(
-            or(
-              ilike(warehouses.name, `%${escaped}%`),
-              ilike(warehouses.code, `%${escaped}%`)
-            )!
-          )
+          // OD-7 allows the id, the name and the branch and nothing else, so
+          // the search matches the name only. Matching the code as well would
+          // tell a scoped person whether a code of another branch exists.
+          destConditions.push(ilike(warehouses.name, `%${escaped}%`))
         }
         const rows = await db
           .select({
@@ -55,6 +53,11 @@ export async function GET(request: NextRequest) {
           .from(warehouses)
           .where(and(...destConditions))
           .orderBy(desc(warehouses.isDefault), asc(warehouses.name))
+          // The answer of this branch is a bare array (the picker reads it as
+          // it is), so a truncation marker cannot be added to the body without
+          // breaking that reader. The cap is the same 1000 rows the dropdown
+          // branch uses; a tenant with more than 1000 active warehouses gets
+          // the first 1000 in the order below.
           .limit(1000)
 
         return NextResponse.json(rows)

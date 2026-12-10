@@ -8,6 +8,7 @@ import type { Socket } from 'net'
 import next from 'next'
 import { and, eq } from 'drizzle-orm'
 import { wsManager } from './src/lib/websocket/server'
+import { handleInternalUserScopeChanged } from './src/lib/websocket/internal-user-scope'
 import type { EntityType } from './src/lib/websocket/events'
 import { logError } from './src/lib/ai/error-logger'
 import { isValidInternalSecret } from './src/lib/security/internal-secret'
@@ -262,70 +263,6 @@ async function handleInternalBroadcast(
 }
 
 /**
- * Handle a scope change of a person from an API route (station 1.9b.ii, B22).
- *
- * The endpoint is authenticated with INTERNAL_API_SECRET, exactly like the
- * broadcast endpoint: only a process of this deployment may move the scope of a
- * live connection.
- */
-async function handleInternalUserScopeChanged(
-  req: IncomingMessage,
-  res: ServerResponse
-): Promise<boolean> {
-  const url = new URL(req.url || '', `http://${req.headers.host}`)
-  if (url.pathname !== '/_internal/user-scope-changed') return false
-
-  if (req.method !== 'POST') {
-    res.statusCode = 405
-    res.end('Method Not Allowed')
-    return true
-  }
-
-  if (req.headers['x-internal-broadcast'] !== 'user-scope-changed') {
-    res.statusCode = 403
-    res.end('Forbidden')
-    return true
-  }
-
-  if (!isValidInternalSecret(req.headers['x-broadcast-secret'])) {
-    res.statusCode = 403
-    res.end('Forbidden')
-    return true
-  }
-
-  try {
-    const body = await parseJsonBody(req)
-    const { tenantId, userId, kind } = body as {
-      tenantId?: string
-      userId?: string
-      kind?: string
-    }
-
-    if (!tenantId || !userId || (kind !== 'refresh' && kind !== 'disconnect')) {
-      res.statusCode = 400
-      res.end('Missing required fields')
-      return true
-    }
-
-    if (kind === 'disconnect') {
-      wsManager.disconnectUser(tenantId, userId)
-    } else {
-      await wsManager.refreshUserScope(tenantId, userId)
-    }
-
-    res.statusCode = 200
-    res.setHeader('Content-Type', 'application/json')
-    res.end(JSON.stringify({ success: true }))
-  } catch (err) {
-    console.error('[Server] Error handling a scope change:', err)
-    res.statusCode = 500
-    res.end('Internal Server Error')
-  }
-
-  return true
-}
-
-/**
  * Handle SSE (Server-Sent Events) connections — fallback transport when WebSocket is blocked by proxy.
  * Clients connect to /_events?token=<jwt> and receive a stream of data change events.
  */
@@ -426,7 +363,7 @@ app.prepare().then(async () => {
       if (await handleSSE(req, res)) return
 
       // Handle the scope change of a live connection (before Next.js)
-      if (await handleInternalUserScopeChanged(req, res)) return
+      if (await handleInternalUserScopeChanged(req, res, { wsManager, parseJsonBody })) return
 
       // Handle internal broadcast endpoint (before Next.js)
       const handled = await handleInternalBroadcast(req, res)

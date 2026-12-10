@@ -5,8 +5,11 @@ import { aiAlerts } from '@/lib/db/schema'
 import { desc, eq, and, sql, isNull } from 'drizzle-orm'
 import { validateBody } from '@/lib/validation/helpers'
 import { updateAlertSchema } from '@/lib/validation/schemas/ai'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(request: NextRequest) {
+  try {
   const session = await authWithCompany()
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -20,6 +23,10 @@ export async function GET(request: NextRequest) {
   const all = searchParams.get('all') === 'true'
 
   return await withTenant(session, async (db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const conditions = []
 
     // Don't show dismissed alerts
@@ -76,10 +83,17 @@ export async function GET(request: NextRequest) {
       },
     })
   })
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // Mark alerts as read/dismissed
 export async function PUT(request: NextRequest) {
+  try {
   const session = await authWithCompany()
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -90,6 +104,10 @@ export async function PUT(request: NextRequest) {
   const { id, ids, action } = parsed.data
 
   return await withTenant(session, async (db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const targetIds = ids || (id ? [id] : [])
 
     for (const alertId of targetIds) {
@@ -106,4 +124,10 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({ success: true })
   })
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

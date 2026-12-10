@@ -5,6 +5,7 @@ import { withTenant, withTenantTransaction } from '@/lib/db'
 import { itemSerialNumbers, serialNumberMovements, warehouses, items as itemsTable } from '@/lib/db/schema'
 import { eq, and, sql, ilike, desc } from 'drizzle-orm'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { isUniqueViolation } from '@/lib/branches/errors'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -268,6 +269,15 @@ export async function POST(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    // Station 1.9b, review round 1 (Carbon finding 6): the constraint is
+    // tenant-wide, so a number another writer took between the check and the
+    // insert is a duplicate of the caller's own input, not a server fault.
+    if (isUniqueViolation(error, 'item_serial_numbers_tenant_id_item_id_serial_number_key')) {
+      return NextResponse.json(
+        { error: 'One of the serial numbers already exists for this item.' },
+        { status: 400 }
+      )
+    }
     logError('api/items/[id]/serial-numbers', error)
     return NextResponse.json(
       { error: 'Failed to create serial numbers' },

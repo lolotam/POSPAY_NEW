@@ -13,6 +13,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { budgetsListSchema, createBudgetSchema } from '@/lib/validation/schemas/accounting'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -29,6 +31,9 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, search, status } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
       const conditions = []
       if (search) {
         conditions.push(ilike(budgets.name, `%${escapeLikePattern(search)}%`))
@@ -77,6 +82,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/budgets', error)
     return NextResponse.json({ error: 'Failed to fetch budgets' }, { status: 500 })
   }
@@ -98,6 +106,9 @@ export async function POST(request: NextRequest) {
     const tenantId = session!.user.tenantId
 
     return await withTenantTransaction(session!, async (tx) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(tx, tenantId)
 
@@ -170,6 +181,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newBudget)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/budgets', error)
     return NextResponse.json({ error: 'Failed to create budget' }, { status: 500 })
   }

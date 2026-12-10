@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateCustomRoleSchema } from '@/lib/validation/schemas/role-permissions'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // PUT /api/custom-roles/[id] — Update a custom role
 export async function PUT(
@@ -37,6 +39,10 @@ export async function PUT(
     }
 
     const result = await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Check role exists (RLS scopes)
       const existing = await db.query.customRoles.findFirst({
         where: eq(customRoles.id, id),
@@ -106,6 +112,10 @@ export async function PUT(
 
     return NextResponse.json(result.role)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/custom-roles/[id]', error)
     return NextResponse.json({ error: 'Failed to update custom role' }, { status: 500 })
   }
@@ -130,6 +140,10 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     const result = await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Check role exists
       const existing = await db.query.customRoles.findFirst({
         where: eq(customRoles.id, id),
@@ -166,6 +180,10 @@ export async function DELETE(
 
     return NextResponse.json({ success: true })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/custom-roles/[id]', error)
     return NextResponse.json({ error: 'Failed to delete custom role' }, { status: 500 })
   }

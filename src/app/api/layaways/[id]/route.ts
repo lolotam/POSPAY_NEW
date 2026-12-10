@@ -117,6 +117,7 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
@@ -128,6 +129,10 @@ export async function PUT(
   // Handle cancellation with transaction
   if (status === 'cancelled') {
     const result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const permError = requirePermission(session, 'manageSales')
       if (permError) return { error: permError }
 
@@ -240,6 +245,10 @@ export async function PUT(
 
   // Non-cancellation update (editing notes, dueDate)
   const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const permError = requirePermission(session, 'manageSales')
     if (permError) return { error: permError }
 
@@ -290,6 +299,12 @@ export async function PUT(
 
   logAndBroadcast(result.tenantId, 'layaway', 'updated', id)
   return NextResponse.json(result.data)
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }
 
 // DELETE layaway

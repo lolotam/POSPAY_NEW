@@ -13,6 +13,8 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { wasteLogListSchema, createWasteLogSchema } from '@/lib/validation/schemas/waste-log'
 import { mulMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET waste log entries for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -28,6 +30,10 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Build where conditions (tenantId filter handled by RLS)
       const conditions: ReturnType<typeof eq>[] = []
 
@@ -87,6 +93,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/waste-log', error)
     return NextResponse.json({ error: 'Failed to fetch waste log' }, { status: 500 })
   }
@@ -111,6 +121,10 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
       const currency = await getTenantCurrency(db, session!.user.tenantId)
       // Get item to calculate cost amount
       const item = await db.query.items.findFirst({
@@ -145,6 +159,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newEntry)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/waste-log', error)
     const message = error instanceof Error ? error.message : ''
 

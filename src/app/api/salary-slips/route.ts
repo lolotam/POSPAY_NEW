@@ -12,6 +12,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { salarySlipsListSchema, createSalarySlipSchema } from '@/lib/validation/schemas/hr'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -28,6 +30,10 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, search, month, year, status, employeeProfileId, payrollRunId } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = []
       if (search) conditions.push(ilike(salarySlips.employeeName, `%${escapeLikePattern(search)}%`))
       if (month) conditions.push(eq(salarySlips.payrollMonth, month))
@@ -59,6 +65,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/salary-slips', error)
     return NextResponse.json({ error: 'Failed to fetch salary slips' }, { status: 500 })
   }
@@ -89,6 +99,10 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Load employee profile with user
       const profile = await db.query.employeeProfiles.findFirst({
         where: eq(employeeProfiles.id, employeeProfileId),
@@ -199,6 +213,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ...result, warnings })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/salary-slips', error)
     return NextResponse.json({ error: 'Failed to create salary slip' }, { status: 500 })
   }

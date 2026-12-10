@@ -13,6 +13,22 @@ import { scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { BranchScopeError } from '@/lib/branches/errors'
 
+/**
+ * What the validator of the parent answers.
+ *
+ * A validator that only knows whether the parent exists answers `true` or
+ * `false`. A validator that also knows the branch of the parent answers it
+ * with `branchId`, so the event of the attachment reaches the listeners of
+ * that branch (B16). A parent with no branch answers no branch, and the event
+ * carries no branch id (fail closed, as today).
+ */
+export interface AttachmentParent {
+  /** False when the parent does not exist. */
+  exists: boolean
+  /** The branch of the parent, when it has one. */
+  branchId?: string | null
+}
+
 interface AttachmentHandlerOptions {
   entityType: string // The attachedToType value in files table
   broadcastEntityType: EntityType
@@ -24,12 +40,16 @@ interface AttachmentHandlerOptions {
    * BranchScopeError for one the person may not reach. Station 1.9b: the
    * parent carries the branch, so the check of the parent is the check of
    * the attachment.
+   *
+   * A validator that knows the branch of the parent answers it with
+   * `branchId`, so the event of the attachment carries the branch of the row
+   * it is about (B16).
    */
   validateEntity: (
     db: Parameters<Parameters<typeof withTenant>[1]>[0],
     entityId: string,
     scope: BranchScope
-  ) => Promise<boolean>
+  ) => Promise<boolean | AttachmentParent>
   /**
    * What a parent the person may not reach answers on a read.
    *
@@ -37,6 +57,19 @@ interface AttachmentHandlerOptions {
    * P); a screen with no branch dimension answers 403 (disposition C).
    */
   hiddenParentOnRead: 'not-found' | 'forbidden'
+}
+
+/** The parent a validator answered, in one shape. */
+function parentOf(answer: boolean | AttachmentParent): AttachmentParent {
+  return typeof answer === 'boolean' ? { exists: answer } : answer
+}
+
+/**
+ * The branch ids of the event of an attachment: the branch of the parent, or
+ * none when the parent has no branch (fail closed, as today).
+ */
+function branchIdsOf(parent: AttachmentParent): string[] | undefined {
+  return parent.branchId ? [parent.branchId] : undefined
 }
 
 export function createAttachmentHandler(options: AttachmentHandlerOptions) {
@@ -55,9 +88,9 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
       return await withTenant(session, async (db) => {
         const scope = scopeOf(session)
-        let exists: boolean
+        let parent: AttachmentParent
         try {
-          exists = await options.validateEntity(db, id, scope)
+          parent = parentOf(await options.validateEntity(db, id, scope))
         } catch (error) {
           // A parent outside the scope answers like a missing id on a read.
           if (error instanceof BranchScopeError && options.hiddenParentOnRead === 'not-found') {
@@ -65,7 +98,7 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
           }
           throw error
         }
-        if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+        if (!parent.exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
         const fileRecords = await db.query.files.findMany({
           where: and(
@@ -142,8 +175,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
       return await withTenant(session, async (db) => {
         const scope = scopeOf(session)
-        const exists = await options.validateEntity(db, id, scope)
-        if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+        const parent = parentOf(await options.validateEntity(db, id, scope))
+        if (!parent.exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
         const contentHash = computeFileHash(buffer)
 
@@ -190,7 +223,11 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
           uploadedBy: session.user.id,
         }).returning()
 
-        broadcastChange(session.user.tenantId, options.broadcastEntityType, 'updated', id)
+        // The event carries the branch of the parent, so the listeners of that
+        // branch see the attachment (B16).
+        broadcastChange(session.user.tenantId, options.broadcastEntityType, 'updated', id, undefined, {
+          branchIds: branchIdsOf(parent),
+        })
         invalidateStorageCache(session.user.tenantId)
 
         return NextResponse.json({
@@ -231,8 +268,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         // B15: the parent is checked before the attachment is read and before
         // any write, so a refusal leaves nothing behind.
         const scope = scopeOf(session)
-        const exists = await options.validateEntity(db, entityId, scope)
-        if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+        const parent = parentOf(await options.validateEntity(db, entityId, scope))
+        if (!parent.exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
         const attachment = await db.query.files.findFirst({
           where: and(
@@ -255,7 +292,11 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
           }
         }
 
-        broadcastChange(session.user.tenantId, options.broadcastEntityType, 'updated', entityId)
+        // The event carries the branch of the parent, so the listeners of that
+        // branch see the attachment (B16).
+        broadcastChange(session.user.tenantId, options.broadcastEntityType, 'updated', entityId, undefined, {
+          branchIds: branchIdsOf(parent),
+        })
         invalidateStorageCache(session.user.tenantId)
 
         return NextResponse.json({ success: true })

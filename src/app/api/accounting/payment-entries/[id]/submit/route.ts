@@ -10,7 +10,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { scopeOf } from '@/lib/branches/scope'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -30,6 +30,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   let result
   try {
   result = await withAuthTenantTransaction(async (session, tx) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const tenantId = session.user.tenantId
 
     // The currency of the tenant decides the decimals of every amount written here.
@@ -122,13 +126,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     logAndBroadcast(tenantId, 'payment-entry', 'updated', id)
     // Also broadcast sale/purchase updates
+    //
+    // The branch of every invoice the allocation touches is in the map:
+    // `updateInvoiceOutstanding` reads the branch of the sale or of the
+    // purchase and that column is NOT NULL, so the lookup never comes back
+    // empty for a reference of those two types.
     for (const ref of references) {
+      const branchId = branchByReference.get(ref.referenceId)
+      if (!branchId) continue
       if (ref.referenceType === 'sale') {
-        const branchId = branchByReference.get(ref.referenceId)
-        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, branchId ? { branchIds: [branchId] } : undefined)
+        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, { branchIds: [branchId] })
       } else if (ref.referenceType === 'purchase') {
-        const branchId = branchByReference.get(ref.referenceId)
-        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, branchId ? { branchIds: [branchId] } : undefined)
+        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, { branchIds: [branchId] })
       }
     }
 

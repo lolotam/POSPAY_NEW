@@ -8,6 +8,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { getChartOfAccountsForBusinessType, SYSTEM_ACCOUNT_DEFAULTS, type AccountTemplate } from '@/lib/accounting/default-coa'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(_request: NextRequest) {
   try {
@@ -21,6 +23,10 @@ export async function POST(_request: NextRequest) {
     if (quotaError) return quotaError
 
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
       // Check if chart of accounts already has entries for this tenant
       const [{ totalCount }] = await db
         .select({ totalCount: sql<number>`count(*)::int` })
@@ -130,6 +136,9 @@ export async function POST(_request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/setup', error)
     return NextResponse.json({ error: 'Failed to set up accounting' }, { status: 500 })
   }

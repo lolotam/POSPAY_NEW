@@ -22,6 +22,7 @@ import {
   lockHierarchy,
   type HierarchyReason,
 } from '@/lib/branches'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // PATCH a branch: edit its fields or run one explicit action
 export async function PATCH(
@@ -67,6 +68,10 @@ export async function PATCH(
 
     try {
       outcome = await withTenantTransaction(session, async (db) => {
+        // Station 1.9b: a screen with no branch dimension is a company screen:
+        // a scoped person is refused before any read (B7, OD-3).
+        requireCompanyScreen(scopeOf(session))
+
         // The lock is taken before anything mutable is read.
         await lockHierarchy(db, tenantId)
 
@@ -191,6 +196,10 @@ export async function PATCH(
 
     return NextResponse.json(outcome.data)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/branches/[id]', error)
     return NextResponse.json({ error: 'Failed to update branch' }, { status: 500 })
   }

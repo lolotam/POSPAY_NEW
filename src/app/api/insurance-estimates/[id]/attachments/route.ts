@@ -248,7 +248,11 @@ export async function POST(
         response.message = `File linked from estimate ${linkedFrom} (no duplicate storage)`
       }
 
-      logAndBroadcast(session.user.tenantId, 'estimate', 'updated', id)
+      // Station 1.9b: the event carries the branch of the stock location of
+      // the estimate, so the scoped listeners of that branch receive it (B16).
+      logAndBroadcast(session.user.tenantId, 'estimate', 'updated', id, {
+        branchIds: estimateWarehouse?.branchId ? [estimateWarehouse.branchId] : [],
+      })
       invalidateStorageCache(session.user.tenantId)
 
       return NextResponse.json(response)
@@ -335,7 +339,11 @@ export async function DELETE(
         }
       }
 
-      logAndBroadcast(session.user.tenantId, 'estimate', 'updated', estimateId)
+      // Station 1.9b: the event carries the branch of the stock location of
+      // the estimate, so the scoped listeners of that branch receive it (B16).
+      logAndBroadcast(session.user.tenantId, 'estimate', 'updated', estimateId, {
+        branchIds: estimateWarehouse?.branchId ? [estimateWarehouse.branchId] : [],
+      })
       invalidateStorageCache(session.user.tenantId)
 
       return NextResponse.json({ success: true })

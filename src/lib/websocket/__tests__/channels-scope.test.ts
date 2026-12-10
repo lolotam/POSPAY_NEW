@@ -82,6 +82,18 @@ async function subscribe(ws: FakeWebSocket, channels: string[]) {
   await new Promise((resolve) => setTimeout(resolve, 15))
 }
 
+/** The event of the presence of a person on a resource channel. */
+function presenceEvent(uid: string) {
+  return {
+    type: 'presence' as const,
+    action: 'joined' as const,
+    userId: uid,
+    userName: `User ${uid}`,
+    resource: 'work-order:wo-b',
+    timestamp: Date.now(),
+  }
+}
+
 describe('Station 1.9b.ii (B24): resource channel branch scope enforcement', () => {
   const originalSecret = process.env.NEXTAUTH_SECRET
   const scopesByUser = new Map<string, BranchScope>()
@@ -114,6 +126,11 @@ describe('Station 1.9b.ii (B24): resource channel branch scope enforcement', () 
     resourceBranches.set('work-order:wo-b', BRANCH_B)
     resourceBranches.set('estimate:est-a', BRANCH_A)
     resourceBranches.set('estimate:est-b', BRANCH_B)
+    // Every test starts with the loader of the resource rows; a test that
+    // needs another loader sets it, and the next test gets this one back.
+    wsManager.setResourceBranchLoader(async (_tenantId, type, id) => {
+      return resourceBranches.get(`${type}:${id}`) ?? null
+    })
   })
 
   it('allows in-scope work-order, estimate, and staff-chat channels for scoped client, refuses out-of-scope with FORBIDDEN', async () => {
@@ -189,6 +206,104 @@ describe('Station 1.9b.ii (B24): resource channel branch scope enforcement', () 
     const client = wsManager.getTenantClients(TENANT_ID).find((c) => c.uid === uid)
     expect(client?.subscriptions.has('work-order:wo-b')).toBe(true)
     expect(client?.subscriptions.has('estimate:est-b')).toBe(true)
+
+    ws.close()
+  })
+
+  it('drops the resource subscriptions a narrowed scope no longer allows (B25)', async () => {
+    const uid = 'narrowed-user'
+    scopesByUser.set(uid, { mode: 'scoped', branchIds: [BRANCH_A, BRANCH_B] })
+
+    const ws = await connectFakeWs(signWsToken(uid, uid))
+    await subscribe(ws, ['work-order:wo-b', 'estimate:est-b'])
+    expect(ws.sent).toEqual([])
+
+    const client = wsManager.getTenantClients(TENANT_ID).find((c) => c.uid === uid)
+    expect(client?.subscriptions.has('work-order:wo-b')).toBe(true)
+    expect(client?.subscriptions.has('estimate:est-b')).toBe(true)
+
+    // The scope of the person narrows to branch A.
+    scopesByUser.set(uid, { mode: 'scoped', branchIds: [BRANCH_A] })
+    await wsManager.refreshUserScope(TENANT_ID, uid)
+
+    expect(client?.subscriptions.has('work-order:wo-b')).toBe(false)
+    expect(client?.subscriptions.has('estimate:est-b')).toBe(false)
+
+    // The broadcast of a dropped channel does not reach the connection.
+    ws.sent = []
+    wsManager.broadcast('work-order:wo-b', presenceEvent(uid))
+    expect(ws.sent).toEqual([])
+
+    ws.close()
+  })
+
+  it('keeps the resource subscriptions of a company-wide scope (B25)', async () => {
+    const uid = 'company-wide-user'
+    scopesByUser.set(uid, { mode: 'scoped', branchIds: [BRANCH_A, BRANCH_B] })
+
+    const ws = await connectFakeWs(signWsToken(uid, uid))
+    await subscribe(ws, ['work-order:wo-b', 'estimate:est-b'])
+
+    const client = wsManager.getTenantClients(TENANT_ID).find((c) => c.uid === uid)
+    expect(client?.subscriptions.has('work-order:wo-b')).toBe(true)
+
+    // The person becomes company-wide: it may follow every resource.
+    scopesByUser.set(uid, COMPANY_SCOPE)
+    await wsManager.refreshUserScope(TENANT_ID, uid)
+
+    expect(client?.scope).toEqual(COMPANY_SCOPE)
+    expect(client?.subscriptions.has('work-order:wo-b')).toBe(true)
+    expect(client?.subscriptions.has('estimate:est-b')).toBe(true)
+
+    ws.sent = []
+    wsManager.broadcast('work-order:wo-b', presenceEvent(uid))
+    expect(ws.sent).toHaveLength(1)
+
+    ws.close()
+  })
+
+  it('refuses a resource channel when the resource branch loader is not configured (B24)', async () => {
+    const uid = 'no-loader-user'
+    scopesByUser.set(uid, { mode: 'scoped', branchIds: [BRANCH_A] })
+    wsManager.setResourceBranchLoader(null)
+
+    const ws = await connectFakeWs(signWsToken(uid, uid))
+    await subscribe(ws, ['work-order:wo-a'])
+
+    expect(ws.sent).toEqual([
+      {
+        type: 'error',
+        code: 'FORBIDDEN',
+        message: 'Cannot subscribe to channel: work-order:wo-a',
+      },
+    ])
+
+    ws.close()
+  })
+
+  it('refuses a resource channel when the resource branch loader throws, and keeps the rest of the message (B24)', async () => {
+    const uid = 'throwing-loader-user'
+    scopesByUser.set(uid, { mode: 'scoped', branchIds: [BRANCH_A] })
+    wsManager.setResourceBranchLoader(async () => {
+      throw new Error('the loader failed')
+    })
+
+    const ws = await connectFakeWs(signWsToken(uid, uid))
+    await subscribe(ws, ['work-order:wo-a', 'staff-chat:conv-1'])
+
+    // The refusal of the resource channel and not the refusal of a bad
+    // message: the rest of the message is still processed.
+    expect(ws.sent).toEqual([
+      {
+        type: 'error',
+        code: 'FORBIDDEN',
+        message: 'Cannot subscribe to channel: work-order:wo-a',
+      },
+    ])
+
+    const client = wsManager.getTenantClients(TENANT_ID).find((c) => c.uid === uid)
+    expect(client?.subscriptions.has('work-order:wo-a')).toBe(false)
+    expect(client?.subscriptions.has('staff-chat:conv-1')).toBe(true)
 
     ws.close()
   })

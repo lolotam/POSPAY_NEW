@@ -11,6 +11,12 @@
  * - Company-only reports (day-book, expense-report, general-ledger,
  *   accounting/reports/accounts-payable, accounting/reports/accounts-receivable)
  *   and the 3 workspace routes (chart-data, number-card, quick-list) answer 403 COMPANY_SCOPE_REQUIRED.
+ * - The payment-collection report reads the ledger (gl_entries): the rows of
+ *   the fixture prove that a collection of another branch and a collection
+ *   outside the period stay out of the answer of a scoped person.
+ * - The supplier-performance report answers with a date range, and the aging
+ *   reports count the journal entries up to their as-of date only.
+ * - The insights screen counts the sales of the last day of the last month.
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
@@ -46,11 +52,20 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
+// The AI of the insights screen is a fake: the test needs the metrics the
+// route computes, not the answers of the model.
+jest.mock('@/lib/ai/gemini', () => ({
+  isAIEnabledForTenant: jest.fn(() => true),
+  generateJSON: jest.fn(async () => ({ insights: [] })),
+}))
+
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { generateJSON } from '@/lib/ai/gemini'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { GET as getAccountsPayable } from '@/app/api/accounting/reports/accounts-payable/route'
 import { GET as getAccountsReceivable } from '@/app/api/accounting/reports/accounts-receivable/route'
+import { GET as getInsights } from '@/app/api/ai/insights/route'
 import { GET as getPosDailySummary } from '@/app/api/pos-daily-summary/route'
 import { GET as getCategorySales } from '@/app/api/reports/category-sales/route'
 import { GET as getDailySales } from '@/app/api/reports/daily-sales/route'
@@ -66,6 +81,7 @@ import { GET as getSalesSummary } from '@/app/api/reports/sales-summary/route'
 import { GET as getServiceRevenue } from '@/app/api/reports/service-revenue/route'
 import { GET as getStockBalance } from '@/app/api/reports/stock-balance/route'
 import { GET as getStockMovement } from '@/app/api/reports/stock-movement/route'
+import { GET as getSupplierPerformance } from '@/app/api/reports/supplier-performance/route'
 import { GET as getTaxReport } from '@/app/api/reports/tax-report/route'
 import { GET as getWorkspaceChartData } from '@/app/api/workspace/chart-data/route'
 import { GET as getWorkspaceNumberCard } from '@/app/api/workspace/number-card/route'
@@ -99,6 +115,34 @@ const WO_B = 'a3000000-0000-4000-8000-000000000002'
 const SVC_TYPE_ID = 'a4000000-0000-4000-8000-000000000001'
 const COA_ID = 'a5000000-0000-4000-8000-000000000001'
 
+// The ledger rows of the payment-collection report (gl_entries) and the
+// payment entries behind them.
+const GL_SALE_A = 'b1000000-0000-4000-8000-000000000001'
+const GL_SALE_B = 'b1000000-0000-4000-8000-000000000002'
+const GL_PE_A = 'b1000000-0000-4000-8000-000000000003'
+const GL_PE_B = 'b1000000-0000-4000-8000-000000000004'
+const GL_PE_OLD = 'b1000000-0000-4000-8000-000000000005'
+const GL_ZERO = 'b1000000-0000-4000-8000-000000000006'
+const PE_A = 'b2000000-0000-4000-8000-000000000001'
+const PE_B = 'b2000000-0000-4000-8000-000000000002'
+const PE_OLD = 'b2000000-0000-4000-8000-000000000003'
+const REF_A = 'b6000000-0000-4000-8000-000000000001'
+const REF_B = 'b6000000-0000-4000-8000-000000000002'
+const REF_OLD = 'b6000000-0000-4000-8000-000000000003'
+
+// The journal entries of the aging reports (accounts payable and receivable).
+const JE_AP_ON = 'b3000000-0000-4000-8000-000000000001'
+const JE_AP_AFTER = 'b3000000-0000-4000-8000-000000000002'
+const JE_AR_ON = 'b3000000-0000-4000-8000-000000000003'
+const JE_AR_AFTER = 'b3000000-0000-4000-8000-000000000004'
+const JE_ITEM_AP_ON = 'b4000000-0000-4000-8000-000000000001'
+const JE_ITEM_AP_AFTER = 'b4000000-0000-4000-8000-000000000002'
+const JE_ITEM_AR_ON = 'b4000000-0000-4000-8000-000000000003'
+const JE_ITEM_AR_AFTER = 'b4000000-0000-4000-8000-000000000004'
+
+// A sale of the last day of the previous month (the insights screen).
+const SALE_LAST_MONTH = 'b5000000-0000-4000-8000-000000000001'
+
 function actAs(userId: string, role: 'owner' | 'manager' = 'manager') {
   mockAuthWithCompany.mockImplementation(async () => ({
     user: {
@@ -129,6 +173,9 @@ describe('Station 1.9b.i (F, B4, B5, B7): scoped reports and workspace routes (P
   const reportDate = new Date().toISOString().slice(0, 10)
   const fromDate = reportDate
   const toDate = reportDate
+  // The day before the period of the reports and the day after it.
+  const beforePeriod = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
+  const afterPeriod = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
 
   beforeAll(async () => {
     process.env.DATABASE_APP_ROLE = 'app_user'
@@ -240,6 +287,48 @@ describe('Station 1.9b.i (F, B4, B5, B7): scoped reports and workspace routes (P
         { tenantId: TENANT_ID, saleId: SALE_A, branchId: BRANCH_A, amount: '110.000', method: 'cash', createdAt: nowTs },
         { tenantId: TENANT_ID, saleId: SALE_B, branchId: BRANCH_B, amount: '220.000', method: 'card', createdAt: nowTs },
       ])
+
+      // The collections of the payment-collection report live in the ledger
+      // (gl_entries): the report reads those rows and nothing else, so they
+      // are what the report answers. The cases of the fixture are the sale of
+      // Branch A (50), the sale of Branch B (70), the payment entry of the
+      // sale of Branch A (30), the payment entry of the sale of Branch B (40),
+      // the payment entry of the sale of Branch A before the period (60) and
+      // a debit of zero inside the period (0).
+      await tx.insert(schema.paymentEntries).values([
+        { id: PE_A, tenantId: TENANT_ID, entryNumber: 'PE-2026-001', paymentType: 'receive', postingDate: reportDate, partyType: 'customer', partyId: CUST_A, partyName: 'Cust A', receivedAmount: '50.000', totalAllocatedAmount: '50.000', status: 'draft', createdBy: OWNER_ID },
+        { id: PE_B, tenantId: TENANT_ID, entryNumber: 'PE-2026-002', paymentType: 'receive', postingDate: reportDate, partyType: 'customer', partyId: CUST_B, partyName: 'Cust B', receivedAmount: '70.000', totalAllocatedAmount: '70.000', status: 'draft', createdBy: OWNER_ID },
+        { id: PE_OLD, tenantId: TENANT_ID, entryNumber: 'PE-2026-003', paymentType: 'receive', postingDate: beforePeriod, partyType: 'customer', partyId: CUST_A, partyName: 'Cust A', receivedAmount: '60.000', totalAllocatedAmount: '60.000', status: 'draft', createdBy: OWNER_ID },
+      ])
+      await tx.insert(schema.paymentEntryReferences).values([
+        { id: REF_A, tenantId: TENANT_ID, paymentEntryId: PE_A, referenceType: 'sale', referenceId: SALE_A, referenceNumber: 'INV-R-A1', totalAmount: '50.000', outstandingAmount: '0.000', allocatedAmount: '50.000' },
+        { id: REF_B, tenantId: TENANT_ID, paymentEntryId: PE_B, referenceType: 'sale', referenceId: SALE_B, referenceNumber: 'INV-R-B1', totalAmount: '70.000', outstandingAmount: '0.000', allocatedAmount: '70.000' },
+        { id: REF_OLD, tenantId: TENANT_ID, paymentEntryId: PE_OLD, referenceType: 'sale', referenceId: SALE_A, referenceNumber: 'INV-R-A1', totalAmount: '60.000', outstandingAmount: '0.000', allocatedAmount: '60.000' },
+      ])
+      await tx.insert(schema.glEntries).values([
+        { id: GL_SALE_A, tenantId: TENANT_ID, postingDate: reportDate, accountId: COA_ID, debit: '50.000', credit: '0', voucherType: 'sale', voucherId: SALE_A, voucherNumber: 'INV-R-A1' },
+        { id: GL_SALE_B, tenantId: TENANT_ID, postingDate: reportDate, accountId: COA_ID, debit: '70.000', credit: '0', voucherType: 'sale', voucherId: SALE_B, voucherNumber: 'INV-R-B1' },
+        { id: GL_PE_A, tenantId: TENANT_ID, postingDate: reportDate, accountId: COA_ID, debit: '30.000', credit: '0', voucherType: 'payment_entry', voucherId: PE_A, voucherNumber: 'PE-2026-001' },
+        { id: GL_PE_B, tenantId: TENANT_ID, postingDate: reportDate, accountId: COA_ID, debit: '40.000', credit: '0', voucherType: 'payment_entry', voucherId: PE_B, voucherNumber: 'PE-2026-002' },
+        { id: GL_PE_OLD, tenantId: TENANT_ID, postingDate: beforePeriod, accountId: COA_ID, debit: '60.000', credit: '0', voucherType: 'payment_entry', voucherId: PE_OLD, voucherNumber: 'PE-2026-003' },
+        { id: GL_ZERO, tenantId: TENANT_ID, postingDate: reportDate, accountId: COA_ID, debit: '0.000', credit: '0', voucherType: 'sale', voucherId: SALE_A, voucherNumber: 'INV-R-A1' },
+      ])
+
+      // The journal entries of the aging reports: one of them is on the as-of
+      // date of the reports and one is after it, for the supplier and for the
+      // customer.
+      await tx.insert(schema.journalEntries).values([
+        { id: JE_AP_ON, tenantId: TENANT_ID, entryNumber: 'JE-AP-001', postingDate: reportDate, status: 'submitted', totalDebit: '0.000', totalCredit: '75.000', createdBy: OWNER_ID },
+        { id: JE_AP_AFTER, tenantId: TENANT_ID, entryNumber: 'JE-AP-002', postingDate: afterPeriod, status: 'submitted', totalDebit: '0.000', totalCredit: '33.000', createdBy: OWNER_ID },
+        { id: JE_AR_ON, tenantId: TENANT_ID, entryNumber: 'JE-AR-001', postingDate: reportDate, status: 'submitted', totalDebit: '44.000', totalCredit: '0.000', createdBy: OWNER_ID },
+        { id: JE_AR_AFTER, tenantId: TENANT_ID, entryNumber: 'JE-AR-002', postingDate: afterPeriod, status: 'submitted', totalDebit: '22.000', totalCredit: '0.000', createdBy: OWNER_ID },
+      ])
+      await tx.insert(schema.journalEntryItems).values([
+        { id: JE_ITEM_AP_ON, tenantId: TENANT_ID, journalEntryId: JE_AP_ON, accountId: COA_ID, debit: '0.000', credit: '75.000', partyType: 'supplier', partyId: SUP_A },
+        { id: JE_ITEM_AP_AFTER, tenantId: TENANT_ID, journalEntryId: JE_AP_AFTER, accountId: COA_ID, debit: '0.000', credit: '33.000', partyType: 'supplier', partyId: SUP_A },
+        { id: JE_ITEM_AR_ON, tenantId: TENANT_ID, journalEntryId: JE_AR_ON, accountId: COA_ID, debit: '44.000', credit: '0.000', partyType: 'customer', partyId: CUST_A },
+        { id: JE_ITEM_AR_AFTER, tenantId: TENANT_ID, journalEntryId: JE_AR_AFTER, accountId: COA_ID, debit: '22.000', credit: '0.000', partyType: 'customer', partyId: CUST_A },
+      ])
       await tx.insert(schema.stockMovements).values([
         { tenantId: TENANT_ID, warehouseId: WH_A, itemId: ITEM_A, branchId: BRANCH_A, type: 'in', quantity: '10.000', createdAt: nowTs },
         { tenantId: TENANT_ID, warehouseId: WH_B, itemId: ITEM_B, branchId: BRANCH_B, type: 'in', quantity: '25.000', createdAt: nowTs },
@@ -322,6 +411,70 @@ describe('Station 1.9b.i (F, B4, B5, B7): scoped reports and workspace routes (P
     expect(svcCompany.totalServiceRevenue).toBe(200)
   })
 
+  it('payment-collection counts the collections of the branch of the scope and keeps the payment_entry rows inside the period', async () => {
+    const qs = `fromDate=${fromDate}&toDate=${toDate}`
+
+    // The rows of the ledger of the fixture:
+    //   GL_SALE_A  the sale of Branch A, inside the period               -> counted
+    //   GL_SALE_B  the sale of Branch B, inside the period               -> not counted
+    //   GL_PE_A    the payment entry of the sale of Branch A             -> counted
+    //   GL_PE_B    the payment entry of the sale of Branch B             -> not counted
+    //   GL_PE_OLD  the payment entry of the sale of Branch A, before the period -> not counted
+    //   GL_ZERO    a debit of zero, inside the period                    -> not counted
+    actAs(USER_A, 'manager')
+    const scoped = await (await getPaymentCollection(getReq(`http://localhost/api/reports/payment-collection?${qs}`))).json()
+    expect(scoped.grandTotal).toBe(80) // GL_SALE_A + GL_PE_A
+    expect(scoped.data).toHaveLength(1)
+    expect(scoped.data[0]).toMatchObject({ method: 'cash', totalAmount: 80, transactionCount: 2 })
+
+    actAs(OWNER_ID, 'owner')
+    const all = await (await getPaymentCollection(getReq(`http://localhost/api/reports/payment-collection?${qs}`))).json()
+    expect(all.grandTotal).toBe(190) // GL_SALE_A + GL_SALE_B + GL_PE_A + GL_PE_B
+    expect(all.data).toHaveLength(1)
+    expect(all.data[0]).toMatchObject({ method: 'cash', totalAmount: 190, transactionCount: 4 })
+
+    const branchA = await (await getPaymentCollection(getReq(`http://localhost/api/reports/payment-collection?${qs}&branchId=${BRANCH_A}`))).json()
+    expect(branchA.grandTotal).toBe(80) // GL_SALE_A + GL_PE_A
+  })
+
+  it('supplier-performance answers with a date range and does not leak another branch', async () => {
+    // The window is wider than the day of the report, so the purchases of the
+    // fixture are inside it whatever the timezone of the machine is.
+    const from = new Date(Date.now() - 86400000).toISOString().slice(0, 10)
+    const to = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+
+    // A date range must not break the report: the answer is 200 and a body.
+    actAs(OWNER_ID, 'owner')
+    const sameDay = await getSupplierPerformance(getReq(`http://localhost/api/reports/supplier-performance?from=${reportDate}&to=${reportDate}`))
+    expect(sameDay.status).toBe(200)
+    expect(Array.isArray(await sameDay.json())).toBe(true)
+
+    const company = await getSupplierPerformance(getReq(`http://localhost/api/reports/supplier-performance?from=${from}&to=${to}`))
+    expect(company.status).toBe(200)
+    const companyBody = await company.json()
+    expect(Array.isArray(companyBody)).toBe(true)
+    // The report reads the purchases of a supplier through a correlated
+    // subquery. A column interpolated into the sql template is rendered
+    // without its table, so the subquery compared the purchase with itself
+    // and every supplier came back without activity.
+    expect(companyBody).toHaveLength(2)
+    const supB = companyBody.find((s: { id: string }) => s.id === SUP_B)
+    expect(supB).toBeDefined()
+    expect(Number(supB.totalInvoices)).toBe(1)
+    expect(Number(supB.totalPurchased)).toBe(300)
+
+    // The purchase of Branch B belongs to another branch: the scoped person
+    // must not see that supplier.
+    actAs(USER_A, 'manager')
+    const scoped = await getSupplierPerformance(getReq(`http://localhost/api/reports/supplier-performance?from=${from}&to=${to}`))
+    expect(scoped.status).toBe(200)
+    const scopedBody = await scoped.json()
+    expect(Array.isArray(scopedBody)).toBe(true)
+    expect(scopedBody.map((s: { id: string }) => s.id)).toEqual([SUP_A])
+    expect(Number(scopedBody[0].totalPurchased)).toBe(50)
+    expect(scopedBody.map((s: { name: string }) => s.name)).not.toContain('Sup B')
+  })
+
   it('passing out-of-scope branchId to resolveBranchFilter reports returns 403 BRANCH_OUT_OF_SCOPE', async () => {
     actAs(USER_A, 'manager')
     const res = await getSalesSummary(
@@ -356,11 +509,54 @@ describe('Station 1.9b.i (F, B4, B5, B7): scoped reports and workspace routes (P
     }
   })
 
-  it('accounts-payable and accounts-receivable return 200 for company-wide user', async () => {
+  it('accounts-payable and accounts-receivable count the journal entries up to the as-of date only', async () => {
     actAs(OWNER_ID, 'owner')
-    const ap = await getAccountsPayable(getReq('http://localhost/api/accounting/reports/accounts-payable'))
+    const ap = await getAccountsPayable(getReq(`http://localhost/api/accounting/reports/accounts-payable?asOfDate=${reportDate}`))
     expect(ap.status).toBe(200)
-    const ar = await getAccountsReceivable(getReq('http://localhost/api/accounting/reports/accounts-receivable'))
+    const apBody = await ap.json()
+    expect(apBody.filters.asOfDate).toBe(reportDate)
+    const apInvoiceIds = apBody.data.flatMap((row: { invoices: Array<{ id: string }> }) => row.invoices.map(i => i.id))
+    expect(apInvoiceIds).toContain(JE_ITEM_AP_ON)
+    expect(apInvoiceIds).not.toContain(JE_ITEM_AP_AFTER)
+    expect(apBody.totals.total).toBe(75)
+
+    const ar = await getAccountsReceivable(getReq(`http://localhost/api/accounting/reports/accounts-receivable?asOfDate=${reportDate}`))
     expect(ar.status).toBe(200)
+    const arBody = await ar.json()
+    expect(arBody.filters.asOfDate).toBe(reportDate)
+    const arInvoiceIds = arBody.data.flatMap((row: { invoices: Array<{ id: string }> }) => row.invoices.map(i => i.id))
+    expect(arInvoiceIds).toContain(JE_ITEM_AR_ON)
+    expect(arInvoiceIds).not.toContain(JE_ITEM_AR_AFTER)
+    expect(arBody.totals.total).toBe(44)
+  })
+
+  it('the insights of the last month reach the last day of that month', async () => {
+    const mockGenerateJSON = generateJSON as jest.Mock
+    mockGenerateJSON.mockClear()
+
+    // A sale of the last day of the previous month, at noon: that day
+    // belongs to the last month, so the insights screen has to count it.
+    const now = new Date()
+    const lastMonthDay = new Date(now.getFullYear(), now.getMonth(), 0, 12, 0, 0)
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.sales).values({
+        id: SALE_LAST_MONTH, tenantId: TENANT_ID, invoiceNo: 'INV-R-LM1', branchId: BRANCH_A, warehouseId: WH_A,
+        customerId: CUST_A, customerName: 'Cust A', subtotal: '77.777', taxAmount: '0', total: '77.777',
+        paidAmount: '77.777', paymentMethod: 'cash', status: 'completed', createdAt: lastMonthDay,
+      })
+    })
+
+    actAs(OWNER_ID, 'owner')
+    const res = await getInsights()
+    expect(res.status).toBe(200)
+    expect((await res.json()).enabled).toBe(true)
+
+    // The metrics of the route travel in the prompt of the AI, so that is
+    // where the sales of the last month are read.
+    expect(mockGenerateJSON).toHaveBeenCalledTimes(1)
+    const prompt = mockGenerateJSON.mock.calls[0][0] as string
+    // The sale of the last day of the previous month (77.777) belongs to the
+    // last month: the bound of the period must reach the end of that day.
+    expect(prompt).toMatch(/Last Month's Sales: KWD 77[.,]777/)
   })
 })

@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { salaryStructuresListSchema, createSalaryStructureSchema } from '@/lib/validation/schemas/hr'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,6 +28,10 @@ export async function GET(request: NextRequest) {
     const { all, page, pageSize, search, active } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = []
       if (search) conditions.push(ilike(salaryStructures.name, `%${escapeLikePattern(search)}%`))
       if (active) conditions.push(eq(salaryStructures.isActive, true))
@@ -64,6 +70,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/salary-structures', error)
     return NextResponse.json({ error: 'Failed to fetch salary structures' }, { status: 500 })
   }
@@ -87,6 +97,10 @@ export async function POST(request: NextRequest) {
     const { name, description, components: componentEntries } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Create structure
       const [structure] = await db
         .insert(salaryStructures)
@@ -123,6 +137,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/salary-structures', error)
     return NextResponse.json({ error: 'Failed to create salary structure' }, { status: 500 })
   }

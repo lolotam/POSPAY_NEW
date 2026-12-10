@@ -16,7 +16,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireAnyBranchAccess, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { requireAnyBranchAccess, requireBranchAccess, scopeOf, visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
@@ -162,23 +162,13 @@ export async function PUT(
           return await handleCancel(db, session, transfer, cancellationReason || '', userId)
 
         case 'update':
-          // Station 1.9, K6: the draft changes the goods that leave the
-          // source branch, so the branch of the source has to be inside the
-          // scope of the person.
-          requireBranchAccess(scopeOf(session), transfer.fromBranchId)
-
-          // Only allow updates in draft status
-          if (transfer.status !== 'draft') {
-            return NextResponse.json({
-              error: 'Can only update transfers in draft status'
-            }, { status: 400 })
-          }
-
           const permError = requirePermission(session, 'manageInventory')
           if (permError) return permError
 
-          // Salon 4.2: services carry no stock. The check runs before any
-          // write, so a rejected update changes nothing.
+          // Salon 4.2: services carry no stock. The check runs before the
+          // branch check (so a service item is answered as a service item and
+          // not as a branch refusal) and before any write, so a rejected
+          // update changes nothing.
           if (updatedItems) {
             const serviceItems = await findServiceItems(
               db,
@@ -191,6 +181,18 @@ export async function PUT(
                 `"${serviceItems[0].name}" is a service and cannot be moved between stock locations.`
               ), { status: 400 })
             }
+          }
+
+          // Station 1.9, K6: the draft changes the goods that leave the
+          // source branch, so the branch of the source has to be inside the
+          // scope of the person.
+          requireBranchAccess(scopeOf(session), transfer.fromBranchId)
+
+          // Only allow updates in draft status
+          if (transfer.status !== 'draft') {
+            return NextResponse.json({
+              error: 'Can only update transfers in draft status'
+            }, { status: 400 })
           }
 
           // Update notes if provided
@@ -1057,7 +1059,17 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
         // Serial number tracking: transfer serials back to source warehouse using stored IDs
         const storedSerialIds = item.serialNumberIds as string[] | null
         if (storedSerialIds?.length) {
-          await transferSerials(scopeOf(session), tx, {
+          // Station 1.9b, review round 1 (Carbon finding 2): the serial
+          // numbers sit in the DESTINATION stock location while the person who
+          // cancels may be scoped to the SOURCE branch only. The reversal is
+          // the write of the two documented ends of the transfer, so the scope
+          // of the reversal is the pair of ends, never narrower than them.
+          const callerScope = scopeOf(session)
+          const reversalScope: BranchScope =
+            callerScope.mode === 'company'
+              ? callerScope
+              : { mode: 'scoped', branchIds: [transfer.fromBranchId, transfer.toBranchId] }
+          await transferSerials(reversalScope, tx, {
             tenantId: session.user.tenantId,
             serialNumberIds: storedSerialIds,
             toWarehouseId: transfer.fromWarehouseId,

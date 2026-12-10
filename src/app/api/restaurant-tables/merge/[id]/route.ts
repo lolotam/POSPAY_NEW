@@ -28,6 +28,10 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const group = await db.query.tableGroups.findFirst({
         where: eq(tableGroups.id, id),
         with: {
@@ -53,6 +57,10 @@ export async function GET(
       return NextResponse.json(group)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-tables/merge/[id]', error)
     return NextResponse.json(
       { error: 'Failed to fetch table group' },
@@ -165,6 +173,10 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Verify group exists and is active
       const existing = await db.query.tableGroups.findFirst({
         where: and(eq(tableGroups.id, id), eq(tableGroups.status, 'active')),
@@ -205,6 +217,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-tables/merge/[id]', error)
     return NextResponse.json(
       { error: 'Failed to disband table group' },

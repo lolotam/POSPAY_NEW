@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction, TenantDb } from '@/lib/db'
 import { workOrderParts, workOrders, items, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, stockTransfers, stockTransferItems, warehouses } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, inArray, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { MoneyRangeError, MoneyScaleError, addMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
@@ -14,10 +14,10 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addWorkOrderPartSchema, updateWorkOrderPartSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowFoundInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { assertRowFoundInScope, branchFilter, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 // Helper function to get available stock for a specific warehouse
-async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string, warehouseId: string | null, excludeWorkOrderId?: string) {
+async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string, warehouseId: string | null, excludeWorkOrderId: string | undefined, scope: BranchScope) {
   const item = await db.query.items.findFirst({
     where: eq(items.id, itemId),
   })
@@ -37,7 +37,11 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
     : and(
         eq(workOrderParts.itemId, itemId),
         sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
-        excludeWorkOrderId ? sql`${workOrders.id} != ${excludeWorkOrderId}` : sql`1=1`
+        excludeWorkOrderId ? sql`${workOrders.id} != ${excludeWorkOrderId}` : sql`1=1`,
+        // Station 1.9b, B5: without a stock location the reservation is read
+        // across the company, so a scoped person reads only the work orders
+        // of their own branches.
+        branchFilter(scope, workOrders.branchId)
       )
 
   const reservedFromWorkOrders = await db
@@ -50,12 +54,31 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
   totalReserved += parseFloat(reservedFromWorkOrders[0]?.reservedQty || '0')
 
   // 2. Reserved from non-expired held sales in the SAME warehouse (JSONB cart items)
+  // Station 1.9b, B5: the warehouses of the branches of the person, read as a
+  // subquery. A correlated reference to the outer table cannot be used here:
+  // the relational API of drizzle aliases that table, and PostgreSQL refuses a
+  // reference to the name it was given (42P01). A company-wide person gets no
+  // predicate at all, so the query keeps its shape and a row without a stock
+  // location stays visible.
+  const scopedWarehouseIds = warehouseBranchFilter(scope, warehouses.branchId)
+  const heldSalesBranch = scopedWarehouseIds
+    ? inArray(heldSales.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(scopedWarehouseIds))
+    : undefined
+  const estimatesBranch = scopedWarehouseIds
+    ? inArray(insuranceEstimates.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(scopedWarehouseIds))
+    : undefined
+
   const heldSalesWhere = warehouseId
     ? and(
         eq(heldSales.warehouseId, warehouseId),
         sql`${heldSales.expiresAt} > NOW()`
       )
-    : sql`${heldSales.expiresAt} > NOW()`
+    : and(
+        sql`${heldSales.expiresAt} > NOW()`,
+        // A hold of a stock location of another branch, and a hold without a
+        // stock location, are not part of the available stock of a scoped person.
+        heldSalesBranch
+      )
 
   const heldSalesData = await db.query.heldSales.findMany({
     where: heldSalesWhere,
@@ -84,7 +107,11 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
         eq(insuranceEstimateItems.itemId, itemId),
         eq(insuranceEstimates.holdStock, true),
         sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-        sql`${insuranceEstimateItems.itemId} IS NOT NULL`
+        sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
+        // An estimate of a stock location of another branch, and an estimate
+        // without a stock location, are not part of the available stock of a
+        // scoped person.
+        estimatesBranch
       )
 
   const reservedFromEstimates = await db
@@ -132,15 +159,22 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
       .for('update')
     current = parseFloat(stockData?.totalStock || '0')
   } else {
-    // Aggregate across all warehouses (fallback for work orders without warehouse)
-    const [stockData] = await db
-      .select({
-        totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
-      })
+    // Station 1.9b, B5: without a stock location the stock is read across the
+    // company, so a scoped person reads only the warehouses of their own
+    // branches. The rows are locked one by one: PostgreSQL refuses FOR UPDATE
+    // on an aggregate, so the sum is computed here.
+    const stockRows = await db
+      .select({ currentStock: warehouseStock.currentStock })
       .from(warehouseStock)
-      .where(eq(warehouseStock.itemId, itemId))
-      .for('update')
-    current = parseFloat(stockData?.totalStock || '0')
+      .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+      .where(
+        and(
+          eq(warehouseStock.itemId, itemId),
+          warehouseBranchFilter(scope, warehouses.branchId)
+        )
+      )
+      .for('update', { of: warehouseStock })
+    current = stockRows.reduce((sum, row) => sum + parseFloat(row.currentStock || '0'), 0)
   }
 
   return Math.max(0, current - totalReserved)
@@ -294,7 +328,7 @@ export async function POST(
 
     // Check stock if tracked
     if (item.trackStock && workOrder.warehouseId) {
-      const availableStock = await getAvailableStock(db, itemId, session.user.tenantId, workOrder.warehouseId, workOrderId)
+      const availableStock = await getAvailableStock(db, itemId, session.user.tenantId, workOrder.warehouseId, workOrderId, scopeOf(session))
       if (parsedQuantity > availableStock) {
         return { error: NextResponse.json({
           error: `Insufficient stock. Available: ${availableStock.toFixed(0)}`
@@ -481,7 +515,7 @@ export async function PUT(
     const currentQty = parseFloat(currentPart.quantity)
     if (parsedQuantity > currentQty && currentPart.itemId) {
       const additionalNeeded = parsedQuantity - currentQty
-      const availableStock = await getAvailableStock(db, currentPart.itemId, session.user.tenantId, workOrder.warehouseId, workOrderId)
+      const availableStock = await getAvailableStock(db, currentPart.itemId, session.user.tenantId, workOrder.warehouseId, workOrderId, scopeOf(session))
       if (additionalNeeded > availableStock) {
         return { error: NextResponse.json({
           error: `Insufficient stock. Available: ${availableStock.toFixed(0)}`

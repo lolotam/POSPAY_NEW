@@ -148,10 +148,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     for (const ref of references) {
       if (ref.referenceType === 'sale') {
         const branchId = branchByReference.get(ref.referenceId)
-        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, branchId ? { branchIds: [branchId] } : undefined)
+        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, { branchIds: branchId ? [branchId] : [] })
       } else if (ref.referenceType === 'purchase') {
         const branchId = branchByReference.get(ref.referenceId)
-        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, branchId ? { branchIds: [branchId] } : undefined)
+        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, { branchIds: branchId ? [branchId] : [] })
       }
     }
 

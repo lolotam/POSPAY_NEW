@@ -648,9 +648,11 @@ class WebSocketManager {
         }
 
         if (scope.mode !== 'company') {
-          const branchId = this.resourceBranchLoader && client.tenantId && parsed.resourceId
-            ? await this.resourceBranchLoader(client.tenantId, parsed.type, parsed.resourceId)
-            : null
+          // The loader runs in its own try/catch (B24): a loader that throws
+          // must not end the message that carries the subscription, and the
+          // refusal must be the refusal of an unknown row, never the refusal
+          // of a malformed message.
+          const branchId = await this.readResourceBranch(client, parsed.type, parsed.resourceId)
 
           if (!branchId || !isRowInScope(scope, { branchId })) {
             this.sendError(client.ws, `Cannot subscribe to channel: ${channel}`, 'FORBIDDEN')
@@ -660,6 +662,59 @@ class WebSocketManager {
       }
 
       client.subscriptions.add(channel)
+    }
+  }
+
+  /**
+   * The branch of the row behind a resource channel, or null when it cannot
+   * be read: no loader, no tenant, no id, no row, or a loader that failed.
+   *
+   * The loader runs in its own try/catch (B24): a loader that throws must not
+   * end the message that carries the subscription, and the refusal must be the
+   * refusal of an unknown row, never the refusal of a malformed message.
+   */
+  private async readResourceBranch(
+    client: AuthenticatedClient,
+    type: 'work-order' | 'estimate',
+    resourceId: string | undefined
+  ): Promise<string | null> {
+    if (!this.resourceBranchLoader || !client.tenantId || !resourceId) return null
+
+    try {
+      return await this.resourceBranchLoader(client.tenantId, type, resourceId)
+    } catch (error) {
+      console.error('[WebSocket] Resource branch load failed:', (error as Error)?.message || error)
+      return null
+    }
+  }
+
+  /**
+   * Drops the resource subscriptions the new scope no longer allows (B25).
+   *
+   * A connection that narrows from the branches [A, B] to [A] keeps the
+   * subscription to the work order or to the estimate of B, and the broadcast
+   * of that channel reaches it. Every resource channel is checked again with
+   * the same loader and the same check as `handleSubscribe`, and the channel
+   * whose row is missing, has no branch, or is out of scope is dropped (fail
+   * closed).
+   *
+   * A company-wide scope keeps every subscription: it may follow every
+   * resource of the company.
+   */
+  private async pruneResourceSubscriptions(
+    client: AuthenticatedClient,
+    scope: BranchScope
+  ): Promise<void> {
+    if (scope.mode === 'company') return
+
+    for (const channel of Array.from(client.subscriptions)) {
+      const parsed = parseChannel(channel)
+      if (parsed.type !== 'work-order' && parsed.type !== 'estimate') continue
+
+      const branchId = await this.readResourceBranch(client, parsed.type, parsed.resourceId)
+      if (!branchId || !isRowInScope(scope, { branchId })) {
+        client.subscriptions.delete(channel)
+      }
     }
   }
 
@@ -800,6 +855,8 @@ class WebSocketManager {
         }
         if (ws) ws.scope = loaded.scope
         if (sse) sse.scope = loaded.scope
+        // A narrowed scope drops the resource subscriptions it no longer allows.
+        if (ws) await this.pruneResourceSubscriptions(ws, loaded.scope)
       } catch (error) {
         console.error('[WebSocket] Scope refresh failed:', (error as Error)?.message || error)
         this.closeConnection(ws, sse, 'Scope unavailable')

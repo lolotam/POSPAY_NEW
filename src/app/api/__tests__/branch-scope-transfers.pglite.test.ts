@@ -39,14 +39,25 @@ jest.mock('@/lib/auth', () => ({
   resolveUserIdRequired: jest.fn(),
 }))
 
+jest.mock('@/lib/db/storage-quota', () => ({
+  ...jest.requireActual('@/lib/db/storage-quota'),
+  requireQuota: jest.fn(async () => null),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  ...jest.requireActual('@/lib/websocket/broadcast'),
+  logAndBroadcast: jest.fn(),
+}))
+
 jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
+import { inArray } from 'drizzle-orm'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
-import { GET as listTransfers } from '@/app/api/stock-transfers/route'
+import { GET as listTransfers, POST as createTransfer } from '@/app/api/stock-transfers/route'
 import { GET as getTransfer } from '@/app/api/stock-transfers/[id]/route'
 import { GET as listWarehouses } from '@/app/api/warehouses/route'
 
@@ -67,7 +78,16 @@ const BRANCH_C = '44444444-4444-4444-8444-444444444443'
 const WH_A = '55555555-5555-4555-8555-555555555551'
 const WH_B = '55555555-5555-4555-8555-555555555552'
 const WH_C = '55555555-5555-4555-8555-555555555553'
+// Station 1.9b, OD-7: the read that skips the branch filter must still keep
+// the tenant and the active flag, so the seed carries a row that answers
+// neither.
+const WH_INACTIVE = '55555555-5555-4555-8555-555555555554'
+const TENANT_2 = '11111111-1111-4111-8111-111111111112'
+const ACT_2 = '33333333-3333-4333-8333-333333333332'
+const BRANCH_2 = '44444444-4444-4444-8444-444444444444'
+const WH_TENANT_2 = '55555555-5555-4555-8555-555555555555'
 
+const ITEM_ID = 'b0000000-0000-4000-8000-000000000001'
 const ST_AB = 'a0000000-0000-4000-8000-000000000001'
 const ST_BC = 'a0000000-0000-4000-8000-000000000002'
 
@@ -136,7 +156,44 @@ describe('Station 1.9b.i (B3, OD-7): two-ended stock transfers and transfer dest
         { id: WH_A, tenantId: TENANT_ID, branchId: BRANCH_A, name: 'WH A', code: 'WH-A', isDefault: true, isActive: true },
         { id: WH_B, tenantId: TENANT_ID, branchId: BRANCH_B, name: 'WH B', code: 'WH-B', isDefault: false, isActive: true },
         { id: WH_C, tenantId: TENANT_ID, branchId: BRANCH_C, name: 'WH C', code: 'WH-C', isDefault: false, isActive: true },
+        // An inactive stock location of another branch: the destination read
+        // must not offer it.
+        { id: WH_INACTIVE, tenantId: TENANT_ID, branchId: BRANCH_B, name: 'WH Inactive', code: 'WH-IN', isDefault: false, isActive: false },
       ])
+      // A second company with an active stock location: the destination read
+      // must not offer it.
+      await tx.insert(schema.tenants).values({
+        id: TENANT_2,
+        name: 'Other Co',
+        slug: 'transfers-other',
+        email: 'owner@other.test',
+      })
+      await tx.insert(schema.activities).values({
+        id: ACT_2,
+        tenantId: TENANT_2,
+        name: 'Main',
+        businessType: 'retail',
+        isDefault: true,
+        isActive: true,
+      })
+      await tx.insert(schema.branches).values({
+        id: BRANCH_2,
+        tenantId: TENANT_2,
+        activityId: ACT_2,
+        name: 'Other Branch',
+        code: 'BR-O',
+        isDefault: true,
+        isActive: true,
+      })
+      await tx.insert(schema.warehouses).values({
+        id: WH_TENANT_2,
+        tenantId: TENANT_2,
+        branchId: BRANCH_2,
+        name: 'WH Other Tenant',
+        code: 'WH-OTHER',
+        isDefault: true,
+        isActive: true,
+      })
       await tx.insert(schema.users).values([
         { id: OWNER_ID, tenantId: TENANT_ID, email: 'owner@transfers.test', passwordHash: 'h', fullName: 'Owner', role: 'owner', accessMode: 'company', isActive: true },
         { id: USER_A, tenantId: TENANT_ID, email: 'a@transfers.test', passwordHash: 'h', fullName: 'Mgr A', role: 'manager', accessMode: 'scoped', isActive: true },
@@ -148,6 +205,24 @@ describe('Station 1.9b.i (B3, OD-7): two-ended stock transfers and transfer dest
         { tenantId: TENANT_ID, userId: USER_B, branchId: BRANCH_B, createdBy: OWNER_ID },
         { tenantId: TENANT_ID, userId: USER_C, branchId: BRANCH_C, createdBy: OWNER_ID },
       ])
+      // An item stocked in the stock location of branch B only: the answer
+      // of a person of branch A must never carry its quantity.
+      await tx.insert(schema.items).values({
+        id: ITEM_ID,
+        tenantId: TENANT_ID,
+        name: 'Oracle Item',
+        kind: 'product',
+        trackStock: true,
+        sellingPrice: '10.000',
+        costPrice: '5.000',
+      })
+      await tx.insert(schema.warehouseStock).values({
+        tenantId: TENANT_ID,
+        warehouseId: WH_B,
+        itemId: ITEM_ID,
+        currentStock: '20.000',
+        minStock: '0',
+      })
       await tx.insert(schema.stockTransfers).values([
         { id: ST_AB, tenantId: TENANT_ID, transferNo: 'ST202600001', fromWarehouseId: WH_A, toWarehouseId: WH_B, fromBranchId: BRANCH_A, toBranchId: BRANCH_B },
         { id: ST_BC, tenantId: TENANT_ID, transferNo: 'ST202600002', fromWarehouseId: WH_B, toWarehouseId: WH_C, fromBranchId: BRANCH_B, toBranchId: BRANCH_C },
@@ -214,5 +289,70 @@ describe('Station 1.9b.i (B3, OD-7): two-ended stock transfers and transfer dest
     const destBody = (await destRes.json()) as Array<{ id: string; name: string; branchId: string }>
     expect(destBody.map((w) => w.id).sort()).toEqual([WH_A, WH_B, WH_C].sort())
     expect(Object.keys(destBody[0]).sort()).toEqual(['branchId', 'id', 'name'])
+  })
+
+  it('GET /api/warehouses?purpose=transfer-destination keeps the tenant and the active flag (OD-7)', async () => {
+    // The rows the answer must not carry are really in the table, so the
+    // assertions below are not empty.
+    const seeded = await withoutTenant(async (tx) => tx
+      .select({ id: schema.warehouses.id })
+      .from(schema.warehouses)
+      .where(inArray(schema.warehouses.id, [WH_INACTIVE, WH_TENANT_2])))
+    expect(seeded.map((w) => w.id).sort()).toEqual([WH_INACTIVE, WH_TENANT_2].sort())
+
+    actAs(USER_A, 'manager')
+
+    const destRes = await listWarehouses(new NextRequest('http://localhost/api/warehouses?purpose=transfer-destination'))
+    expect(destRes.status).toBe(200)
+    const destBody = (await destRes.json()) as Array<{ id: string; name: string; branchId: string }>
+
+    // The destinations of the other branches are still there.
+    expect(destBody.map((w) => w.id).sort()).toEqual([WH_A, WH_B, WH_C].sort())
+    for (const row of destBody) {
+      expect(Object.keys(row).sort()).toEqual(['branchId', 'id', 'name'])
+    }
+
+    // An inactive stock location of another branch is not a destination.
+    expect(destBody.map((w) => w.id)).not.toContain(WH_INACTIVE)
+
+    // A stock location of another company is not a destination either.
+    expect(destBody.map((w) => w.id)).not.toContain(WH_TENANT_2)
+  })
+
+  it('GET /api/warehouses?purpose=transfer-destination searches the name only, not the code (OD-7)', async () => {
+    actAs(USER_A, 'manager')
+
+    // The name of a stock location of another branch is found.
+    const byName = await listWarehouses(new NextRequest('http://localhost/api/warehouses?purpose=transfer-destination&search=WH%20B'))
+    expect(byName.status).toBe(200)
+    expect(((await byName.json()) as Array<{ id: string }>).map((w) => w.id)).toEqual([WH_B])
+
+    // The code of a stock location of another branch is not: the answer of
+    // this read carries a name and a branch and nothing else, so a code must
+    // not say that the code exists.
+    const byCode = await listWarehouses(new NextRequest('http://localhost/api/warehouses?purpose=transfer-destination&search=WH-B'))
+    expect(byCode.status).toBe(200)
+    expect(((await byCode.json()) as Array<{ id: string }>).map((w) => w.id)).toEqual([])
+  })
+
+  it('POST /api/stock-transfers refuses a source of another branch before it reads the stock of that branch (Carbon 5)', async () => {
+    actAs(USER_A, 'manager')
+
+    const res = await createTransfer(new NextRequest('http://localhost/api/stock-transfers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fromWarehouseId: WH_B,
+        toWarehouseId: WH_A,
+        items: [{ itemId: ITEM_ID, quantity: 999 }],
+      }),
+    }))
+
+    expect(res.status).toBe(403)
+    const body = await res.text()
+    expect(body).toContain('BRANCH_OUT_OF_SCOPE')
+    // The stock of branch B never reaches the answer of the person of branch A.
+    expect(body).not.toContain('Insufficient stock')
+    expect(body).not.toContain('Available: 20')
   })
 })

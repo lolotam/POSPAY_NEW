@@ -41,6 +41,10 @@ export async function GET(request: NextRequest) {
     const { all, page, pageSize, search, status, customerId } = parsed.data
 
     const result = await withAuthTenant(async (session, db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Build where conditions - RLS handles tenant filtering
       const conditions: ReturnType<typeof eq>[] = []
 
@@ -153,6 +157,10 @@ export async function GET(request: NextRequest) {
     }
     return NextResponse.json({ data: result.data, pagination: result.pagination })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/layaways', error)
     console.error('GET /api/layaways error:', error)
     return NextResponse.json(
@@ -176,7 +184,7 @@ export async function POST(request: NextRequest) {
       try {
         requireCompanyScreen(scopeOf(session))
       } catch (error) {
-        const refusal = hierarchyErrorResponse(error)
+      const refusal = hierarchyErrorResponse(error)
         if (refusal) return { error: refusal }
         throw error
       }

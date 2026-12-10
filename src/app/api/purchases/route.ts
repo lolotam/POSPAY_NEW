@@ -297,13 +297,15 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      // Generate purchase number from daily counter
-      const purchaseNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PI', new Date())
-
       // Create purchase invoice
       // Station 1.9, K6: the invoice lands in the branch of the receiving
       // stock location, so that branch has to be inside the scope of the person.
+      // Station 1.9b, B15: the check runs before the counter is written, so a
+      // refused request consumes no number.
       requireBranchAccess(scopeOf(session), purchaseBranchId)
+
+      // Generate purchase number from daily counter
+      const purchaseNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PI', new Date())
 
       const [newPurchase] = await tx.insert(purchases).values(purchaseInsert({
         tenantId: session.user.tenantId,

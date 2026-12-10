@@ -8,6 +8,8 @@ import { escapeLikePattern } from '@/lib/utils/sql'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { fileSearchSchema } from '@/lib/validation/schemas/files'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET full-text search across files
 export async function GET(request: NextRequest) {
@@ -29,6 +31,10 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = []
 
       // Exclude folders from search results
@@ -133,6 +139,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/files/search', error)
     return NextResponse.json({ error: 'Failed to search files' }, { status: 500 })
   }

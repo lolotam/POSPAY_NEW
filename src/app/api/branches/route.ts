@@ -17,7 +17,7 @@ import {
   isValidTimeZone,
   lockHierarchy,
 } from '@/lib/branches'
-import { branchFilter, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 // GET the branches of the tenant with their activity and their assignment counts
 export async function GET(request: NextRequest) {
@@ -168,6 +168,10 @@ export async function POST(request: NextRequest) {
     let created: typeof branches.$inferSelect
     try {
       const outcome = await withTenantTransaction(session, async (db) => {
+        // Station 1.9b: a screen with no branch dimension is a company screen:
+        // a scoped person is refused before any read (B7, OD-3).
+        requireCompanyScreen(scopeOf(session))
+
         // The hierarchy lock comes first: the default of the tenant and the
         // code uniqueness are read under it.
         await lockHierarchy(db, tenantId)
@@ -240,6 +244,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(created, { status: 201 })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/branches', error)
     return NextResponse.json({ error: 'Failed to create branch' }, { status: 500 })
   }

@@ -17,7 +17,7 @@ const handler = createAttachmentHandler({
       .where(eq(purchaseOrders.id, id))
     if (!record) return false
     assertRowInScope(scope, record)
-    return true
+    return { exists: true, branchId: record.branchId }
   },
 })
 

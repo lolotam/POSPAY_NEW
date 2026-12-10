@@ -11,6 +11,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { disburseAdvanceSchema } from '@/lib/validation/schemas/hr'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function POST(
   request: NextRequest,
@@ -37,6 +39,10 @@ export async function POST(
     const tenantId = session.user.tenantId
 
     const result = await withTenantTransaction(session, async (tx) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const advance = await tx.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),
       })
@@ -112,6 +118,10 @@ export async function POST(
 
     return NextResponse.json(result)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     const err = error as Error
     if (err?.message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Employee advance not found' }, { status: 404 })

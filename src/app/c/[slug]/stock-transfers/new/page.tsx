@@ -238,6 +238,7 @@ export default function NewStockTransferPage() {
             <WarehouseSelector
               value={toWarehouseId}
               onChange={setToWarehouseId}
+              purpose="transfer-destination"
               required
               placeholder="Select destination warehouse"
             />

@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { customers, customerCreditTransactions } from '@/lib/db/schema'
-import { eq, desc } from 'drizzle-orm'
+import { customers, customerCreditTransactions, sales, workOrders } from '@/lib/db/schema'
+import { and, eq, desc, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -14,6 +14,8 @@ import { postCustomerCreditToGL } from '@/lib/accounting/auto-post'
 import { absMoney, addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { branchFilter, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET credit history for a customer
 export async function GET(
@@ -51,12 +53,46 @@ export async function GET(
         limit: 50,
       })
 
+      // Station 1.9b, disposition P (Carbon finding 1): a credit transaction
+      // carries no branch, it reaches one through the invoice or the work order
+      // it settles. A scoped person reads only the transactions of a document
+      // inside their scope; a transaction with no document behind it (a manual
+      // adjustment) belongs to no branch and is not shown (fail closed).
+      const scope = scopeOf(session)
+      let visibleTransactions = transactions
+      if (scope.mode !== 'company') {
+        const saleIds = transactions
+          .filter((t) => t.referenceType === 'sale' && t.referenceId)
+          .map((t) => t.referenceId as string)
+        const workOrderIds = transactions
+          .filter((t) => t.referenceType === 'work_order' && t.referenceId)
+          .map((t) => t.referenceId as string)
+        const inScope = new Set<string>()
+        if (saleIds.length > 0) {
+          const rows = await db
+            .select({ id: sales.id })
+            .from(sales)
+            .where(and(inArray(sales.id, saleIds), branchFilter(scope, sales.branchId)))
+          for (const row of rows) inScope.add(`sale:${row.id}`)
+        }
+        if (workOrderIds.length > 0) {
+          const rows = await db
+            .select({ id: workOrders.id })
+            .from(workOrders)
+            .where(and(inArray(workOrders.id, workOrderIds), branchFilter(scope, workOrders.branchId)))
+          for (const row of rows) inScope.add(`work_order:${row.id}`)
+        }
+        visibleTransactions = transactions.filter(
+          (t) => t.referenceId !== null && inScope.has(`${t.referenceType}:${t.referenceId}`)
+        )
+      }
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
       return NextResponse.json({
         customerId: customer.id,
         customerName: customer.name,
         balance: customer.balance,
-        transactions: transactions.map(t => {
+        transactions: visibleTransactions.map(t => {
           const createdByUser = Array.isArray(t.createdByUser) ? t.createdByUser[0] : t.createdByUser
           return {
             id: t.id,
@@ -73,6 +109,9 @@ export async function GET(
       })
     })
   } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/customers/[id]/credit', error)
     return NextResponse.json({ error: 'Failed to fetch credit history' }, { status: 500 })
   }
@@ -100,6 +139,11 @@ export async function POST(
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 1.9b, disposition C (Carbon finding 1): the write changes the
+      // credit of a customer and posts a ledger entry for the company as a
+      // whole, so a scoped person is refused before anything is read.
+      requireCompanyScreen(scopeOf(session!))
+
       const currency = await getTenantCurrency(db, session!.user.tenantId)
       const parsedAmount = parseMoneyInput(toAmountText(amount), currency)
       if (!parsedAmount.ok) {
@@ -188,6 +232,9 @@ export async function POST(
       })
     })
   } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/customers/[id]/credit', error)
     const message = error instanceof Error ? error.message : 'Failed to add credit'
     // Return specific error messages for known errors

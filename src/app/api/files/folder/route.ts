@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { createFolderSchema } from '@/lib/validation/schemas/files'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // POST create folder
 export async function POST(request: NextRequest) {
@@ -31,6 +33,10 @@ export async function POST(request: NextRequest) {
     const folderName = name
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Check for duplicate name in same parent
       const parentCondition = folderId
         ? eq(files.folderId, folderId)
@@ -78,6 +84,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(folder)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/files/folder', error)
     return NextResponse.json({ error: 'Failed to create folder' }, { status: 500 })
   }

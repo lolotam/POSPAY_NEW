@@ -14,8 +14,7 @@
  */
 
 import { EventEmitter } from 'node:events'
-import http from 'node:http'
-import type { IncomingMessage } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { and, eq } from 'drizzle-orm'
 import jwt from 'jsonwebtoken'
@@ -69,6 +68,7 @@ import { withoutTenant, withTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { isValidInternalSecret } from '@/lib/security/internal-secret'
 import { wsManager, notifyDataChange } from '@/lib/websocket/server'
+import { handleInternalUserScopeChanged } from '@/lib/websocket/internal-user-scope'
 import { GET as getWsToken } from '@/app/api/auth/ws-token/route'
 import { PUT as putUserScope } from '@/app/api/users/[id]/scope/route'
 import { DELETE as deleteUser, PUT as putUser } from '@/app/api/users/[id]/route'
@@ -142,6 +142,74 @@ function makeOwnerSession() {
       mode: 'company' as const,
     },
   }
+}
+
+/** A request of the internal endpoint, with a JSON body. */
+function makeInternalRequest(body: unknown, headers: Record<string, string>): IncomingMessage {
+  const payload = JSON.stringify(body)
+  const req = new EventEmitter() as unknown as IncomingMessage
+  // Node lowercases the header names, and the handler reads them in lower case.
+  req.headers = {
+    host: 'localhost:3000',
+    'content-type': 'application/json',
+    'x-internal-broadcast': 'user-scope-changed',
+    ...headers,
+  }
+  req.method = 'POST'
+  req.url = '/_internal/user-scope-changed'
+  setTimeout(() => {
+    req.emit('data', Buffer.from(payload))
+    req.emit('end')
+  }, 0)
+  return req
+}
+
+/** The answer of the internal endpoint. */
+function makeInternalResponse(): ServerResponse & { body: string } {
+  const res = {
+    statusCode: 0,
+    body: '',
+    setHeader() {},
+    end(payload?: string) {
+      this.body = payload ?? ''
+    },
+  }
+  return res as unknown as ServerResponse & { body: string }
+}
+
+/** The body of the request, read the way the server reads it. */
+function readRequestBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let body = ''
+    req.on('data', (chunk: Buffer) => {
+      body += chunk.toString()
+    })
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(body))
+      } catch (error) {
+        reject(error)
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+/**
+ * Calls the internal endpoint of the scope change, the way the server calls
+ * it: the handler is the one of the module, not a copy of it.
+ */
+async function callUserScopeChanged(headers: Record<string, string>) {
+  const req = makeInternalRequest(
+    { tenantId: TENANT_ID, userId: LINKED_USER_ID, kind: 'refresh' },
+    headers
+  )
+  const res = makeInternalResponse()
+  const handled = await handleInternalUserScopeChanged(req, res, {
+    wsManager,
+    parseJsonBody: readRequestBody,
+  })
+  return { handled, status: res.statusCode, body: res.body }
 }
 
 describe('Station 1.9b.ii (B20, B22): ws-token uid, scope PUT refresh, deactivation disconnect (PGlite)', () => {
@@ -450,7 +518,7 @@ describe('Station 1.9b.ii (B20, B22): ws-token uid, scope PUT refresh, deactivat
     expect(sseDelEnded).toBe(true)
   })
 
-  it('internal user-scope-changed secret check refuses wrong/missing INTERNAL_API_SECRET and HTTP fallback reaches /_internal/user-scope-changed (B22)', async () => {
+  it('internal user-scope-changed refuses a wrong/missing INTERNAL_API_SECRET and refreshes the live scope (B22)', async () => {
     process.env.INTERNAL_API_SECRET = 'expected-secret-value'
     expect(isValidInternalSecret(undefined)).toBe(false)
     expect(isValidInternalSecret('')).toBe(false)
@@ -458,48 +526,13 @@ describe('Station 1.9b.ii (B20, B22): ws-token uid, scope PUT refresh, deactivat
     expect(isValidInternalSecret('expected-secret-valuX')).toBe(false)
     expect(isValidInternalSecret('expected-secret-value')).toBe(true)
 
-    const savedProcessor = globalThis.__userScopeChangedProcessor
-    globalThis.__userScopeChangedProcessor = undefined
+    const badRes = await callUserScopeChanged({ 'x-broadcast-secret': 'bad-secret' })
+    expect(badRes.handled).toBe(true)
+    expect(badRes.status).toBe(403)
 
-    const server = http.createServer((req, res) => {
-      const secret = req.headers['x-broadcast-secret']
-      if (!isValidInternalSecret(secret)) {
-        res.statusCode = 403
-        res.end('Forbidden')
-        return
-      }
-      res.statusCode = 200
-      res.end(JSON.stringify({ success: true }))
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
-    const address = server.address() as { port: number }
-    process.env.PORT = String(address.port)
-
-    try {
-      const badRes = await fetch(`http://127.0.0.1:${address.port}/_internal/user-scope-changed`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Internal-Broadcast': 'user-scope-changed',
-          'X-Broadcast-Secret': 'bad-secret',
-        },
-        body: JSON.stringify({ tenantId: TENANT_ID, userId: LINKED_USER_ID, kind: 'refresh' }),
-      })
-      expect(badRes.status).toBe(403)
-
-      const goodRes = await fetch(`http://127.0.0.1:${address.port}/_internal/user-scope-changed`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Internal-Broadcast': 'user-scope-changed',
-          'X-Broadcast-Secret': 'expected-secret-value',
-        },
-        body: JSON.stringify({ tenantId: TENANT_ID, userId: LINKED_USER_ID, kind: 'refresh' }),
-      })
-      expect(goodRes.status).toBe(200)
-    } finally {
-      globalThis.__userScopeChangedProcessor = savedProcessor
-      await new Promise<void>((resolve) => server.close(() => resolve()))
-    }
+    const goodRes = await callUserScopeChanged({ 'x-broadcast-secret': 'expected-secret-value' })
+    expect(goodRes.handled).toBe(true)
+    expect(goodRes.status).toBe(200)
+    expect(JSON.parse(goodRes.body)).toEqual({ success: true })
   })
 })

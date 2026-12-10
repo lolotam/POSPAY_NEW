@@ -15,6 +15,8 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { createRecurringEntrySchema } from '@/lib/validation/schemas/accounting'
 import { z } from 'zod'
 import { paginatedSearchSchema } from '@/lib/validation/schemas/common'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 const recurringEntriesListSchema = paginatedSearchSchema.extend({
   status: z.enum(['active', 'inactive']).optional(),
@@ -54,6 +56,10 @@ export async function GET(request: NextRequest) {
     const { page, pageSize, search, status } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       const conditions = []
       if (search) {
         conditions.push(ilike(recurringJournalTemplates.name, `%${escapeLikePattern(search)}%`))
@@ -89,6 +95,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/recurring-entries', error)
     return NextResponse.json({ error: 'Failed to fetch recurring entries' }, { status: 500 })
   }
@@ -124,6 +133,10 @@ export async function POST(request: NextRequest) {
 
     // Validate party and cost center requirements
     const validationResult = await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
+
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(db, tenantId)
 
@@ -221,6 +234,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(created)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/recurring-entries', error)
     return NextResponse.json({ error: 'Failed to create recurring entry template' }, { status: 500 })
   }

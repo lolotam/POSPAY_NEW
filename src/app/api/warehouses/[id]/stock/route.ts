@@ -201,12 +201,6 @@ export async function POST(
         throw error
       }
 
-      // Station 1.9, K6: the movement lands in the branch of its own stock
-      // location, so that branch has to be inside the scope of the person.
-      // The check runs before the first write of this handler: a scoped
-      // person never touches the stock of another branch.
-      requireBranchAccess(scopeOf(session!), movementBranchId)
-
       // Verify item exists (RLS scopes to tenant)
       const item = await tx.query.items.findFirst({
         where: eq(items.id, itemId),
@@ -216,13 +210,21 @@ export async function POST(
         return NextResponse.json({ error: 'Item not found' }, { status: 404 })
       }
 
-      // Salon 4.2: services carry no stock.
+      // Salon 4.2: services carry no stock. Station 1.9b, review round 1
+      // (Carbon finding 7): the service is refused before the branch check, so
+      // a service answers 400 whatever the scope of the person is.
       const serviceItems = await findServiceItems(tx, session!.user.tenantId, [itemId])
       if (serviceItems.length > 0) {
         return NextResponse.json(serviceItemResponse(
           `"${serviceItems[0].name}" is a service and cannot be given a stock.`
         ), { status: 400 })
       }
+
+      // Station 1.9, K6: the movement lands in the branch of its own stock
+      // location, so that branch has to be inside the scope of the person.
+      // The check runs before the first write of this handler: a scoped
+      // person never touches the stock of another branch.
+      requireBranchAccess(scopeOf(session!), movementBranchId)
 
       // Get or create stock record with FOR UPDATE lock
       const [existingStock] = await tx

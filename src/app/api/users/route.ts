@@ -12,7 +12,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation'
 import { createInviteSchema } from '@/lib/validation/schemas/users'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // GET all users for the tenant with optional role filter
 // Query params:
@@ -164,6 +164,10 @@ export async function POST(request: NextRequest) {
 
     // Check if email already exists as a user in this tenant (RLS scopes the query)
     const existingUser = await withTenant(session, async (tenantDb) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       return tenantDb.query.users.findFirst({
         where: eq(users.email, normalizedEmail),
       })
@@ -241,6 +245,10 @@ export async function POST(request: NextRequest) {
       },
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users', error)
     return NextResponse.json({ error: 'Failed to create user' }, { status: 500 })
   }

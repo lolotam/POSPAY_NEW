@@ -137,9 +137,9 @@ export async function POST(request: NextRequest) {
         logAndBroadcast(tenantId, 'journal-entry', 'updated', ref.sourceJeItemId)
       }
       if (ref.referenceType === 'sale') {
-        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, referenceBranchId ? { branchIds: [referenceBranchId] } : undefined)
+        logAndBroadcast(tenantId, 'sale', 'updated', ref.referenceId, { branchIds: referenceBranchId ? [referenceBranchId] : [] })
       } else if (ref.referenceType === 'purchase') {
-        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, referenceBranchId ? { branchIds: [referenceBranchId] } : undefined)
+        logAndBroadcast(tenantId, 'purchase', 'updated', ref.referenceId, { branchIds: referenceBranchId ? [referenceBranchId] : [] })
       } else if (ref.referenceType === 'journal_entry') {
         logAndBroadcast(tenantId, 'journal-entry', 'updated', ref.referenceId)
       }

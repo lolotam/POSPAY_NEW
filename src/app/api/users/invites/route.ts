@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
-import { db } from '@/lib/db'
+import { db, withTenant } from '@/lib/db'
 import { staffInvites } from '@/lib/db/schema'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logError } from '@/lib/ai/error-logger'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET /api/users/invites - List pending invites for current tenant
 export async function GET() {
@@ -17,6 +19,14 @@ export async function GET() {
 
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
+
+    // Station 1.9b: the invitations are the administration of the company, so
+    // the screen is a company screen: a scoped person is refused before any
+    // read (B7, OD-3). The check opens its own tenant transaction, because
+    // this handler reads through the privileged connection.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
 
     // Get non-accepted invites that include the current tenant (filtered in SQL,
     // and without the secret token column)
@@ -54,6 +64,10 @@ export async function GET() {
 
     return NextResponse.json(enriched)
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users/invites', error)
     return NextResponse.json({ error: 'Failed to fetch invites' }, { status: 500 })
   }
@@ -69,6 +83,11 @@ export async function DELETE(request: NextRequest) {
 
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
+
+    // Station 1.9b: a company screen, refused before any read (B7, OD-3).
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
 
     const { searchParams } = new URL(request.url)
     const inviteId = searchParams.get('id')
@@ -112,6 +131,10 @@ export async function DELETE(request: NextRequest) {
     logAndBroadcast(session.user.tenantId, 'staff-invite', 'deleted', inviteId, { userId: session.user.id })
     return NextResponse.json({ success: true })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/users/invites', error)
     return NextResponse.json({ error: 'Failed to cancel invite' }, { status: 500 })
   }

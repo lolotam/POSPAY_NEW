@@ -5,6 +5,8 @@ import { withTenant } from '@/lib/db'
 import { restaurantTables, users } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET list all server assignments (tables with their assigned servers)
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -19,6 +21,10 @@ export async function GET(request: NextRequest) {
     if (permError) return permError
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
+
       // Get all active tables with server info
       const tablesWithServers = await db
         .select({
@@ -104,6 +110,10 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
     logError('api/restaurant-tables/server-assignments', error)
     return NextResponse.json(
       { error: 'Failed to fetch server assignments' },

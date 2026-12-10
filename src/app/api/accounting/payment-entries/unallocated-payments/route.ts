@@ -5,9 +5,16 @@ import { paymentEntries } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { unallocatedPaymentsQuerySchema } from '@/lib/validation/schemas/accounting'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function GET(request: NextRequest) {
+  try {
   const result = await withAuthTenant(async (session, db) => {
+    // Station 1.9b: a screen with no branch dimension is a company screen:
+    // a scoped person is refused before any read (B7, OD-3).
+    requireCompanyScreen(scopeOf(session))
+
     const permError = requirePermission(session, 'viewAccounting')
     if (permError) return permError
 
@@ -37,4 +44,10 @@ export async function GET(request: NextRequest) {
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   return result
+  } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+    throw error
+  }
 }

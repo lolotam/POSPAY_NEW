@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { fiscalYearsListSchema, createFiscalYearSchema } from '@/lib/validation/schemas/accounting'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,6 +28,9 @@ export async function GET(request: NextRequest) {
     const { search, page, pageSize, all } = parsed.data
 
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session))
       const conditions = []
       if (search) {
         conditions.push(ilike(fiscalYears.name, `%${escapeLikePattern(search)}%`))
@@ -62,6 +67,9 @@ export async function GET(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/fiscal-years', error)
     return NextResponse.json({ error: 'Failed to fetch fiscal years' }, { status: 500 })
   }
@@ -83,6 +91,9 @@ export async function POST(request: NextRequest) {
     const tenantId = session!.user.tenantId
 
     return await withTenant(session!, async (db) => {
+      // Station 1.9b: a screen with no branch dimension is a company screen:
+      // a scoped person is refused before any read (B7, OD-3).
+      requireCompanyScreen(scopeOf(session!))
       // Check for overlapping fiscal years
       const [{ count }] = await db
         .select({ count: sql<number>`count(*)::int` })
@@ -112,6 +123,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(newFiscalYear)
     })
   } catch (error) {
+    // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     logError('api/accounting/fiscal-years', error)
     return NextResponse.json({ error: 'Failed to create fiscal year' }, { status: 500 })
   }

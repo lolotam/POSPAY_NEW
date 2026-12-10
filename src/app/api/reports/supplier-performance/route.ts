@@ -4,7 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { branchFilter, scopeOf } from '@/lib/branches/scope'
 import { suppliers, purchaseOrders, purchases } from '@/lib/db/schema'
-import { sql, and, eq } from 'drizzle-orm'
+import { sql, and, eq, gte, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -42,8 +42,8 @@ export async function GET(request: NextRequest) {
       const poDateCondition = fromDate || toDate
         ? sql`AND ${and(
             ...[
-              ...(fromDate ? [sql`purchase_orders.created_at >= ${new Date(fromDate)}`] : []),
-              ...(toDate ? [sql`purchase_orders.created_at <= ${new Date(toDate + 'T23:59:59')}`] : []),
+              ...(fromDate ? [gte(purchaseOrders.createdAt, new Date(fromDate))] : []),
+              ...(toDate ? [lte(purchaseOrders.createdAt, new Date(toDate + 'T23:59:59'))] : []),
             ]
           )}`
         : sql``
@@ -52,36 +52,40 @@ export async function GET(request: NextRequest) {
       const purchaseDateCondition = fromDate || toDate
         ? sql`AND ${and(
             ...[
-              ...(fromDate ? [sql`purchases.created_at >= ${new Date(fromDate)}`] : []),
-              ...(toDate ? [sql`purchases.created_at <= ${new Date(toDate + 'T23:59:59')}`] : []),
+              ...(fromDate ? [gte(purchases.createdAt, new Date(fromDate))] : []),
+              ...(toDate ? [lte(purchases.createdAt, new Date(toDate + 'T23:59:59'))] : []),
             ]
           )}`
         : sql``
 
+      // The correlated subqueries name the outer table in plain text: a column
+      // interpolated into the template is rendered without its table ("id"), so
+      // the subquery would compare the purchase with itself and every supplier
+      // would come back without activity.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const data: any[] = await db.select({
         id: suppliers.id,
         name: suppliers.name,
         totalOrders: sql<number>`COALESCE((
           SELECT count(*) FROM purchase_orders
-          WHERE purchase_orders.supplier_id = ${suppliers.id}
-          AND purchase_orders.tenant_id = ${suppliers.tenantId}
+          WHERE purchase_orders.supplier_id = suppliers.id
+          AND purchase_orders.tenant_id = suppliers.tenant_id
           AND purchase_orders.status NOT IN ('cancelled', 'draft')
           ${poDateCondition}
           AND ${poScope}
         ), 0)`,
         totalOrderValue: sql<string>`COALESCE((
           SELECT SUM(purchase_orders.total::numeric) FROM purchase_orders
-          WHERE purchase_orders.supplier_id = ${suppliers.id}
-          AND purchase_orders.tenant_id = ${suppliers.tenantId}
+          WHERE purchase_orders.supplier_id = suppliers.id
+          AND purchase_orders.tenant_id = suppliers.tenant_id
           AND purchase_orders.status NOT IN ('cancelled', 'draft')
           ${poDateCondition}
           AND ${poScope}
         ), 0)`,
         totalInvoices: sql<number>`COALESCE((
           SELECT count(*) FROM purchases
-          WHERE purchases.supplier_id = ${suppliers.id}
-          AND purchases.tenant_id = ${suppliers.tenantId}
+          WHERE purchases.supplier_id = suppliers.id
+          AND purchases.tenant_id = suppliers.tenant_id
           AND purchases.status NOT IN ('cancelled', 'draft')
           AND purchases.is_return = false
           ${purchaseDateCondition}
@@ -89,8 +93,8 @@ export async function GET(request: NextRequest) {
         ), 0)`,
         totalPurchased: sql<string>`COALESCE((
           SELECT SUM(purchases.total::numeric) FROM purchases
-          WHERE purchases.supplier_id = ${suppliers.id}
-          AND purchases.tenant_id = ${suppliers.tenantId}
+          WHERE purchases.supplier_id = suppliers.id
+          AND purchases.tenant_id = suppliers.tenant_id
           AND purchases.status NOT IN ('cancelled', 'draft')
           AND purchases.is_return = false
           ${purchaseDateCondition}
@@ -98,8 +102,8 @@ export async function GET(request: NextRequest) {
         ), 0)`,
         outstandingBalance: sql<string>`COALESCE((
           SELECT SUM((purchases.total::numeric - purchases.paid_amount::numeric)) FROM purchases
-          WHERE purchases.supplier_id = ${suppliers.id}
-          AND purchases.tenant_id = ${suppliers.tenantId}
+          WHERE purchases.supplier_id = suppliers.id
+          AND purchases.tenant_id = suppliers.tenant_id
           AND purchases.status NOT IN ('cancelled', 'draft')
           AND purchases.is_return = false
           AND ${purchaseScope}

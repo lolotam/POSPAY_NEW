@@ -866,7 +866,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       expect(ownerBody.accessMode).toBe('company')
     })
 
-    it('PUT by a non-company user returns 403 SCOPE_EDIT_REQUIRES_COMPANY', async () => {
+    it('PUT by a non-company user returns 403 COMPANY_SCOPE_REQUIRED (OD-3)', async () => {
       actAs(USER_SCOPED_MGR, 'manager')
 
       const res = await putUserScope(
@@ -878,7 +878,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         idParams(USER_SCOPED_NO_ORIGIN_REG)
       )
       expect(res.status).toBe(403)
-      expect(await res.json()).toMatchObject({ reason: 'SCOPE_EDIT_REQUIRES_COMPANY' })
+      expect(await res.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
     })
 
     it('PUT on owner returns 409 OWNER_ALWAYS_COMPANY', async () => {
@@ -955,7 +955,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       })
     })
 
-    it('GET by a scoped actor returns 403 SCOPE_EDIT_REQUIRES_COMPANY', async () => {
+    it('GET by a scoped actor returns 403 COMPANY_SCOPE_REQUIRED (OD-3)', async () => {
       actAs(USER_SCOPED_MGR, 'manager')
 
       const res = await getUserScope(
@@ -963,7 +963,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         idParams(USER_CASHIER)
       )
       expect(res.status).toBe(403)
-      expect(await res.json()).toMatchObject({ reason: 'SCOPE_EDIT_REQUIRES_COMPANY' })
+      expect(await res.json()).toMatchObject({ reason: 'COMPANY_SCOPE_REQUIRED' })
     })
 
     it('PUT gives the company scope back to a non-owner manageTenant holder and refuses to limit it', async () => {
