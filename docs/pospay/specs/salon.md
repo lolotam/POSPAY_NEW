@@ -184,6 +184,8 @@ Not now (owner brief 2026-12-05): commissions, attendance, payroll and appointme
 | S3 Salon terms | Option 2 — add only salon keys now; the other business types move to the i18n terminology namespace later | owner, 2026-12-07 |
 | S5 Module flags | Option 2 — wait for super-admin module control; 4.1 adds no `salonOnly` flag and salon simply matches none of the type-specific flags | owner, 2026-12-07 |
 | S6 Laundry | Option 1 — not in this stage; laundry gets its own stage and its own enum value | owner, 2026-12-07 |
+| 4.3 Performers | One or more performers per sale line (sale_item_performers, share_bps summing to 10000); "Not assigned" when none | owner, 2026-12-10 |
+| 4.3 Share remainder | Line net split per share in fils; remainder 1 fils at a time in user id order (same rule as the commission engine), so the staff report equals the commission base | PM, 2026-12-10 |
 | S4 Commission rules | Option 2 — new `commission_plans`, `commission_plan_versions` and `commission_service_overrides` tables; `commission_rates` stays for the auto service, untouched | owner, 2026-12-10, via PM |
 | T1 Tier mode | Marginal — the rate of a band applies only to the slice of sales inside that band | owner, 2026-12-10, via PM |
 | P1 Precedence | The per-service override beats the plan of the staff member, which beats nothing | owner, 2026-12-10, via PM |
@@ -198,3 +200,14 @@ Not now (owner brief 2026-12-05): commissions, attendance, payroll and appointme
 ## 7. Not in this stage
 
 Online booking page, WhatsApp reminders, packages and gift cards for services (stage P4), laundry, per-branch prices.
+
+## Handoff — 4.2 (2026-12-10)
+
+- **Status:** merged into main as e984585c (PR #121).
+- **PR:** #121 (https://github.com/lolotam/POSPAY_NEW/pull/121), branch `feat/salon-4-2-service-catalog`. The PM merges with --merge.
+- **Open follow-ups:** leftover zero-stock `warehouse_stock` rows on product→service; import preview does not show kind/duration errors; mobile filter drawer spacing (already on main); small touch targets already on main (row checkboxes 13px, 28px inputs at 820/1024); some item-form labels still English in Arabic (i18n 2.4); main's `schema.ts` lacks `users_access_mode_check` (drizzle drift from 0148); existing tenants' 4.1 seeded services stay `product` (PM: no backfill). From #117 (PM schedules): vehicle-sales 0A000, POS vs PUT vehicles deadlock, 500 vs 404.
+
+## Handoff — 4.3 (2026-12-11)
+
+- **Status:** merged into main as ef407ff2 (PR #124), migration 0152.
+- **Follow-ups:** bot P2s fixed in 4.4; QA-050/051 fixed in 4.4; QA-052 intended (fixed once saved, corrected by return); held-sales POST runs requireBranchAccess twice (harmless); toolbar overlap at 820px, report Export/breadcrumb English, return receipt sign routed to other leads.
