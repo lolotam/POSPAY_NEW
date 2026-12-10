@@ -172,6 +172,7 @@ export default function BulkStockAdjustmentPage() {
               <label className="text-xs text-muted-foreground">Item</label>
               <AsyncCreatableSelect
                 fetchOptions={searchItems}
+                cacheKey="bulk-adjustment-items"
                 value={addItemId}
                 onChange={(value, option) => {
                   if (option) {

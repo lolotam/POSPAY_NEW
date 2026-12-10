@@ -90,6 +90,19 @@ function buildCompanySession(overrides?: { role?: string; tenantId?: string; acc
   }
 }
 
+/**
+ * The row of the caller the route reads with `db.select().from(users).where().limit(1)`.
+ */
+function actorRowOf(id: string, role: string) {
+  return {
+    from: () => ({
+      where: () => ({
+        limit: async () => [{ id, role, customRoleId: null }],
+      }),
+    }),
+  }
+}
+
 // Mirrors GENERIC_ACCEPT_ERROR in the accept route (route files may not export it).
 const genericAcceptError =
   "We couldn't accept this invite with those details. If you already have an account, choose 'I already have an account' and enter its password. Otherwise choose 'I'm new here'."
@@ -113,6 +126,9 @@ describe('Invite security regressions', () => {
             query: {
               users: { findFirst: jest.fn().mockResolvedValue(null) },
             },
+            // The route reads the row of the caller inside the transaction
+            // (QA-021, fix round 2): the guard and the grant check use it.
+            select: () => actorRowOf(session.user.id, session.user.role),
           })
       )
 
@@ -235,6 +251,8 @@ describe('Invite security regressions', () => {
               users: { findFirst: jest.fn().mockResolvedValue(null) },
             },
             insert: tenantInsertSpy,
+            // The row of the caller, read inside the transaction.
+            select: () => actorRowOf(session.user.id, session.user.role),
           })
       )
 

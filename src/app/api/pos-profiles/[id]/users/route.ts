@@ -25,6 +25,11 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    // QA-008: the answer carries the email and the role of the assigned
+    // people, so it is the settings read the writes of this route ask for.
+    const permError = requirePermission(session, 'manageSettings')
+    if (permError) return permError
+
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data

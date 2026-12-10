@@ -351,7 +351,9 @@ const CHARTS: Record<string, ChartFn> = {
         qty: sql<number>`COALESCE(SUM(CAST(${saleItems.quantity} AS DECIMAL)), 0)`,
       })
       .from(saleItems)
-      .innerJoin(items, eq(saleItems.itemId, items.id))
+      // P2 (1.9b regression): the join on the item dropped every sale line
+      // without an item (the labour and service lines of a work order). The
+      // join is not used by the query: the branch scope comes from the sale.
       .innerJoin(sales, eq(saleItems.saleId, sales.id))
       .where(and(
         sql`DATE(${sales.createdAt}) >= ${startOfMonth}`,

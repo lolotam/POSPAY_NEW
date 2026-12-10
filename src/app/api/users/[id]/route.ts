@@ -4,7 +4,8 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { users, accountTenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-import { requirePermission, canModifyUser } from '@/lib/auth/roles'
+import { requirePermission, canModifyUser, checkRoleGrant, ROLE_ESCALATION_DENIED } from '@/lib/auth/roles'
+import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
 import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validatePasswordStrength } from '@/lib/utils/validation'
@@ -14,6 +15,19 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+
+/**
+ * The refusal of a grant check (QA-021): the message of the check reaches the
+ * answer, and a privilege refusal is never logged as a server fault.
+ */
+class RoleGrantRefusal extends Error {
+  readonly code = ROLE_ESCALATION_DENIED
+
+  constructor(readonly refusal: string) {
+    super(ROLE_ESCALATION_DENIED)
+    this.name = 'RoleGrantRefusal'
+  }
+}
 
 // GET single user by ID
 export async function GET(
@@ -25,6 +39,12 @@ export async function GET(
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    // QA-008: the row of a person carries the email and the last login, so it
+    // is a staff read. The id alone comes from the directory, which answers no
+    // column of the user row.
+    const permError = requirePermission(session, 'manageUsers')
+    if (permError) return permError
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
@@ -77,15 +97,25 @@ export async function PUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Check permission
-    const permError = requirePermission(session, 'manageUsers')
-    if (permError) return permError
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      // QA-021 (fix round 2): the guard of the operation and the grant check
+      // both read the ACTIVE row of the caller in this company inside the
+      // transaction. The session carries the role the JWT was signed with,
+      // which can be older than the role of the person, so it decides nothing.
+      const actor = await resolveActiveActor(db, session)
+      if (!actor) {
+        return NextResponse.json(
+          { error: 'Only a staff user of the company may change a user' },
+          { status: 403 }
+        )
+      }
+      const permError = actorPermissionRefusal(actor, session.user.tenantId, 'manageUsers')
+      if (permError) return permError
 
       const paramsParsed = validateParams(await params, idParamSchema)
       if (!paramsParsed.success) return paramsParsed.response
@@ -94,6 +124,8 @@ export async function PUT(
       const parsed = await validateBody(request, updateUserSchema)
       if (!parsed.success) return parsed.response
       const { fullName, email, role, isActive, password, expectedUpdatedAt } = parsed.data
+
+      const grantActor = grantActorOf(actor, session.user.tenantId)
 
       // Use transaction with FOR UPDATE lock for optimistic locking
       const result = await db.transaction(async (tx) => {
@@ -116,7 +148,7 @@ export async function PUT(
         }
 
         // Prevent modifying own role or isActive status
-        if (current.id === session.user.id) {
+        if (current.id === actor.id) {
           if (role !== undefined && role !== current.role) {
             throw new Error('CANNOT_MODIFY_OWN_ROLE')
           }
@@ -127,8 +159,36 @@ export async function PUT(
 
         // Role hierarchy: cannot modify users at or above your rank
         // Owners are protected — only another owner can modify an owner
-        if (!canModifyUser(session.user.role, current.role, role)) {
+        if (!canModifyUser(actor.role, current.role, role)) {
           throw new Error('INSUFFICIENT_RANK')
+        }
+
+        // QA-021: the actor may not touch the account of a person who holds a
+        // permission the actor does not hold. A password, an email or a status
+        // change is a way into the account of that person, so the check runs on
+        // the role the target has now whenever the request carries one of
+        // them. A request that changes nothing but the role is covered by the
+        // check of the resulting role below. The owner is protected by the rank
+        // check above: only an owner reaches this line for an owner.
+        const touchesTheAccount =
+          password !== undefined || email !== undefined || isActive !== undefined
+        if (touchesTheAccount && current.role !== 'owner') {
+          const currentGrant = checkRoleGrant(grantActor, {
+            role: current.role,
+            customRoleId: current.customRoleId,
+          })
+          if (!currentGrant.allowed) throw new RoleGrantRefusal(currentGrant.message)
+        }
+
+        // QA-021: a role change may not hand out a permission the actor does
+        // not hold. The custom role of the target stays with the target, so the
+        // check reads the role the person would end up with.
+        if (role !== undefined && role !== current.role) {
+          const grant = checkRoleGrant(grantActor, {
+            role,
+            customRoleId: current.customRoleId,
+          })
+          if (!grant.allowed) throw new RoleGrantRefusal(grant.message)
         }
 
         // A linked user's password belongs to the account; writing it here would drift from the account
@@ -166,6 +226,9 @@ export async function PUT(
             throw new Error('INVALID_PASSWORD')
           }
           updateData.passwordHash = await bcrypt.hash(password, 12)
+          // A changed password invalidates the sessions of the person at once
+          // (src/lib/auth/index.ts reads this column).
+          updateData.passwordChangedAt = new Date()
         }
 
         // Update user
@@ -210,6 +273,15 @@ export async function PUT(
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
+
+    // QA-021: a privilege refusal is an answer of the route, not a server
+    // fault, so it is never logged as one.
+    if (error instanceof RoleGrantRefusal) {
+      return NextResponse.json(
+        { error: error.refusal, code: error.code },
+        { status: 403 }
+      )
+    }
 
     const message = error instanceof Error ? error.message : ''
     logError('api/users/[id]', error)
@@ -260,10 +332,6 @@ export async function DELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Check permission
-    const permError = requirePermission(session, 'manageUsers')
-    if (permError) return permError
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
@@ -274,29 +342,62 @@ export async function DELETE(
       if (!paramsParsed.success) return paramsParsed.response
       const { id } = paramsParsed.data
 
+      // QA-021 (fix round 2): the guard of the operation and the grant check
+      // both read the ACTIVE row of the caller in this company inside the
+      // transaction, never the role the session was signed with.
+      const actor = await resolveActiveActor(db, session)
+      if (!actor) {
+        return NextResponse.json(
+          { error: 'Only a staff user of the company may deactivate a user' },
+          { status: 403 }
+        )
+      }
+      const permError = actorPermissionRefusal(actor, session.user.tenantId, 'manageUsers')
+      if (permError) return permError
+
       // Cannot delete self
-      if (id === session.user.id) {
+      if (id === actor.id) {
         return NextResponse.json({ error: 'You cannot deactivate your own account' }, { status: 400 })
       }
 
-      // Check user exists (RLS scopes the query)
-      const user = await db.query.users.findFirst({
-        where: eq(users.id, id),
-      })
+      // Check user exists (explicit tenant predicate, WSR-012)
+      const [user] = await db
+        .select({
+          id: users.id,
+          role: users.role,
+          customRoleId: users.customRoleId,
+          accountId: users.accountId,
+        })
+        .from(users)
+        .where(and(eq(users.tenantId, session.user.tenantId), eq(users.id, id)))
+        .limit(1)
 
       if (!user) {
         return NextResponse.json({ error: 'User not found' }, { status: 404 })
       }
 
       // Role hierarchy: cannot deactivate users at or above your rank
-      if (!canModifyUser(session.user.role, user.role)) {
+      if (!canModifyUser(actor.role, user.role)) {
         return NextResponse.json({ error: 'You do not have permission to deactivate this user' }, { status: 403 })
+      }
+
+      // QA-021: a deactivation may not touch a person who holds a permission
+      // the actor does not hold: disabling the account of a higher-privileged
+      // person is a way to take the company over.
+      if (user.role !== 'owner') {
+        const grant = checkRoleGrant(grantActorOf(actor, session.user.tenantId), {
+          role: user.role,
+          customRoleId: user.customRoleId,
+        })
+        if (!grant.allowed) {
+          return NextResponse.json({ error: grant.message, code: grant.code }, { status: 403 })
+        }
       }
 
       // Soft delete - set isActive to false
       await db.update(users)
         .set({ isActive: false, updatedAt: new Date() })
-        .where(eq(users.id, id))
+        .where(and(eq(users.tenantId, session.user.tenantId), eq(users.id, id)))
 
       // Sync to accountTenants if user has a linked account
       if (user.accountId) {

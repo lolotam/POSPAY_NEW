@@ -23,6 +23,10 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    // QA-022/035: a supplier is a purchasing read.
+    const permError = requirePermission(session, 'managePurchases')
+    if (permError) return permError
+
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data

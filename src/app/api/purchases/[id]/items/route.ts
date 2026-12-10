@@ -83,6 +83,11 @@ export async function GET(
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
+    // QA-022/035: the lines of an invoice carry the cost prices, so they are
+    // a purchasing read like the invoice itself.
+    const permError = requirePermission(session, 'managePurchases')
+    if (permError) return { error: permError }
+
     // Verify purchase exists (RLS filters by tenant)
     const [purchase] = await db
       .select({ id: purchases.id, branchId: purchases.branchId })

@@ -84,6 +84,11 @@ export async function GET(
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
+    // QA-022/035: the lines of an order carry the prices, so they are a
+    // purchasing read like the order itself.
+    const permError = requirePermission(session, 'managePurchases')
+    if (permError) return { error: permError }
+
     const [order] = await db
       .select({ id: purchaseOrders.id, branchId: purchaseOrders.branchId })
       .from(purchaseOrders)

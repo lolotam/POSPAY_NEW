@@ -33,6 +33,10 @@ export async function GET(
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
+    // QA-022/035: a purchase invoice is a purchasing read.
+    const permError = requirePermission(session, 'managePurchases')
+    if (permError) return { error: permError }
+
     // Get purchase with joins (RLS filters by tenant)
     const [purchase] = await db
       .select({

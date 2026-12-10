@@ -5,7 +5,8 @@ import { withTenant } from '@/lib/db'
 import { db } from '@/lib/db'
 import { users, userWarehouses, warehouses, staffInvites, tenants } from '@/lib/db/schema'
 import { eq, and, inArray, isNull, gt, sql } from 'drizzle-orm'
-import { requirePermission, canModifyUser } from '@/lib/auth/roles'
+import { requirePermission, canModifyUser, checkRoleGrant } from '@/lib/auth/roles'
+import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
 import { sendStaffInviteEmail } from '@/lib/email/system-email'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -25,6 +26,11 @@ export async function GET(request: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    // QA-008: the staff list is a staff read. A person who may not manage the
+    // users of the company gets no list of them, whatever the query is.
+    const permError = requirePermission(session, 'manageUsers')
+    if (permError) return permError
 
     const { searchParams } = new URL(request.url)
     const roleFilter = searchParams.get('role')
@@ -138,10 +144,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Check permission
-    const permError = requirePermission(session, 'manageUsers')
-    if (permError) return permError
-
     // Station 1.9b: a screen with no branch dimension is a company screen:
     // a scoped person is refused before any read (B7, OD-3). The quota lookup
     // reads the pool outside the transaction, so the refusal opens a short
@@ -159,6 +161,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
+      // QA-021 (fix round 2): the guard of the operation and the grant check
+      // both read the ACTIVE row of the caller in this company inside the
+      // transaction. The session carries the role the JWT was signed with,
+      // which can be older than the role of the person, so it decides nothing.
+      const actor = await resolveActiveActor(tenantDb, session)
+      if (!actor) {
+        return { error: NextResponse.json({ error: 'Only a staff user of the company may invite a user' }, { status: 403 }) }
+      }
+      const permError = actorPermissionRefusal(actor, session.user.tenantId, 'manageUsers')
+      if (permError) return { error: permError }
+
       const parsed = await validateBody(request, createInviteSchema)
       if (!parsed.success) return { error: parsed.response }
 
@@ -173,8 +186,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
 
       // Role hierarchy: cannot create users at or above your own level
-      if (!canModifyUser(session.user.role, role, role)) {
+      if (!canModifyUser(actor.role, role, role)) {
         return { error: NextResponse.json({ error: 'You cannot create users with this role' }, { status: 403 }) }
+      }
+
+      // QA-021: a person may only hand out a role whose permissions they hold
+      // themselves. The refusal carries a stable code.
+      const grant = checkRoleGrant(grantActorOf(actor, session.user.tenantId), { role })
+      if (!grant.allowed) {
+        return { error: NextResponse.json({ error: grant.message, code: grant.code }, { status: 403 }) }
       }
 
       const existingUser = await tenantDb.query.users.findFirst({

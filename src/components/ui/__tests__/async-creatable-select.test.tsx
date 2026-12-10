@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
@@ -63,6 +63,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     const { rerender } = renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
+        cacheKey="test-picker"
         value=""
         onChange={onChange}
         placeholder="Search customers"
@@ -84,6 +85,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     rerender(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
+        cacheKey="test-picker"
         value="c1"
         selectedOption={opt1}
         onChange={onChange}
@@ -118,6 +120,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
+        cacheKey="test-picker"
         value=""
         onChange={jest.fn()}
         placeholder="Search items"
@@ -190,6 +193,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
+        cacheKey="test-picker"
         value=""
         onChange={jest.fn()}
       />,
@@ -213,6 +217,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
+        cacheKey="test-picker"
         value=""
         onChange={jest.fn()}
         cacheTtl={5000}
@@ -260,6 +265,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     const { rerender } = renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
+        cacheKey="test-picker"
         value="u1"
         selectedOption={null}
         onChange={jest.fn()}
@@ -273,6 +279,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     rerender(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
+        cacheKey="test-picker"
         value="u1"
         selectedOption={opt}
         onChange={jest.fn()}
@@ -301,6 +308,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
+        cacheKey="test-picker"
         value=""
         onChange={onChange}
         onCreateNew={onCreateNew}
@@ -383,6 +391,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
+        cacheKey="test-picker"
         value=""
         onChange={jest.fn()}
         onCreateNew={jest.fn()}
@@ -427,6 +436,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
+        cacheKey="test-picker"
         value="c1"
         selectedOption={opt1}
         onChange={onChange}
@@ -482,6 +492,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       return (
         <AsyncCreatableSelect
           fetchOptions={fetchOptions}
+          cacheKey="test-picker"
           value={value}
           selectedOption={selected}
           onChange={(nextValue, option) => {
@@ -545,6 +556,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       return (
         <AsyncCreatableSelect
           fetchOptions={fetchOptions}
+          cacheKey="test-picker"
           value={value}
           selectedOption={selected}
           onChange={(nextValue, option) => {
@@ -599,6 +611,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       return (
         <AsyncCreatableSelect
           fetchOptions={fetchOptions}
+          cacheKey="test-picker"
           value={value}
           selectedOption={selected}
           onChange={(nextValue, option) => {
@@ -642,6 +655,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
+        cacheKey="test-picker"
         value=""
         onChange={jest.fn()}
         onCreateNew={onCreateNew}
@@ -685,6 +699,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       renderWithIntl(
         <AsyncCreatableSelect
           fetchOptions={fetchOptions}
+          cacheKey="test-picker"
           value=""
           onChange={onChange}
           onCreateNew={onCreateNew}
@@ -723,7 +738,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
 
       renderWithIntl(
         <div>
-          <AsyncCreatableSelect fetchOptions={fetchOptions} value="" onChange={jest.fn()} />
+          <AsyncCreatableSelect fetchOptions={fetchOptions} cacheKey="test-picker" value="" onChange={jest.fn()} />
           <button type="button">Next</button>
         </div>,
       )
@@ -744,6 +759,64 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
 
       await user.tab()
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    })
+  })
+
+  it('never serves the results of one data source to a picker of another source', async () => {
+    const user = userEvent.setup({ delay: null })
+    const customerOption: AsyncSelectOption = { value: 'cust-1', label: 'Acme Customer' }
+    const supplierOption: AsyncSelectOption = { value: 'sup-1', label: 'Acme Supplier' }
+    const fetchCustomers = jest.fn().mockResolvedValue([customerOption])
+    const fetchSuppliers = jest.fn().mockResolvedValue([supplierOption])
+
+    renderWithIntl(
+      <div>
+        <AsyncCreatableSelect
+          fetchOptions={fetchCustomers}
+          cacheKey="customers"
+          value=""
+          onChange={jest.fn()}
+          placeholder="Search customers"
+        />
+        <AsyncCreatableSelect
+          fetchOptions={fetchSuppliers}
+          cacheKey="suppliers"
+          value=""
+          onChange={jest.fn()}
+          placeholder="Search suppliers"
+        />
+      </div>,
+    )
+
+    const toggles = screen.getAllByRole('button', { name: 'Toggle options' })
+    const inputs = screen.getAllByRole('combobox')
+
+    // The empty search text is the text both pickers open with.
+    await user.click(toggles[0])
+    await waitFor(() => {
+      expect(fetchCustomers).toHaveBeenCalledWith('')
+    })
+    const customerList = await screen.findByRole('listbox', { name: 'Search customers' })
+    expect(within(customerList).getByRole('option', { name: 'Acme Customer' })).toBeInTheDocument()
+
+    await user.click(toggles[1])
+    // The supplier picker reads its own source instead of the cached customers.
+    await waitFor(() => {
+      expect(fetchSuppliers).toHaveBeenCalledWith('')
+    })
+    const supplierList = await screen.findByRole('listbox', { name: 'Search suppliers' })
+    expect(within(supplierList).getByRole('option', { name: 'Acme Supplier' })).toBeInTheDocument()
+    expect(within(supplierList).queryByRole('option', { name: 'Acme Customer' })).not.toBeInTheDocument()
+
+    // The same non-empty search text keeps the two sources apart as well.
+    await user.type(inputs[0], 'acme')
+    await waitFor(() => {
+      expect(fetchCustomers).toHaveBeenCalledWith('acme')
+    })
+
+    await user.type(inputs[1], 'acme')
+    await waitFor(() => {
+      expect(fetchSuppliers).toHaveBeenCalledWith('acme')
     })
   })
 })

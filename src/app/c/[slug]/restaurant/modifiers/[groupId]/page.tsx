@@ -804,6 +804,7 @@ export default function ModifierGroupDetailPage({
                 <div className="flex-1 min-w-0">
                   <AsyncCreatableSelect
                     fetchOptions={searchItems}
+                    cacheKey="modifier-group-items"
                     value={selectedItemId}
                     onChange={(value) => setSelectedItemId(value)}
                     placeholder="Search menu items to associate..."

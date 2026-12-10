@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
+import { hasPermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { itemSupplierCosts, suppliers, purchases } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
@@ -24,6 +25,18 @@ export async function GET(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
+
+    // QA-022/035: the costs of an item name the supplier, the last cost and
+    // the purchase behind it. The item form of a stock manager reads them, so
+    // one of the two permissions is enough; a cashier, a technician and a POS
+    // user hold neither.
+    const customRoleId = (session.user as Record<string, unknown>).customRoleId as string | undefined
+    const canRead =
+      hasPermission(session.user.role, 'managePurchases', session.user.tenantId, customRoleId) ||
+      hasPermission(session.user.role, 'manageItems', session.user.tenantId, customRoleId)
+    if (!canRead) {
+      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    }
 
     const { searchParams } = new URL(request.url)
     const supplierId = searchParams.get('supplierId')

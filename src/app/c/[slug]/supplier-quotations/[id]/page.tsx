@@ -340,6 +340,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                 <label className="text-xs text-pp-fg-muted">Item</label>
                 <AsyncCreatableSelect
                   fetchOptions={searchItems}
+                  cacheKey="supplier-quotation-items"
                   value=""
                   onChange={(value, option) => {
                     if (option) {

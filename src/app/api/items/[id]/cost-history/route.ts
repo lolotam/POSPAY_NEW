@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
+import { hasPermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { itemCostHistory, suppliers, users } from '@/lib/db/schema'
 import { eq, desc, sql } from 'drizzle-orm'
@@ -29,6 +30,17 @@ export async function GET(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
+
+    // QA-022/035: the history carries the supplier, the purchase price and the
+    // number of the purchase invoice. The item form of a stock manager reads
+    // it, so one of the two permissions is enough.
+    const customRoleId = (session.user as Record<string, unknown>).customRoleId as string | undefined
+    const canRead =
+      hasPermission(session.user.role, 'managePurchases', session.user.tenantId, customRoleId) ||
+      hasPermission(session.user.role, 'manageItems', session.user.tenantId, customRoleId)
+    if (!canRead) {
+      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    }
 
     const qsParsed = validateSearchParams(request, searchParamsSchema)
     if (!qsParsed.success) return qsParsed.response

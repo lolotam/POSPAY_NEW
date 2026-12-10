@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { itemSupplierCosts, items, purchases } from '@/lib/db/schema'
 import { eq, and, sql, desc, ilike, or } from 'drizzle-orm'
@@ -26,6 +27,11 @@ export async function GET(
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    // QA-022/035: the costs of a supplier are a purchasing read, like the
+    // balance history and the performance of the same supplier.
+    const permError = requirePermission(session, 'managePurchases')
+    if (permError) return permError
 
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response

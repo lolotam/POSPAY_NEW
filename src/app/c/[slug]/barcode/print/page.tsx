@@ -186,6 +186,7 @@ export default function BarcodePrintPage() {
             </label>
             <AsyncCreatableSelect
               fetchOptions={searchItems}
+              cacheKey="barcode-print-items"
               value={searchValue}
               onChange={handleItemSelect}
               placeholder="Search by name, SKU, or barcode..."

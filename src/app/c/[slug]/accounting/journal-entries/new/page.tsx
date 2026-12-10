@@ -123,9 +123,9 @@ export default function NewJournalEntryPage() {
   }, [])
 
   const searchSuppliers = useCallback(async (search: string): Promise<AsyncSelectOption[]> => {
-    const params = new URLSearchParams({ pageSize: '15' })
+    const params = new URLSearchParams()
     if (search) params.set('search', search)
-    const res = await fetch(`/api/suppliers?${params}`)
+    const res = await fetch(`/api/suppliers/options?${params}`)
     const result = await res.json()
     const data = Array.isArray(result) ? result : result.data || []
     return data.map((s: { id: string; name: string }) => ({
@@ -496,6 +496,7 @@ export default function NewJournalEntryPage() {
                       {showParty && line.partyType && partySearchFn ? (
                         <AsyncCreatableSelect
                           fetchOptions={partySearchFn}
+                          cacheKey={`journal-entry-party-${line.partyType}`}
                           value={line.partyId}
                           onChange={(val, option) => {
                             updateLine(line.id, 'partyId', val)
