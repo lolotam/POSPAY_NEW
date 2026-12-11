@@ -1079,6 +1079,13 @@
       "when": 1796962113561,
       "tag": "0153_salon_commission_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1796974819516,
+      "tag": "0154_payment_applied_amount",
+      "breakpoints": true
     }
   ]
 }
