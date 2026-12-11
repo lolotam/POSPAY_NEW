@@ -12,8 +12,8 @@ go to MiniMax, Codex and Antigravity (agy).
 | # | Stage | Model | CLI / skill | Fallback |
 |---|---|---|---|---|
 | 1 | Explore the code: which files and tables the station touches | MiniMax 3.1 | OpenCode (`opencode-delegate`, `--read-only`) | — |
-| 2 | Spec and plan: what exactly is required, which files, what "done" means | astra 6.2, medium effort | Codex (`codex-delegate`, `--read-only`) | Fable 5.2, medium |
-| 3 | Plan critique, one round (only for big, money or security stations) | astra 6.2, medium effort | Codex (`codex-delegate`, `--read-only`) | — |
+| 2 | Spec and plan: what exactly is required, which files, what "done" means | astra 6.3, high effort | Codex (`codex-delegate`, `--read-only`) | astra 6.2, medium; then Fable 5.2, medium |
+| 3 | Plan critique, one round (only for big, money or security stations) | astra 6.3, high effort | Codex (`codex-delegate`, `--read-only`) | astra 6.2, medium |
 | 4 | Write the code | MiniMax 3.1 flash, default effort | OpenCode (`opencode-delegate`) | gemini hydrogen 4, high (agy) |
 | 5 | Write the tests | gemini hydrogen 4 when MiniMax wrote the code; MiniMax 3.1 flash when hydrogen wrote it | agy (`agy-delegate`) / OpenCode (`opencode-delegate`) | — |
 | 6 | Gates | none (scripted) | see below | — |
@@ -145,6 +145,7 @@ answered correctly and changed no file.
 
 | Owner's name | CLI id | CLI version |
 |---|---|---|
+| astra 6.3 | `gpt-6.3-astra` (`--model`, `--effort high`; smoke-tested 2026-12-11) | codex-cli 0.177.1 |
 | astra 6.2 | `gpt-6.2-astra` (`--model`, `--effort medium`) | codex-cli 0.172.0 |
 | sol 6.2 | `gpt-6.2-sol` | codex-cli 0.172.0 |
 | MiniMax 3.1 flash | `minimax-coding-plan/MiniMax-M3.1-Flash` | opencode 2.4.1 |
