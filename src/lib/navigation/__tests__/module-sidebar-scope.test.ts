@@ -106,7 +106,15 @@ const COMPANY_SECTIONS: Record<string, Record<string, string[]>> = {
     'Self Service': ['/my', '/my/salary-slips', '/my/commissions', '/my/advances'],
   },
   settings: {
-    General: ['/settings/staff', '/settings/commissions', '/settings/notifications', '/files', '/settings/ai-logs'],
+    General: [
+      '/settings/staff',
+      '/settings/commissions',
+      '/settings/commission-plans',
+      '/settings/commission-service-overrides',
+      '/settings/notifications',
+      '/files',
+      '/settings/ai-logs',
+    ],
     Configuration: ['/settings/activities', '/settings/branches', '/settings/warehouses', '/settings/pos-profiles', '/settings/loyalty', '/settings/gift-cards'],
     'Print & Branding': ['/settings/letter-heads', '/settings/print-templates', '/settings/label-templates'],
     System: ['/settings/module-access', '/settings/system-audit'],

@@ -69,6 +69,10 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/commission-payouts/[id]/route.ts',
   'src/app/api/commission-payouts/options/route.ts',
   'src/app/api/commission-payouts/route.ts',
+  // Station 4.4: the read of one version of a commission plan. No screen calls
+  // it (the detail screen lists the versions of its plan), so it is an
+  // API-only family with no screen of its own to guard.
+  'src/app/api/commission-plan-versions/[id]/route.ts',
   'src/app/api/commission-rates/[id]/route.ts',
   'src/app/api/commission-rates/matrix/route.ts',
   'src/app/api/commission-rates/route.ts',

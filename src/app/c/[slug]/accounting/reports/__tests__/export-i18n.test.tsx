@@ -12,6 +12,10 @@ jest.mock('next-auth/react', () => ({
   useSession: jest.fn(() => ({ data: null, status: 'unauthenticated' })),
 }))
 
+jest.mock('@/hooks/useMyScope', () => ({
+  useMyScope: () => ({ scope: { mode: 'company' }, loading: false, error: null }),
+}))
+
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
   usePathname: () => '',

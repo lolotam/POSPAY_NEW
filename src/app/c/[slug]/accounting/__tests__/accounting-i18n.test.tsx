@@ -18,6 +18,10 @@ jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { role: 'owner', businessType: 'retail' } }, status: 'authenticated' }),
 }))
 
+jest.mock('@/hooks/useMyScope', () => ({
+  useMyScope: () => ({ scope: { mode: 'company' }, loading: false, error: null }),
+}))
+
 const mockUseRealtimeData = jest.fn((_callback?: unknown, _options?: unknown) => ({ isRealtime: false, refresh: jest.fn() }))
 
 jest.mock('@/hooks/useRealtimeData', () => ({

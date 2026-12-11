@@ -33,6 +33,7 @@ import {
   X,
 } from 'lucide-react'
 import { Badge } from '@/components/pospay/Badge'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { CommissionAccessDenied } from '@/components/commissions/access-denied'
 import { commissionErrorKey } from '@/components/commissions/errors'
 import { loadServices, loadStaff, type ServiceOption, type StaffOption } from '@/components/commissions/lookups'
@@ -84,7 +85,7 @@ function isInEffect(effectiveFrom: string, today: string): boolean {
  * is a history of inputs: one per staff member, per service and per date, and
  * an override that has reached its date is never edited and never deleted.
  */
-export default function CommissionServiceOverridesPage() {
+function CommissionServiceOverridesPageInner() {
   const { data: session, status: sessionStatus } = useSession()
   const { tenantSlug, role: companyRole } = useCompany()
   const t = useTranslations('commissions')
@@ -890,5 +891,20 @@ export default function CommissionServiceOverridesPage() {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+/**
+ * The service overrides of the company (station 1.9c, part C).
+ *
+ * Every primary call of the screen is company-only, so the page is wrapped in
+ * <CompanyScopeGuard>: a branch-limited person gets <CompanyOnlyScreen /> and
+ * the page is never mounted, so no refused request is made.
+ */
+export default function CommissionServiceOverridesPage() {
+  return (
+    <CompanyScopeGuard>
+      <CommissionServiceOverridesPageInner />
+    </CompanyScopeGuard>
   )
 }
