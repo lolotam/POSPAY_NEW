@@ -20,6 +20,8 @@ import {
   validatePlanBody,
 } from '@/lib/commissions/rules'
 import { loadLatestVersionOwners, staffOfPlan } from '@/lib/commissions/versions'
+import { acquireSalonRuleLock } from '@/lib/commissions/posting-rules'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 // The commission plans of the company (station 4.4).
 //
@@ -160,6 +162,10 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         )
       }
+
+      // Station 4.5 (section 1.2, item 1): the creation of the head of a plan
+      // takes the exclusive side of the tenant rule lock before it writes it.
+      await acquireSalonRuleLock(db as unknown as TenantDb, session.user.tenantId, 'exclusive')
 
       try {
         const [created] = await db

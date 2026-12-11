@@ -233,7 +233,7 @@ describe('station 4.5 step 7: the upgrade of a populated 0153 database (PGlite)'
     expect(updated[0].plan.commissionableLines).toBe('both')
   })
 
-  it('installs an empty ledger and keeps the legacy commissions of the auto service', async () => {
+  it('installs an empty ledger, provisions the activation record of the company and keeps the legacy commissions of the auto service', async () => {
     const counts = await query<{ table_name: string; rows: string }>(
       "SELECT 'entries' AS table_name, count(*)::text AS rows FROM public.salon_commission_entries" +
         " UNION ALL SELECT 'periods', count(*)::text FROM public.salon_commission_periods" +
@@ -242,7 +242,10 @@ describe('station 4.5 step 7: the upgrade of a populated 0153 database (PGlite)'
     expect(counts).toEqual([
       { table_name: 'entries', rows: '0' },
       { table_name: 'periods', rows: '0' },
-      { table_name: 'activations', rows: '0' },
+      // Review round 1, P0-2: the cutover of the draft provisions one
+      // activation record with the fixed pool zone for every committed
+      // company, so the table is no longer empty after the upgrade.
+      { table_name: 'activations', rows: '1' },
     ])
 
     const legacy = await query<{ id: string; commission_amount: string; status: string }>(
@@ -352,6 +355,12 @@ describe('station 4.5 step 7: the upgrade of a populated 0153 database (PGlite)'
   })
 
   it('refuses an invoice of a company without an activation record that claims the live epoch', async () => {
+    // The cutover of the draft provisions a record for every committed company,
+    // so the state this case needs is rebuilt here: a company without a record
+    // still may not write an invoice that claims the live epoch.
+    await pglite.exec(
+      "DELETE FROM public.salon_commission_activations WHERE tenant_id = '" + TENANT + "'",
+    )
     await expect(
       pglite.exec(
         'INSERT INTO public.sales (id, tenant_id, invoice_no, branch_id, customer_id, warehouse_id,' +

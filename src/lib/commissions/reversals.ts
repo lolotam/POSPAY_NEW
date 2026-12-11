@@ -107,6 +107,10 @@ async function readHistory(tx: TenantDb, sale: SourceSale, parents: readonly Ear
       eq(sales.returnAgainst, sale.id),
       eq(sales.isReturn, true),
       ne(sales.status, 'void'),
+      // Section 1.6 asks for the history of the AFFECTED lines: a malformed
+      // historical return of another line of the same invoice must not block
+      // every future return of the invoice.
+      inArray(saleItems.originalSaleItemId, parents.map((parent) => parent.sourceLineId)),
     ))
 
     const reversals = await tx.select({

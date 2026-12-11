@@ -17,6 +17,8 @@ import { commissionErrorResponse, freezePlanScope, planInvalidResponse } from '@
 import { isUniqueViolation } from '@/lib/branches/errors'
 import { isActiveTenantStaff } from '@/lib/commissions/staff'
 import { lockStaffRows } from '@/lib/commissions/versions'
+import { acquireSalonRuleLock } from '@/lib/commissions/posting-rules'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 // The versions of a plan (station 4.4).
 //
@@ -193,6 +195,12 @@ export async function POST(
         | { invalidScope: string }
       try {
         result = await db.transaction(async (tx) => {
+          // Station 4.5 (section 1.2, item 1): the assignment of a version takes
+          // the exclusive side of the tenant rule lock before the head and the
+          // staff rows it locks. A checkout that already selected its rules
+          // under the shared side therefore never races with this assignment.
+          await acquireSalonRuleLock(tx as unknown as TenantDb, session.user.tenantId, 'exclusive')
+
           // The row of the plan is locked first. The delete of the plan waits
           // for this lock, so a version is never written into a plan that is
           // being deleted, and the delete never wipes a version that is being

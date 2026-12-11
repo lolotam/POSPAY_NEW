@@ -19,6 +19,33 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 /** The version of the writer that provisions the records of this deployment. */
 export const SALON_WRITER_VERSION = 'salon-4-5/1'
 
+/**
+ * The first key of the deployment-wide barrier of the cutover (section 2.4,
+ * item 3).
+ *
+ * The barrier is the transaction scoped advisory lock of this namespace with
+ * the constant second key 0, so it is one lock for the whole deployment and
+ * not one per company. The cutover takes its exclusive side; the trusted
+ * provisioning operation of a new company takes the shared side before it
+ * writes its record, so a creation that is in flight lands wholly on one side
+ * of the fence.
+ */
+export const SALON_CUTOVER_BARRIER_NAMESPACE = 46
+
+/** Takes the deployment-wide barrier of the cutover for the rest of the transaction. */
+export async function acquireSalonCutoverBarrier(
+  tx: TenantDb,
+  mode: 'shared' | 'exclusive',
+): Promise<void> {
+  if (mode === 'shared') {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock_shared(${SALON_CUTOVER_BARRIER_NAMESPACE}::int, 0)`,
+    )
+    return
+  }
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${SALON_CUTOVER_BARRIER_NAMESPACE}::int, 0)`)
+}
+
 /** Why an activation could not be read or written. */
 export type SalonActivationErrorCode =
   | 'SALON_ACTIVATION_TENANT_MISSING'
@@ -96,6 +123,10 @@ export async function requireSalonActivation(tx: TenantDb, tenantId: string) {
  * @throws {SalonActivationError} When the company does not exist or its timezone is not a zone
  */
 export async function initializeSalonActivation(tx: TenantDb, tenantId: string): Promise<void> {
+  // The provisioning operation participates on the shared side of the barrier
+  // of the cutover, before it reads or writes anything.
+  await acquireSalonCutoverBarrier(tx, 'shared')
+
   const [company] = await tx
     .select({ timezone: tenants.timezone })
     .from(tenants)

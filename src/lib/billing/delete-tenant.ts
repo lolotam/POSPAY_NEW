@@ -108,8 +108,15 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     // yet. A database that has not run it has no such table, and there is
     // nothing of the company to delete there. The guard goes away when the PM
     // assigns the number, exactly like the guard of station 4.4 did.
+    //
+    // The guard reads the tables that are really there instead of counting
+    // them: a draft that stopped halfway (one table created, the next one
+    // missing) used to answer a count below three, and the ledger of the
+    // company was then left behind while the rules, the sales and the people
+    // it points at were deleted. Every table that exists is emptied, in the
+    // order of the foreign keys.
     const salonCommissionTables = await tx.execute(sql`
-      SELECT count(*)::int AS "count"
+      SELECT table_name
       FROM information_schema.tables
       WHERE table_schema = 'public'
         AND table_name IN (
@@ -119,12 +126,18 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
         )
     `)
     const salonCommissionRows = (salonCommissionTables as unknown as {
-      rows?: Array<{ count?: unknown }>
+      rows?: Array<{ table_name?: unknown }>
     }).rows
-    const salonCommissionTableCount = Number(salonCommissionRows?.[0]?.count ?? 0)
-    if (salonCommissionTableCount === 3) {
+    const salonCommissionTableNames = new Set(
+      (salonCommissionRows ?? []).map((row) => String(row.table_name)),
+    )
+    if (salonCommissionTableNames.has('salon_commission_entries')) {
       await tx.delete(salonCommissionEntries).where(eq(salonCommissionEntries.tenantId, tenantId))
+    }
+    if (salonCommissionTableNames.has('salon_commission_periods')) {
       await tx.delete(salonCommissionPeriods).where(eq(salonCommissionPeriods.tenantId, tenantId))
+    }
+    if (salonCommissionTableNames.has('salon_commission_activations')) {
       await tx.delete(salonCommissionActivations).where(eq(salonCommissionActivations.tenantId, tenantId))
     }
 

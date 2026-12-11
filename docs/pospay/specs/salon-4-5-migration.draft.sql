@@ -19,8 +19,18 @@
 --     completeness check of the earnings against the mark of their line.
 --
 -- The lock timeout comes first: a busy table must fail fast instead of
--- blocking the whole migration. Every statement is rerun-safe.
-SET LOCAL lock_timeout = '10s';
+-- blocking the whole migration.
+--
+-- The file is applied statement by statement, each statement in its own
+-- implicit transaction, so `SET LOCAL` would expire before the statement that
+-- needs it: the timeout is set for the session and reset before the cutover.
+-- Every statement is rerun-safe.
+--
+-- The six CREATE UNIQUE INDEX statements below build on sales and sale_items,
+-- the two hottest tables of the product, and are not CONCURRENT: each one
+-- takes a SHARE lock for the length of its build. They belong to the measured
+-- maintenance window of section 2.1, never to a busy hour.
+SET lock_timeout = '10s';
 --> statement-breakpoint
 -- The scope of the lines of the head of a plan.
 --
@@ -505,22 +515,33 @@ $func$;
 --
 -- Branch and activity configuration uses tenant scope. The caller can read it
 -- without bypassing RLS. Bind the tenant-role call to its current tenant.
+--
+-- The decision fails closed: a session that carries a tenant and asks about
+-- the rules of ANOTHER company is refused, never answered NULL. The binding
+-- reads the tenant of the session instead of the name of a role, so a
+-- deployment that names its tenant role differently keeps the protection.
 CREATE OR REPLACE FUNCTION public.pospay_salon_rule_in_effect(
   rule_tenant_id uuid,
   rule_effective_from date,
   guard_instant timestamptz
 )
 RETURNS boolean
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY INVOKER
 SET search_path = public, pg_temp
 AS $func$
-  SELECT CASE
-    WHEN current_user IN ('app_user', 'pospay_tenant')
-      AND rule_tenant_id IS DISTINCT FROM nullif(current_setting('app.tenant_id', true), '')::uuid
-    THEN NULL
-    ELSE COALESCE(
+DECLARE
+  session_tenant uuid;
+BEGIN
+  session_tenant := nullif(current_setting('app.tenant_id', true), '')::uuid;
+
+  IF session_tenant IS NOT NULL AND rule_tenant_id IS DISTINCT FROM session_tenant THEN
+    RAISE EXCEPTION 'A session cannot ask about the commission rules of another company'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN COALESCE(
     (SELECT bool_or(rule_effective_from
               <= (guard_instant AT TIME ZONE COALESCE(NULLIF(b.timezone, ''), t.timezone))::date)
        FROM public.branches b
@@ -530,8 +551,8 @@ AS $func$
       WHERE b.tenant_id = rule_tenant_id AND a.business_type = 'salon'),
     rule_effective_from
       <= (guard_instant AT TIME ZONE (SELECT timezone FROM public.tenants WHERE id = rule_tenant_id))::date
-    )
-  END;
+    );
+END;
 $func$;
 --> statement-breakpoint
 -- Whether a posted earning was priced with a rule. A posted reference protects
@@ -612,6 +633,71 @@ REVOKE EXECUTE ON FUNCTION public.pospay_salon_rule_posted(uuid, uuid) FROM PUBL
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.pospay_salon_rule_posted(uuid, uuid) TO app_user;
 --> statement-breakpoint
+-- The same decision guards a DELETE (section 1.2, item 7: cover direct
+-- ordinary DML, or revoke it).
+--
+-- 0153 grants DELETE on the three rule tables to the tenant role, and the
+-- UPDATE trigger of 0153 does not fire on a delete, so a direct DELETE used to
+-- remove a rule that is in effect and that no posted earning references yet.
+-- The controlled tenant erasure still removes the rules of a company: it runs
+-- as the login role that bypasses RLS, and that role is let through.
+CREATE OR REPLACE FUNCTION public.pospay_commission_rules_delete_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $func$
+DECLARE
+  guard_instant timestamptz;
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)
+  ) THEN
+    RETURN OLD;
+  END IF;
+
+  guard_instant := public.pospay_salon_rule_guard_instant();
+
+  IF public.pospay_salon_rule_in_effect(OLD.tenant_id, OLD.effective_from, guard_instant) THEN
+    RAISE EXCEPTION 'A commission rule that is in effect cannot be deleted (effective_from %)', OLD.effective_from
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF public.pospay_salon_rule_posted(OLD.tenant_id, OLD.id) THEN
+    RAISE EXCEPTION 'A commission rule a posted earning was priced with cannot be deleted (id %)', OLD.id
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN OLD;
+END;
+$func$;
+--> statement-breakpoint
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'commission_plan_versions_delete_guard_trigger'
+      AND tgrelid = 'public.commission_plan_versions'::regclass
+  ) THEN
+    CREATE TRIGGER commission_plan_versions_delete_guard_trigger
+      BEFORE DELETE ON public.commission_plan_versions
+      FOR EACH ROW EXECUTE FUNCTION public.pospay_commission_rules_delete_guard();
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'commission_service_overrides_delete_guard_trigger'
+      AND tgrelid = 'public.commission_service_overrides'::regclass
+  ) THEN
+    CREATE TRIGGER commission_service_overrides_delete_guard_trigger
+      BEFORE DELETE ON public.commission_service_overrides
+      FOR EACH ROW EXECUTE FUNCTION public.pospay_commission_rules_delete_guard();
+  END IF;
+END $$;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.pospay_commission_rules_delete_guard() FROM PUBLIC, app_user;
+--> statement-breakpoint
 -- The source marks of an invoice (section 2.2): the epoch of the fence, the
 -- writer that inserted the invoice and the classified ownership of its
 -- commission.
@@ -683,6 +769,19 @@ BEGIN
   END IF;
 END $$;
 --> statement-breakpoint
+-- The constraints above were added NOT VALID, so the short DDL commits first
+-- and the existing rows are checked outside the transaction that took the
+-- lock (section 2.1). They are validated here: VALIDATE CONSTRAINT takes a
+-- SHARE UPDATE EXCLUSIVE lock, which blocks neither the reads nor the writes
+-- of the product. Each statement is its own implicit transaction.
+ALTER TABLE public.commission_plans VALIDATE CONSTRAINT sc_plan_lines_ck;
+--> statement-breakpoint
+ALTER TABLE public.commission_plan_versions VALIDATE CONSTRAINT sc_version_lines_ck;
+--> statement-breakpoint
+ALTER TABLE public.sales VALIDATE CONSTRAINT sc_sale_epoch_ck;
+--> statement-breakpoint
+ALTER TABLE public.sale_items VALIDATE CONSTRAINT sc_line_expectation_ck;
+--> statement-breakpoint
 -- The read of the ownership guard: the invoices of a company on one side of the
 -- fence, and the invoices a work order was invoiced with.
 CREATE INDEX IF NOT EXISTS sc_sale_owner_idx
@@ -750,19 +849,10 @@ BEGIN
 END;
 $func$;
 --> statement-breakpoint
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_trigger
-    WHERE tgname = 'salon_invoice_writer_check_trigger'
-      AND tgrelid = 'public.sales'::regclass
-  ) THEN
-    CREATE TRIGGER salon_invoice_writer_check_trigger
-      BEFORE INSERT ON public.sales
-      FOR EACH ROW EXECUTE FUNCTION public.pospay_salon_invoice_writer_check();
-  END IF;
-END $$;
---> statement-breakpoint
+-- The trigger that enables this classifier is NOT created here: it is created
+-- by the cutover at the end of this file, in the same transaction that
+-- provisions the activation records, so the fence cannot be switched on while
+-- a company that needs it is left without one.
 REVOKE EXECUTE ON FUNCTION public.pospay_salon_invoice_writer_check() FROM PUBLIC, app_user;
 --> statement-breakpoint
 -- The marks of an invoice and of a line are immutable once they are written
@@ -972,4 +1062,87 @@ BEGIN
 END $$;
 --> statement-breakpoint
 REVOKE EXECUTE ON FUNCTION public.pospay_salon_line_expectation_check() FROM PUBLIC, app_user;
+--> statement-breakpoint
+-- The cutover of section 2.4, item 3.
+--
+-- The deployment is switched on here, and nowhere else. Everything between
+-- BEGIN and COMMIT is ONE transaction, and it is one statement of this file:
+-- the barrier, the enumeration of the committed companies, the activation
+-- record of every one of them with the pool zone fixed from its persisted
+-- timezone, the check that there is exactly one record per company, and the
+-- trigger that enables the live classifier of the invoice.
+--
+-- Without this block every company that existed before the deployment carries
+-- no activation record, the checkout refuses its salon invoices with
+-- SALON_ACTIVATION_MISSING, and there is no recovery path: the writer never
+-- creates the record it is missing.
+--
+-- The barrier is the transaction scoped advisory lock of namespace 46 with the
+-- constant key 0: it is deployment wide, not per company. The trusted
+-- provisioning operation of a new company takes its shared side before it
+-- writes its record, so a creation that is in flight either commits before the
+-- cutover enumerates the companies, or waits for the cutover and provisions its
+-- own record. A stale invoice writer that never learned the barrier is still
+-- caught by the classifier: from this commit on, a company that carries a
+-- record cannot insert an epoch-0 invoice.
+--
+-- A company whose persisted timezone is not an IANA zone aborts the whole
+-- cutover: the pool calendar of that company cannot be fixed, and a silent skip
+-- would leave it unable to sell. Fix the data and run the block again; every
+-- statement of it is rerun-safe and a record that already exists is never
+-- replaced.
+RESET lock_timeout;
+--> statement-breakpoint
+BEGIN;
+SELECT pg_advisory_xact_lock(46, 0);
+
+DO $$
+DECLARE
+  unknown_zones text;
+BEGIN
+  SELECT string_agg(t.id::text || ' (' || coalesce(t.timezone, '<null>') || ')', ', ')
+    INTO unknown_zones
+    FROM public.tenants t
+   WHERE t.timezone IS NULL
+      OR NOT EXISTS (SELECT 1 FROM pg_timezone_names z WHERE z.name = t.timezone);
+
+  IF unknown_zones IS NOT NULL THEN
+    RAISE EXCEPTION 'The cutover refuses a company whose persisted timezone is not an IANA zone: %', unknown_zones
+      USING ERRCODE = '23514';
+  END IF;
+END $$;
+
+INSERT INTO public.salon_commission_activations
+  (tenant_id, epoch, activated_at, writer_version, pool_zone)
+SELECT t.id, 1, clock_timestamp(), 'salon-4-5/1', t.timezone
+  FROM public.tenants t
+ON CONFLICT (tenant_id) DO NOTHING;
+
+DO $$
+DECLARE
+  companies integer;
+  records integer;
+BEGIN
+  SELECT count(*) INTO companies FROM public.tenants;
+  SELECT count(*) INTO records FROM public.salon_commission_activations;
+
+  IF records <> companies THEN
+    RAISE EXCEPTION 'The cutover provisioned % activation records for % companies', records, companies
+      USING ERRCODE = '23514';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'salon_invoice_writer_check_trigger'
+      AND tgrelid = 'public.sales'::regclass
+  ) THEN
+    CREATE TRIGGER salon_invoice_writer_check_trigger
+      BEFORE INSERT ON public.sales
+      FOR EACH ROW EXECUTE FUNCTION public.pospay_salon_invoice_writer_check();
+  END IF;
+END $$;
+COMMIT;
 

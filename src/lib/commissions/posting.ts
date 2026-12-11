@@ -90,6 +90,13 @@ export interface SalonPostingRequest {
   readonly invoiceDiscount: string
   /** The separately recorded redeemed loyalty value (E1); it changes no base. */
   readonly loyaltyRedeemed?: string
+  /**
+   * The instant of the operation, sampled by the caller after it took the
+   * shared rule lock and before it inserted the invoice (section 1.2, items 2
+   * and 3: one T for every earn row and for the creation instant of the sale).
+   * When it is absent the writer samples the clock itself, after its own locks.
+   */
+  readonly operationInstant?: string
   readonly lines: readonly SalonPostingLine[]
 }
 
@@ -426,8 +433,11 @@ export async function postSalonCommission(
     }
   }
 
-  // 4. One sample of the clock, in a statement of its own, after the locks.
-  const instant = await sampleOperationClock(tx)
+  // 4. One sample of the clock, in a statement of its own, after the locks. The
+  //    caller that already holds the shared rule lock and already inserted the
+  //    invoice hands over the instant it sampled there: the sale and its
+  //    earnings carry the same T.
+  const instant = request.operationInstant ?? (await sampleOperationClock(tx))
 
   // 5. The two calendars, derived from that instant by the database.
   const dates = await deriveDates(tx, instant, postingZone, poolZone)
@@ -475,7 +485,11 @@ export async function postSalonCommission(
       // override cannot widen it (section 1.1, item 2).
       if (version !== null && !scopePays(version.scope, saleLine.kind)) continue
 
-      const standalone = override !== null && override.rule.kind !== 'FOLLOW_PLAN'
+      // The standalone override of station 4.4 prices a SERVICE. An item whose
+      // kind turned from service into product after the override was written
+      // must not earn through it (section 1.1, item 3).
+      const standalone =
+        saleLine.kind === 'service' && override !== null && override.rule.kind !== 'FOLLOW_PLAN'
       if (version === null && !standalone) {
         throw new SalonPostingError(
           'NO_PLAN',

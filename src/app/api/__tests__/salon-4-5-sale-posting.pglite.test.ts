@@ -11,7 +11,7 @@
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool, applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
@@ -80,6 +80,10 @@ import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { POST as createSale } from '@/app/api/sales/route'
 import type { CommissionPlanWire } from '@/lib/commissions/engine/plan-wire'
+import { __setOperationClockSourceForTests } from '@/lib/commissions/posting-rules'
+
+const PRODUCT_ITEM_ID = 'ffff2222-2222-4222-8222-111111114702'
+const OVERRIDE_ID = '9999dddd-1111-4111-8111-111111114704'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -325,9 +329,16 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
   beforeEach(async () => {
     jest.clearAllMocks()
     failNextLedgerInsert = false
+    // A test that moved the clock of an operation never leaks it into the next
+    // one (heavy review round 1, P2 item 3).
+    __setOperationClockSourceForTests(null)
     actAsOwner()
     await cleanState()
     await setActivation(true)
+  })
+
+  afterEach(() => {
+    __setOperationClockSourceForTests(null)
   })
 
   it('posts repeated return lines against the exact source after the original stylist leaves', async () => {
@@ -669,5 +680,101 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
     expect(state.lines[0].salonCommissionExpectedCount).toBeNull()
     expect(state.lines[0].salonCommissionExpectedStaff).toBeNull()
     expect(state.entries).toEqual([])
+  })
+
+  it('writes the instant of the operation on the creation of the sale and on its earnings', async () => {
+    // Heavy review round 1, P1-8: section 1.2, item 3 uses T for every earn row
+    // AND for the creation instant of the sale. The clock is sampled after the
+    // rule lock, so a checkout that waited across midnight writes the instant
+    // it was granted, never now() of the statement that inserted the invoice.
+    const instant = '2026-12-31T21:05:00.000Z'
+    __setOperationClockSourceForTests(async () => instant)
+
+    const res = await createSale(
+      makeRequest('http://localhost/api/sales', salePayload(), {
+        'Idempotency-Key': '11111111-1111-4111-8111-111111114811',
+      }),
+    )
+    expect(res.status).toBe(200)
+    const created = (await res.json()) as { id: string }
+
+    const facts = await withoutTenant(async (tx) => {
+      const sale = await tx.execute(sql`
+        SELECT created_at = (${instant}::timestamptz AT TIME ZONE 'UTC') AS same
+        FROM sales WHERE id = ${created.id}
+      `)
+      const entries = await tx.execute(sql`
+        SELECT posted_at = ${instant}::timestamptz AS same, business_date::text AS business_date
+        FROM salon_commission_entries WHERE source_sale_id = ${created.id}
+      `)
+      return { sale: sale.rows[0], entries: entries.rows }
+    })
+
+    expect(facts.sale).toEqual({ same: true })
+    expect(facts.entries).toEqual([{ same: true, business_date: '2027-01-01' }])
+  })
+
+  it('refuses a product whose only rule is a standalone override with NO_PLAN', async () => {
+    // Heavy review round 1, P2 item 1: a standalone override is the 4.4 rule of
+    // a SERVICE. A catalog item that turned from service into product after
+    // the override was written must not earn through it.
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.items).values({
+        id: PRODUCT_ITEM_ID,
+        tenantId: TENANT_ID,
+        name: 'Shampoo',
+        sellingPrice: '10.000',
+        costPrice: '0',
+        kind: 'product',
+        trackStock: false,
+        trackBatches: false,
+        trackSerialNumbers: false,
+      })
+      await tx.insert(schema.commissionServiceOverrides).values({
+        id: OVERRIDE_ID,
+        tenantId: TENANT_ID,
+        userId: USER_NO_PLAN,
+        serviceId: PRODUCT_ITEM_ID,
+        ruleKind: 'PCT',
+        rulePctBps: 2000,
+        effectiveFrom: '2020-01-01',
+      })
+    })
+
+    try {
+      const res = await createSale(
+        makeRequest(
+          'http://localhost/api/sales',
+          salePayload({
+            cartItems: [
+              {
+                itemId: PRODUCT_ITEM_ID,
+                name: 'Shampoo',
+                quantity: 1,
+                unitPrice: 10,
+                discount: 0,
+                performers: [{ userId: USER_NO_PLAN, shareBps: 10000 }],
+              },
+            ],
+          }),
+          { 'Idempotency-Key': '11111111-1111-4111-8111-111111114812' },
+        ),
+      )
+
+      expect(res.status).toBe(409)
+      expect(await res.json()).toMatchObject({ code: 'NO_PLAN', userId: USER_NO_PLAN })
+
+      const state = await withoutTenant(async (tx) => ({
+        sales: await tx.select().from(schema.sales),
+        entries: await tx.select().from(schema.salonCommissionEntries),
+      }))
+      expect(state.sales).toEqual([])
+      expect(state.entries).toEqual([])
+    } finally {
+      await withoutTenant(async (tx) => {
+        await tx.delete(schema.commissionServiceOverrides).where(eq(schema.commissionServiceOverrides.id, OVERRIDE_ID))
+        await tx.delete(schema.items).where(eq(schema.items.id, PRODUCT_ITEM_ID))
+      })
+    }
   })
 })

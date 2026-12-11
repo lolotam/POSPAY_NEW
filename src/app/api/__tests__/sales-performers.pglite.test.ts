@@ -940,10 +940,14 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
         // The database guard of station 4.5 stamps every invoice of a company
         // that carries an activation record with epoch 1, so the record is
         // lifted while the historical invoice is written and put back at once.
-        await withoutTenant((tx) => tx
-          .delete(schema.salonCommissionActivations)
+        const [liftedActivation] = await withoutTenant((tx) => tx
+          .select()
+          .from(schema.salonCommissionActivations)
           .where(eq(schema.salonCommissionActivations.tenantId, TENANT_ID)))
         try {
+          await withoutTenant((tx) => tx
+            .delete(schema.salonCommissionActivations)
+            .where(eq(schema.salonCommissionActivations.tenantId, TENANT_ID)))
           await withoutTenant(async (tx) => {
             await tx.insert(schema.sales).values({
               id: saleId,
@@ -989,13 +993,14 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
             })
           })
         } finally {
-          await withoutTenant((tx) => tx.insert(schema.salonCommissionActivations).values({
-            tenantId: TENANT_ID,
-            epoch: 1,
-            activatedAt: new Date('2026-01-01T00:00:00.000Z'),
-            writerVersion: 'salon-4-5/1',
-            poolZone: 'Asia/Kuwait',
-          }))
+          // The row is put back exactly as it was read: a hardcoded copy would
+          // leave the company historical for the rest of the file when the
+          // fixture of the activation record changes.
+          if (liftedActivation) {
+            await withoutTenant((tx) => tx
+              .insert(schema.salonCommissionActivations)
+              .values(liftedActivation))
+          }
         }
         return { id: saleId }
       }

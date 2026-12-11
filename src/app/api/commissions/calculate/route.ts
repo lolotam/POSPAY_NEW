@@ -434,8 +434,15 @@ export async function POST(request: NextRequest) {
     // server fault; a sale that does not belong to the work order of the
     // request is refused the same way. Nothing was written in either case.
     if (error instanceof SalonOwnershipError) {
-      if (error.code === 'COMMISSION_SALE_NOT_FOUND' || error.code === 'COMMISSION_WORK_ORDER_NOT_FOUND') {
-        return NextResponse.json({ error: error.message, code: error.code }, { status: 404 })
+      // Station 4.5: the ownership check now runs before the lookups of the
+      // route, so it is the one that answers for a document that does not
+      // exist. The answer keeps the contract the clients already read: the same
+      // 404 and the same message, and no new code in the body.
+      if (error.code === 'COMMISSION_SALE_NOT_FOUND') {
+        return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
+      }
+      if (error.code === 'COMMISSION_WORK_ORDER_NOT_FOUND') {
+        return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
       return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
     }

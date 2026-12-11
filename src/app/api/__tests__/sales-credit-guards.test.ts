@@ -518,6 +518,12 @@ describe('Sales and payment store-credit guards', () => {
                 )
                 chain.then = (resolve: (value: unknown[]) => void) => {
                   if (table === salonCommissionActivations) resolve([])
+                  // Station 4.5: the branch of the sale joined to its activity
+                  // answers the business type the route classifies the invoice
+                  // with. This fixture is a retail branch, so the sale takes
+                  // the non-salon path on purpose and not because the read
+                  // answered a bogus row.
+                  else if (table === branches) resolve([{ businessType: 'retail' }])
                   else resolve([{ maxNo: null }])
                   return chain
                 }

@@ -210,4 +210,85 @@ describe('cascadeDeleteTenant removes the salon commission ledger of the company
     )
     expect(left.rows).toEqual([{ tenant: 0, plan: 0, version: 0, override: 0, sale: 0, line: 0 }])
   })
+
+  it('empties the salon tables that exist when the draft stopped halfway', async () => {
+    // A draft that stopped after the ledger and the accumulators leaves the
+    // activation table missing. The erasure may not skip the tables that are
+    // really there: their rows name the sales, the rules and the people of the
+    // company, so leaving them behind breaks the deletion of those rows.
+    const seed = [
+      "INSERT INTO public.tenants (id, name, slug, email, business_type, currency) VALUES" +
+        " ('11111111-1111-4111-8111-111111114701', 'Half Salon', 'half-salon', 'half@salon45.test', 'salon', 'KWD')",
+      "INSERT INTO public.activities (id, tenant_id, name, business_type, is_default) VALUES" +
+        " ('aaaa1111-1111-4111-8111-111111114701', '11111111-1111-4111-8111-111111114701', 'Salon', 'salon', true)",
+      "INSERT INTO public.branches (id, tenant_id, activity_id, name, code, timezone) VALUES" +
+        " ('bbbb1111-1111-4111-8111-111111114701', '11111111-1111-4111-8111-111111114701'," +
+        " 'aaaa1111-1111-4111-8111-111111114701', 'B1', 'B1', 'Asia/Dubai')",
+      "INSERT INTO public.users (id, tenant_id, email, password_hash, full_name, role) VALUES" +
+        " ('cccc1111-1111-4111-8111-111111114701', '11111111-1111-4111-8111-111111114701'," +
+        " 'one@half.test', 'h', 'One', 'cashier')",
+      "INSERT INTO public.items (id, tenant_id, name, selling_price, cost_price, kind, duration_minutes, track_stock, track_batches, track_serial_numbers) VALUES" +
+        " ('dddd1111-1111-4111-8111-111111114701', '11111111-1111-4111-8111-111111114701'," +
+        " 'Hair Cut', '10.000', '0', 'service', 45, false, false, false)",
+      "INSERT INTO public.sales (id, tenant_id, invoice_no, branch_id, subtotal, discount_amount, tax_amount, total, paid_amount, status, is_return) VALUES" +
+        " ('eeee1111-1111-4111-8111-111111114701', '11111111-1111-4111-8111-111111114701', 'B-1'," +
+        " 'bbbb1111-1111-4111-8111-111111114701', '10.000', '0', '0', '10.000', '10.000', 'completed', false)",
+      "INSERT INTO public.sale_items (id, tenant_id, sale_id, item_id, item_name, quantity, unit_price, total) VALUES" +
+        " ('eeee2222-2222-4222-8222-111111114702', '11111111-1111-4111-8111-111111114701'," +
+        " 'eeee1111-1111-4111-8111-111111114701', 'dddd1111-1111-4111-8111-111111114701'," +
+        " 'Hair Cut', '0.300', '33.333', '10.000')",
+      "INSERT INTO public.sale_item_performers (tenant_id, sale_item_id, user_id, share_bps) VALUES" +
+        " ('11111111-1111-4111-8111-111111114701', 'eeee2222-2222-4222-8222-111111114702'," +
+        " 'cccc1111-1111-4111-8111-111111114701', 10000)",
+      "INSERT INTO public.commission_plans (id, tenant_id, name, plan) VALUES" +
+        " ('ffff1111-1111-4111-8111-111111114701', '11111111-1111-4111-8111-111111114701'," +
+        " 'Salon plan', '" + PLAN_BODY + "')",
+      "INSERT INTO public.commission_plan_versions (id, tenant_id, plan_id, user_id, version, effective_from, plan) VALUES" +
+        " ('ffff2222-2222-4222-8222-111111114702', '11111111-1111-4111-8111-111111114701'," +
+        " 'ffff1111-1111-4111-8111-111111114701', 'cccc1111-1111-4111-8111-111111114701', 1," +
+        " '2026-01-01', '" + PLAN_BODY + "')",
+      "INSERT INTO public.salon_commission_periods (tenant_id, user_id, currency, tier_month, qualifying_amount, sessions, last_seq) VALUES" +
+        " ('11111111-1111-4111-8111-111111114701', 'cccc1111-1111-4111-8111-111111114701'," +
+        " 'KWD', '2026-11-01', '0.300', 1, 1)",
+      "INSERT INTO public.salon_commission_entries (id, tenant_id, kind, user_id, currency," +
+        ' source_tier_month, progress_month, statement_month, seq,' +
+        ' event_sale_id, event_line_id, branch_id, source_sale_id, source_line_id, earning_branch_id, item_id,' +
+        " posted_at, posting_zone, pool_zone, business_date, line_ordinal, share_bps," +
+        " quantity_delta, base_delta, session_delta, commission_amount," +
+        " rule_kind, version_id, pre_tax_line_net, allocated_discount, pricing_snapshot) VALUES" +
+        " ('99999999-9999-4999-8999-999999994701', '11111111-1111-4111-8111-111111114701', 'earn'," +
+        " 'cccc1111-1111-4111-8111-111111114701', 'KWD'," +
+        " '2026-11-01', '2026-11-01', '2026-12-01', 1," +
+        " 'eeee1111-1111-4111-8111-111111114701', 'eeee2222-2222-4222-8222-111111114702'," +
+        " 'bbbb1111-1111-4111-8111-111111114701', 'eeee1111-1111-4111-8111-111111114701'," +
+        " 'eeee2222-2222-4222-8222-111111114702', 'bbbb1111-1111-4111-8111-111111114701'," +
+        " 'dddd1111-1111-4111-8111-111111114701'," +
+        " '2026-11-30T20:30:00.000Z', 'Asia/Dubai', 'Asia/Kuwait', '2026-12-01', 0, 10000," +
+        " '0.300', '0.300', 1, '0.010'," +
+        " 'FOLLOW_PLAN', 'ffff2222-2222-4222-8222-111111114702', '0.300', '0.000'," +
+        " '{\"algorithm\":\"salon_v1\"}'::jsonb)",
+    ]
+
+    for (const statement of seed) {
+      await pglite.exec(statement)
+    }
+
+    // The draft stopped before the activation table: it is the state of a
+    // database that ran the first half of the file only.
+    await pglite.exec('DROP TABLE public.salon_commission_activations')
+
+    await cascadeDeleteTenant('11111111-1111-4111-8111-111111114701')
+
+    const counts = await pglite.query<{ table_name: string; rows: number }>(
+      "SELECT 'salon_commission_entries' AS table_name, count(*)::int AS rows FROM public.salon_commission_entries" +
+        " UNION ALL SELECT 'salon_commission_periods', count(*)::int FROM public.salon_commission_periods" +
+        " UNION ALL SELECT 'tenants', count(*)::int FROM public.tenants" +
+        " WHERE id = '11111111-1111-4111-8111-111111114701'",
+    )
+    expect(counts.rows).toEqual([
+      { table_name: 'salon_commission_entries', rows: 0 },
+      { table_name: 'salon_commission_periods', rows: 0 },
+      { table_name: 'tenants', rows: 0 },
+    ])
+  })
 })

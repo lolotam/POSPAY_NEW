@@ -20,6 +20,8 @@ import { HierarchyConflictError } from '@/lib/branches/errors'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { stockMovementInsert } from '@/lib/branches/inserts'
+import { parseMoney } from '@/lib/commissions/engine'
+import { formatMinorUnits } from '@/lib/commissions/rules'
 import { currentBranchOfWarehouse } from '@/lib/branches/writers'
 import { computeReturnRefundPlan, computeTenderChannels, saleRefundRows, type ReturnRefundBasis } from '@/lib/sales/tenders'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
@@ -559,8 +561,12 @@ export async function PUT(
         for (const saleItem of saleItemsList) {
           const item = Array.isArray(saleItem.item) ? saleItem.item[0] : saleItem.item
           if (item?.trackStock && sale.warehouseId) {
-            const qty = parseFloat(saleItem.quantity)
-            if (qty <= 0) continue
+            // Station 4.5, section 1.6: a stored quantity is decimal text at
+            // scale three. It is read as integer thousandths and written back
+            // as decimal text, never through a binary float.
+            const qtyMinor = parseMoney(saleItem.quantity)
+            if (qtyMinor <= BigInt(0)) continue
+            const qty = formatMinorUnits(qtyMinor)
 
             // Lock and get warehouse stock (RLS scopes the query)
             const [existingStock] = await tx
@@ -576,7 +582,7 @@ export async function PUT(
               // Update existing warehouse stock
               await tx.update(warehouseStock)
                 .set({
-                  currentStock: sql`${warehouseStock.currentStock} + ${qty}`,
+                  currentStock: sql`${warehouseStock.currentStock} + ${qty}::numeric`,
                   updatedAt: new Date(),
                 })
                 .where(eq(warehouseStock.id, existingStock.id))
@@ -586,7 +592,7 @@ export async function PUT(
                 tenantId: session.user.tenantId,
                 warehouseId: sale.warehouseId,
                 itemId: saleItem.itemId!,
-                currentStock: String(qty),
+                currentStock: qty,
                 minStock: '0',
               })
             }
@@ -600,7 +606,7 @@ export async function PUT(
               branchId: sale.branchId,
               itemId: saleItem.itemId!,
               type: 'in',
-              quantity: String(qty),
+              quantity: qty,
               referenceType: 'sale_void',
               referenceId: id,
               notes: `Stock restored from voided sale ${sale.invoiceNo}`,
@@ -735,21 +741,24 @@ export async function PUT(
             for (const saleItem of saleItemsList) {
               if (!saleItem.itemId) continue
 
-              const restoreQty = parseFloat(saleItem.quantity)
+              // Station 4.5, section 1.6: the stored quantity is decimal text
+              // at scale three; the arithmetic below stays exact.
+              const restoreMinor = parseMoney(saleItem.quantity)
 
-              if (restoreQty <= 0) continue
+              if (restoreMinor <= BigInt(0)) continue
+              const restoreQty = formatMinorUnits(restoreMinor)
 
               // Find matching SO item by itemId
               const soItem = soItems.find(si => si.itemId === saleItem.itemId)
               if (soItem) {
-                const currentFulfilled = parseFloat(soItem.fulfilledQuantity || '0')
-                const rawNewFulfilled = currentFulfilled - restoreQty
-                if (rawNewFulfilled < 0) {
-                  console.warn(`Data inconsistency: fulfilledQuantity would go negative for SO item ${soItem.id} (current: ${currentFulfilled}, restore: ${restoreQty}). Clamping to 0.`)
+                const currentFulfilled = parseMoney(soItem.fulfilledQuantity || '0')
+                const rawNewFulfilled = currentFulfilled - restoreMinor
+                if (rawNewFulfilled < BigInt(0)) {
+                  console.warn(`Data inconsistency: fulfilledQuantity would go negative for SO item ${soItem.id} (current: ${currentFulfilled}, restore: ${restoreMinor}). Clamping to 0.`)
                 }
-                const newFulfilled = Math.max(0, rawNewFulfilled)
+                const newFulfilled = rawNewFulfilled < BigInt(0) ? BigInt(0) : rawNewFulfilled
                 await tx.update(salesOrderItems)
-                  .set({ fulfilledQuantity: newFulfilled.toString() })
+                  .set({ fulfilledQuantity: formatMinorUnits(newFulfilled) })
                   .where(eq(salesOrderItems.id, soItem.id))
               }
 
@@ -767,7 +776,7 @@ export async function PUT(
                 if (stock) {
                   await tx.update(warehouseStock)
                     .set({
-                      reservedStock: sql`LEAST(${warehouseStock.reservedStock} + ${restoreQty}, ${warehouseStock.currentStock})`,
+                      reservedStock: sql`LEAST(${warehouseStock.reservedStock} + ${restoreQty}::numeric, ${warehouseStock.currentStock})`,
                       updatedAt: new Date(),
                     })
                     .where(eq(warehouseStock.id, stock.id))

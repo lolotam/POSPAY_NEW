@@ -52,7 +52,7 @@ import { cashOfTenders, checkOpenShiftForCash } from '@/lib/pos/open-shift'
 import { checkPosProfileRules, resolveCartLinePrices, resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
 import { postSalonCommission, SalonPostingError } from '@/lib/commissions/posting'
 import { isSalonReversalSource, postSalonReversals, prepareSalonReturnReversals, SalonReversalError, validateSalonReturnLinks } from '@/lib/commissions/reversals'
-import { sampleOperationClock } from '@/lib/commissions/posting-rules'
+import { acquireSalonRuleLock, sampleOperationClock } from '@/lib/commissions/posting-rules'
 import { authorizeReturnReplay, hasOriginRegisterAssignment, ReturnReplayRefusal } from '@/lib/sales/return-replay'
 import { CommissionBasisError, type ClientTaxEvidence } from '@/lib/commissions/engine'
 import { lineTaxFacts, resolveLineTaxFacts } from '@/lib/commissions/posting-tax'
@@ -2819,6 +2819,21 @@ export async function POST(request: NextRequest) {
               )
             }
 
+            // Station 4.5 (sections 1.2 and 1.5): the shared side of the tenant
+            // rule lock comes before the counter, the insert of the invoice and
+            // every mutable pricing or calendar input of the commission, and
+            // the instant of the operation is sampled once, after the lock, in
+            // a statement of its own. The sale and its earnings carry that T.
+            let salonInstant: string | undefined
+            if (isSalonSale) {
+              await acquireSalonRuleLock(
+                tx as unknown as TenantDb,
+                session.user.tenantId,
+                'shared',
+              )
+              salonInstant = await sampleOperationClock(tx as unknown as TenantDb)
+            }
+
             // A salon invoice of a work order that already carries a legacy
             // entitlement is refused before the ownership is stamped: the legacy
             // calculation that committed first keeps the commission.
@@ -2911,8 +2926,8 @@ export async function POST(request: NextRequest) {
               // `createdAt` as a Date (the branch-stamp ratchet of station 1.8),
               // while the value written here is a SQL expression, so it is cast to
               // that type: the runtime value is the expression itself.
-              createdAt: (returnInstant
-                ? sql`${returnInstant}::timestamptz AT TIME ZONE 'UTC'`
+              createdAt: (returnInstant ?? salonInstant
+                ? sql`${(returnInstant ?? salonInstant) as string}::timestamptz AT TIME ZONE 'UTC'`
                 : undefined) as unknown as SalesInsert['createdAt'],
             })).returning()
             const newSale = (saleResult as typeof sales.$inferSelect[])[0]
@@ -4114,6 +4129,7 @@ export async function POST(request: NextRequest) {
                 currency,
                 invoiceDiscount: toAmountText(txDiscount),
                 loyaltyRedeemed: salonLoyaltyRedeemed,
+                operationInstant: salonInstant,
                 lines: salonPostingLines.map((line) => ({
                   lineId: line.lineId,
                   ordinal: line.ordinal,

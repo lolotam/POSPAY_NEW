@@ -17,6 +17,8 @@ import {
   lockStaffRows,
   staffOfPlan,
 } from '@/lib/commissions/versions'
+import { acquireSalonRuleLock } from '@/lib/commissions/posting-rules'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 // The explicit bulk action of the versions (station 4.4, decision Q4).
 //
@@ -96,6 +98,11 @@ export async function POST(
           }
 
       const result = await db.transaction(async (tx): Promise<ApplyAllResult> => {
+        // Station 4.5 (section 1.2, item 1): the bulk application takes the
+        // exclusive side of the tenant rule lock before the head, the staff and
+        // the version rows it locks.
+        await acquireSalonRuleLock(tx as unknown as TenantDb, tenantId, 'exclusive')
+
         // The row of the plan is locked first. The delete of the plan and
         // the assignment of a version wait for this lock, so the action
         // never writes a version into a plan that is being deleted.
