@@ -70,7 +70,7 @@ export default function WasteAnalysisPage() {
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+  const inputClass = 'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
   const chartLabels = data ? Object.keys(data.byCategory).slice(0, 10) : []
   const chartValues = data ? Object.values(data.byCategory).slice(0, 10) : []

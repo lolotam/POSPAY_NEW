@@ -54,7 +54,7 @@ export default function PeakHoursPage() {
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+  const inputClass = 'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
   const peakHourValue = data?.data.reduce((max, d) => d.orderCount > max.orderCount ? d : max, data.data[0])
 

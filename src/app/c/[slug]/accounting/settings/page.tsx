@@ -207,7 +207,7 @@ export default function AccountingSettingsPage() {
   }
 
   const selectClass =
-    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
+    'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
   const accountSelect = (
     label: string,

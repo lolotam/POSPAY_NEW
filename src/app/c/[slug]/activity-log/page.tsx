@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useTranslations } from 'next-intl'
+import { useFormatter, useTranslations } from 'next-intl'
 import { Activity, ChevronLeft, ChevronRight, User, FileText, Wrench, Car, Package, Calendar, ShoppingCart, Download, X, Settings, CreditCard, Truck, Warehouse, ClipboardList, Users, Tag, Gift, BarChart3 } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
@@ -11,7 +11,6 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
-import { formatDateTime, formatRelativeTime } from '@/lib/utils/date-format'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 
 interface UserOption {
@@ -94,6 +93,7 @@ const entityIcons: Record<string, React.ReactNode> = {
 
 export default function ActivityLogPage() {
   const t = useTranslations('staff')
+  const format = useFormatter()
   const { showExportDialog, openExport, closeExport } = useExport()
   const [logs, setLogs] = useState<ActivityLog[]>([])
   const [page, setPage] = useState(1)
@@ -163,6 +163,12 @@ export default function ActivityLogPage() {
     sms_settings: t('activityLog.entityTypes.sms_settings'),
     email_settings: t('activityLog.entityTypes.email_settings'),
     warehouse_stock: t('activityLog.entityTypes.warehouse_stock'),
+    account: t('activityLog.entityTypes.account'),
+    gl_entry: t('activityLog.entityTypes.gl_entry'),
+    journal_entry: t('activityLog.entityTypes.journal_entry'),
+    payment_entry: t('activityLog.entityTypes.payment_entry'),
+    employee_profile: t('activityLog.entityTypes.employee_profile'),
+    session: t('activityLog.entityTypes.session'),
   }
 
   // Fetch users for filter dropdown
@@ -413,8 +419,8 @@ export default function ActivityLogPage() {
                           {log.user.fullName}
                         </span>
                       )}
-                      <span title={formatDateTime(log.createdAt)}>
-                        {formatRelativeTime(log.createdAt)}
+                      <span title={format.dateTime(new Date(log.createdAt), { dateStyle: 'medium', timeStyle: 'short' })}>
+                        {format.relativeTime(new Date(log.createdAt))}
                       </span>
                     </div>
                   </div>

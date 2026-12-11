@@ -746,7 +746,13 @@
       "role_permissions": "role permissions",
       "sms_settings": "sms settings",
       "email_settings": "email settings",
-      "warehouse_stock": "warehouse stock"
+      "warehouse_stock": "warehouse stock",
+      "account": "account",
+      "gl_entry": "general ledger entry",
+      "journal_entry": "journal entry",
+      "payment_entry": "payment entry",
+      "employee_profile": "employee profile",
+      "session": "session"
     },
     "entityTypeOptions": {
       "work_order": "Work Orders",

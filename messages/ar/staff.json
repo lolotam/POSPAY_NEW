@@ -746,7 +746,13 @@
       "role_permissions": "صلاحيات الدور",
       "sms_settings": "إعدادات الرسائل النصية",
       "email_settings": "إعدادات البريد الإلكتروني",
-      "warehouse_stock": "مخزون المستودع"
+      "warehouse_stock": "مخزون المستودع",
+      "account": "حساب",
+      "gl_entry": "قيد دفتر الأستاذ",
+      "journal_entry": "قيد اليومية",
+      "payment_entry": "قيد الدفع",
+      "employee_profile": "ملف الموظف",
+      "session": "جلسة"
     },
     "entityTypeOptions": {
       "work_order": "أوامر العمل",

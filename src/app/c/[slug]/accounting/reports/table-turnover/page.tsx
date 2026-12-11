@@ -46,7 +46,7 @@ export default function TableTurnoverPage() {
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+  const inputClass = 'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
   const totalRevenue = data?.reduce((s, d) => s + d.totalRevenue, 0) || 0
   const totalOrders = data?.reduce((s, d) => s + d.orderCount, 0) || 0

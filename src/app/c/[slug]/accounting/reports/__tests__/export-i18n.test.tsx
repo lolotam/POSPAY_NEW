@@ -145,7 +145,7 @@ describe('report export rows follow the screen language', () => {
     fireEvent.change(dateInputs[0], { target: { value: '2026-01-01' } })
     fireEvent.change(dateInputs[1], { target: { value: '2026-12-31' } })
 
-    await user.click(screen.getByRole('button', { name: 'إنشاء' }))
+    await user.click(screen.getByRole('button', { name: 'توليد' }))
 
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith(
