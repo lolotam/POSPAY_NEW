@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -49,9 +50,9 @@ interface BudgetItemForm {
 }
 
 const inputClass =
-  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
+  'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 const selectClass =
-  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
+  'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 const emptyItem: BudgetItemForm = {
   accountId: '',
@@ -61,6 +62,7 @@ const emptyItem: BudgetItemForm = {
 }
 
 export default function NewBudgetPage() {
+  const t = useTranslations('accounting')
   const { currency } = useCurrency()
   const params = useParams()
   const slug = params.slug as string
@@ -111,13 +113,13 @@ export default function NewBudgetPage() {
           )
         }
       } catch {
-        toast.error('Failed to load form data')
+        toast.error(t('budgets.loadFormFailed'))
       } finally {
         setLoading(false)
       }
     }
     fetchData()
-  }, [])
+  }, [t])
 
   function addItem() {
     setItems([...items, { ...emptyItem }])
@@ -154,13 +156,13 @@ export default function NewBudgetPage() {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (!form.name.trim()) {
-      toast.error('Budget name is required')
+      toast.error(t('budgets.nameRequired'))
       return
     }
 
     const validItems = items.filter((item) => item.accountId && (item.monthlyAmount || item.annualAmount))
     if (validItems.length === 0) {
-      toast.error('At least one budget item with an account and amount is required')
+      toast.error(t('budgets.itemRequired'))
       return
     }
 
@@ -186,21 +188,21 @@ export default function NewBudgetPage() {
       })
 
       if (res.ok) {
-        toast.success('Budget created successfully')
+        toast.success(t('budgets.created'))
         router.push(`/c/${slug}/accounting/budgets`)
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to create budget')
+        toast.error(data.error || t('budgets.createFailed'))
       }
     } catch {
-      toast.error('Error creating budget')
+      toast.error(t('budgets.createError'))
     } finally {
       setSaving(false)
     }
   }
 
   if (loading) {
-    return <PageLoading text="Loading..." />
+    return <PageLoading text={t('common.loading')} />
   }
 
   return (
@@ -213,21 +215,21 @@ export default function NewBudgetPage() {
           </Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
           <Link href={`/c/${slug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-            Accounting
+            {t('common.module')}
           </Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
           <Link href={`/c/${slug}/accounting/budgets`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-            Budgets
+            {t('budgets.breadcrumbBudgets')}
           </Link>
           <ChevronRight className="rtl:-scale-x-100" size={14} />
-          <span className="text-pp-fg font-medium">New Budget</span>
+          <span className="text-pp-fg font-medium">{t('budgets.breadcrumbNew')}</span>
         </div>
       </div>
 
       {/* Title Bar */}
       <div className="px-4 py-3 bg-pp-surface border-b border-pp-border">
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-pp-fg">New Budget</h1>
+          <h1 className="text-xl font-semibold text-pp-fg">{t('budgets.newTitle')}</h1>
         </div>
       </div>
 
@@ -236,44 +238,44 @@ export default function NewBudgetPage() {
         <form onSubmit={handleSave} className="max-w-5xl mx-auto space-y-6">
           {/* Budget Details */}
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <h2 className="text-sm font-semibold text-pp-fg mb-4">Budget Details</h2>
+            <h2 className="text-sm font-semibold text-pp-fg mb-4">{t('budgets.budgetDetails')}</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Budget Name *
+                  {t('budgets.budgetNameLabel')}
                 </label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   className={inputClass}
-                  placeholder="e.g. FY 2025-2026 Operating Budget"
+                  placeholder={t('budgets.budgetNamePlaceholder')}
                   required
                 />
               </div>
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Status
+                  {t('budgets.statusLabel')}
                 </label>
                 <select
                   value={form.status}
                   onChange={(e) => setForm({ ...form, status: e.target.value as 'draft' | 'active' })}
                   className={selectClass}
                 >
-                  <option value="draft">Draft</option>
-                  <option value="active">Active</option>
+                  <option value="draft">{t('budgets.statuses.draft')}</option>
+                  <option value="active">{t('budgets.statuses.active')}</option>
                 </select>
               </div>
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Fiscal Year
+                  {t('budgets.fiscalYearLabel')}
                 </label>
                 <select
                   value={form.fiscalYearId}
                   onChange={(e) => setForm({ ...form, fiscalYearId: e.target.value })}
                   className={selectClass}
                 >
-                  <option value="">Select fiscal year</option>
+                  <option value="">{t('budgets.selectFiscalYear')}</option>
                   {fiscalYears.map((fy) => (
                     <option key={fy.id} value={fy.id}>
                       {fy.name}
@@ -283,14 +285,14 @@ export default function NewBudgetPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Cost Center
+                  {t('budgets.costCenterLabel')}
                 </label>
                 <select
                   value={form.costCenterId}
                   onChange={(e) => setForm({ ...form, costCenterId: e.target.value })}
                   className={selectClass}
                 >
-                  <option value="">Select cost center</option>
+                  <option value="">{t('budgets.selectCostCenter')}</option>
                   {costCenters.map((cc) => (
                     <option key={cc.id} value={cc.id}>
                       {cc.name}
@@ -304,14 +306,14 @@ export default function NewBudgetPage() {
           {/* Budget Items */}
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-semibold text-pp-fg">Budget Items</h2>
+              <h2 className="text-sm font-semibold text-pp-fg">{t('budgets.budgetItems')}</h2>
               <button
                 type="button"
                 onClick={addItem}
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors"
               >
                 <Plus size={14} />
-                Add Row
+                {t('budgets.addRow')}
               </button>
             </div>
 
@@ -319,17 +321,17 @@ export default function NewBudgetPage() {
               <table className="w-full">
                 <thead className="bg-pp-surface-2">
                   <tr>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">
-                      Account *
+                    <th className="px-3 py-2 text-start text-[11px] font-medium text-pp-fg-muted whitespace-nowrap sm:text-xs">
+                      {t('budgets.accountColumn')}
                     </th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-36">
-                      Monthly Amount
+                    <th className="px-3 py-2 text-start text-[11px] font-medium text-pp-fg-muted whitespace-nowrap sm:text-xs w-36">
+                      {t('budgets.monthlyAmountColumn')}
                     </th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-36">
-                      Annual Amount
+                    <th className="px-3 py-2 text-start text-[11px] font-medium text-pp-fg-muted whitespace-nowrap sm:text-xs w-36">
+                      {t('budgets.annualAmountColumn')}
                     </th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-32">
-                      Control Action
+                    <th className="px-3 py-2 text-start text-[11px] font-medium text-pp-fg-muted whitespace-nowrap sm:text-xs w-32">
+                      {t('budgets.controlActionColumn')}
                     </th>
                     <th className="px-3 py-2 w-10" />
                   </tr>
@@ -343,7 +345,7 @@ export default function NewBudgetPage() {
                           onChange={(e) => updateItem(index, 'accountId', e.target.value)}
                           className={selectClass}
                         >
-                          <option value="">Select account</option>
+                          <option value="">{t('budgets.selectAccount')}</option>
                           {accounts.map((acc) => (
                             <option key={acc.id} value={acc.id}>
                               {acc.accountNumber} - {acc.name}
@@ -379,9 +381,9 @@ export default function NewBudgetPage() {
                           onChange={(e) => updateItem(index, 'controlAction', e.target.value)}
                           className={selectClass}
                         >
-                          <option value="warn">Warn</option>
-                          <option value="stop">Stop</option>
-                          <option value="ignore">Ignore</option>
+                          <option value="warn">{t('budgets.controlActions.warn')}</option>
+                          <option value="stop">{t('budgets.controlActions.stop')}</option>
+                          <option value="ignore">{t('budgets.controlActions.ignore')}</option>
                         </select>
                       </td>
                       <td className="px-3 py-2">
@@ -390,7 +392,7 @@ export default function NewBudgetPage() {
                             type="button"
                             onClick={() => removeItem(index)}
                             className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                            aria-label="Remove row"
+                            aria-label={t('budgets.removeRow')}
                           >
                             <X size={14} />
                           </button>
@@ -410,7 +412,7 @@ export default function NewBudgetPage() {
               onClick={() => router.push(`/c/${slug}/accounting/budgets`)}
               className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
@@ -418,7 +420,7 @@ export default function NewBudgetPage() {
               className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              Save Budget
+              {t('budgets.saveBudget')}
             </button>
           </div>
         </form>

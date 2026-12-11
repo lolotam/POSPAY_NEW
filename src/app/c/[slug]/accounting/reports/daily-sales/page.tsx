@@ -8,6 +8,7 @@ import { useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { CalendarDays, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
+import { useTranslations } from 'next-intl'
 import type { ExportColumn } from '@/lib/reports/export'
 import BarChart from '@/components/workspace/charts/BarChart'
 
@@ -23,18 +24,10 @@ function formatCurrency(amount: number, currency: string): string {
   return displayMoney(amount, currency)
 }
 
-const METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  bank_transfer: 'Bank Transfer',
-  credit: 'Credit',
-  gift_card: 'Gift Card',
-  online: 'Online',
-  knet: 'KNET',
-}
-
 export default function DailySalesPage() {
   const { currency } = useCurrency()
+  const t = useTranslations('reports.dailySales')
+  const tc = useTranslations('reports.common')
   // The branch the reports are read of (station 1.8): the choice of the
   // header, remembered for the user.
   const company = useCompanyOptional()
@@ -56,19 +49,35 @@ export default function DailySalesPage() {
   }, [branchId])
 
   async function handleGenerate() {
-    if (!fromDate || !toDate) { toast.error('Please select both dates'); return }
+    if (!fromDate || !toDate) { toast.error(tc('messages.selectBothDates')); return }
     setLoading(true)
     try {
       const params = new URLSearchParams({ fromDate, toDate })
       if (branchId) params.set('branchId', branchId)
       const res = await fetch(`/api/reports/daily-sales?${params}`)
       if (res.ok) setData(await res.json())
-      else toast.error('Failed to generate report')
-    } catch { toast.error('Error generating report') }
+      else toast.error(tc('messages.failedToGenerate'))
+    } catch { toast.error(tc('messages.errorGenerating')) }
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+  const inputClass = 'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+
+  // The name of the payment method, in the language of the screen. A method
+  // the report does not know keeps its raw code.
+  const PAYMENT_METHOD_LABELS: Record<string, string> = {
+    cash: tc('paymentMethods.cash'),
+    card: tc('paymentMethods.card'),
+    bank_transfer: tc('paymentMethods.bankTransfer'),
+    credit: tc('paymentMethods.credit'),
+    gift_card: tc('paymentMethods.giftCard'),
+    mobile_payment: tc('paymentMethods.mobilePayment'),
+    knet: tc('paymentMethods.knet'),
+    online: tc('paymentMethods.online'),
+    on_account: tc('paymentMethods.onAccount'),
+  }
+
+  const methodLabel = (method: string): string => PAYMENT_METHOD_LABELS[method] ?? method
 
   const totalSales = data?.reduce((s, d) => s + d.totalSales, 0) || 0
   const totalOrders = data?.reduce((s, d) => s + d.orderCount, 0) || 0
@@ -97,18 +106,18 @@ export default function DailySalesPage() {
   }, [data])
 
   // Build export columns dynamically
-  const exportColumns: ExportColumn[] = useMemo(() => {
-    const base: ExportColumn[] = [
-      { key: 'date', header: 'Date', width: 15 },
-      { key: 'totalSales', header: 'Total Sales', format: 'currency', width: 15 },
-      { key: 'orderCount', header: 'Orders', format: 'number', width: 10 },
-      { key: 'avgOrder', header: 'Avg Order', format: 'currency', width: 15 },
-    ]
-    for (const method of paymentMethods) {
-      base.push({ key: method, header: METHOD_LABELS[method] || method, format: 'currency', width: 15 })
-    }
-    return base
-  }, [paymentMethods])
+  const exportColumns: ExportColumn[] = [
+    { key: 'date', header: tc('columns.date'), width: 15 },
+    { key: 'totalSales', header: t('columns.totalSales'), format: 'currency', width: 15 },
+    { key: 'orderCount', header: t('columns.orders'), format: 'number', width: 10 },
+    { key: 'avgOrder', header: t('columns.avgOrder'), format: 'currency', width: 15 },
+    ...paymentMethods.map((method) => ({
+      key: method,
+      header: methodLabel(method),
+      format: 'currency' as const,
+      width: 15,
+    })),
+  ]
 
   // Flatten payments for export
   const exportData = data?.map((d) => {
@@ -122,42 +131,42 @@ export default function DailySalesPage() {
 
   return (
     <ReportPageLayout
-      title="Daily Sales"
+      title={t('title')}
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.fromDate')}</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.toDate')}</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <CalendarDays size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       }
       loading={loading}
       hasData={!!data && data.length > 0}
       emptyIcon={<CalendarDays size={40} />}
-      emptyMessage="Select a date range to view daily sales breakdown."
+      emptyMessage={t('messages.empty')}
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       exportData={exportData as any}
       exportColumns={exportColumns}
       exportName="Daily Sales"
       summaryCards={data ? <>
-        <SummaryCard label="Total Sales" value={formatCurrency(totalSales, currency)} color="blue" />
-        <SummaryCard label="Total Orders" value={totalOrders.toString()} color="green" />
-        <SummaryCard label="Avg Daily Sales" value={formatCurrency(data.length > 0 ? totalSales / data.length : 0, currency)} color="purple" />
-        <SummaryCard label="Days" value={data.length.toString()} color="amber" />
+        <SummaryCard label={t('summary.totalSales')} value={formatCurrency(totalSales, currency)} color="blue" />
+        <SummaryCard label={t('summary.totalOrders')} value={totalOrders.toString()} color="green" />
+        <SummaryCard label={t('summary.avgDailySales')} value={formatCurrency(data.length > 0 ? totalSales / data.length : 0, currency)} color="purple" />
+        <SummaryCard label={t('summary.days')} value={data.length.toString()} color="amber" />
       </> : undefined}
       chart={data && data.length > 0 && paymentMethods.length > 0 ? (
         <BarChart
           labels={data.map((d) => d.date.slice(5))}
           datasets={paymentMethods.map((method) => ({
-            label: METHOD_LABELS[method] || method,
+            label: methodLabel(method),
             data: data.map((d) => d.payments[method] || 0),
           }))}
           height={250}
@@ -170,13 +179,13 @@ export default function DailySalesPage() {
             <table className="w-full">
               <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Date</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Total Sales</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Orders</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{tc('columns.date')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.totalSales')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.orders')}</th>
                   {paymentMethods.map((method) => (
-                    <th key={method} className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{METHOD_LABELS[method] || method}</th>
+                    <th key={method} className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{methodLabel(method)}</th>
                   ))}
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Avg Order</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.avgOrder')}</th>
                 </tr>
               </thead>
               <tbody>

@@ -2,7 +2,8 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { Download, FileSpreadsheet, FileText, Printer, Loader2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
 import { exportToExcel, exportToCSV, exportToPrint, type ExportColumn } from '@/lib/reports/export'
 
 interface ReportExportButtonProps {
@@ -12,7 +13,16 @@ interface ReportExportButtonProps {
   printElementId?: string
 }
 
+// The look of the report buttons: the same one the Button wrapper gave them
+// before the ui-sdk migration, so the screens do not change shape.
+const EXPORT_BUTTON_CLASS =
+  'inline-flex h-auto min-h-[44px] xl:h-8 xl:min-h-0 items-center justify-center gap-2 whitespace-nowrap rounded border border-pp-border bg-pp-surface px-3 py-2 text-sm font-medium text-pp-fg-soft shadow-sm transition-colors hover:bg-pp-surface-2 active:bg-pp-surface-3 active:border-pp-fg-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3'
+
+const MENU_BUTTON_CLASS =
+  'inline-flex h-auto min-h-[44px] xl:min-h-0 w-full items-center justify-start gap-2 whitespace-nowrap rounded-none px-3 py-2 text-sm font-normal text-pp-fg-soft transition-colors hover:bg-pp-surface-2 hover:text-pp-fg active:bg-pp-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg'
+
 export function ReportExportButton({ data, columns, reportName, printElementId }: ReportExportButtonProps) {
+  const t = useTranslations('reports.shell')
   const [open, setOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -55,45 +65,49 @@ export function ReportExportButton({ data, columns, reportName, printElementId }
     <div ref={ref} className="relative">
       <Button
         type="button"
-        variant="outline"
+        data-pospay-button=""
+        pendingAnnouncement=""
         onClick={() => setOpen(!open)}
         disabled={disabled}
-        className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
+        className={EXPORT_BUTTON_CLASS}
       >
         {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-        Export
+        <span>{t('export.label')}</span>
       </Button>
 
       {open && (
         <div className="absolute end-0 top-full mt-1 w-48 max-w-[calc(100vw-2rem)] bg-pp-surface border border-pp-border rounded shadow-pp-lg z-50 py-1">
           <Button
             type="button"
-            variant="ghost"
+            data-pospay-button=""
+            pendingAnnouncement=""
             onClick={handleExcel}
             disabled={exporting}
-            className="w-full justify-start rounded-none h-auto min-h-[44px] xl:min-h-0 px-3 py-2 font-normal text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
+            className={MENU_BUTTON_CLASS}
           >
             <FileSpreadsheet size={14} className="text-pp-success" />
-            Excel (.xlsx)
+            <span>{t('export.excel')}</span>
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            data-pospay-button=""
+            pendingAnnouncement=""
             onClick={handleCSV}
-            className="w-full justify-start rounded-none h-auto min-h-[44px] xl:min-h-0 px-3 py-2 font-normal text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
+            className={MENU_BUTTON_CLASS}
           >
             <FileText size={14} className="text-pp-primary" />
-            CSV (.csv)
+            <span>{t('export.csv')}</span>
           </Button>
           {printElementId && (
             <Button
               type="button"
-              variant="ghost"
+              data-pospay-button=""
+              pendingAnnouncement=""
               onClick={handlePrint}
-              className="w-full justify-start rounded-none h-auto min-h-[44px] xl:min-h-0 px-3 py-2 font-normal text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
+              className={MENU_BUTTON_CLASS}
             >
               <Printer size={14} className="text-pp-fg-soft" />
-              Print / PDF
+              <span>{t('export.print')}</span>
             </Button>
           )}
         </div>

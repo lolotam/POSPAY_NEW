@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -20,24 +21,9 @@ function formatCurrency(amount: number, currency: string): string {
   return displayMoney(amount, currency)
 }
 
-const METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  bank_transfer: 'Bank Transfer',
-  credit: 'Credit',
-  gift_card: 'Gift Card',
-  online: 'Online',
-  knet: 'KNET',
-}
-
-const exportColumns: ExportColumn[] = [
-  { key: 'method', header: 'Payment Method', width: 20 },
-  { key: 'totalAmount', header: 'Amount', format: 'currency', width: 15 },
-  { key: 'transactionCount', header: 'Transactions', format: 'number', width: 12 },
-  { key: 'percentage', header: 'Percentage', format: 'percent', width: 12 },
-]
-
 export default function PaymentCollectionPage() {
+  const t = useTranslations('reports.paymentCollection')
+  const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   // The branch the reports are read of (station 1.8): the choice of the
   // header, remembered for the user.
@@ -60,57 +46,78 @@ export default function PaymentCollectionPage() {
   }, [branchId])
 
   async function handleGenerate() {
-    if (!fromDate || !toDate) { toast.error('Please select both dates'); return }
+    if (!fromDate || !toDate) { toast.error(tc('messages.selectBothDates')); return }
     setLoading(true)
     try {
       const params = new URLSearchParams({ fromDate, toDate })
       if (branchId) params.set('branchId', branchId)
       const res = await fetch(`/api/reports/payment-collection?${params}`)
       if (res.ok) setData(await res.json())
-      else toast.error('Failed to generate report')
-    } catch { toast.error('Error generating report') }
+      else toast.error(tc('messages.failedToGenerate'))
+    } catch { toast.error(tc('messages.errorGenerating')) }
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+  const inputClass = 'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
   const totalTxn = data?.data.reduce((s, d) => s + d.transactionCount, 0) || 0
+
+  // The name of a payment method: the code stays the value of the report and
+  // the name that is shown is the shared one, in the language of the screen.
+  const METHOD_LABELS: Record<string, string> = {
+    cash: tc('paymentMethods.cash'),
+    card: tc('paymentMethods.card'),
+    bank_transfer: tc('paymentMethods.bankTransfer'),
+    credit: tc('paymentMethods.credit'),
+    gift_card: tc('paymentMethods.giftCard'),
+    online: tc('paymentMethods.online'),
+    knet: tc('paymentMethods.knet'),
+  }
+
+  // The export columns are built here: the header is a translated text, the
+  // key stays the value of the API.
+  const exportColumns: ExportColumn[] = [
+    { key: 'method', header: t('columns.paymentMethod'), width: 20 },
+    { key: 'totalAmount', header: t('columns.amount'), format: 'currency', width: 15 },
+    { key: 'transactionCount', header: t('columns.transactions'), format: 'number', width: 12 },
+    { key: 'percentage', header: t('columns.percentage'), format: 'percent', width: 12 },
+  ]
 
   return (
     <ReportPageLayout
-      title="Payment Collection"
+      title={t('title')}
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.fromDate')}</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.toDate')}</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Wallet size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       }
       loading={loading}
       hasData={!!data && data.data.length > 0}
       emptyIcon={<Wallet size={40} />}
-      emptyMessage="Select a date range to view payment collection breakdown."
+      emptyMessage={t('messages.empty')}
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       exportData={data?.data.map(d => ({ ...d, method: METHOD_LABELS[d.method] || d.method, percentage: d.percentage / 100 })) as any}
       exportColumns={exportColumns}
       exportName="Payment Collection"
       summaryCards={data ? <>
-        <SummaryCard label="Total Collected" value={formatCurrency(data.grandTotal, currency)} color="green" />
-        <SummaryCard label="Transactions" value={totalTxn.toString()} color="blue" />
-        <SummaryCard label="Payment Methods" value={data.data.length.toString()} color="purple" />
+        <SummaryCard label={t('summary.totalCollected')} value={formatCurrency(data.grandTotal, currency)} color="green" />
+        <SummaryCard label={t('summary.transactions')} value={totalTxn.toString()} color="blue" />
+        <SummaryCard label={t('summary.paymentMethods')} value={data.data.length.toString()} color="purple" />
       </> : undefined}
       chart={data && data.data.length > 0 ? (
         <PieChart
           labels={data.data.map((d) => METHOD_LABELS[d.method] || d.method)}
-          datasets={[{ label: 'Amount', data: data.data.map((d) => d.totalAmount) }]}
+          datasets={[{ label: t('columns.amount'), data: data.data.map((d) => d.totalAmount) }]}
           height={250}
         />
       ) : undefined}
@@ -121,10 +128,10 @@ export default function PaymentCollectionPage() {
             <table className="w-full">
               <thead className="bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Payment Method</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Amount</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Transactions</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">%</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.paymentMethod')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.amount')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.transactions')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.percent')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -139,7 +146,7 @@ export default function PaymentCollectionPage() {
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-pp-border bg-pp-surface-2">
-                  <td className="px-4 py-3 text-sm font-semibold text-pp-fg">Total</td>
+                  <td className="px-4 py-3 text-sm font-semibold text-pp-fg">{t('columns.total')}</td>
                   <td className="px-4 py-3 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.grandTotal, currency)}</td>
                   <td className="px-4 py-3 text-sm text-end font-semibold text-pp-fg-soft">{totalTxn}</td>
                   <td className="px-4 py-3 text-sm text-end text-pp-fg-muted">100%</td>

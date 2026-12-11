@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { Save, Loader2 } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useRealtimeData, useUnsavedChangesWarning } from '@/hooks'
@@ -100,6 +101,7 @@ const defaultSettings: AccountingSettings = {
 }
 
 export default function AccountingSettingsPage() {
+  const t = useTranslations('accounting')
   const [settings, setSettings] = useState<AccountingSettings>(defaultSettings)
   const [savedSettings, setSavedSettings] = useState<AccountingSettings>(defaultSettings)
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -110,7 +112,7 @@ export default function AccountingSettingsPage() {
   const [saving, setSaving] = useState(false)
 
   const hasUnsavedChanges = JSON.stringify(settings) !== JSON.stringify(savedSettings)
-  useUnsavedChangesWarning(hasUnsavedChanges)
+  useUnsavedChangesWarning(hasUnsavedChanges, t('settings.unsavedChangesWarning'))
 
   const fetchData = useCallback(async () => {
     try {
@@ -153,11 +155,11 @@ export default function AccountingSettingsPage() {
         setTaxTemplates(list.filter((tt: TaxTemplate) => tt.isActive))
       }
     } catch {
-      toast.error('Failed to load settings')
+      toast.error(t('settings.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [t])
 
   const { refresh } = useRealtimeData(fetchData, {
     entityType: ['account', 'fiscal-year', 'cost-center', 'tax-template'],
@@ -176,13 +178,13 @@ export default function AccountingSettingsPage() {
         const data = await res.json()
         setSettings(data)
         setSavedSettings(data)
-        toast.success('Settings saved successfully')
+        toast.success(t('settings.saved'))
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to save settings')
+        toast.error(data.error || t('settings.saveFailed'))
       }
     } catch {
-      toast.error('Error saving settings')
+      toast.error(t('settings.saveError'))
     } finally {
       setSaving(false)
     }
@@ -201,11 +203,11 @@ export default function AccountingSettingsPage() {
   }
 
   if (loading) {
-    return <PageLoading text="Loading settings..." />
+    return <PageLoading text={t('settings.loading')} />
   }
 
   const selectClass =
-    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
+    'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
   const accountSelect = (
     label: string,
@@ -223,7 +225,7 @@ export default function AccountingSettingsPage() {
           onChange={(e) => updateSetting(key, e.target.value || null)}
           className={selectClass}
         >
-          <option value="">-- Not Set --</option>
+          <option value="">{t('settings.notSet')}</option>
           {options.map((a) => (
             <option key={a.id} value={a.id}>
               {a.accountNumber} - {a.name}
@@ -236,14 +238,14 @@ export default function AccountingSettingsPage() {
 
   return (
     <ListPageLayout
-      module="Accounting"
+      module={t('common.module')}
       moduleHref="/accounting"
-      title="Settings"
+      title={t('settings.title')}
       onRefresh={refresh}
       actionContent={
         <div className="flex items-center gap-2">
           {hasUnsavedChanges && (
-            <span className="text-xs text-pp-warning">Unsaved changes</span>
+            <span className="text-xs text-pp-warning">{t('settings.unsavedChanges')}</span>
           )}
           <button
             onClick={handleSave}
@@ -251,7 +253,7 @@ export default function AccountingSettingsPage() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-            Save Settings
+            {t('settings.saveSettings')}
           </button>
         </div>
       }
@@ -260,26 +262,26 @@ export default function AccountingSettingsPage() {
         {/* Fiscal Year Section */}
         <div className="bg-pp-surface rounded border border-pp-border p-5">
           <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
-            Fiscal Year
+            {t('settings.fiscalYearSection')}
           </h3>
           <p className="text-xs text-pp-fg-muted mb-4">
-            Select the active fiscal year for all new transactions
+            {t('settings.fiscalYearSectionHint')}
           </p>
           <div className="max-w-md">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Current Fiscal Year
+              {t('settings.currentFiscalYearLabel')}
             </label>
             <select
               value={settings.currentFiscalYearId || ''}
               onChange={(e) => updateSetting('currentFiscalYearId', e.target.value || null)}
               className={selectClass}
             >
-              <option value="">-- Not Set --</option>
+              <option value="">{t('settings.notSet')}</option>
               {fiscalYears
                 .filter((fy) => !fy.isClosed)
                 .map((fy) => (
                   <option key={fy.id} value={fy.id}>
-                    {fy.name} ({new Date(fy.startDate).toLocaleDateString()} - {new Date(fy.endDate).toLocaleDateString()})
+                    {fy.name} (<bdi dir="ltr">{new Date(fy.startDate).toLocaleDateString()} - {new Date(fy.endDate).toLocaleDateString()}</bdi>)
                   </option>
                 ))}
             </select>
@@ -289,52 +291,52 @@ export default function AccountingSettingsPage() {
         {/* Default Accounts Section */}
         <div className="bg-pp-surface rounded border border-pp-border p-5">
           <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
-            Default Accounts
+            {t('settings.defaultAccountsSection')}
           </h3>
           <p className="text-xs text-pp-fg-muted mb-4">
-            These accounts are used as defaults when creating transactions
+            {t('settings.defaultAccountsSectionHint')}
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {accountSelect('Default Receivable Account', 'defaultReceivableAccountId', () =>
+            {accountSelect(t('settings.defaultReceivableAccount'), 'defaultReceivableAccountId', () =>
               accountsByType('asset', 'receivable')
             )}
-            {accountSelect('Default Payable Account', 'defaultPayableAccountId', () =>
+            {accountSelect(t('settings.defaultPayableAccount'), 'defaultPayableAccountId', () =>
               accountsByType('liability', 'payable')
             )}
-            {accountSelect('Default Income Account', 'defaultIncomeAccountId', () =>
+            {accountSelect(t('settings.defaultIncomeAccount'), 'defaultIncomeAccountId', () =>
               accountsByType('income')
             )}
-            {accountSelect('Default Expense Account', 'defaultExpenseAccountId', () =>
+            {accountSelect(t('settings.defaultExpenseAccount'), 'defaultExpenseAccountId', () =>
               accountsByType('expense')
             )}
-            {accountSelect('Default Cash Account', 'defaultCashAccountId', () =>
+            {accountSelect(t('settings.defaultCashAccount'), 'defaultCashAccountId', () =>
               accountsByType('asset', 'cash')
             )}
-            {accountSelect('Default Bank Account', 'defaultBankAccountId', () =>
+            {accountSelect(t('settings.defaultBankAccount'), 'defaultBankAccountId', () =>
               accountsByType('asset', 'bank')
             )}
-            {accountSelect('Default Tax Account', 'defaultTaxAccountId', () =>
+            {accountSelect(t('settings.defaultTaxAccount'), 'defaultTaxAccountId', () =>
               accountsByType('liability', 'tax')
             )}
-            {accountSelect('Default COGS Account', 'defaultCOGSAccountId', () =>
+            {accountSelect(t('settings.defaultCogsAccount'), 'defaultCOGSAccountId', () =>
               accountsByType('expense', 'cost_of_goods_sold')
             )}
-            {accountSelect('Default Round Off Account', 'defaultRoundOffAccountId', () =>
+            {accountSelect(t('settings.defaultRoundOffAccount'), 'defaultRoundOffAccountId', () =>
               accountsByType(undefined, 'round_off')
             )}
-            {accountSelect('Default Stock Account', 'defaultStockAccountId', () =>
+            {accountSelect(t('settings.defaultStockAccount'), 'defaultStockAccountId', () =>
               accountsByType('asset', 'stock')
             )}
-            {accountSelect('Default Write-off Account', 'defaultWriteOffAccountId', () =>
+            {accountSelect(t('settings.defaultWriteOffAccount'), 'defaultWriteOffAccountId', () =>
               accountsByType('expense')
             )}
-            {accountSelect('Default Advance Received Account', 'defaultAdvanceReceivedAccountId', () =>
+            {accountSelect(t('settings.defaultAdvanceReceivedAccount'), 'defaultAdvanceReceivedAccountId', () =>
               accountsByType('liability')
             )}
-            {accountSelect('Default Advance Paid Account', 'defaultAdvancePaidAccountId', () =>
+            {accountSelect(t('settings.defaultAdvancePaidAccount'), 'defaultAdvancePaidAccountId', () =>
               accountsByType('asset')
             )}
-            {accountSelect('Gift Card Liability Account', 'defaultGiftCardLiabilityAccountId', () =>
+            {accountSelect(t('settings.giftCardLiabilityAccount'), 'defaultGiftCardLiabilityAccountId', () =>
               accountsByType('liability', 'current_liability')
             )}
           </div>
@@ -343,22 +345,22 @@ export default function AccountingSettingsPage() {
         {/* Default Tax Template Section */}
         <div className="bg-pp-surface rounded border border-pp-border p-5">
           <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
-            Tax Template
+            {t('settings.taxTemplateSection')}
           </h3>
           <p className="text-xs text-pp-fg-muted mb-4">
-            Default tax template applied to items that don&apos;t have their own template assigned
+            {t('settings.taxTemplateSectionHint')}
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl">
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Default Sales Tax Template
+                {t('settings.defaultSalesTaxTemplate')}
               </label>
               <select
                 value={settings.defaultTaxTemplateId || ''}
                 onChange={(e) => updateSetting('defaultTaxTemplateId', e.target.value || null)}
                 className={selectClass}
               >
-                <option value="">-- No Default (Zero Tax) --</option>
+                <option value="">{t('settings.noDefault')}</option>
                 {taxTemplates.map((tt) => (
                   <option key={tt.id} value={tt.id}>
                     {tt.name}
@@ -368,14 +370,14 @@ export default function AccountingSettingsPage() {
             </div>
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Default Purchase Tax Template
+                {t('settings.defaultPurchaseTaxTemplate')}
               </label>
               <select
                 value={settings.defaultPurchaseTaxTemplateId || ''}
                 onChange={(e) => updateSetting('defaultPurchaseTaxTemplateId', e.target.value || null)}
                 className={selectClass}
               >
-                <option value="">-- No Default (Zero Tax) --</option>
+                <option value="">{t('settings.noDefault')}</option>
                 {taxTemplates.map((tt) => (
                   <option key={tt.id} value={tt.id}>
                     {tt.name}
@@ -389,22 +391,22 @@ export default function AccountingSettingsPage() {
         {/* Cost Center & Stock Adjustment Section */}
         <div className="bg-pp-surface rounded border border-pp-border p-5">
           <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
-            Cost Center & Stock Adjustment
+            {t('settings.costCenterSection')}
           </h3>
           <p className="text-xs text-pp-fg-muted mb-4">
-            Default cost center and stock adjustment account for transactions
+            {t('settings.costCenterSectionHint')}
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Default Cost Center
+                {t('settings.defaultCostCenter')}
               </label>
               <select
                 value={settings.defaultCostCenterId || ''}
                 onChange={(e) => updateSetting('defaultCostCenterId', e.target.value || null)}
                 className={selectClass}
               >
-                <option value="">-- None --</option>
+                <option value="">{t('settings.none')}</option>
                 {costCenters.map((cc) => (
                   <option key={cc.id} value={cc.id}>
                     {cc.name}
@@ -412,10 +414,10 @@ export default function AccountingSettingsPage() {
                 ))}
               </select>
             </div>
-            {accountSelect('Stock Adjustment Account', 'defaultStockAdjustmentAccountId', () =>
+            {accountSelect(t('settings.stockAdjustmentAccount'), 'defaultStockAdjustmentAccountId', () =>
               accountsByType('expense')
             )}
-            {accountSelect('Cash Over/Short Account', 'defaultCashOverShortAccountId', () =>
+            {accountSelect(t('settings.cashOverShortAccount'), 'defaultCashOverShortAccountId', () =>
               accountsByType('expense')
             )}
           </div>
@@ -424,25 +426,25 @@ export default function AccountingSettingsPage() {
         {/* Payroll Accounts Section */}
         <div className="bg-pp-surface rounded border border-pp-border p-5">
           <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
-            Payroll Accounts
+            {t('settings.payrollSection')}
           </h3>
           <p className="text-xs text-pp-fg-muted mb-4">
-            Default accounts used when processing salary slips and employee advances
+            {t('settings.payrollSectionHint')}
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {accountSelect('Salary Expense Account', 'defaultSalaryExpenseAccountId', () =>
+            {accountSelect(t('settings.salaryExpenseAccount'), 'defaultSalaryExpenseAccountId', () =>
               accountsByType('expense')
             )}
-            {accountSelect('Salary Payable Account', 'defaultSalaryPayableAccountId', () =>
+            {accountSelect(t('settings.salaryPayableAccount'), 'defaultSalaryPayableAccountId', () =>
               accountsByType('liability')
             )}
-            {accountSelect('Statutory Payable Account', 'defaultStatutoryPayableAccountId', () =>
+            {accountSelect(t('settings.statutoryPayableAccount'), 'defaultStatutoryPayableAccountId', () =>
               accountsByType('liability')
             )}
-            {accountSelect('Employer Contribution Account', 'defaultEmployerContributionAccountId', () =>
+            {accountSelect(t('settings.employerContributionAccount'), 'defaultEmployerContributionAccountId', () =>
               accountsByType('expense')
             )}
-            {accountSelect('Employee Advance Account', 'defaultEmployeeAdvanceAccountId', () =>
+            {accountSelect(t('settings.employeeAdvanceAccount'), 'defaultEmployeeAdvanceAccountId', () =>
               accountsByType('asset')
             )}
           </div>
@@ -451,10 +453,10 @@ export default function AccountingSettingsPage() {
         {/* Auto-Posting Section */}
         <div className="bg-pp-surface rounded border border-pp-border p-5">
           <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
-            Auto-Posting
+            {t('settings.autoPostingSection')}
           </h3>
           <p className="text-xs text-pp-fg-muted mb-4">
-            Automatically create GL entries when documents are submitted
+            {t('settings.autoPostingSectionHint')}
           </p>
           <div className="space-y-3">
             <label className="flex items-center gap-3 cursor-pointer">
@@ -466,10 +468,10 @@ export default function AccountingSettingsPage() {
               />
               <div>
                 <span className="text-sm font-medium text-pp-fg">
-                  Auto-post sales to General Ledger
+                  {t('settings.autoPostSales')}
                 </span>
                 <p className="text-xs text-pp-fg-muted">
-                  Automatically create GL entries when sales are completed
+                  {t('settings.autoPostSalesHint')}
                 </p>
               </div>
             </label>
@@ -482,10 +484,10 @@ export default function AccountingSettingsPage() {
               />
               <div>
                 <span className="text-sm font-medium text-pp-fg">
-                  Auto-post purchases to General Ledger
+                  {t('settings.autoPostPurchases')}
                 </span>
                 <p className="text-xs text-pp-fg-muted">
-                  Automatically create GL entries when purchases are recorded
+                  {t('settings.autoPostPurchasesHint')}
                 </p>
               </div>
             </label>

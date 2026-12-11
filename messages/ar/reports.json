@@ -1,0 +1,1195 @@
+{
+  "shell": {
+    "breadcrumb": {
+      "dashboard": "لوحة التحكم",
+      "accounting": "المحاسبة",
+      "reports": "التقارير"
+    },
+    "generating": "جارٍ توليد التقرير...",
+    "emptyDefault": "حدد الفلاتر وانقر على «توليد» لعرض التقرير.",
+    "export": {
+      "label": "تصدير",
+      "excel": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "print": "طباعة / PDF"
+    },
+    "save": {
+      "label": "حفظ",
+      "title": "حفظ فلاتر التقرير",
+      "namePlaceholder": "اسم التقرير...",
+      "nameLabel": "اسم التقرير",
+      "cancel": "إلغاء",
+      "confirm": "حفظ",
+      "nameRequired": "يرجى إدخال اسم",
+      "success": "تم حفظ التقرير بنجاح",
+      "failed": "تعذّر حفظ التقرير",
+      "error": "خطأ أثناء حفظ التقرير"
+    }
+  },
+  "common": {
+    "filters": {
+      "fromDate": "من تاريخ",
+      "toDate": "إلى تاريخ",
+      "asOfDate": "حتى تاريخ",
+      "generate": "توليد",
+      "groupBy": "تجميع حسب",
+      "all": "الكل",
+      "costCenter": "مركز التكلفة",
+      "allCostCenters": "جميع مراكز التكلفة",
+      "account": "الحساب",
+      "selectAccount": "اختر حساباً..."
+    },
+    "messages": {
+      "selectBothDates": "يرجى اختيار التاريخين",
+      "selectBothFromAndToDates": "يرجى اختيار تاريخ البداية وتاريخ النهاية",
+      "selectAsOfDate": "يرجى اختيار تاريخ الاستحقاق",
+      "selectAccountRequired": "يرجى اختيار حساب",
+      "failedToGenerate": "تعذّر توليد التقرير",
+      "errorGenerating": "خطأ أثناء توليد التقرير"
+    },
+    "sourceTypes": {
+      "journalEntry": "قيد يومية",
+      "paymentEntry": "قيد دفع"
+    },
+    "paymentMethods": {
+      "cash": "نقداً",
+      "card": "بطاقة",
+      "bankTransfer": "تحويل بنكي",
+      "giftCard": "بطاقة هدايا",
+      "online": "دفع إلكتروني",
+      "knet": "كي نت",
+      "mobilePayment": "دفع عبر الهاتف",
+      "credit": "رصيد المتجر",
+      "onAccount": "على الحساب"
+    },
+    "columns": {
+      "date": "التاريخ",
+      "amount": "المبلغ",
+      "total": "الإجمالي",
+      "status": "الحالة",
+      "type": "النوع",
+      "category": "الفئة",
+      "customer": "العميل",
+      "supplier": "المورّد",
+      "item": "الصنف",
+      "sku": "رمز الصنف",
+      "revenue": "الإيرادات",
+      "cost": "التكلفة",
+      "remarks": "ملاحظات",
+      "quantity": "الكمية"
+    }
+  },
+  "trialBalance": {
+    "title": "ميزان المراجعة",
+    "caption": "تقرير ميزان المراجعة",
+    "columns": {
+      "accountNumber": "رقم الحساب",
+      "accountName": "اسم الحساب",
+      "opening": "افتتاحي",
+      "period": "الفترة",
+      "closing": "ختامي",
+      "debit": "مدين",
+      "credit": "دائن",
+      "openingDebit": "افتتاحي مدين",
+      "openingCredit": "افتتاحي دائن",
+      "periodDebit": "حركة مدين الفترة",
+      "periodCredit": "حركة دائن الفترة",
+      "closingDebit": "ختامي مدين",
+      "closingCredit": "ختامي دائن"
+    },
+    "summary": {
+      "totals": "الإجماليات"
+    },
+    "messages": {
+      "failedToGenerate": "تعذّر توليد ميزان المراجعة",
+      "errorGenerating": "خطأ أثناء توليد ميزان المراجعة",
+      "noData": "لا توجد بيانات متاحة للفترة المحددة.",
+      "emptyHint": "حدد نطاقاً زمنياً وانقر على «توليد» لعرض ميزان المراجعة."
+    }
+  },
+  "balanceSheet": {
+    "title": "قائمة المركز المالي",
+    "columns": {
+      "section": "القسم",
+      "accountNumber": "رقم الحساب",
+      "account": "الحساب",
+      "balance": "الرصيد",
+      "current": "الحالية",
+      "comparison": "المقارنة",
+      "change": "التغير"
+    },
+    "sections": {
+      "assets": "الأصول",
+      "liabilities": "الالتزامات",
+      "equity": "حقوق الملكية"
+    },
+    "filters": {
+      "compareAsOfDate": "تاريخ المقارنة"
+    },
+    "summary": {
+      "totalSection": "إجمالي {section}",
+      "totalAssets": "إجمالي الأصول",
+      "totalLiabilities": "إجمالي الالتزامات",
+      "totalEquity": "إجمالي حقوق الملكية (متضمناً صافي الربح)",
+      "totalLiabilitiesAndEquity": "إجمالي الالتزامات وحقوق الملكية",
+      "netProfitCurrentPeriod": "صافي الربح (الفترة الحالية)",
+      "vs": "مقابل {amount}"
+    },
+    "messages": {
+      "failedToGenerate": "تعذّر توليد قائمة المركز المالي",
+      "errorGenerating": "خطأ أثناء توليد قائمة المركز المالي",
+      "noAccountsWithBalances": "لا توجد حسابات لها أرصدة.",
+      "noEquityAccounts": "لا توجد حسابات حقوق ملكية لها أرصدة.",
+      "balanceWarning": "تحذير: قائمة المركز المالي غير متوازنة. الفرق: {amount}",
+      "emptyHint": "حدد تاريخ الاستحقاق وانقر على «توليد» لعرض قائمة المركز المالي."
+    }
+  },
+  "profitAndLoss": {
+    "title": "الأرباح والخسائر",
+    "columns": {
+      "type": "النوع",
+      "accountNumber": "رقم الحساب",
+      "account": "الحساب",
+      "amount": "المبلغ",
+      "current": "الحالية",
+      "comparison": "المقارنة",
+      "variance": "الفرق",
+      "percent": "النسبة"
+    },
+    "sections": {
+      "income": "الإيرادات",
+      "incomeAccounts": "حسابات الإيرادات",
+      "expenses": "المصروفات",
+      "expenseAccounts": "حسابات المصروفات"
+    },
+    "filters": {
+      "compareWith": "قارن مع",
+      "noComparison": "لا توجد مقارنة",
+      "previousPeriod": "الفترة السابقة",
+      "samePeriodLastYear": "نفس الفترة من العام الماضي"
+    },
+    "summary": {
+      "totalIncome": "إجمالي الإيرادات",
+      "totalExpenses": "إجمالي المصروفات",
+      "netProfit": "صافي الربح",
+      "netLoss": "صافي الخسارة",
+      "vs": "مقابل {amount}"
+    },
+    "messages": {
+      "failedToGenerate": "تعذّر توليد تقرير الأرباح والخسائر",
+      "errorGenerating": "خطأ أثناء توليد تقرير الأرباح والخسائر",
+      "noIncomeTransactions": "لا توجد معاملات إيرادات لهذه الفترة.",
+      "noExpenseTransactions": "لا توجد معاملات مصروفات لهذه الفترة.",
+      "emptyHint": "حدد نطاقاً زمنياً وانقر على «توليد» لعرض تقرير الأرباح والخسائر."
+    }
+  },
+  "cashFlow": {
+    "title": "قائمة التدفقات النقدية",
+    "columns": {
+      "section": "القسم",
+      "description": "الوصف",
+      "amount": "المبلغ"
+    },
+    "sections": {
+      "operating": "أ. التدفقات النقدية من الأنشطة التشغيلية",
+      "operatingCaption": "تدفقات الأنشطة التشغيلية",
+      "operatingTotal": "صافي التدفق النقدي من الأنشطة التشغيلية",
+      "investing": "ب. التدفقات النقدية من الأنشطة الاستثمارية",
+      "investingCaption": "تدفقات الأنشطة الاستثمارية",
+      "investingTotal": "صافي التدفق النقدي من الأنشطة الاستثمارية",
+      "financing": "ج. التدفقات النقدية من الأنشطة التمويلية",
+      "financingCaption": "تدفقات الأنشطة التمويلية",
+      "financingTotal": "صافي التدفق النقدي من الأنشطة التمويلية"
+    },
+    "summary": {
+      "netCashFlowTotal": "صافي التدفق النقدي (أ + ب + ج)",
+      "netCashFlow": "صافي التدفق النقدي",
+      "cashBalanceSummary": "ملخص رصيد النقد",
+      "openingCashBalance": "رصيد النقد الافتتاحي",
+      "closingCashBalance": "رصيد النقد الختامي"
+    },
+    "labels": {
+      "cashFromSales": "النقد من المبيعات",
+      "cashPaidForPurchases": "نقد مدفوع عن المشتريات",
+      "cashPayments": "المدفوعات النقدية",
+      "cashRefunds": "المبالغ المستردة نقداً",
+      "journalEntries": "القيود اليومية",
+      "proceedsFromAssetSales": "عائدات بيع الأصول",
+      "purchaseOfFixedAssets": "شراء الأصول الثابتة",
+      "capitalEquityInflows": "تدفقات رأس المال / حقوق الملكية",
+      "capitalEquityWithdrawals": "سحوبات رأس المال / حقوق الملكية"
+    },
+    "messages": {
+      "failedToGenerate": "تعذّر توليد قائمة التدفقات النقدية",
+      "errorGenerating": "خطأ أثناء توليد قائمة التدفقات النقدية",
+      "noOperatingItems": "لا توجد بنود نشاط تشغيلي لهذه الفترة.",
+      "noInvestingItems": "لا توجد بنود نشاط استثماري لهذه الفترة.",
+      "noFinancingItems": "لا توجد بنود نشاط تمويلي لهذه الفترة.",
+      "emptyHint": "حدد نطاقاً زمنياً وانقر على «توليد» لعرض قائمة التدفقات النقدية."
+    }
+  },
+  "generalLedger": {
+    "title": "دفتر الأستاذ العام",
+    "columns": {
+      "date": "التاريخ",
+      "voucherType": "نوع القيد",
+      "voucherNumber": "رقم القيد",
+      "debit": "مدين",
+      "credit": "دائن",
+      "balance": "الرصيد",
+      "remarks": "ملاحظات"
+    },
+    "summary": {
+      "openingBalance": "الرصيد الافتتاحي",
+      "totalDebit": "إجمالي المدين",
+      "totalCredit": "إجمالي الدائن",
+      "closingBalance": "الرصيد الختامي"
+    },
+    "voucherTypes": {
+      "sale": "فاتورة بيع",
+      "purchase": "فاتورة شراء",
+      "payment": "سند دفع",
+      "paymentEntry": "قيد دفع",
+      "journal": "قيد يومية",
+      "journalEntry": "قيد يومية",
+      "refund": "استرداد",
+      "stockAdjustment": "تسوية مخزون"
+    },
+    "rootTypes": {
+      "asset": "أصول",
+      "liability": "التزام",
+      "income": "إيرادات",
+      "expense": "مصروف",
+      "equity": "حقوق ملكية"
+    },
+    "messages": {
+      "emptyHint": "حدد نطاقاً زمنياً وحساباً، ثم انقر على «توليد» لعرض دفتر الأستاذ العام."
+    }
+  },
+  "dayBook": {
+    "title": "دفتر اليومية",
+    "columns": {
+      "date": "التاريخ",
+      "voucherType": "نوع القيد",
+      "voucherNumber": "رقم القيد",
+      "account": "الحساب",
+      "accountNumber": "رقم الحساب",
+      "debit": "مدين",
+      "credit": "دائن",
+      "count": "العدد",
+      "totalDebit": "إجمالي المدين",
+      "totalCredit": "إجمالي الدائن"
+    },
+    "summary": {
+      "totalDebits": "إجمالي المدين",
+      "totalCredits": "إجمالي الدائن",
+      "transactions": "المعاملات",
+      "voucherTypes": "أنواع القيود",
+      "total": "الإجمالي"
+    },
+    "sections": {
+      "summaryByVoucherType": "ملخص حسب نوع القيد",
+      "allEntries": "كل القيود"
+    },
+    "voucherTypes": {
+      "sale": "فاتورة بيع",
+      "purchase": "فاتورة شراء",
+      "payment": "سند دفع",
+      "paymentEntry": "قيد دفع",
+      "journal": "قيد يومية",
+      "journalEntry": "قيد يومية",
+      "refund": "استرداد",
+      "stockAdjustment": "تسوية مخزون"
+    },
+    "messages": {
+      "emptyHint": "حدد نطاقاً زمنياً وانقر على «توليد» لعرض دفتر اليومية."
+    }
+  },
+  "accountsReceivable": {
+    "title": "أعمار الذمم المدينة",
+    "caption": "تقرير أعمار الذمم المدينة",
+    "columns": {
+      "customer": "العميل",
+      "customerName": "اسم العميل",
+      "type": "النوع",
+      "reference": "رقم المرجع",
+      "date": "التاريخ",
+      "aging": "التقادم",
+      "amount": "المبلغ",
+      "paidAllocated": "المدفوع / الموزّع",
+      "outstanding": "المستحق",
+      "status": "الحالة",
+      "current": "الحالية (0-30)",
+      "days31to60": "31-60",
+      "days61to90": "61-90",
+      "over90": "أكثر من 90",
+      "netTotal": "صافي الإجمالي",
+      "netTotals": "صافي الإجمالي",
+      "invoice": "الفاتورة",
+      "credit": "دائن",
+      "unallocated": "غير الموزّع"
+    },
+    "buckets": {
+      "current": "0-30",
+      "days31to60": "31-60",
+      "days61to90": "61-90",
+      "over90": "90+"
+    },
+    "status": {
+      "pending": "قيد الانتظار",
+      "partial": "مدفوع جزئياً",
+      "completed": "مكتمل",
+      "void": "ملغى"
+    },
+    "messages": {
+      "hasCredits": "له أرصدة دائنة",
+      "empty": "لا توجد ذمم مدينة مستحقة حتى التاريخ المحدد.",
+      "hint": "حدد تاريخ الاستحقاق وانقر على «توليد» لعرض تقرير أعمار الذمم المدينة."
+    }
+  },
+  "accountsPayable": {
+    "title": "أعمار الذمم الدائنة",
+    "caption": "تقرير أعمار الذمم الدائنة",
+    "columns": {
+      "supplier": "المورّد",
+      "supplierName": "اسم المورّد",
+      "supplierInvoiceNo": "رقم فاتورة المورّد",
+      "type": "النوع",
+      "reference": "رقم المرجع",
+      "date": "التاريخ",
+      "aging": "التقادم",
+      "amount": "المبلغ",
+      "paidAllocated": "المدفوع / الموزّع",
+      "outstanding": "المستحق",
+      "status": "الحالة",
+      "current": "الحالية (0-30)",
+      "days31to60": "31-60",
+      "days61to90": "61-90",
+      "over90": "أكثر من 90",
+      "netTotal": "صافي الإجمالي",
+      "netTotals": "صافي الإجمالي",
+      "invoice": "الفاتورة",
+      "credit": "دائن",
+      "unallocated": "غير الموزّع"
+    },
+    "buckets": {
+      "current": "0-30",
+      "days31to60": "31-60",
+      "days61to90": "61-90",
+      "over90": "90+"
+    },
+    "status": {
+      "draft": "مسودة",
+      "pending": "قيد الانتظار",
+      "partial": "مدفوع جزئياً",
+      "paid": "مدفوع",
+      "cancelled": "ملغى"
+    },
+    "messages": {
+      "hasCredits": "له أرصدة دائنة",
+      "empty": "لا توجد ذمم دائنة مستحقة حتى التاريخ المحدد.",
+      "hint": "حدد تاريخ الاستحقاق وانقر على «توليد» لعرض تقرير أعمار الذمم الدائنة."
+    }
+  },
+  "agedPayables": {
+    "title": "الذمم الدائنة المتقادمة",
+    "subtitle": "أرصدة الموردين المستحقة حسب فترة التقادم",
+    "summary": {
+      "current": "الحالية (0-30 يوم)",
+      "days31to60": "31-60 يوماً",
+      "days61to90": "61-90 يوماً",
+      "over90": "أكثر من 90 يوماً",
+      "totalPayables": "إجمالي الذمم الدائنة",
+      "suppliers": "{count, plural, zero {لا موردون} one {مورد واحد} two {موردان} few {# موردين} many {# مورداً} other {# مورد}}"
+    },
+    "columns": {
+      "supplier": "المورّد",
+      "current": "الحالية (0-30 يوم)",
+      "days31to60": "31-60 يوماً",
+      "days61to90": "61-90 يوماً",
+      "over90": "أكثر من 90 يوماً",
+      "total": "الإجمالي"
+    },
+    "messages": {
+      "empty": "لا توجد ذمم دائنة مستحقة"
+    }
+  },
+  "supplierPerformance": {
+    "title": "أداء الموردين",
+    "subtitle": "نظرة عامة على نشاط الموردين ومؤشراتهم",
+    "filters": {
+      "clear": "مسح"
+    },
+    "summary": {
+      "activeSuppliers": "المورّدون النشطون",
+      "totalOrderValue": "إجمالي قيمة الطلبات",
+      "totalPurchased": "إجمالي المشترى",
+      "outstandingBalance": "الرصيد المستحق"
+    },
+    "columns": {
+      "supplier": "المورّد",
+      "orders": "الطلبات",
+      "orderValue": "قيمة الطلب",
+      "invoices": "الفواتير",
+      "purchased": "المشترى",
+      "outstanding": "المستحق"
+    },
+    "messages": {
+      "loading": "جارٍ التحميل...",
+      "empty": "لم يتم العثور على نشاط للموردين"
+    }
+  },
+  "itemProfitability": {
+    "title": "ربحية الأصناف",
+    "columns": {
+      "item": "الصنف",
+      "sku": "رمز الصنف",
+      "costPrice": "سعر التكلفة",
+      "sellingPrice": "سعر البيع",
+      "sellPrice": "سعر البيع",
+      "cost": "التكلفة",
+      "marginPercent": "نسبة الهامش",
+      "qtySold": "الكمية المبيعة",
+      "revenue": "الإيرادات",
+      "profit": "الربح"
+    },
+    "summary": {
+      "totalRevenue": "إجمالي الإيرادات",
+      "totalProfit": "إجمالي الربح",
+      "avgMargin": "متوسط الهامش",
+      "items": "الأصناف"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض ربحية الأصناف.",
+      "unknown": "غير معروف"
+    }
+  },
+  "itemVelocity": {
+    "title": "سرعة حركة الأصناف",
+    "filters": {
+      "velocity": "سرعة الحركة",
+      "fastMoving": "سريع الحركة",
+      "normal": "طبيعي",
+      "slowMoving": "بطيء الحركة",
+      "deadStock": "راكد"
+    },
+    "velocity": {
+      "fast": "سريع",
+      "normal": "طبيعي",
+      "slow": "بطيء",
+      "dead": "راكد"
+    },
+    "columns": {
+      "item": "الصنف",
+      "sku": "رمز الصنف",
+      "category": "الفئة",
+      "stock": "المخزون",
+      "qtySold": "الكمية المبيعة",
+      "revenue": "الإيرادات",
+      "lastSale": "آخر عملية بيع",
+      "velocity": "سرعة الحركة"
+    },
+    "summary": {
+      "fastMoving": "سريع الحركة",
+      "normal": "طبيعي",
+      "slowMoving": "بطيء الحركة",
+      "deadStock": "راكد"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض سرعة حركة الأصناف.",
+      "never": "لم يُستخدم أبداً",
+      "daysAgo": "منذ {count, plural, zero {اليوم} one {يوم واحد} two {يومان} few {# أيام} many {# يوماً} other {# يوم}}",
+      "uncategorized": "غير مصنّف"
+    }
+  },
+  "marginAnalysis": {
+    "title": "تحليل الهامش",
+    "filters": {
+      "item": "الصنف",
+      "category": "الفئة"
+    },
+    "columns": {
+      "name": "الاسم",
+      "sku": "رمز الصنف",
+      "item": "الصنف",
+      "category": "الفئة",
+      "revenue": "الإيرادات",
+      "cost": "التكلفة",
+      "grossProfit": "مجمل الربح",
+      "marginPercent": "نسبة الهامش",
+      "unitsSold": "الوحدات المبيعة",
+      "total": "الإجمالي"
+    },
+    "summary": {
+      "totalRevenue": "إجمالي الإيرادات",
+      "totalCost": "إجمالي التكلفة",
+      "grossProfit": "مجمل الربح",
+      "overallMargin": "الهامش الإجمالي"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً ومعيار تجميع لعرض تحليل الهامش.",
+      "unknown": "غير معروف"
+    }
+  },
+  "foodCostAnalysis": {
+    "title": "تحليل تكلفة الطعام",
+    "columns": {
+      "item": "الصنف",
+      "itemName": "اسم الصنف",
+      "category": "الفئة",
+      "qtySold": "الكمية المبيعة",
+      "revenue": "الإيرادات",
+      "cost": "التكلفة",
+      "foodCostPercent": "نسبة تكلفة الطعام",
+      "grossProfit": "مجمل الربح"
+    },
+    "summary": {
+      "foodCostPercent": "نسبة تكلفة الطعام",
+      "totalRevenue": "إجمالي الإيرادات",
+      "totalCost": "إجمالي التكلفة",
+      "grossProfit": "مجمل الربح",
+      "totalItems": "الإجمالي ({count, plural, zero {لا أصناف} one {صنف واحد} two {صنفان} few {# أصناف} many {# صنفاً} other {# صنف}})"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض تحليل تكلفة الطعام.",
+      "unknown": "غير معروف",
+      "uncategorized": "غير مصنّف"
+    }
+  },
+  "expenseReport": {
+    "title": "تقرير المصروفات",
+    "columns": {
+      "accountNumber": "رقم الحساب",
+      "accountName": "اسم الحساب",
+      "amount": "المبلغ",
+      "totalAmount": "إجمالي المبلغ",
+      "entries": "القيود",
+      "percentOfTotal": "النسبة من الإجمالي",
+      "total": "الإجمالي"
+    },
+    "summary": {
+      "totalExpenses": "إجمالي المصروفات",
+      "topCategory": "أعلى فئة",
+      "expenseAccounts": "حسابات المصروفات"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً وانقر على «توليد» لعرض المصروفات.",
+      "unknown": "غير معروف",
+      "notAvailable": "غير متاح"
+    }
+  },
+  "taxReport": {
+    "title": "تقرير الضريبة",
+    "columns": {
+      "month": "الشهر",
+      "sales": "المبيعات",
+      "salesTotal": "إجمالي المبيعات",
+      "taxCollected": "الضريبة المحصّلة",
+      "purchases": "المشتريات",
+      "purchaseTotal": "إجمالي المشتريات",
+      "taxPaid": "الضريبة المدفوعة",
+      "netTax": "صافي الضريبة",
+      "total": "الإجمالي"
+    },
+    "summary": {
+      "taxCollected": "الضريبة المحصّلة",
+      "taxPaid": "الضريبة المدفوعة",
+      "netTaxLiability": "صافي الالتزام الضريبي"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض تقرير الضريبة."
+    }
+  },
+  "salesSummary": {
+    "title": "ملخص المبيعات",
+    "columns": {
+      "sales": "المبيعات",
+      "totalSales": "إجمالي المبيعات",
+      "returns": "المرتجعات",
+      "netSales": "صافي المبيعات",
+      "orders": "الطلبات",
+      "period": "الفترة"
+    },
+    "summary": {
+      "totalSales": "إجمالي المبيعات",
+      "returns": "المرتجعات",
+      "netSales": "صافي المبيعات",
+      "avgOrderValue": "متوسط قيمة الطلب"
+    },
+    "filters": {
+      "groupByOptions": {
+        "day": "اليوم",
+        "week": "الأسبوع",
+        "month": "الشهر",
+        "customer": "العميل",
+        "salesperson": "مندوب المبيعات",
+        "paymentMethod": "طريقة الدفع"
+      }
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً وانقر على «توليد» لعرض ملخص المبيعات.",
+      "unknown": "غير معروف",
+      "walkIn": "زائر"
+    }
+  },
+  "dailySales": {
+    "title": "المبيعات اليومية",
+    "columns": {
+      "totalSales": "إجمالي المبيعات",
+      "orders": "الطلبات",
+      "avgOrder": "متوسط قيمة الطلب"
+    },
+    "summary": {
+      "totalSales": "إجمالي المبيعات",
+      "totalOrders": "إجمالي الطلبات",
+      "avgDailySales": "متوسط المبيعات اليومية",
+      "days": "الأيام"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض تفصيل المبيعات اليومية."
+    }
+  },
+  "categorySales": {
+    "title": "المبيعات حسب الفئة",
+    "columns": {
+      "items": "الأصناف",
+      "qtySold": "الكمية المبيعة",
+      "contribution": "المساهمة",
+      "contributionPercent": "نسبة المساهمة"
+    },
+    "summary": {
+      "totalRevenue": "إجمالي الإيرادات",
+      "categories": "الفئات",
+      "uniqueItems": "الأصناف المتفردة"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض المبيعات حسب الفئة.",
+      "unknown": "غير معروف"
+    }
+  },
+  "salesByItem": {
+    "title": "المبيعات حسب الصنف",
+    "columns": {
+      "qtySold": "الكمية المبيعة",
+      "qtyReturned": "الكمية المرتجعة",
+      "returned": "المرتجع",
+      "avgPrice": "متوسط السعر"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً وانقر على «توليد» لعرض المبيعات حسب الصنف.",
+      "unknown": "غير معروف"
+    }
+  },
+  "salesByCustomer": {
+    "title": "المبيعات حسب العميل",
+    "columns": {
+      "orders": "الطلبات",
+      "totalSpent": "إجمالي المنفق",
+      "avgOrder": "متوسط قيمة الطلب",
+      "lastOrder": "آخر طلب"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض المبيعات حسب العميل.",
+      "unknown": "غير معروف"
+    }
+  },
+  "salesPipeline": {
+    "title": "مسار المبيعات",
+    "columns": {
+      "stage": "المرحلة",
+      "count": "العدد",
+      "conversionRate": "معدل التحويل",
+      "value": "القيمة"
+    },
+    "summary": {
+      "vehiclesListed": "المركبات المعروضة",
+      "testDrives": "تجارب القيادة",
+      "salesClosed": "المبيعات المغلقة",
+      "overallConversion": "التحويل الإجمالي"
+    },
+    "sections": {
+      "conversionFunnel": "قمع التحويل",
+      "testDrivesByStatus": "تجارب القيادة حسب الحالة",
+      "currentInventoryByStatus": "المخزون الحالي حسب الحالة"
+    },
+    "stages": {
+      "vehiclesListed": "المركبات المعروضة",
+      "testDrives": "تجارب القيادة",
+      "completedSales": "المبيعات المكتملة"
+    },
+    "statuses": {
+      "scheduled": "مجدول",
+      "completed": "مكتمل",
+      "cancelled": "ملغى",
+      "noShow": "لم يحضر",
+      "available": "متاح",
+      "reserved": "محجوز",
+      "sold": "مُباع",
+      "inTransit": "في الطريق",
+      "inPreparation": "قيد التجهيز"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض قمع مسار المبيعات.",
+      "noTestDrives": "لا توجد تجارب قيادة في هذه الفترة",
+      "noInventory": "لا توجد بيانات مخزون"
+    }
+  },
+  "serviceRevenue": {
+    "title": "إيرادات الخدمات",
+    "columns": {
+      "service": "الخدمة",
+      "jobs": "أوامر العمل",
+      "hours": "الساعات",
+      "revenue": "الإيرادات"
+    },
+    "summary": {
+      "serviceRevenue": "إيرادات الخدمات",
+      "partsRevenue": "إيرادات القطع",
+      "grandTotal": "الإجمالي العام",
+      "services": "الخدمات"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض إيرادات الخدمات.",
+      "generalService": "خدمة عامة",
+      "unknown": "غير معروف"
+    }
+  },
+  "technicianPerformance": {
+    "title": "أداء الفنيين",
+    "columns": {
+      "technician": "الفني",
+      "completed": "مكتمل",
+      "total": "الإجمالي",
+      "rate": "النسبة",
+      "totalJobs": "إجمالي أوامر العمل",
+      "completionPercent": "نسبة الإنجاز",
+      "revenue": "الإيرادات",
+      "avgJobValue": "متوسط قيمة أمر العمل"
+    },
+    "summary": {
+      "totalRevenue": "إجمالي الإيرادات",
+      "totalJobs": "إجمالي أوامر العمل",
+      "completed": "مكتمل",
+      "completionRate": "نسبة الإنجاز"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض أداء الفنيين.",
+      "unassigned": "غير مُسند",
+      "unknown": "غير معروف"
+    }
+  },
+  "tableTurnover": {
+    "title": "دوران الطاولات",
+    "columns": {
+      "table": "الطاولة",
+      "capacity": "السعة",
+      "orders": "الطلبات",
+      "customers": "العملاء",
+      "revenue": "الإيرادات",
+      "avgOrder": "متوسط قيمة الطلب",
+      "revPerSeat": "الإيراد لكل مقعد"
+    },
+    "summary": {
+      "totalRevenue": "إجمالي الإيرادات",
+      "totalOrders": "إجمالي الطلبات",
+      "totalCustomers": "إجمالي العملاء",
+      "tables": "الطاولات"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض دوران الطاولات.",
+      "unknown": "غير معروف"
+    }
+  },
+  "menuPerformance": {
+    "title": "أداء القائمة",
+    "columns": {
+      "menuItem": "صنف القائمة",
+      "category": "الفئة",
+      "qtyOrdered": "الكمية المطلوبة",
+      "orders": "الطلبات",
+      "revenue": "الإيرادات"
+    },
+    "summary": {
+      "totalRevenue": "إجمالي الإيرادات",
+      "totalOrdered": "إجمالي الكمية المطلوبة",
+      "menuItems": "أصناف القائمة"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض أداء القائمة.",
+      "uncategorized": "غير مصنّف",
+      "unknown": "غير معروف"
+    }
+  },
+  "peakHours": {
+    "title": "تحليل ساعات الذروة",
+    "columns": {
+      "hour": "الساعة",
+      "orders": "الطلبات",
+      "revenue": "الإيرادات",
+      "avgOrderValue": "متوسط قيمة الطلب",
+      "volume": "الحجم",
+      "total": "الإجمالي"
+    },
+    "summary": {
+      "peakHour": "ساعة الذروة",
+      "totalOrders": "إجمالي الطلبات",
+      "totalRevenue": "إجمالي الإيرادات",
+      "avgHourlyRevenue": "متوسط الإيراد بالساعة"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً وانقر على «توليد» لعرض تحليل ساعات الذروة.",
+      "peak": "الذروة"
+    }
+  },
+  "jobCardProfitability": {
+    "title": "ربحية بطاقة العمل",
+    "columns": {
+      "workOrderNo": "رقم أمر العمل",
+      "customer": "العميل",
+      "vehicle": "المركبة",
+      "partsCost": "تكلفة القطع",
+      "labor": "أجور العمل",
+      "laborRevenue": "إيرادات أجور العمل",
+      "totalBilled": "إجمالي المبلغ المفوتر",
+      "profit": "الربح",
+      "margin": "الهامش",
+      "marginPercent": "نسبة الهامش",
+      "revenue": "الإيرادات",
+      "cost": "التكلفة"
+    },
+    "summary": {
+      "totalRevenue": "إجمالي الإيرادات",
+      "totalCost": "إجمالي التكلفة",
+      "totalProfit": "إجمالي الربح",
+      "avgMargin": "متوسط الهامش",
+      "totalJobs": "الإجمالي ({count, plural, zero {لا أوامر عمل} one {أمر عمل واحد} two {أمران} few {# أوامر عمل} many {# أمر عمل} other {# أمر عمل}})"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض ربحية بطاقة العمل.",
+      "walkIn": "زائر"
+    }
+  },
+  "partsUsage": {
+    "title": "تقرير استخدام القطع",
+    "columns": {
+      "partName": "اسم القطعة",
+      "sku": "رمز الصنف",
+      "qtyUsed": "الكمية المستخدمة",
+      "totalCost": "إجمالي التكلفة",
+      "workOrders": "أوامر العمل",
+      "quantity": "الكمية",
+      "total": "الإجمالي"
+    },
+    "summary": {
+      "totalPartsUsed": "إجمالي القطع المستخدمة",
+      "totalCost": "إجمالي التكلفة",
+      "uniqueParts": "القطع المتفردة"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض استخدام القطع من أوامر العمل.",
+      "unknownPart": "قطعة غير معروفة",
+      "unknown": "غير معروف"
+    }
+  },
+  "purchaseSummary": {
+    "title": "ملخص المشتريات",
+    "filters": {
+      "month": "الشهر",
+      "supplier": "المورّد"
+    },
+    "columns": {
+      "period": "الفترة",
+      "month": "الشهر",
+      "supplier": "المورّد",
+      "purchases": "المشتريات",
+      "returns": "المرتجعات",
+      "net": "الصافي",
+      "orders": "الطلبات",
+      "totalPurchases": "إجمالي المشتريات",
+      "netPurchases": "صافي المشتريات"
+    },
+    "summary": {
+      "totalPurchases": "إجمالي المشتريات",
+      "returns": "المرتجعات",
+      "netPurchases": "صافي المشتريات",
+      "orders": "الطلبات"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض ملخص المشتريات."
+    }
+  },
+  "purchaseBySupplier": {
+    "title": "المشتريات حسب المورّد",
+    "columns": {
+      "supplier": "المورّد",
+      "orders": "الطلبات",
+      "totalAmount": "إجمالي المبلغ",
+      "outstanding": "المستحق",
+      "lastPurchase": "آخر شراء"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض المشتريات حسب المورّد."
+    }
+  },
+  "stockBalance": {
+    "title": "رصيد المخزون",
+    "filters": {
+      "belowReorderOnly": "الأصناف الأقل من حد إعادة الطلب فقط"
+    },
+    "columns": {
+      "item": "الصنف",
+      "sku": "رمز الصنف",
+      "category": "الفئة",
+      "stock": "المخزون",
+      "currentStock": "المخزون الحالي",
+      "reorderLevel": "حد إعادة الطلب",
+      "costPrice": "سعر التكلفة",
+      "stockValue": "قيمة المخزون"
+    },
+    "summary": {
+      "totalItems": "إجمالي الأصناف",
+      "totalStockValue": "إجمالي قيمة المخزون",
+      "belowReorder": "أقل من حد إعادة الطلب"
+    },
+    "messages": {
+      "empty": "انقر على «توليد» لعرض أرصدة المخزون الحالية."
+    }
+  },
+  "stockMovement": {
+    "title": "حركة المخزون",
+    "filters": {
+      "type": "النوع",
+      "stockIn": "وارد مخزون",
+      "stockOut": "منصرف مخزون",
+      "adjustment": "تسوية"
+    },
+    "types": {
+      "in": "وارد",
+      "out": "منصرف",
+      "adjustment": "تسوية"
+    },
+    "columns": {
+      "date": "التاريخ",
+      "item": "الصنف",
+      "sku": "رمز الصنف",
+      "type": "النوع",
+      "qtyIn": "الكمية الواردة",
+      "qtyOut": "الكمية المنصرفة",
+      "reference": "المرجع"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض حركة المخزون."
+    }
+  },
+  "shrinkageReport": {
+    "title": "تقرير الهالك",
+    "columns": {
+      "stockTake": "الجرد",
+      "stockTakeNumber": "رقم الجرد",
+      "date": "التاريخ",
+      "item": "الصنف",
+      "sku": "رمز الصنف",
+      "expected": "المتوقع",
+      "actual": "الفعلي",
+      "variance": "الفرق",
+      "costPrice": "سعر التكلفة",
+      "varianceValue": "قيمة الفرق",
+      "varianceValueAbs": "قيمة الفرق (مطلق)"
+    },
+    "summary": {
+      "shortageValue": "قيمة العجز",
+      "excessValue": "قيمة الزيادة",
+      "netVariance": "صافي الفرق",
+      "itemsAffected": "الأصناف المتأثرة"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض هالك الجرد.",
+      "unknown": "غير معروف"
+    }
+  },
+  "vehicleAging": {
+    "title": "تقرير أعمار المركبات",
+    "columns": {
+      "stockNo": "رقم المخزون",
+      "make": "الصنع",
+      "model": "الطراز",
+      "year": "السنة",
+      "vin": "رقم الهيكل",
+      "status": "الحالة",
+      "condition": "حالة المركبة",
+      "acquired": "تاريخ الاقتناء",
+      "days": "الأيام",
+      "listPrice": "سعر القائمة",
+      "vehicle": "المركبة",
+      "vehicles": "المركبات",
+      "agingBucket": "شريحة التقادم",
+      "totalValue": "إجمالي القيمة"
+    },
+    "summary": {
+      "totalVehicles": "إجمالي المركبات",
+      "avgDaysInInventory": "متوسط أيام المخزون",
+      "totalInventoryValue": "إجمالي قيمة المخزون",
+      "over120Days": "أكثر من 120 يوم"
+    },
+    "buckets": {
+      "days0to30": "0-30 يوماً",
+      "days31to60": "31-60 يوماً",
+      "days61to90": "61-90 يوماً",
+      "days91to120": "91-120 يوماً",
+      "days120plus": "أكثر من 120 يوم"
+    },
+    "statuses": {
+      "available": "متاح",
+      "reserved": "محجوز",
+      "sold": "مُباع",
+      "inTransit": "في الطريق",
+      "inPreparation": "قيد التجهيز"
+    },
+    "conditions": {
+      "new": "جديد",
+      "used": "مستعمل",
+      "certifiedPreowned": "مستعمل معتمد",
+      "demo": "عرض تجريبي"
+    },
+    "messages": {
+      "empty": "انقر على «توليد» لعرض مخزون أعمار المركبات.",
+      "notAvailable": "غير متاح"
+    },
+    "sections": {
+      "agingSummary": "ملخص التقادم"
+    }
+  },
+  "warrantyTracker": {
+    "title": "تتبع الضمان",
+    "columns": {
+      "date": "التاريخ",
+      "customer": "العميل",
+      "vehicle": "المركبة",
+      "warrantyType": "نوع الضمان",
+      "provider": "مقدم الخدمة",
+      "cost": "التكلفة",
+      "status": "الحالة",
+      "invoice": "الفاتورة",
+      "vin": "رقم الهيكل"
+    },
+    "summary": {
+      "totalClaims": "إجمالي المطالبات",
+      "totalCost": "إجمالي التكلفة",
+      "avgCostPerClaim": "متوسط تكلفة المطالبة",
+      "warrantyTypes": "أنواع الضمان"
+    },
+    "warrantyTypes": {
+      "manufacturer": "ضمان المصنّع",
+      "extended": "ضمان ممتد",
+      "certifiedPreowned": "ضمان مستعمل معتمد",
+      "powertrain": "ضمان مجموعة الحركة"
+    },
+    "statuses": {
+      "active": "نشط",
+      "expired": "منتهي",
+      "claimed": "تم المطالبة",
+      "cancelled": "ملغى"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض مطالبات الضمان.",
+      "walkIn": "زائر",
+      "notAvailable": "غير متاح"
+    },
+    "charts": {
+      "claimsByType": "المطالبات حسب النوع"
+    }
+  },
+  "wasteAnalysis": {
+    "title": "تحليل الفاقد",
+    "columns": {
+      "date": "التاريخ",
+      "item": "الصنف",
+      "sku": "رمز الصنف",
+      "category": "الفئة",
+      "qty": "الكمية",
+      "qtyWasted": "الكمية المهدرة",
+      "costPrice": "سعر التكلفة",
+      "totalValue": "إجمالي القيمة",
+      "reason": "السبب"
+    },
+    "summary": {
+      "totalWasteValue": "إجمالي قيمة الفاقد",
+      "itemsWasted": "الأصناف المهدرة",
+      "records": "السجلات",
+      "topWastedItem": "أكثر صنف مهدور"
+    },
+    "reasons": {
+      "waste": "فاقد",
+      "writeOff": "إهدار",
+      "damage": "تلف",
+      "expired": "منتهي الصلاحية",
+      "adjustment": "تسوية"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض تحليل الفاقد والإهدار.",
+      "uncategorized": "غير مصنّف",
+      "notAvailable": "غير متاح"
+    },
+    "charts": {
+      "wasteValueByCategory": "قيمة الفاقد حسب الفئة"
+    }
+  },
+  "paymentCollection": {
+    "title": "تحصيل المدفوعات",
+    "columns": {
+      "paymentMethod": "طريقة الدفع",
+      "amount": "المبلغ",
+      "transactions": "المعاملات",
+      "percentage": "النسبة",
+      "percent": "%",
+      "total": "الإجمالي"
+    },
+    "summary": {
+      "totalCollected": "إجمالي المحصّل",
+      "transactions": "المعاملات",
+      "paymentMethods": "طرق الدفع"
+    },
+    "messages": {
+      "empty": "حدد نطاقاً زمنياً لعرض تفصيل تحصيل المدفوعات."
+    }
+  },
+  "savedReports": {
+    "title": "التقارير المحفوظة",
+    "messages": {
+      "loading": "جارٍ تحميل التقارير المحفوظة...",
+      "empty": "لا توجد تقارير محفوظة بعد. استخدم زر «حفظ» في أي تقرير لحفظ إعدادات الفلاتر.",
+      "deleteConfirm": "هل تريد حذف هذا التقرير المحفوظ؟",
+      "deleted": "تم حذف التقرير",
+      "failedToDelete": "تعذّر حذف التقرير",
+      "errorDeleting": "خطأ أثناء حذف التقرير",
+      "savedOn": "تم الحفظ {date}",
+      "open": "فتح",
+      "delete": "حذف"
+    },
+    "reportTypes": {
+      "profitAndLoss": "الأرباح والخسائر",
+      "balanceSheet": "قائمة المركز المالي",
+      "trialBalance": "ميزان المراجعة",
+      "cashFlow": "التدفقات النقدية",
+      "accountsReceivable": "الذمم المدينة",
+      "accountsPayable": "الذمم الدائنة",
+      "salesSummary": "ملخص المبيعات",
+      "salesByItem": "المبيعات حسب الصنف",
+      "salesByCustomer": "المبيعات حسب العميل",
+      "dailySales": "المبيعات اليومية",
+      "paymentCollection": "تحصيل المدفوعات",
+      "taxReport": "تقرير الضريبة",
+      "stockBalance": "رصيد المخزون",
+      "stockMovement": "حركة المخزون",
+      "purchaseSummary": "ملخص المشتريات",
+      "purchaseBySupplier": "المشتريات حسب المورّد",
+      "itemProfitability": "ربحية الأصناف",
+      "serviceRevenue": "إيرادات الخدمات",
+      "technicianPerformance": "أداء الفنيين",
+      "tableTurnover": "دوران الطاولات",
+      "menuPerformance": "أداء القائمة",
+      "categorySales": "المبيعات حسب الفئة",
+      "itemVelocity": "سرعة حركة الأصناف"
+    }
+  }
+}

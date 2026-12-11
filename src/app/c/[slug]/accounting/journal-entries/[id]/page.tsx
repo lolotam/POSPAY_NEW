@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter, useParams } from 'next/navigation'
 import Link from 'next/link'
@@ -16,7 +17,6 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData, useDateFormat, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { StatusBadge } from '@/components/ui'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { CancellationReasonModal } from '@/components/modals'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
@@ -50,6 +50,7 @@ interface JournalEntry {
 }
 
 export default function JournalEntryDetailPage() {
+  const t = useTranslations('accountingDocs')
   const { tenantSlug } = useCompany()
   const { fDate, fDateTime } = useDateFormat()
   const { currency } = useCurrency()
@@ -62,6 +63,45 @@ export default function JournalEntryDetailPage() {
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [cancelling, setCancelling] = useState(false)
 
+  // The stored enum code stays untouched; only its display label is translated.
+  const statusColors: Record<string, string> = {
+    draft: 'bg-pp-warning-soft text-pp-warning',
+    submitted: 'bg-pp-info-soft text-pp-info',
+    cancelled: 'bg-pp-surface-2 text-pp-fg-soft',
+    requested: 'bg-pp-warning-soft text-pp-warning',
+    paid: 'bg-pp-success-soft text-pp-success',
+    active: 'bg-pp-success-soft text-pp-success',
+    inactive: 'bg-pp-surface-2 text-pp-fg-soft',
+    unmatched: 'bg-pp-warning-soft text-pp-warning',
+    matched: 'bg-pp-info-soft text-pp-info',
+    reconciled: 'bg-pp-success-soft text-pp-success',
+  }
+  const statusLabels: Record<string, string> = {
+    draft: t('statuses.draft'),
+    submitted: t('statuses.submitted'),
+    cancelled: t('statuses.cancelled'),
+    requested: t('statuses.requested'),
+    paid: t('statuses.paid'),
+    active: t('statuses.active'),
+    inactive: t('statuses.inactive'),
+    unmatched: t('statuses.unmatched'),
+    matched: t('statuses.matched'),
+    reconciled: t('statuses.reconciled'),
+  }
+  const typeLabels: Record<string, string> = {
+    journal: t('entryTypes.journal'),
+    opening: t('entryTypes.opening'),
+    adjustment: t('entryTypes.adjustment'),
+    depreciation: t('entryTypes.depreciation'),
+    closing: t('entryTypes.closing'),
+  }
+  const partyTypeLabels: Record<string, string> = {
+    none: t('partyTypes.none'),
+    customer: t('partyTypes.customer'),
+    supplier: t('partyTypes.supplier'),
+    employee: t('partyTypes.employee'),
+  }
+
   const fetchEntry = useCallback(async () => {
     try {
       const res = await fetch(`/api/accounting/journal-entries/${id}`)
@@ -69,14 +109,14 @@ export default function JournalEntryDetailPage() {
         const data = await res.json()
         setEntry(data)
       } else {
-        toast.error('Failed to load journal entry')
+        toast.error(t('journalEntryDetail.loadFailed'))
       }
     } catch {
-      toast.error('Error loading journal entry')
+      toast.error(t('journalEntryDetail.loadError'))
     } finally {
       setLoading(false)
     }
-  }, [id])
+  }, [id, t])
 
   useRealtimeData(fetchEntry, { entityType: 'journal-entry' })
 
@@ -85,11 +125,11 @@ export default function JournalEntryDetailPage() {
       method: 'POST',
     })
     if (res.ok) {
-      toast.success('Journal entry submitted')
+      toast.success(t('journalEntryDetail.submitted'))
       fetchEntry()
     } else {
       const data = await res.json()
-      toast.error(data.error || 'Failed to submit journal entry')
+      toast.error(data.error || t('journalEntryDetail.submitFailed'))
     }
   }
 
@@ -102,15 +142,15 @@ export default function JournalEntryDetailPage() {
         body: JSON.stringify({ cancellationReason: reason }),
       })
       if (res.ok) {
-        toast.success('Journal entry cancelled')
+        toast.success(t('journalEntryDetail.cancelled'))
         setShowCancelModal(false)
         fetchEntry()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to cancel journal entry')
+        toast.error(data.error || t('journalEntryDetail.cancelFailed'))
       }
     } catch {
-      toast.error('Error cancelling journal entry')
+      toast.error(t('journalEntryDetail.cancelError'))
     } finally {
       setCancelling(false)
     }
@@ -121,28 +161,28 @@ export default function JournalEntryDetailPage() {
       method: 'DELETE',
     })
     if (res.ok) {
-      toast.success('Journal entry deleted')
+      toast.success(t('journalEntryDetail.deleted'))
       router.push(`/c/${tenantSlug}/accounting/journal-entries`)
     } else {
       const data = await res.json()
-      toast.error(data.error || 'Failed to delete journal entry')
+      toast.error(data.error || t('journalEntryDetail.deleteFailed'))
     }
   }
 
   if (loading) {
-    return <PageLoading text="Loading journal entry..." />
+    return <PageLoading text={t('journalEntryDetail.loading')} />
   }
 
   if (!entry) {
     return (
       <div className="p-6 text-center">
-        <p className="text-pp-fg-muted">Journal entry not found.</p>
+        <p className="text-pp-fg-muted">{t('journalEntryDetail.notFound')}</p>
         <Link
           href={`/c/${tenantSlug}/accounting/journal-entries`}
           className="min-h-[44px] xl:min-h-0 mt-4 inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
         >
           <ArrowLeft className="rtl:-scale-x-100" size={14} />
-          Back to Journal Entries
+          {t('journalEntryDetail.backToList')}
         </Link>
       </div>
     )
@@ -160,14 +200,16 @@ export default function JournalEntryDetailPage() {
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Accounting
+          {t('common.module')}
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <Link href={`/c/${tenantSlug}/accounting/journal-entries`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Journal Entries
+          {t('journalEntries.title')}
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
-        <span className="text-pp-fg font-medium">{entry.entryNumber}</span>
+        <span className="text-pp-fg font-medium">
+          <bdi dir="ltr">{entry.entryNumber}</bdi>
+        </span>
       </div>
 
       {/* Header */}
@@ -176,31 +218,33 @@ export default function JournalEntryDetailPage() {
           <div>
             <div className="flex items-center gap-3 mb-2">
               <h1 className="text-xl font-semibold text-pp-fg">
-                {entry.entryNumber}
+                <bdi dir="ltr">{entry.entryNumber}</bdi>
               </h1>
-              <StatusBadge status={entry.status} />
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusColors[entry.status] ?? 'bg-pp-surface-2 text-pp-fg-soft'}`}>
+                {statusLabels[entry.status] ?? entry.status}
+              </span>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div>
-                <span className="text-pp-fg-muted">Posting Date</span>
+                <span className="text-pp-fg-muted">{t('journalEntryDetail.postingDate')}</span>
                 <p className="font-medium text-pp-fg">
-                  {fDate(entry.postingDate)}
+                  <bdi dir="ltr">{fDate(entry.postingDate)}</bdi>
                 </p>
               </div>
               <div>
-                <span className="text-pp-fg-muted">Entry Type</span>
-                <p className="font-medium text-pp-fg capitalize">
-                  {entry.entryType}
+                <span className="text-pp-fg-muted">{t('journalEntryDetail.entryType')}</span>
+                <p className="font-medium text-pp-fg">
+                  {typeLabels[entry.entryType] ?? entry.entryType}
                 </p>
               </div>
               <div>
-                <span className="text-pp-fg-muted">Total Debit</span>
+                <span className="text-pp-fg-muted">{t('common.totalDebit')}</span>
                 <p className="font-medium text-pp-fg font-mono">
                   {displayMoney(totalDebit, currency, { symbol: true })}
                 </p>
               </div>
               <div>
-                <span className="text-pp-fg-muted">Total Credit</span>
+                <span className="text-pp-fg-muted">{t('common.totalCredit')}</span>
                 <p className="font-medium text-pp-fg font-mono">
                   {displayMoney(totalCredit, currency, { symbol: true })}
                 </p>
@@ -208,7 +252,7 @@ export default function JournalEntryDetailPage() {
             </div>
             {entry.remarks && (
               <div className="mt-3 text-sm">
-                <span className="text-pp-fg-muted">Remarks: </span>
+                <span className="text-pp-fg-muted">{t('common.remarks')}: </span>
                 <span className="text-pp-fg">{entry.remarks}</span>
               </div>
             )}
@@ -219,15 +263,16 @@ export default function JournalEntryDetailPage() {
         {/* Cancellation Info */}
         {entry.status === 'cancelled' && (
           <div className="mt-4 p-3 bg-pp-danger-soft border border-pp-danger rounded">
-            <p className="text-sm font-medium text-pp-danger">Cancelled</p>
+            <p className="text-sm font-medium text-pp-danger">{t('journalEntryDetail.cancelledTitle')}</p>
             {entry.cancellationReason && (
               <p className="text-sm text-pp-danger mt-1">
-                Reason: {entry.cancellationReason}
+                {t('journalEntryDetail.reasonLabel')} {entry.cancellationReason}
               </p>
             )}
             {entry.cancelledAt && (
               <p className="text-xs text-pp-danger mt-1">
-                Cancelled on: {fDateTime(entry.cancelledAt)}
+                {t('journalEntryDetail.cancelledOnLabel')}{' '}
+                <bdi dir="ltr">{fDateTime(entry.cancelledAt)}</bdi>
               </p>
             )}
           </div>
@@ -235,89 +280,87 @@ export default function JournalEntryDetailPage() {
       </div>
 
       {/* Line Items */}
-      <div className="bg-pp-surface rounded border border-pp-border">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <div className="px-4 py-3 border-b border-pp-border">
-          <h2 className="text-sm font-semibold text-pp-fg">Line Items</h2>
+          <h2 className="text-sm font-semibold text-pp-fg">{t('common.lineItems')}</h2>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <caption className="sr-only">Journal entry line items</caption>
-            <thead className="bg-pp-surface-2">
-              <tr>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                  Account
-                </th>
-                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                  Debit
-                </th>
-                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                  Credit
-                </th>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                  Party Type
-                </th>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                  Remarks
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {(entry.items || []).map((item) => {
-                const debit = parseFloat(item.debit || '0')
-                const credit = parseFloat(item.credit || '0')
-                return (
-                  <tr
-                    key={item.id}
-                    className="border-t border-pp-border"
-                  >
-                    <td className="px-4 py-2.5">
-                      <div className="text-sm font-medium text-pp-fg">
-                        {item.accountName}
-                      </div>
-                      <div className="text-xs text-pp-fg-muted font-mono">
-                        {item.accountNumber}
-                      </div>
-                    </td>
-                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
-                      {debit > 0 ? (
-                        <span className="text-pp-fg">{displayMoney(debit, currency, { symbol: true })}</span>
-                      ) : (
-                        <span className="text-pp-fg-muted">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
-                      {credit > 0 ? (
-                        <span className="text-pp-fg">{displayMoney(credit, currency, { symbol: true })}</span>
-                      ) : (
-                        <span className="text-pp-fg-muted">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft capitalize">
-                      {item.partyType || '-'}
-                    </td>
-                    <td className="px-4 py-2.5 text-sm text-pp-fg-muted">
-                      {item.remarks || '-'}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="border-t-2 border-pp-border bg-pp-surface-2">
-                <td className="px-4 py-3 text-sm font-semibold text-pp-fg text-end">
-                  Totals
-                </td>
-                <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                  {displayMoney(totalDebit, currency, { symbol: true })}
-                </td>
-                <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                  {displayMoney(totalCredit, currency, { symbol: true })}
-                </td>
-                <td colSpan={2}></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+        <table className="w-full">
+          <caption className="sr-only">{t('journalEntryDetail.lineItemsCaption')}</caption>
+          <thead className="bg-pp-surface-2 table-sticky-header">
+            <tr>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('journalEntryDetail.accountColumn')}
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('journalEntryDetail.debitColumn')}
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('journalEntryDetail.creditColumn')}
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('journalEntryDetail.partyTypeColumn')}
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('journalEntryDetail.remarksColumn')}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {(entry.items || []).map((item) => {
+              const debit = parseFloat(item.debit || '0')
+              const credit = parseFloat(item.credit || '0')
+              return (
+                <tr
+                  key={item.id}
+                  className="border-t border-pp-border"
+                >
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <div className="font-medium text-pp-fg">
+                      {item.accountName}
+                    </div>
+                    <div className="text-xs text-pp-fg-muted font-mono">
+                      <bdi dir="ltr">{item.accountNumber}</bdi>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
+                    {debit > 0 ? (
+                      <span className="text-pp-fg">{displayMoney(debit, currency, { symbol: true })}</span>
+                    ) : (
+                      <span className="text-pp-fg-muted">-</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
+                    {credit > 0 ? (
+                      <span className="text-pp-fg">{displayMoney(credit, currency, { symbol: true })}</span>
+                    ) : (
+                      <span className="text-pp-fg-muted">-</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
+                    {item.partyType ? (partyTypeLabels[item.partyType] ?? item.partyType) : '-'}
+                  </td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-muted">
+                    {item.remarks || '-'}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-pp-border bg-pp-surface-2">
+              <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-pp-fg text-end">
+                {t('common.totals')}
+              </td>
+              <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
+                {displayMoney(totalDebit, currency, { symbol: true })}
+              </td>
+              <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
+                {displayMoney(totalCredit, currency, { symbol: true })}
+              </td>
+              <td colSpan={2}></td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
 
       {/* Comments & Activity */}
@@ -333,26 +376,28 @@ export default function JournalEntryDetailPage() {
         if (entry.status === 'draft') {
           a.push({
             key: 'delete',
-            label: 'Delete',
+            label: t('common.delete'),
             icon: <Trash2 size={14} />,
             variant: 'danger',
             position: 'left',
             onClick: handleDelete,
             confirmation: {
-              title: 'Delete Journal Entry',
-              message: `Are you sure you want to delete "${entry.entryNumber}"? This action cannot be undone.`,
+              title: t('journalEntryDetail.deleteTitle'),
+              message: t('journalEntryDetail.deleteMessage', { entryNumber: entry.entryNumber }),
+              confirmText: t('common.delete'),
               variant: 'danger',
             },
           })
           a.push({
             key: 'submit',
-            label: 'Submit',
+            label: t('journalEntryDetail.submitTitle'),
             icon: <Send size={14} />,
             variant: 'success',
             onClick: handleSubmit,
             confirmation: {
-              title: 'Submit Journal Entry',
-              message: `Submit "${entry.entryNumber}"? This will post debit/credit entries to the general ledger.`,
+              title: t('journalEntryDetail.submitTitle'),
+              message: t('journalEntryDetail.submitMessage', { entryNumber: entry.entryNumber }),
+              confirmText: t('journalEntryDetail.submitTitle'),
               variant: 'success',
             },
           })
@@ -360,7 +405,7 @@ export default function JournalEntryDetailPage() {
         if (entry.status === 'submitted') {
           a.push({
             key: 'cancel',
-            label: 'Cancel',
+            label: t('common.cancel'),
             icon: <XCircle size={14} />,
             variant: 'danger',
             position: 'left',
@@ -375,8 +420,8 @@ export default function JournalEntryDetailPage() {
         isOpen={showCancelModal}
         onClose={() => setShowCancelModal(false)}
         onConfirm={handleCancel}
-        title="Cancel Journal Entry"
-        itemName={`Journal Entry ${entry.entryNumber}`}
+        title={t('journalEntryDetail.cancelTitle')}
+        itemName={t('journalEntryDetail.cancelItem', { entryNumber: entry.entryNumber })}
         processing={cancelling}
         documentType="journal-entry"
       />

@@ -260,7 +260,7 @@ describe('ActivityLogPage', () => {
     expect(screen.getByText('create')).toBeInTheDocument()
     expect(screen.getByText('customer')).toBeInTheDocument()
     expect(screen.getByText('Gulf Motors')).toBeInTheDocument()
-    expect(screen.getByText('yesterday')).toBeInTheDocument()
+    expect(screen.getByText('1 day ago')).toBeInTheDocument()
 
     // User dropdown populated (including fallback to email when fullName is missing)
     const userSelect = screen.getByDisplayValue('All Users')

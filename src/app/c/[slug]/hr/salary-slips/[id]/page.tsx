@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, use } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useRealtimeDocument } from '@/hooks'
@@ -11,6 +12,7 @@ import { CancellationReasonModal } from '@/components/modals'
 import { Loader2, ArrowLeft, CheckCircle, XCircle, Printer } from 'lucide-react'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+import { useStaffMonths, useStaffStatusLabel } from '@/app/c/[slug]/hr/_shared/staff-i18n'
 import Link from 'next/link'
 
 interface SlipComponent {
@@ -50,13 +52,14 @@ interface SalarySlipDetail {
   employeeProfile?: { user?: { fullName: string; email: string } }
 }
 
-const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-
 function fmt(val: string | number, currency: string) {
   return displayMoney(val, currency)
 }
 
 export default function SalarySlipDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const t = useTranslations('staff')
+  const { full: months } = useStaffMonths()
+  const statusLabel = useStaffStatusLabel()
   const { currency } = useCurrency()
   const { slug, id } = use(params)
   const [slip, setSlip] = useState<SalarySlipDetail | null>(null)
@@ -72,22 +75,22 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
         setSlip(data)
       }
     } catch {
-      toast.error('Failed to load salary slip')
+      toast.error(t('salarySlipDetail.messages.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [id])
+  }, [id, t])
 
   useRealtimeDocument('salary-slip', id, fetchSlip)
 
   async function handleSubmit() {
     const res = await fetch(`/api/salary-slips/${id}/submit`, { method: 'POST' })
     if (res.ok) {
-      toast.success('Salary slip submitted')
+      toast.success(t('salarySlipDetail.messages.submitted'))
       fetchSlip()
     } else {
       const err = await res.json()
-      toast.error(err.error || 'Failed to submit')
+      toast.error(err.error || t('salarySlipDetail.messages.submitFailed'))
     }
   }
 
@@ -100,15 +103,15 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
         body: JSON.stringify({ cancellationReason: reason }),
       })
       if (res.ok) {
-        toast.success('Salary slip cancelled')
+        toast.success(t('salarySlipDetail.messages.cancelled'))
         setShowCancelModal(false)
         fetchSlip()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to cancel')
+        toast.error(err.error || t('salarySlipDetail.messages.cancelFailed'))
       }
     } catch {
-      toast.error('Failed to cancel')
+      toast.error(t('salarySlipDetail.messages.cancelFailed'))
     } finally {
       setProcessing(false)
     }
@@ -125,7 +128,7 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
   if (!slip) {
     return (
       <div className="p-6 text-center text-pp-fg-muted">
-        Salary slip not found
+        {t('salarySlipDetail.notFound')}
       </div>
     )
   }
@@ -138,38 +141,51 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
     <PermissionGuard permission="viewPayroll">
       <div className="p-6 space-y-6 max-w-4xl mx-auto">
         <div className="flex items-center gap-4">
-          <Link href={`/c/${slug}/hr/salary-slips`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-pp-fg-muted hover:text-pp-fg-soft">
+          <Link
+            href={`/c/${slug}/hr/salary-slips`}
+            aria-label={t('common.actions.back')}
+            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-pp-fg-muted hover:text-pp-fg-soft"
+          >
             <ArrowLeft className="w-5 h-5 rtl:-scale-x-100" />
           </Link>
-          <Breadcrumb items={[{ label: 'HR' }, { label: 'Salary Slips', href: `/c/${slug}/hr/salary-slips` }, { label: slip.slipNo }]} />
+          <Breadcrumb
+            items={[
+              { label: t('common.breadcrumb.hr') },
+              { label: t('salarySlips.title'), href: `/c/${slug}/hr/salary-slips` },
+              { label: slip.slipNo },
+            ]}
+          />
         </div>
 
         {/* Header */}
         <div className="bg-pp-surface rounded border border-pp-border p-6">
-          <div className="flex items-start justify-between">
-            <div>
-              <h1 className="text-2xl font-bold">{slip.slipNo}</h1>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold">
+                <bdi dir="ltr">{slip.slipNo}</bdi>
+              </h1>
               <p className="text-pp-fg-soft mt-1">{slip.employeeName}</p>
               <p className="text-sm text-pp-fg-muted mt-1">
-                {MONTHS[slip.payrollMonth]} {slip.payrollYear}
+                <bdi dir="ltr">
+                  {months[slip.payrollMonth - 1]} {slip.payrollYear}
+                </bdi>
                 {slip.salaryStructureName && ` • ${slip.salaryStructureName}`}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-shrink-0">
               <span className={`px-3 py-1 text-sm font-medium rounded-full ${
                 slip.status === 'draft' ? 'bg-pp-warning-soft text-pp-warning' :
                 slip.status === 'submitted' ? 'bg-pp-success-soft text-pp-success' :
                 'bg-pp-danger-soft text-pp-danger'
               }`}>
-                {slip.status.charAt(0).toUpperCase() + slip.status.slice(1)}
+                {statusLabel(slip.status)}
               </span>
             </div>
           </div>
 
-
           {slip.cancellationReason && (
             <div className="mt-4 p-3 bg-pp-danger-soft border border-pp-danger rounded text-sm text-pp-danger">
-              <strong>Cancelled:</strong> {slip.cancellationReason}
+              <strong>{t('salarySlipDetail.cancelled')}</strong> {slip.cancellationReason}
             </div>
           )}
         </div>
@@ -177,37 +193,45 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
         {/* Summary Cards */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Base Salary</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('salarySlipDetail.summary.baseSalary')}</p>
             <p className="text-lg font-semibold mt-1">{fmt(slip.baseSalary, currency)}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Gross Pay</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('salarySlipDetail.summary.grossPay')}</p>
             <p className="text-lg font-semibold mt-1 text-pp-success">{fmt(slip.grossPay, currency)}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Total Deductions</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('salarySlipDetail.summary.totalDeductions')}</p>
             <p className="text-lg font-semibold mt-1 text-pp-danger">{fmt(slip.totalDeductions, currency)}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Net Pay</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('salarySlipDetail.summary.netPay')}</p>
             <p className="text-xl font-bold mt-1">{fmt(slip.netPay, currency)}</p>
           </div>
         </div>
 
         {/* Working Days */}
         <div className="bg-pp-surface rounded border border-pp-border p-4">
-          <div className="grid grid-cols-3 gap-4 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
             <div>
-              <span className="text-pp-fg-muted">Working Days:</span>{' '}
-              <span className="font-medium">{slip.totalWorkingDays}</span>
+              <span className="text-pp-fg-muted">{t('salarySlipDetail.workingDays')}</span>{' '}
+              <span className="font-medium">
+                <bdi dir="ltr">{slip.totalWorkingDays}</bdi>
+              </span>
             </div>
             <div>
-              <span className="text-pp-fg-muted">Payment Days:</span>{' '}
-              <span className="font-medium">{slip.paymentDays}</span>
+              <span className="text-pp-fg-muted">{t('salarySlipDetail.paymentDays')}</span>{' '}
+              <span className="font-medium">
+                <bdi dir="ltr">{slip.paymentDays}</bdi>
+              </span>
             </div>
             <div>
-              <span className="text-pp-fg-muted">Period:</span>{' '}
-              <span className="font-medium">{slip.startDate} to {slip.endDate}</span>
+              <span className="text-pp-fg-muted">{t('salarySlipDetail.period')}</span>{' '}
+              <span className="font-medium">
+                <bdi dir="ltr">
+                  {t('salarySlipDetail.periodRange', { start: slip.startDate, end: slip.endDate })}
+                </bdi>
+              </span>
             </div>
           </div>
         </div>
@@ -215,117 +239,141 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
         {/* Earnings */}
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border bg-pp-success-soft">
-            <h3 className="text-sm font-semibold text-pp-success">Earnings</h3>
+            <h3 className="text-sm font-semibold text-pp-success">{t('salarySlipDetail.earnings')}</h3>
           </div>
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
-                <th className="px-4 py-2">Component</th>
-                <th className="px-4 py-2">Abbreviation</th>
-                <th className="px-4 py-2">Formula</th>
-                <th className="px-4 py-2 text-end">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-pp-border">
-              {earnings.map((c) => (
-                <tr key={c.id}>
-                  <td className="px-4 py-2 text-sm">{c.componentName}</td>
-                  <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">{c.abbreviation}</td>
-                  <td className="px-4 py-2 text-sm text-pp-fg-muted font-mono">{c.formulaUsed || '—'}</td>
-                  <td className="px-4 py-2 text-sm text-end font-medium">{fmt(c.amount, currency)}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
+                  <th className="px-4 py-2">{t('salarySlipDetail.columns.component')}</th>
+                  <th className="px-4 py-2">{t('salarySlipDetail.columns.abbreviation')}</th>
+                  <th className="px-4 py-2">{t('salarySlipDetail.columns.formula')}</th>
+                  <th className="px-4 py-2 text-end">{t('salarySlipDetail.columns.amount')}</th>
                 </tr>
-              ))}
-              {Number(slip.commissionAmount) > 0 && (
-                <tr className="bg-pp-info-soft">
-                  <td className="px-4 py-2 text-sm">Commission</td>
-                  <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">COMM</td>
-                  <td className="px-4 py-2 text-sm text-pp-fg-muted">—</td>
-                  <td className="px-4 py-2 text-sm text-end font-medium">{fmt(slip.commissionAmount, currency)}</td>
+              </thead>
+              <tbody className="divide-y divide-pp-border">
+                {earnings.map((c) => (
+                  <tr key={c.id}>
+                    <td className="px-4 py-2 text-sm">{c.componentName}</td>
+                    <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">
+                      <bdi dir="ltr">{c.abbreviation}</bdi>
+                    </td>
+                    <td className="px-4 py-2 text-sm text-pp-fg-muted font-mono">
+                      {c.formulaUsed ? <bdi dir="ltr">{c.formulaUsed}</bdi> : '—'}
+                    </td>
+                    <td className="px-4 py-2 text-sm text-end font-medium">{fmt(c.amount, currency)}</td>
+                  </tr>
+                ))}
+                {Number(slip.commissionAmount) > 0 && (
+                  <tr className="bg-pp-info-soft">
+                    <td className="px-4 py-2 text-sm">{t('salarySlipDetail.commission')}</td>
+                    <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">
+                      <bdi dir="ltr">COMM</bdi>
+                    </td>
+                    <td className="px-4 py-2 text-sm text-pp-fg-muted">—</td>
+                    <td className="px-4 py-2 text-sm text-end font-medium">{fmt(slip.commissionAmount, currency)}</td>
+                  </tr>
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-pp-border bg-pp-success-soft font-semibold">
+                  <td className="px-4 py-2 text-sm" colSpan={3}>{t('salarySlipDetail.totalEarnings')}</td>
+                  <td className="px-4 py-2 text-sm text-end">{fmt(slip.grossPay, currency)}</td>
                 </tr>
-              )}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-pp-border bg-pp-success-soft font-semibold">
-                <td className="px-4 py-2 text-sm" colSpan={3}>Total Earnings (Gross Pay)</td>
-                <td className="px-4 py-2 text-sm text-end">{fmt(slip.grossPay, currency)}</td>
-              </tr>
-            </tfoot>
-          </table>
+              </tfoot>
+            </table>
+          </div>
         </div>
 
         {/* Deductions */}
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border bg-pp-danger-soft">
-            <h3 className="text-sm font-semibold text-pp-danger">Deductions</h3>
+            <h3 className="text-sm font-semibold text-pp-danger">{t('salarySlipDetail.deductions')}</h3>
           </div>
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
-                <th className="px-4 py-2">Component</th>
-                <th className="px-4 py-2">Abbreviation</th>
-                <th className="px-4 py-2">Formula</th>
-                <th className="px-4 py-2 text-end">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-pp-border">
-              {deductions.map((c) => (
-                <tr key={c.id}>
-                  <td className="px-4 py-2 text-sm">
-                    {c.componentName}
-                    {c.isStatutory && <span className="ms-1 text-xs text-pp-warning">(Statutory)</span>}
-                  </td>
-                  <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">{c.abbreviation}</td>
-                  <td className="px-4 py-2 text-sm text-pp-fg-muted font-mono">{c.formulaUsed || '—'}</td>
-                  <td className="px-4 py-2 text-sm text-end font-medium text-pp-danger">{fmt(c.amount, currency)}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
+                  <th className="px-4 py-2">{t('salarySlipDetail.columns.component')}</th>
+                  <th className="px-4 py-2">{t('salarySlipDetail.columns.abbreviation')}</th>
+                  <th className="px-4 py-2">{t('salarySlipDetail.columns.formula')}</th>
+                  <th className="px-4 py-2 text-end">{t('salarySlipDetail.columns.amount')}</th>
                 </tr>
-              ))}
-              {Number(slip.advanceDeduction) > 0 && (
-                <tr className="bg-pp-warning-soft">
-                  <td className="px-4 py-2 text-sm">Advance Recovery</td>
-                  <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">ADV</td>
-                  <td className="px-4 py-2 text-sm text-pp-fg-muted">—</td>
-                  <td className="px-4 py-2 text-sm text-end font-medium text-pp-danger">{fmt(slip.advanceDeduction, currency)}</td>
+              </thead>
+              <tbody className="divide-y divide-pp-border">
+                {deductions.map((c) => (
+                  <tr key={c.id}>
+                    <td className="px-4 py-2 text-sm">
+                      {c.componentName}
+                      {c.isStatutory && (
+                        <span className="ms-1 text-xs text-pp-warning">{t('salarySlipDetail.statutory')}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">
+                      <bdi dir="ltr">{c.abbreviation}</bdi>
+                    </td>
+                    <td className="px-4 py-2 text-sm text-pp-fg-muted font-mono">
+                      {c.formulaUsed ? <bdi dir="ltr">{c.formulaUsed}</bdi> : '—'}
+                    </td>
+                    <td className="px-4 py-2 text-sm text-end font-medium text-pp-danger">{fmt(c.amount, currency)}</td>
+                  </tr>
+                ))}
+                {Number(slip.advanceDeduction) > 0 && (
+                  <tr className="bg-pp-warning-soft">
+                    <td className="px-4 py-2 text-sm">{t('salarySlipDetail.advanceRecovery')}</td>
+                    <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">
+                      <bdi dir="ltr">ADV</bdi>
+                    </td>
+                    <td className="px-4 py-2 text-sm text-pp-fg-muted">—</td>
+                    <td className="px-4 py-2 text-sm text-end font-medium text-pp-danger">{fmt(slip.advanceDeduction, currency)}</td>
+                  </tr>
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-pp-border bg-pp-danger-soft font-semibold">
+                  <td className="px-4 py-2 text-sm" colSpan={3}>{t('salarySlipDetail.totalDeductions')}</td>
+                  <td className="px-4 py-2 text-sm text-end text-pp-danger">{fmt(slip.totalDeductions, currency)}</td>
                 </tr>
-              )}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-pp-border bg-pp-danger-soft font-semibold">
-                <td className="px-4 py-2 text-sm" colSpan={3}>Total Deductions</td>
-                <td className="px-4 py-2 text-sm text-end text-pp-danger">{fmt(slip.totalDeductions, currency)}</td>
-              </tr>
-            </tfoot>
-          </table>
+              </tfoot>
+            </table>
+          </div>
         </div>
 
         {/* Employer Contributions */}
         {employerContributions.length > 0 && (
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border bg-pp-accent-soft">
-              <h3 className="text-sm font-semibold text-pp-accent-soft-fg">Employer Contributions (Not deducted from salary)</h3>
+              <h3 className="text-sm font-semibold text-pp-accent-soft-fg">
+                {t('salarySlipDetail.employerContributions')}
+              </h3>
             </div>
-            <table className="w-full">
-              <tbody className="divide-y divide-pp-border">
-                {employerContributions.map((c) => (
-                  <tr key={c.id}>
-                    <td className="px-4 py-2 text-sm">{c.componentName}</td>
-                    <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">{c.abbreviation}</td>
-                    <td className="px-4 py-2 text-sm text-end font-medium text-pp-accent-soft-fg">{fmt(c.amount, currency)}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <tbody className="divide-y divide-pp-border">
+                  {employerContributions.map((c) => (
+                    <tr key={c.id}>
+                      <td className="px-4 py-2 text-sm">{c.componentName}</td>
+                      <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">
+                        <bdi dir="ltr">{c.abbreviation}</bdi>
+                      </td>
+                      <td className="px-4 py-2 text-sm text-end font-medium text-pp-accent-soft-fg">{fmt(c.amount, currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-pp-border bg-pp-accent-soft font-semibold">
+                    <td className="px-4 py-2 text-sm" colSpan={2}>{t('salarySlipDetail.totalEmployerContributions')}</td>
+                    <td className="px-4 py-2 text-sm text-end text-pp-accent-soft-fg">{fmt(slip.totalEmployerContributions, currency)}</td>
                   </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t border-pp-border bg-pp-accent-soft font-semibold">
-                  <td className="px-4 py-2 text-sm" colSpan={2}>Total Employer Contributions</td>
-                  <td className="px-4 py-2 text-sm text-end text-pp-accent-soft-fg">{fmt(slip.totalEmployerContributions, currency)}</td>
-                </tr>
-              </tfoot>
-            </table>
+                </tfoot>
+              </table>
+            </div>
           </div>
         )}
 
         {/* Net Pay */}
         <div className="bg-pp-info-soft rounded border border-pp-info p-6 text-center">
-          <p className="text-sm text-pp-info font-medium">NET PAY</p>
+          <p className="text-sm text-pp-info font-medium">{t('salarySlipDetail.netPayLabel')}</p>
           <p className="text-3xl font-bold text-pp-info mt-1">{fmt(slip.netPay, currency)}</p>
         </div>
 
@@ -341,7 +389,7 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
           if (slip.status === 'draft') {
             a.push({
               key: 'cancel',
-              label: 'Cancel',
+              label: t('salarySlipDetail.actions.cancel'),
               icon: <XCircle className="w-4 h-4" />,
               variant: 'danger',
               position: 'left',
@@ -349,22 +397,25 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
             })
             a.push({
               key: 'submit',
-              label: 'Submit',
+              label: t('salarySlipDetail.actions.submit'),
               icon: <CheckCircle className="w-4 h-4" />,
               variant: 'success',
               onClick: handleSubmit,
               confirmation: {
-                title: 'Submit Salary Slip',
-                message: `Submit salary slip ${slip.slipNo} for ${slip.employeeName}? This will finalize the slip.`,
+                title: t('salarySlipDetail.confirmSubmit.title'),
+                message: t('salarySlipDetail.confirmSubmit.message', {
+                  slipNo: slip.slipNo,
+                  employeeName: slip.employeeName,
+                }),
                 variant: 'success',
-                confirmText: 'Submit',
+                confirmText: t('salarySlipDetail.confirmSubmit.confirm'),
               },
             })
           }
           if (slip.status === 'submitted') {
             a.push({
               key: 'cancel',
-              label: 'Cancel',
+              label: t('salarySlipDetail.actions.cancel'),
               icon: <XCircle className="w-4 h-4" />,
               variant: 'danger',
               position: 'left',
@@ -372,7 +423,7 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
             })
             a.push({
               key: 'print',
-              label: 'Print',
+              label: t('salarySlipDetail.actions.print'),
               icon: <Printer className="w-4 h-4" />,
               variant: 'outline',
               onClick: () => window.print(),
@@ -385,8 +436,11 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
           isOpen={showCancelModal}
           onClose={() => setShowCancelModal(false)}
           onConfirm={handleCancel}
-          title="Cancel Salary Slip"
-          itemName={`Salary slip ${slip.slipNo} for ${slip.employeeName}`}
+          title={t('salarySlipDetail.cancelModal.title')}
+          itemName={t('salarySlipDetail.cancelModal.itemName', {
+            slipNo: slip.slipNo,
+            employeeName: slip.employeeName,
+          })}
           processing={processing}
         />
       </div>

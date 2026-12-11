@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { PieChart, Loader2 } from 'lucide-react'
@@ -35,17 +36,9 @@ function formatCurrency(amount: number, currency: string): string {
   return displayMoney(amount, currency)
 }
 
-const exportColumns: ExportColumn[] = [
-  { key: 'name', header: 'Name', width: 25 },
-  { key: 'sku', header: 'SKU', width: 15 },
-  { key: 'totalRevenue', header: 'Revenue', format: 'currency', width: 15 },
-  { key: 'totalCost', header: 'Cost', format: 'currency', width: 15 },
-  { key: 'grossProfit', header: 'Gross Profit', format: 'currency', width: 15 },
-  { key: 'marginPct', header: 'Margin %', format: 'number', width: 10 },
-  { key: 'unitsSold', header: 'Units Sold', format: 'number', width: 12 },
-]
-
 export default function MarginAnalysisPage() {
+  const t = useTranslations('reports.marginAnalysis')
+  const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -54,67 +47,79 @@ export default function MarginAnalysisPage() {
   const [loading, setLoading] = useState(false)
 
   async function handleGenerate() {
-    if (!fromDate || !toDate) { toast.error('Please select both dates'); return }
+    if (!fromDate || !toDate) { toast.error(tc('messages.selectBothDates')); return }
     setLoading(true)
     try {
       const params = new URLSearchParams({ fromDate, toDate, groupBy })
       const res = await fetch(`/api/reports/margin-analysis?${params}`)
       if (res.ok) setData(await res.json())
-      else toast.error('Failed to generate report')
-    } catch { toast.error('Error generating report') }
+      else toast.error(tc('messages.failedToGenerate'))
+    } catch { toast.error(tc('messages.errorGenerating')) }
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+  const inputClass = 'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+
+  // The export columns are built here: the header is a translated text, the
+  // key stays the value of the API.
+  const exportColumns: ExportColumn[] = [
+    { key: 'name', header: t('columns.name'), width: 25 },
+    { key: 'sku', header: t('columns.sku'), width: 15 },
+    { key: 'totalRevenue', header: t('columns.revenue'), format: 'currency', width: 15 },
+    { key: 'totalCost', header: t('columns.cost'), format: 'currency', width: 15 },
+    { key: 'grossProfit', header: t('columns.grossProfit'), format: 'currency', width: 15 },
+    { key: 'marginPct', header: t('columns.marginPercent'), format: 'number', width: 10 },
+    { key: 'unitsSold', header: t('columns.unitsSold'), format: 'number', width: 12 },
+  ]
 
   const top10 = data?.data.slice(0, 10) || []
 
   return (
     <ReportPageLayout
-      title="Margin Analysis"
+      title={t('title')}
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.fromDate')}</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.toDate')}</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Group By</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.groupBy')}</label>
             <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className={inputClass}>
-              <option value="item">Item</option>
-              <option value="category">Category</option>
+              <option value="item">{t('filters.item')}</option>
+              <option value="category">{t('filters.category')}</option>
             </select>
           </div>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <PieChart size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       }
       loading={loading}
       hasData={!!data && data.data.length > 0}
       emptyIcon={<PieChart size={40} />}
-      emptyMessage="Select a date range and grouping to view margin analysis."
+      emptyMessage={t('messages.empty')}
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       exportData={data?.data as any}
       exportColumns={exportColumns}
       exportName="Margin Analysis"
       summaryCards={data ? <>
-        <SummaryCard label="Total Revenue" value={formatCurrency(data.summary.totalRevenue, currency)} color="blue" />
-        <SummaryCard label="Total Cost" value={formatCurrency(data.summary.totalCost, currency)} color="amber" />
-        <SummaryCard label="Gross Profit" value={formatCurrency(data.summary.totalProfit, currency)} color="green" />
-        <SummaryCard label="Overall Margin" value={`${data.summary.overallMarginPct}%`} color="purple" />
+        <SummaryCard label={t('summary.totalRevenue')} value={formatCurrency(data.summary.totalRevenue, currency)} color="blue" />
+        <SummaryCard label={t('summary.totalCost')} value={formatCurrency(data.summary.totalCost, currency)} color="amber" />
+        <SummaryCard label={t('summary.grossProfit')} value={formatCurrency(data.summary.totalProfit, currency)} color="green" />
+        <SummaryCard label={t('summary.overallMargin')} value={`${data.summary.overallMarginPct}%`} color="purple" />
       </> : undefined}
       chart={top10.length > 0 ? (
         <BarChart
-          labels={top10.map(d => ((d.name as string) || "Unknown").slice(0, 20))}
+          labels={top10.map(d => ((d.name as string) || t('messages.unknown')).slice(0, 20))}
           datasets={[
-            { label: 'Revenue', data: top10.map(d => d.totalRevenue) },
-            { label: 'Cost', data: top10.map(d => d.totalCost) },
+            { label: t('columns.revenue'), data: top10.map(d => d.totalRevenue) },
+            { label: t('columns.cost'), data: top10.map(d => d.totalCost) },
           ]}
           height={250}
           color="blue"
@@ -127,20 +132,20 @@ export default function MarginAnalysisPage() {
             <table className="w-full">
               <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{data.groupBy === 'category' ? 'Category' : 'Item'}</th>
-                  {data.groupBy === 'item' && <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">SKU</th>}
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Revenue</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Cost</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Gross Profit</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Margin %</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Units Sold</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{data.groupBy === 'category' ? t('columns.category') : t('columns.item')}</th>
+                  {data.groupBy === 'item' && <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.sku')}</th>}
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.revenue')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.cost')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.grossProfit')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.marginPercent')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.unitsSold')}</th>
                 </tr>
               </thead>
               <tbody>
                 {data.data.map((row, i) => (
                   <tr key={i} className="border-t border-pp-border">
                     <td className="px-4 py-2.5 text-sm text-pp-fg">{row.name}</td>
-                    {data.groupBy === 'item' && <td className="px-4 py-2.5 text-sm font-mono text-pp-fg-muted">{row.sku || '-'}</td>}
+                    {data.groupBy === 'item' && <td className="px-4 py-2.5 text-sm font-mono text-pp-fg-muted">{row.sku ? <bdi dir="ltr">{row.sku}</bdi> : '-'}</td>}
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.totalRevenue, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.totalCost, currency)}</td>
                     <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold ${row.grossProfit >= 0 ? 'text-pp-success' : 'text-pp-danger'}`}>
@@ -154,7 +159,7 @@ export default function MarginAnalysisPage() {
                 ))}
                 {/* Totals row */}
                 <tr className="border-t-2 border-pp-border bg-pp-surface-2">
-                  <td className="px-4 py-2.5 text-sm font-bold text-pp-fg" colSpan={data.groupBy === 'item' ? 2 : 1}>Total</td>
+                  <td className="px-4 py-2.5 text-sm font-bold text-pp-fg" colSpan={data.groupBy === 'item' ? 2 : 1}>{t('columns.total')}</td>
                   <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.summary.totalRevenue, currency)}</td>
                   <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg-soft">{formatCurrency(data.summary.totalCost, currency)}</td>
                   <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold ${data.summary.totalProfit >= 0 ? 'text-pp-success' : 'text-pp-danger'}`}>

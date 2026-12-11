@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useParams } from 'next/navigation'
@@ -30,6 +31,7 @@ interface BalanceRow {
 }
 
 export default function OpeningBalancesPage() {
+  const t = useTranslations('accounting')
   const params = useParams()
   const _slug = params.slug as string
   const { currency } = useCurrency()
@@ -69,11 +71,11 @@ export default function OpeningBalancesPage() {
         setAccounts(allAccounts.filter((a: { isGroup?: boolean }) => !a.isGroup))
       }
     } catch {
-      toast.error('Failed to load accounts')
+      toast.error(t('openingBalances.loadFailed'))
     } finally {
       setLoadingAccounts(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     fetchAccounts()
@@ -103,7 +105,7 @@ export default function OpeningBalancesPage() {
 
   async function handleImport() {
     if (!importDate) {
-      toast.error('Please select a posting date for import')
+      toast.error(t('openingBalances.selectPostingDateForImport'))
       return
     }
 
@@ -120,14 +122,14 @@ export default function OpeningBalancesPage() {
 
       if (res.ok) {
         const data = await res.json()
-        toast.success(data.message || 'Opening balances imported successfully')
+        toast.success(data.message || t('openingBalances.importSuccess'))
         fetchSummary()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to import opening balances')
+        toast.error(data.error || t('openingBalances.importFailed'))
       }
     } catch {
-      toast.error('Error importing opening balances')
+      toast.error(t('openingBalances.importError'))
     } finally {
       setImporting(false)
     }
@@ -135,18 +137,18 @@ export default function OpeningBalancesPage() {
 
   async function handlePost() {
     if (!postingDate) {
-      toast.error('Please select a posting date')
+      toast.error(t('openingBalances.selectPostingDate'))
       return
     }
 
     const validRows = rows.filter((r) => r.accountId && (parseFloat(r.debit) > 0 || parseFloat(r.credit) > 0))
     if (validRows.length === 0) {
-      toast.error('Please add at least one balance entry')
+      toast.error(t('openingBalances.entryRequired'))
       return
     }
 
     if (!isBalanced) {
-      toast.error('Total debits must equal total credits')
+      toast.error(t('openingBalances.unbalanced'))
       return
     }
 
@@ -167,33 +169,33 @@ export default function OpeningBalancesPage() {
 
       if (res.ok) {
         const data = await res.json()
-        toast.success(data.message || 'Opening balances posted successfully')
+        toast.success(data.message || t('openingBalances.postSuccess'))
         setRows([{ accountId: '', debit: '', credit: '' }])
         setPostingDate('')
         fetchSummary()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to post opening balances')
+        toast.error(data.error || t('openingBalances.postFailed'))
       }
     } catch {
-      toast.error('Error posting opening balances')
+      toast.error(t('openingBalances.postError'))
     } finally {
       setPosting(false)
     }
   }
 
   if (loadingSummary && loadingAccounts) {
-    return <PageLoading text="Loading opening balances..." />
+    return <PageLoading text={t('openingBalances.loading')} />
   }
 
   const inputClass =
-    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
+    'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <ListPageLayout
-      module="Accounting"
+      module={t('common.module')}
       moduleHref="/accounting"
-      title="Opening Balances"
+      title={t('openingBalances.title')}
     >
       <div className="p-4 space-y-6 max-w-5xl mx-auto overflow-y-auto" style={{ maxHeight: 'calc(100dvh - 10rem)' }}>
         {/* Section 1: Import from Existing Data */}
@@ -201,32 +203,32 @@ export default function OpeningBalancesPage() {
           <div className="px-4 py-3 border-b border-pp-border bg-pp-info-soft rounded-t-lg">
             <div className="flex items-center gap-2">
               <Upload size={16} className="text-pp-primary" />
-              <h2 className="text-sm font-semibold text-pp-info">Import from Existing Data</h2>
+              <h2 className="text-sm font-semibold text-pp-info">{t('openingBalances.importSection')}</h2>
             </div>
           </div>
           <div className="p-4 space-y-4">
             <p className="text-sm text-pp-fg-soft">
-              Automatically calculate opening balances from your existing customer receivables, supplier payables, and inventory data.
+              {t('openingBalances.importHint')}
             </p>
 
             {summary && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-pp-surface-2 rounded p-3">
-                  <p className="text-xs text-pp-fg-muted mb-1">Customer Receivables</p>
+                  <p className="text-xs text-pp-fg-muted mb-1">{t('openingBalances.customerReceivables')}</p>
                   <p className="text-lg font-semibold text-pp-fg font-mono tabular-nums">
-                    {displayMoney(summary.totalReceivables, currency, { symbol: true })}
+                    <bdi dir="ltr">{displayMoney(summary.totalReceivables, currency, { symbol: true })}</bdi>
                   </p>
                 </div>
                 <div className="bg-pp-surface-2 rounded p-3">
-                  <p className="text-xs text-pp-fg-muted mb-1">Supplier Payables</p>
+                  <p className="text-xs text-pp-fg-muted mb-1">{t('openingBalances.supplierPayables')}</p>
                   <p className="text-lg font-semibold text-pp-fg font-mono tabular-nums">
-                    {displayMoney(summary.totalPayables, currency, { symbol: true })}
+                    <bdi dir="ltr">{displayMoney(summary.totalPayables, currency, { symbol: true })}</bdi>
                   </p>
                 </div>
                 <div className="bg-pp-surface-2 rounded p-3">
-                  <p className="text-xs text-pp-fg-muted mb-1">Inventory Value</p>
+                  <p className="text-xs text-pp-fg-muted mb-1">{t('openingBalances.inventoryValue')}</p>
                   <p className="text-lg font-semibold text-pp-fg font-mono tabular-nums">
-                    {displayMoney(summary.totalInventoryValue, currency, { symbol: true })}
+                    <bdi dir="ltr">{displayMoney(summary.totalInventoryValue, currency, { symbol: true })}</bdi>
                   </p>
                 </div>
               </div>
@@ -235,7 +237,7 @@ export default function OpeningBalancesPage() {
             <div className="flex items-end gap-4 flex-wrap">
               <div className="flex-1 min-w-[200px]">
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Posting Date *
+                  {t('openingBalances.postingDateLabel')}
                 </label>
                 <input
                   type="date"
@@ -250,7 +252,7 @@ export default function OpeningBalancesPage() {
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                Import Opening Balances
+                {t('openingBalances.importButton')}
               </button>
             </div>
           </div>
@@ -261,17 +263,17 @@ export default function OpeningBalancesPage() {
           <div className="px-4 py-3 border-b border-pp-border bg-pp-success-soft rounded-t-lg">
             <div className="flex items-center gap-2">
               <FileText size={16} className="text-pp-success" />
-              <h2 className="text-sm font-semibold text-pp-success">Manual Opening Balances</h2>
+              <h2 className="text-sm font-semibold text-pp-success">{t('openingBalances.manualSection')}</h2>
             </div>
           </div>
           <div className="p-4 space-y-4">
             <p className="text-sm text-pp-fg-soft">
-              Manually enter opening balances for each account. Total debits must equal total credits.
+              {t('openingBalances.manualHint')}
             </p>
 
             <div className="flex-1 min-w-[200px] max-w-xs">
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Posting Date *
+                {t('openingBalances.postingDateLabel')}
               </label>
               <input
                 type="date"
@@ -284,19 +286,19 @@ export default function OpeningBalancesPage() {
             {/* Balance Entry Rows */}
             <div className="overflow-x-auto">
               <table className="w-full">
-                <caption className="sr-only">Manual opening balance entries</caption>
+                <caption className="sr-only">{t('openingBalances.caption')}</caption>
                 <thead className="bg-pp-surface-2">
                   <tr>
-                    <th scope="col" className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">
-                      Account
+                    <th scope="col" className="px-3 py-2 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:text-sm">
+                      {t('openingBalances.accountColumn')}
                     </th>
-                    <th scope="col" className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft w-40">
-                      Debit
+                    <th scope="col" className="px-3 py-2 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:text-sm w-40">
+                      {t('openingBalances.debitColumn')}
                     </th>
-                    <th scope="col" className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft w-40">
-                      Credit
+                    <th scope="col" className="px-3 py-2 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:text-sm w-40">
+                      {t('openingBalances.creditColumn')}
                     </th>
-                    <th scope="col" className="px-3 py-2 text-center text-sm font-medium text-pp-fg-soft w-16">
+                    <th scope="col" className="px-3 py-2 text-center text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:text-sm w-16">
                       &nbsp;
                     </th>
                   </tr>
@@ -310,7 +312,7 @@ export default function OpeningBalancesPage() {
                           onChange={(e) => updateRow(index, 'accountId', e.target.value)}
                           className={inputClass}
                         >
-                          <option value="">Select account</option>
+                          <option value="">{t('openingBalances.selectAccount')}</option>
                           {accounts.map((acc) => (
                             <option key={acc.id} value={acc.id}>
                               {acc.accountNumber} - {acc.accountName}
@@ -345,7 +347,7 @@ export default function OpeningBalancesPage() {
                           onClick={() => removeRow(index)}
                           disabled={rows.length <= 1}
                           className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-danger disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                          title="Remove row"
+                          title={t('openingBalances.removeRow')}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -355,14 +357,14 @@ export default function OpeningBalancesPage() {
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 border-pp-border bg-pp-surface-2">
-                    <td className="px-3 py-2.5 text-sm font-semibold text-pp-fg text-end">
-                      Totals
+                    <td className="px-3 py-2.5 text-[12px] sm:text-sm font-semibold text-pp-fg text-end">
+                      {t('openingBalances.totalsLabel')}
                     </td>
-                    <td className="px-3 py-2.5 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                      {displayMoney(totalDebit, currency, { symbol: true })}
+                    <td className="px-3 py-2.5 text-[12px] sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg whitespace-nowrap">
+                      <bdi dir="ltr">{displayMoney(totalDebit, currency, { symbol: true })}</bdi>
                     </td>
-                    <td className="px-3 py-2.5 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                      {displayMoney(totalCredit, currency, { symbol: true })}
+                    <td className="px-3 py-2.5 text-[12px] sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg whitespace-nowrap">
+                      <bdi dir="ltr">{displayMoney(totalCredit, currency, { symbol: true })}</bdi>
                     </td>
                     <td className="px-3 py-2.5">&nbsp;</td>
                   </tr>
@@ -375,14 +377,16 @@ export default function OpeningBalancesPage() {
               <div className="flex items-center gap-2 px-3 py-2 bg-pp-warning-soft border border-pp-warning rounded text-sm text-pp-warning">
                 <AlertTriangle size={14} className="shrink-0" />
                 <span>
-                  Difference of {displayMoney(Math.abs(totalDebit - totalCredit), currency, { symbol: true })} &mdash; debits and credits must be equal to post.
+                  {t('openingBalances.differenceWarning', {
+                    amount: displayMoney(Math.abs(totalDebit - totalCredit), currency, { symbol: true }),
+                  })}
                 </span>
               </div>
             )}
 
             {(totalDebit > 0 || totalCredit > 0) && isBalanced && (
               <div className="flex items-center gap-2 px-3 py-2 bg-pp-success-soft border border-pp-success rounded text-sm text-pp-success">
-                <span>Balanced &mdash; debits equal credits.</span>
+                <span>{t('openingBalances.balancedMessage')}</span>
               </div>
             )}
 
@@ -392,7 +396,7 @@ export default function OpeningBalancesPage() {
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
               >
                 <Plus size={14} />
-                Add Row
+                {t('openingBalances.addRow')}
               </button>
               <button
                 onClick={handlePost}
@@ -400,7 +404,7 @@ export default function OpeningBalancesPage() {
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm font-medium rounded hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {posting ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
-                Post Opening Balances
+                {t('openingBalances.postButton')}
               </button>
             </div>
           </div>

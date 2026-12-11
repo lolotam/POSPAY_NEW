@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Plus,
   Pencil,
@@ -41,11 +42,12 @@ const emptyForm = {
 }
 
 const inputClass =
-  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
+  'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 const selectClass =
-  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
+  'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 export default function ModesOfPaymentPage() {
+  const t = useTranslations('accounting')
   const [showModal, setShowModal] = useState(false)
   const [editingMode, setEditingMode] = useState<ModeOfPayment | null>(null)
   const [form, setForm] = useState(emptyForm)
@@ -68,6 +70,13 @@ export default function ModesOfPaymentPage() {
     entityType: 'mode-of-payment',
     storageKey: 'modes-of-payment-page-size',
   })
+
+  // The stored enum code stays untouched; only its display label is translated.
+  const typeLabels: Record<string, string> = {
+    cash: t('modesOfPayment.types.cash'),
+    bank: t('modesOfPayment.types.bank'),
+    general: t('modesOfPayment.types.general'),
+  }
 
   useEffect(() => {
     async function fetchAccounts() {
@@ -110,7 +119,7 @@ export default function ModesOfPaymentPage() {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (!form.name.trim()) {
-      toast.error('Name is required')
+      toast.error(t('modesOfPayment.nameRequired'))
       return
     }
 
@@ -136,15 +145,15 @@ export default function ModesOfPaymentPage() {
       })
 
       if (res.ok) {
-        toast.success(editingMode ? 'Mode of payment updated' : 'Mode of payment created')
+        toast.success(editingMode ? t('modesOfPayment.modeUpdated') : t('modesOfPayment.modeCreated'))
         handleCloseModal()
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to save')
+        toast.error(data.error || t('modesOfPayment.saveFailed'))
       }
     } catch {
-      toast.error('Error saving mode of payment')
+      toast.error(t('modesOfPayment.saveError'))
     } finally {
       setSaving(false)
     }
@@ -156,53 +165,53 @@ export default function ModesOfPaymentPage() {
     try {
       const res = await fetch(`/api/accounting/modes-of-payment/${deleteMode.id}`, { method: 'DELETE' })
       if (res.ok) {
-        toast.success('Mode of payment deleted')
+        toast.success(t('modesOfPayment.modeDeleted'))
         setDeleteMode(null)
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete')
+        toast.error(data.error || t('modesOfPayment.deleteFailed'))
       }
     } catch {
-      toast.error('Error deleting mode of payment')
+      toast.error(t('modesOfPayment.deleteError'))
     } finally {
       setDeleting(false)
     }
   }
 
   if (loading && modes.length === 0) {
-    return <PageLoading text="Loading modes of payment..." />
+    return <PageLoading text={t('modesOfPayment.loading')} />
   }
 
   return (
     <ListPageLayout
-      module="Accounting"
+      module={t('common.module')}
       moduleHref="/accounting"
-      title="Modes of Payment"
+      title={t('modesOfPayment.title')}
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search modes..."
+      searchPlaceholder={t('modesOfPayment.searchPlaceholder')}
       actionContent={
         <button
           onClick={handleAdd}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          Add Mode
+          {t('modesOfPayment.addMode')}
         </button>
       }
     >
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
-          <caption className="sr-only">Modes of Payment</caption>
+          <caption className="sr-only">{t('modesOfPayment.caption')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Name</th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Type</th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Default Account</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Status</th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Actions</th>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('modesOfPayment.nameColumn')}</th>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('modesOfPayment.typeColumn')}</th>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('modesOfPayment.defaultAccountColumn')}</th>
+              <th scope="col" className="px-3 py-2.5 text-center text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('modesOfPayment.statusColumn')}</th>
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('modesOfPayment.actionsColumn')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-pp-border">
@@ -211,7 +220,7 @@ export default function ModesOfPaymentPage() {
                 <td colSpan={5} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
                     <CreditCard size={32} className="text-pp-fg-muted" />
-                    <p>No modes of payment found. Add your first mode to get started.</p>
+                    <p>{t('modesOfPayment.empty')}</p>
                   </div>
                 </td>
               </tr>
@@ -222,21 +231,23 @@ export default function ModesOfPaymentPage() {
                   onClick={() => handleEdit(mode)}
                   className="hover:bg-pp-surface-2 cursor-pointer transition-colors"
                 >
-                  <td className="px-4 py-3">
-                    <span className="font-medium text-pp-fg text-sm">{mode.name}</span>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <span className="font-medium text-pp-fg whitespace-nowrap">{mode.name}</span>
                   </td>
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-pp-surface-2 text-pp-fg-soft capitalize">
-                      {mode.type}
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
+                      {typeLabels[mode.type] || mode.type}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                    {mode.account ? `${mode.account.accountNumber} - ${mode.account.name}` : '-'}
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
+                    {mode.account ? (
+                      <bdi dir="ltr">{mode.account.accountNumber} - {mode.account.name}</bdi>
+                    ) : '-'}
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td className="px-3 py-2.5 text-center text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                     <StatusBadge status={mode.isEnabled ? 'active' : 'inactive'} size="sm" />
                   </td>
-                  <td className="px-4 py-3 text-end">
+                  <td className="px-3 py-2.5 text-end">
                     <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => handleEdit(mode)}
@@ -272,42 +283,42 @@ export default function ModesOfPaymentPage() {
         <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
           <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6">
             <h2 className="text-lg font-semibold text-pp-fg mb-4">
-              {editingMode ? 'Edit Mode of Payment' : 'Add Mode of Payment'}
+              {editingMode ? t('modesOfPayment.editTitle') : t('modesOfPayment.addTitle')}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Name *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('modesOfPayment.nameLabel')}</label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   className={inputClass}
-                  placeholder="e.g. Cash, Bank Transfer"
+                  placeholder={t('modesOfPayment.namePlaceholder')}
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Type *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('modesOfPayment.typeLabel')}</label>
                 <select
                   value={form.type}
                   onChange={(e) => setForm({ ...form, type: e.target.value as 'cash' | 'bank' | 'general' })}
                   className={selectClass}
                 >
-                  <option value="cash">Cash</option>
-                  <option value="bank">Bank</option>
-                  <option value="general">General</option>
+                  <option value="cash">{t('modesOfPayment.types.cash')}</option>
+                  <option value="bank">{t('modesOfPayment.types.bank')}</option>
+                  <option value="general">{t('modesOfPayment.types.general')}</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Default Account</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('modesOfPayment.defaultAccountLabel')}</label>
                 <select
                   value={form.defaultAccountId}
                   onChange={(e) => setForm({ ...form, defaultAccountId: e.target.value })}
                   className={selectClass}
                 >
-                  <option value="">Select account</option>
+                  <option value="">{t('modesOfPayment.selectAccount')}</option>
                   {accounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
                       {acc.accountNumber} - {acc.name}
@@ -317,7 +328,7 @@ export default function ModesOfPaymentPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Sort Order</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('modesOfPayment.sortOrderLabel')}</label>
                 <input
                   type="number"
                   value={form.sortOrder}
@@ -335,7 +346,7 @@ export default function ModesOfPaymentPage() {
                   onChange={(e) => setForm({ ...form, isEnabled: e.target.checked })}
                   className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                 />
-                <label htmlFor="isEnabled" className="text-sm text-pp-fg-soft">Enabled</label>
+                <label htmlFor="isEnabled" className="text-sm text-pp-fg-soft">{t('modesOfPayment.enabledLabel')}</label>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -344,7 +355,7 @@ export default function ModesOfPaymentPage() {
                   onClick={handleCloseModal}
                   className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -352,7 +363,7 @@ export default function ModesOfPaymentPage() {
                   className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
-                  {editingMode ? 'Update' : 'Create'}
+                  {editingMode ? t('common.update') : t('common.create')}
                 </button>
               </div>
             </form>
@@ -364,9 +375,9 @@ export default function ModesOfPaymentPage() {
         isOpen={!!deleteMode}
         onClose={() => setDeleteMode(null)}
         onConfirm={handleDelete}
-        title="Delete Mode of Payment"
-        message={`Are you sure you want to delete "${deleteMode?.name}"? This action cannot be undone.`}
-        confirmText="Delete"
+        title={t('modesOfPayment.deleteTitle')}
+        message={t('modesOfPayment.deleteMessage', { name: deleteMode?.name ?? '' })}
+        confirmText={t('modesOfPayment.deleteConfirmText')}
         variant="danger"
         processing={deleting}
       />

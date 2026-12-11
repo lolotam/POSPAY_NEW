@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import {
   BookOpen,
   Calendar,
@@ -31,6 +32,7 @@ interface AccountingCard {
 }
 
 export default function AccountingPage() {
+  const t = useTranslations('accounting')
   const { tenantSlug } = useCompany()
   const router = useRouter()
   const [accounts, setAccounts] = useState<unknown[] | null>(null)
@@ -57,71 +59,71 @@ export default function AccountingPage() {
 
   const cards: AccountingCard[] = [
     {
-      title: 'Chart of Accounts',
-      description: 'Manage your account structure and hierarchy',
+      title: t('hub.cards.chartOfAccounts.title'),
+      description: t('hub.cards.chartOfAccounts.description'),
       href: `/c/${tenantSlug}/accounting/chart-of-accounts`,
       icon: <BookOpen size={24} />,
       color: 'bg-pp-info-soft text-pp-info',
     },
     {
-      title: 'Fiscal Years',
-      description: 'Manage accounting periods and fiscal years',
+      title: t('hub.cards.fiscalYears.title'),
+      description: t('hub.cards.fiscalYears.description'),
       href: `/c/${tenantSlug}/accounting/fiscal-years`,
       icon: <Calendar size={24} />,
       color: 'bg-pp-accent-soft text-pp-accent-soft-fg',
     },
     {
-      title: 'Journal Entries',
-      description: 'Create and manage manual journal entries',
+      title: t('hub.cards.journalEntries.title'),
+      description: t('hub.cards.journalEntries.description'),
       href: `/c/${tenantSlug}/accounting/journal-entries`,
       icon: <FileText size={24} />,
       color: 'bg-pp-success-soft text-pp-success',
     },
     {
-      title: 'General Ledger',
-      description: 'View all ledger entries and transactions',
+      title: t('hub.cards.generalLedger.title'),
+      description: t('hub.cards.generalLedger.description'),
       href: `/c/${tenantSlug}/accounting/general-ledger`,
       icon: <Layers size={24} />,
       color: 'bg-pp-warning-soft text-pp-warning',
     },
     {
-      title: 'Trial Balance',
-      description: 'View debit and credit balances for all accounts',
+      title: t('hub.cards.trialBalance.title'),
+      description: t('hub.cards.trialBalance.description'),
       href: `/c/${tenantSlug}/accounting/reports/trial-balance`,
       icon: <Scale size={24} />,
       color: 'bg-pp-info-soft text-pp-info',
     },
     {
-      title: 'Profit & Loss',
-      description: 'Income and expense summary report',
+      title: t('hub.cards.profitAndLoss.title'),
+      description: t('hub.cards.profitAndLoss.description'),
       href: `/c/${tenantSlug}/accounting/reports/profit-and-loss`,
       icon: <TrendingUp size={24} />,
       color: 'bg-pp-success-soft text-pp-success',
     },
     {
-      title: 'Balance Sheet',
-      description: 'Assets, liabilities, and equity overview',
+      title: t('hub.cards.balanceSheet.title'),
+      description: t('hub.cards.balanceSheet.description'),
       href: `/c/${tenantSlug}/accounting/reports/balance-sheet`,
       icon: <BarChart3 size={24} />,
       color: 'bg-pp-info-soft text-pp-info',
     },
     {
-      title: 'Accounts Receivable',
-      description: 'Outstanding customer balances and aging',
+      title: t('hub.cards.accountsReceivable.title'),
+      description: t('hub.cards.accountsReceivable.description'),
       href: `/c/${tenantSlug}/accounting/reports/accounts-receivable`,
       icon: <Users size={24} />,
       color: 'bg-pp-warning-soft text-pp-warning',
     },
     {
-      title: 'Accounts Payable',
-      description: 'Outstanding supplier balances and aging',
+      title: t('hub.cards.accountsPayable.title'),
+      description: t('hub.cards.accountsPayable.description'),
       href: `/c/${tenantSlug}/accounting/reports/accounts-payable`,
       icon: <Truck size={24} />,
       color: 'bg-pp-danger-soft text-pp-danger',
     },
     {
-      title: 'Settings',
-      description: 'Configure default accounts and preferences',
+      title: t('hub.cards.settings.title'),
+      description: t('hub.cards.settings.description'),
       href: `/c/${tenantSlug}/accounting/settings`,
       icon: <Settings size={24} />,
       color: 'bg-pp-surface-2 text-pp-fg-soft',
@@ -133,21 +135,21 @@ export default function AccountingPage() {
     try {
       const res = await fetch('/api/accounting/setup', { method: 'POST' })
       if (res.ok) {
-        toast.success('Default Chart of Accounts created successfully')
+        toast.success(t('hub.setupSuccess'))
         router.push(`/c/${tenantSlug}/accounting/chart-of-accounts`)
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to set up accounting')
+        toast.error(data.error || t('hub.setupFailed'))
       }
     } catch {
-      toast.error('Error setting up accounting')
+      toast.error(t('hub.setupError'))
     } finally {
       setSettingUp(false)
     }
   }
 
   if (loading) {
-    return <PageLoading text="Loading accounting..." />
+    return <PageLoading text={t('hub.loading')} />
   }
 
   const isSetUp = accounts && accounts.length > 0
@@ -155,9 +157,9 @@ export default function AccountingPage() {
   return (
     <div className="p-6 max-w-6xl mx-auto">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-pp-fg">Accounting</h1>
+        <h1 className="text-2xl font-bold text-pp-fg">{t('hub.title')}</h1>
         <p className="text-sm text-pp-fg-muted mt-1">
-          Manage your chart of accounts, journal entries, and financial reports
+          {t('hub.subtitle')}
         </p>
       </div>
 
@@ -165,10 +167,10 @@ export default function AccountingPage() {
         <div className="mb-8 bg-pp-info-soft border border-pp-info rounded p-6 text-center">
           <Sparkles size={40} className="mx-auto mb-3 text-pp-primary" />
           <h2 className="text-lg font-semibold text-pp-fg mb-2">
-            Set Up Accounting
+            {t('hub.setupTitle')}
           </h2>
           <p className="text-sm text-pp-fg-soft mb-4 max-w-md mx-auto">
-            Get started by creating a default Chart of Accounts with standard account categories for your business.
+            {t('hub.setupDescription')}
           </p>
           <button
             onClick={handleSetup}
@@ -178,12 +180,12 @@ export default function AccountingPage() {
             {settingUp ? (
               <>
                 <Loader2 size={16} className="animate-spin" />
-                Setting up...
+                {t('hub.settingUp')}
               </>
             ) : (
               <>
                 <Sparkles size={16} />
-                Setup Accounting
+                {t('hub.setupButton')}
               </>
             )}
           </button>

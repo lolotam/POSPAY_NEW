@@ -1,0 +1,795 @@
+{
+  "common": {
+    "actions": {
+      "cancel": "إلغاء",
+      "close": "إغلاق",
+      "create": "إنشاء",
+      "update": "تحديث",
+      "submit": "إرسال",
+      "print": "طباعة",
+      "view": "عرض",
+      "edit": "تعديل",
+      "save": "حفظ",
+      "add": "إضافة",
+      "back": "رجوع"
+    },
+    "status": {
+      "active": "نشط",
+      "inactive": "غير نشط",
+      "onLeave": "في إجازة",
+      "suspended": "موقوف",
+      "terminated": "منتهي الخدمة",
+      "resigned": "مستقيل",
+      "draft": "مسودة",
+      "submitted": "مُرسل",
+      "cancelled": "ملغى",
+      "processing": "قيد المعالجة",
+      "completed": "مكتمل",
+      "failed": "فشل",
+      "pendingApproval": "بانتظار الموافقة",
+      "approved": "معتمد",
+      "disbursed": "مصروف",
+      "partiallyRecovered": "مسترد جزئياً",
+      "fullyRecovered": "مسترد بالكامل",
+      "pending": "قيد الانتظار",
+      "paid": "مدفوع"
+    },
+    "componentType": {
+      "earning": "مستحَق",
+      "deduction": "استقطاع"
+    },
+    "months": {
+      "short": {
+        "jan": "يناير",
+        "feb": "فبراير",
+        "mar": "مارس",
+        "apr": "أبريل",
+        "may": "مايو",
+        "jun": "يونيو",
+        "jul": "يوليو",
+        "aug": "أغسطس",
+        "sep": "سبتمبر",
+        "oct": "أكتوبر",
+        "nov": "نوفمبر",
+        "dec": "ديسمبر"
+      },
+      "full": {
+        "jan": "يناير",
+        "feb": "فبراير",
+        "mar": "مارس",
+        "apr": "أبريل",
+        "may": "مايو",
+        "jun": "يونيو",
+        "jul": "يوليو",
+        "aug": "أغسطس",
+        "sep": "سبتمبر",
+        "oct": "أكتوبر",
+        "nov": "نوفمبر",
+        "dec": "ديسمبر"
+      }
+    },
+    "columns": {
+      "name": "الاسم",
+      "description": "الوصف",
+      "status": "الحالة",
+      "actions": "الإجراءات",
+      "amount": "المبلغ",
+      "date": "التاريخ",
+      "employee": "الموظف",
+      "period": "الفترة",
+      "formula": "الصيغة",
+      "abbreviation": "الاختصار",
+      "component": "البند"
+    },
+    "breadcrumb": {
+      "hr": "الموارد البشرية"
+    }
+  },
+  "hr": {
+    "title": "الموارد البشرية",
+    "subtitle": "إدارة الموظفين وكشوف الرواتب وهياكل الرواتب والسلف",
+    "cards": {
+      "employees": {
+        "title": "الموظفون",
+        "description": "إدارة ملفات الموظفين وبيانات التوظيف والمعلومات المصرفية"
+      },
+      "salaryComponents": {
+        "title": "مكونات الراتب",
+        "description": "ضبط المستحقات والاستقطاعات والمكونات النظامية مع الصيغ"
+      },
+      "salaryStructures": {
+        "title": "هياكل الرواتب",
+        "description": "إنشاء قوالب رواتب عبر تجميع المكونات"
+      },
+      "salarySlips": {
+        "title": "قسائم الرواتب",
+        "description": "عرض وإدارة قسائم الرواتب الشهرية للموظفين"
+      },
+      "payrollRuns": {
+        "title": "دورات الرواتب",
+        "description": "معالجة كشوف رواتب جماعية لجميع الموظفين المؤهلين"
+      },
+      "employeeAdvances": {
+        "title": "سلف الموظفين",
+        "description": "إدارة طلبات السلف والموافقات والخصم من الراتب"
+      }
+    }
+  },
+  "employees": {
+    "title": "الموظفون",
+    "subtitle": "إدارة ملفات الموظفين وسجلات الموارد البشرية",
+    "addEmployee": "إضافة موظف",
+    "editEmployee": "تعديل بيانات الموظف",
+    "createEmployee": "إنشاء موظف",
+    "updateEmployee": "تحديث بيانات الموظف",
+    "searchPlaceholder": "ابحث بالاسم أو برقم الموظف...",
+    "allStatuses": "كل الحالات",
+    "loading": "جارٍ تحميل الموظفين...",
+    "emptyFiltered": "لا يوجد موظفون مطابقون لعوامل التصفية الحالية.",
+    "emptyNone": "لا يوجد موظفون بعد. اضغط «{action}» للبدء.",
+    "editAction": "تعديل بيانات الموظف",
+    "columns": {
+      "employeeCode": "رقم الموظف",
+      "name": "الاسم",
+      "email": "البريد الإلكتروني",
+      "department": "القسم",
+      "designation": "المسمى الوظيفي",
+      "status": "الحالة",
+      "baseSalary": "الراتب الأساسي",
+      "actions": "الإجراءات"
+    },
+    "sections": {
+      "basic": "المعلومات الأساسية",
+      "compensation": "التعويضات",
+      "bank": "البيانات المصرفية",
+      "statutory": "المعرّفات النظامية",
+      "personal": "المعلومات الشخصية"
+    },
+    "fields": {
+      "user": "المستخدم",
+      "employeeCode": "رقم الموظف",
+      "employmentType": "نوع التوظيف",
+      "employmentStatus": "حالة التوظيف",
+      "department": "القسم",
+      "designation": "المسمى الوظيفي",
+      "hireDate": "تاريخ التعيين",
+      "baseSalary": "الراتب الأساسي",
+      "salaryFrequency": "دورية صرف الراتب",
+      "bankName": "اسم البنك",
+      "branch": "الفرع",
+      "accountNumber": "رقم الحساب",
+      "accountName": "اسم الحساب",
+      "taxId": "الرقم الضريبي",
+      "taxIdType": "نوع الرقم الضريبي",
+      "socialSecurityId": "رقم التأمين الاجتماعي",
+      "socialSecurityIdType": "نوع رقم التأمين الاجتماعي",
+      "employerContributionId": "رقم مساهمة صاحب العمل",
+      "contributionIdType": "نوع رقم المساهمة",
+      "dateOfBirth": "تاريخ الميلاد",
+      "gender": "الجنس",
+      "emergencyContactName": "اسم جهة الاتصال للطوارئ",
+      "emergencyContactPhone": "هاتف جهة الاتصال للطوارئ",
+      "address": "العنوان",
+      "notes": "ملاحظات"
+    },
+    "placeholders": {
+      "employeeCode": "مثال: EMP-001",
+      "department": "مثال: المبيعات، الهندسة",
+      "designation": "مثال: مطوّر أول",
+      "bankName": "مثال: البنك التجاري",
+      "branch": "مثال: الفرع الرئيسي",
+      "accountNumber": "رقم الحساب",
+      "accountName": "الاسم على الحساب",
+      "taxId": "الرقم الضريبي",
+      "taxIdType": "مثال: TIN، PAN",
+      "socialSecurityId": "رقم التأمين الاجتماعي",
+      "socialSecurityIdType": "مثال: SSN، EPF",
+      "employerContributionId": "رقم مساهمة صاحب العمل",
+      "contributionIdType": "مثال: ETF، NIC",
+      "address": "العنوان الكامل",
+      "notes": "أي ملاحظات إضافية عن هذا الموظف",
+      "emergencyContactName": "الاسم الكامل لجهة الاتصال للطوارئ",
+      "emergencyContactPhone": "رقم هاتف جهة الاتصال للطوارئ"
+    },
+    "loadingUsers": "جارٍ تحميل المستخدمين...",
+    "selectUser": "اختر مستخدماً",
+    "employmentTypes": {
+      "fullTime": "دوام كامل",
+      "partTime": "دوام جزئي",
+      "contract": "بعقد",
+      "intern": "متدرب",
+      "probation": "فترة تجربة"
+    },
+    "salaryFrequencies": {
+      "monthly": "شهري",
+      "biWeekly": "كل أسبوعين",
+      "weekly": "أسبوعي",
+      "daily": "يومي"
+    },
+    "genders": {
+      "select": "اختر الجنس",
+      "male": "ذكر",
+      "female": "أنثى",
+      "other": "أخرى"
+    },
+    "messages": {
+      "selectUserRequired": "الرجاء اختيار مستخدم",
+      "conflict": "تم تعديل هذا السجل من مستخدم آخر. يرجى تحديث الصفحة والمحاولة مرة أخرى.",
+      "created": "تم إنشاء الموظف بنجاح",
+      "updated": "تم تحديث بيانات الموظف بنجاح",
+      "createFailed": "تعذر إنشاء الموظف",
+      "updateFailed": "تعذر تحديث بيانات الموظف",
+      "saveFailed": "خطأ أثناء حفظ بيانات الموظف"
+    }
+  },
+  "salaryComponents": {
+    "title": "مكونات الراتب",
+    "createTitle": "إنشاء مكون راتب",
+    "editTitle": "تعديل مكون الراتب",
+    "searchPlaceholder": "ابحث في المكونات...",
+    "allTypes": "كل الأنواع",
+    "addComponent": "إضافة مكون",
+    "empty": "لا توجد مكونات راتب",
+    "emptyHint": "أنشئ أول مكون راتب للبدء.",
+    "columns": {
+      "name": "الاسم",
+      "abbr": "الاختصار",
+      "type": "النوع",
+      "formulaAmount": "الصيغة / المبلغ",
+      "flags": "الخصائص",
+      "sort": "الترتيب",
+      "status": "الحالة",
+      "actions": "الإجراءات"
+    },
+    "viewDetails": "عرض التفاصيل",
+    "editAction": "تعديل",
+    "activate": "تفعيل",
+    "deactivate": "إلغاء التفعيل",
+    "flagStatutory": "نظامي",
+    "flagEmployer": "يدفعه صاحب العمل",
+    "fields": {
+      "name": "الاسم",
+      "abbreviation": "الاختصار",
+      "componentType": "نوع المكون",
+      "formulaExpression": "صيغة الاحتساب",
+      "defaultAmount": "المبلغ الافتراضي",
+      "options": "الخيارات",
+      "description": "الوصف",
+      "sortOrder": "ترتيب العرض"
+    },
+    "hints": {
+      "abbreviation": "يُنشأ تلقائياً ويمكن تعديله",
+      "formula": "المتغيرات: base، gross، net، amount، {abbr}. مثال: base * 0.08",
+      "defaultAmount": "يُستخدم عند عدم تحديد صيغة",
+      "sortOrder": "يتحكم في ترتيب العرض داخل قسائم الرواتب"
+    },
+    "placeholders": {
+      "name": "مثال: الراتب الأساسي",
+      "abbreviation": "مثال: BS",
+      "formula": "مثال: base * 0.08",
+      "description": "وصف اختياري"
+    },
+    "options": {
+      "isStatutory": "مكون نظامي",
+      "isFlexibleBenefit": "مزايا مرنة",
+      "dependsOnPaymentDays": "يعتمد على أيام الدفع",
+      "doNotIncludeInTotal": "لا يُحتسب ضمن الإجمالي",
+      "isPayableByEmployer": "يدفعه صاحب العمل"
+    },
+    "preview": "معاينة",
+    "previewWith": "مع base=50,000, gross=65,000, net=55,000: {preview}",
+    "previewFailed": "تعذّرت معاينة الصيغة",
+    "properties": {
+      "title": "الخصائص",
+      "statutory": "نظامي",
+      "flexibleBenefit": "ميزة مرنة",
+      "dependsOnPaymentDays": "يعتمد على أيام الدفع",
+      "notInTotal": "غير محتسب في الإجمالي",
+      "employer": "يدفعه صاحب العمل",
+      "none": "لا توجد خصائص خاصة"
+    },
+    "detailLabels": {
+      "componentType": "نوع المكون",
+      "status": "الحالة",
+      "formula": "الصيغة",
+      "defaultAmount": "المبلغ الافتراضي",
+      "description": "الوصف",
+      "sortOrder": "ترتيب العرض",
+      "created": "تاريخ الإنشاء"
+    },
+    "messages": {
+      "nameRequired": "الاسم مطلوب",
+      "abbreviationRequired": "الاختصار مطلوب",
+      "created": "تم إنشاء المكون",
+      "updated": "تم تحديث المكون",
+      "saveFailed": "تعذر حفظ المكون",
+      "statusFailed": "تعذر تحديث الحالة",
+      "activated": "تم تفعيل المكون",
+      "deactivated": "تم إلغاء تفعيل المكون"
+    }
+  },
+  "salaryStructures": {
+    "title": "هياكل الرواتب",
+    "createTitle": "إنشاء هيكل راتب",
+    "editTitle": "تعديل هيكل الراتب",
+    "searchPlaceholder": "ابحث في الهياكل...",
+    "addStructure": "إضافة هيكل",
+    "empty": "لا توجد هياكل رواتب",
+    "columns": {
+      "name": "الاسم",
+      "description": "الوصف",
+      "components": "المكونات",
+      "status": "الحالة",
+      "actions": "الإجراءات"
+    },
+    "componentCount": "{count, plural, zero {لا مكونات} one {مكون واحد} two {مكونان} few {{countText} مكونات} many {{countText} مكوناً} other {{countText} مكون}}",
+    "fields": {
+      "name": "الاسم",
+      "description": "الوصف",
+      "components": "المكونات"
+    },
+    "placeholders": {
+      "name": "مثال: الراتب الشهري القياسي",
+      "description": "وصف اختياري",
+      "overrideFormula": "صيغة بديلة (اختياري)"
+    },
+    "addComponentOption": "+ إضافة مكون...",
+    "messages": {
+      "componentAlreadyAdded": "تمت إضافة المكون مسبقاً",
+      "nameRequired": "الاسم مطلوب",
+      "created": "تم إنشاء الهيكل",
+      "updated": "تم تحديث الهيكل",
+      "saveFailed": "تعذر الحفظ"
+    }
+  },
+  "salarySlips": {
+    "title": "قسائم الرواتب",
+    "searchPlaceholder": "ابحث باسم الموظف...",
+    "allMonths": "كل الأشهر",
+    "allStatus": "كل الحالات",
+    "empty": "لا توجد قسائم رواتب",
+    "columns": {
+      "slipNo": "رقم القسيمة",
+      "employee": "الموظف",
+      "period": "الفترة",
+      "grossPay": "إجمالي الراتب",
+      "deductions": "الخصومات",
+      "netPay": "صافي الراتب",
+      "status": "الحالة"
+    },
+    "viewSlip": "عرض قسيمة الراتب"
+  },
+  "salarySlipDetail": {
+    "notFound": "قسيمة الراتب غير موجودة",
+    "cancelled": "ملغى:",
+    "summary": {
+      "baseSalary": "الراتب الأساسي",
+      "grossPay": "إجمالي الراتب",
+      "totalDeductions": "إجمالي الخصومات",
+      "netPay": "صافي الراتب"
+    },
+    "workingDays": "أيام العمل:",
+    "paymentDays": "أيام الدفع:",
+    "period": "الفترة:",
+    "periodRange": "من {start} إلى {end}",
+    "earnings": "المستحقات",
+    "deductions": "الخصومات",
+    "employerContributions": "مساهمات صاحب العمل (لا تُخصم من الراتب)",
+    "totalEarnings": "إجمالي المستحقات (إجمالي الراتب)",
+    "totalDeductions": "إجمالي الخصومات",
+    "totalEmployerContributions": "إجمالي مساهمات صاحب العمل",
+    "netPayLabel": "صافي الراتب",
+    "commission": "العمولة",
+    "advanceRecovery": "استرداد السلفة",
+    "statutory": "(نظامي)",
+    "columns": {
+      "component": "البند",
+      "abbreviation": "الاختصار",
+      "formula": "الصيغة",
+      "amount": "المبلغ"
+    },
+    "actions": {
+      "cancel": "إلغاء",
+      "submit": "إرسال",
+      "print": "طباعة"
+    },
+    "confirmSubmit": {
+      "title": "إرسال قسيمة الراتب",
+      "message": "إرسال قسيمة الراتب {slipNo} للموظف {employeeName}؟ سيؤدي هذا إلى تثبيت القسيمة.",
+      "confirm": "إرسال"
+    },
+    "cancelModal": {
+      "title": "إلغاء قسيمة الراتب",
+      "itemName": "قسيمة الراتب {slipNo} للموظف {employeeName}"
+    },
+    "messages": {
+      "loadFailed": "تعذر تحميل قسيمة الراتب",
+      "submitted": "تم إرسال قسيمة الراتب",
+      "submitFailed": "تعذر الإرسال",
+      "cancelled": "تم إلغاء قسيمة الراتب",
+      "cancelFailed": "تعذر الإلغاء"
+    }
+  },
+  "payrollRuns": {
+    "title": "دورات الرواتب",
+    "newRun": "دورة رواتب جديدة",
+    "createTitle": "إنشاء دورة رواتب",
+    "empty": "لا توجد دورات رواتب بعد",
+    "emptyHint": "أنشئ أول دورة رواتب لتوليد قسائم الرواتب",
+    "columns": {
+      "runNo": "رقم الدورة",
+      "period": "الفترة",
+      "employees": "الموظفون",
+      "totalGross": "إجمالي المستحقات",
+      "totalNet": "إجمالي الصافي",
+      "status": "الحالة"
+    },
+    "viewRun": "عرض دورة الرواتب",
+    "fields": {
+      "month": "الشهر",
+      "year": "السنة",
+      "totalWorkingDays": "إجمالي أيام العمل"
+    },
+    "generateHint": "سيؤدي هذا إلى توليد قسائم الرواتب لجميع الموظفين النشطين الذين لديهم هياكل رواتب مخصصة.",
+    "createAndGenerate": "إنشاء وتوليد القسائم",
+    "messages": {
+      "created": "تم إنشاء دورة الرواتب مع قسائم الرواتب",
+      "createFailed": "تعذر الإنشاء",
+      "createRunFailed": "تعذر إنشاء دورة الرواتب"
+    }
+  },
+  "payrollRunDetail": {
+    "notFound": "دورة الرواتب غير موجودة",
+    "cancelled": "ملغى:",
+    "employeeCount": "{count, plural, zero {لا موظفين} one {موظف واحد} two {موظفان} few {{countText} موظفين} many {{countText} موظفاً} other {{countText} موظف}}",
+    "summary": {
+      "totalGross": "إجمالي المستحقات",
+      "totalDeductions": "إجمالي الخصومات",
+      "employerContributions": "مساهمات صاحب العمل",
+      "totalNetPay": "إجمالي صافي الراتب",
+      "commissions": "العمولات"
+    },
+    "salarySlips": "قسائم الرواتب",
+    "columns": {
+      "slipNo": "رقم القسيمة",
+      "employee": "الموظف",
+      "grossPay": "إجمالي الراتب",
+      "deductions": "الخصومات",
+      "netPay": "صافي الراتب",
+      "status": "الحالة"
+    },
+    "viewSlip": "عرض قسيمة الراتب",
+    "actions": {
+      "cancel": "إلغاء",
+      "process": "تنفيذ الرواتب"
+    },
+    "confirmProcess": {
+      "title": "تنفيذ دورة الرواتب",
+      "message": "تنفيذ {runNo}؟ سيؤدي هذا إلى إرسال جميع قسائم الرواتب المسودة وعددها {count}.",
+      "confirm": "تنفيذ"
+    },
+    "cancelModal": {
+      "title": "إلغاء دورة الرواتب",
+      "itemName": "دورة الرواتب {runNo}"
+    },
+    "messages": {
+      "loadFailed": "تعذر تحميل دورة الرواتب",
+      "processed": "تم تنفيذ دورة الرواتب بنجاح",
+      "processFailed": "تعذر التنفيذ",
+      "cancelled": "تم إلغاء دورة الرواتب",
+      "cancelFailed": "تعذر الإلغاء"
+    }
+  },
+  "advances": {
+    "title": "سلف الموظفين",
+    "searchPlaceholder": "ابحث باسم الموظف...",
+    "allStatus": "كل الحالات",
+    "newAdvance": "سلفة جديدة",
+    "empty": "لا توجد سلف موظفين",
+    "columns": {
+      "advanceNo": "رقم السلفة",
+      "employee": "الموظف",
+      "requested": "المطلوب",
+      "approved": "المعتمد",
+      "balance": "الرصيد",
+      "status": "الحالة"
+    },
+    "viewAdvance": "عرض السلفة"
+  },
+  "advanceForm": {
+    "title": "سلفة موظف جديدة",
+    "createAdvance": "إنشاء سلفة",
+    "fields": {
+      "employee": "الموظف",
+      "requestedAmount": "المبلغ المطلوب",
+      "recoveryMethod": "طريقة الاسترداد",
+      "recoveryInstallments": "عدد الأقساط",
+      "purpose": "الغرض",
+      "reason": "السبب",
+      "notes": "ملاحظات"
+    },
+    "selectEmployee": "اختر موظفاً...",
+    "unknownEmployee": "غير معروف",
+    "recoveryMethods": {
+      "salaryDeduction": "خصم من الراتب",
+      "lumpSum": "دفعة واحدة"
+    },
+    "recoveryPerInstallment": "الاسترداد لكل قسط:",
+    "placeholders": {
+      "purpose": "مثال: طبي، سكن، تعليم",
+      "reason": "سبب طلب السلفة بالتفصيل...",
+      "notes": "ملاحظات داخلية..."
+    },
+    "messages": {
+      "required": "يجب تحديد الموظف والمبلغ المطلوب",
+      "created": "تم إنشاء السلفة",
+      "createFailed": "تعذر الإنشاء",
+      "createAdvanceFailed": "تعذر إنشاء السلفة"
+    }
+  },
+  "advanceDetail": {
+    "notFound": "السلفة غير موجودة",
+    "cancelled": "ملغى:",
+    "summary": {
+      "requested": "المطلوب",
+      "approved": "المعتمد",
+      "recovered": "المسترد",
+      "balance": "الرصيد"
+    },
+    "details": "التفاصيل",
+    "labels": {
+      "recoveryMethod": "طريقة الاسترداد:",
+      "installments": "عدد الأقساط:",
+      "perInstallment": "لكل قسط:",
+      "purpose": "الغرض:",
+      "reason": "السبب:",
+      "approvalNotes": "ملاحظات الموافقة:"
+    },
+    "recoveryRecords": "سجلات الاسترداد",
+    "columns": {
+      "date": "التاريخ",
+      "amount": "المبلغ",
+      "balanceAfter": "الرصيد بعد"
+    },
+    "approveTitle": "اعتماد السلفة",
+    "approveDescription": "اعتماد {advanceNo} للموظف {employeeName}",
+    "approvalNotesLabel": "ملاحظات الموافقة (اختياري)",
+    "actions": {
+      "cancel": "إلغاء",
+      "approve": "اعتماد",
+      "disburse": "صرف"
+    },
+    "confirmDisburse": {
+      "title": "صرف السلفة",
+      "message": "صرف {advanceNo} ({amount}) للموظف {employeeName}؟",
+      "confirm": "صرف"
+    },
+    "cancelModal": {
+      "title": "إلغاء السلفة",
+      "itemName": "سلفة {advanceNo}"
+    },
+    "messages": {
+      "loadFailed": "تعذر تحميل السلفة",
+      "approved": "تم اعتماد السلفة",
+      "approveFailed": "تعذر الاعتماد",
+      "disbursed": "تم صرف السلفة",
+      "disburseFailed": "تعذر الصرف",
+      "cancelled": "تم إلغاء السلفة",
+      "cancelFailed": "تعذر الإلغاء"
+    }
+  },
+  "myPortal": {
+    "title": "بوابتي",
+    "subtitle": "اطّلع على معلومات راتبك وعمولاتك وسلفك الشخصية.",
+    "cards": {
+      "salarySlips": {
+        "title": "قسائم راتبي",
+        "description": "اعرض قسائم راتبك الشهرية وسجل صرفها",
+        "stat": "{count, plural, zero {لا قسائم} one {قسيمة واحدة} two {قسيمتان} few {{countText} قسائم} many {{countText} قسيمة} other {{countText} قسيمة}}"
+      },
+      "commissions": {
+        "title": "عمولاتي",
+        "description": "تابع أرباح العمولات ومدفوعاتها",
+        "stat": "{count, plural, zero {لا سجلات} one {سجل واحد} two {سجلان} few {{countText} سجلات} many {{countText} سجلاً} other {{countText} سجل}}"
+      },
+      "advances": {
+        "title": "سلفي",
+        "description": "اعرض طلبات السلف وحالة الاسترداد",
+        "stat": "{countText} قيد الانتظار"
+      }
+    }
+  },
+  "mySalarySlips": {
+    "title": "قسائم راتبي",
+    "empty": "لا توجد قسائم رواتب",
+    "emptyHint": "ستظهر قسائم راتبك هنا بعد إرسالها",
+    "columns": {
+      "slipNo": "رقم القسيمة",
+      "period": "الفترة",
+      "grossPay": "إجمالي الراتب",
+      "deductions": "الخصومات",
+      "netPay": "صافي الراتب",
+      "status": "الحالة"
+    },
+    "viewSlip": "عرض قسيمة الراتب"
+  },
+  "mySalarySlipDetail": {
+    "notFound": "قسيمة الراتب غير موجودة",
+    "print": "طباعة",
+    "earnings": "المستحقات",
+    "totalEarnings": "إجمالي المستحقات",
+    "deductions": "الخصومات",
+    "totalDeductions": "إجمالي الخصومات",
+    "employerContributions": "مساهمات صاحب العمل",
+    "totalEmployerContributions": "إجمالي مساهمات صاحب العمل",
+    "netPay": "صافي الراتب",
+    "commission": "العمولة",
+    "advanceRecovery": "استرداد السلفة",
+    "workingDaysLabel": "أيام العمل:",
+    "baseSalaryLabel": "الراتب الأساسي:"
+  },
+  "myAdvances": {
+    "title": "سلفي",
+    "requestAdvance": "طلب سلفة",
+    "empty": "لا توجد سلف",
+    "emptyHint": "اطلب سلفة للبدء",
+    "columns": {
+      "advanceNo": "رقم السلفة",
+      "date": "التاريخ",
+      "requested": "المطلوب",
+      "balance": "الرصيد",
+      "status": "الحالة"
+    },
+    "modalTitle": "طلب سلفة",
+    "fields": {
+      "amount": "المبلغ",
+      "purpose": "الغرض",
+      "reason": "السبب"
+    },
+    "placeholders": {
+      "purpose": "مثال: طبي، سكن، تعليم",
+      "reason": "سبب طلب السلفة..."
+    },
+    "note": "سيتم إرسال طلبك للموافقة.",
+    "submitRequest": "إرسال الطلب",
+    "messages": {
+      "amountRequired": "المبلغ مطلوب",
+      "submitted": "تم إرسال طلب السلفة",
+      "submitFailed": "تعذر إرسال الطلب"
+    }
+  },
+  "myCommissions": {
+    "title": "عمولاتي",
+    "empty": "لا توجد عمولات",
+    "emptyHint": "ستظهر أرباح العمولات هنا",
+    "columns": {
+      "date": "التاريخ",
+      "description": "الوصف",
+      "amount": "المبلغ",
+      "status": "الحالة"
+    },
+    "saleCommission": "عمولة بيع",
+    "serviceCommission": "عمولة خدمة",
+    "commission": "عمولة"
+  },
+  "activityLog": {
+    "title": "سجل الأنشطة",
+    "module": "التقارير",
+    "loading": "جارٍ تحميل سجل الأنشطة...",
+    "export": "تصدير",
+    "empty": "لا توجد سجلات أنشطة",
+    "filters": {
+      "entityType": "تصفية حسب نوع الكيان",
+      "action": "تصفية حسب الإجراء",
+      "user": "تصفية حسب المستخدم",
+      "allTypes": "كل الأنواع",
+      "allActions": "كل الإجراءات",
+      "allUsers": "كل المستخدمين",
+      "startDate": "تاريخ البداية",
+      "endDate": "تاريخ النهاية",
+      "clear": "مسح عوامل التصفية"
+    },
+    "actions": {
+      "create": "إنشاء",
+      "update": "تحديث",
+      "delete": "حذف",
+      "statusChange": "تغيير الحالة",
+      "submit": "إرسال",
+      "approve": "اعتماد",
+      "reject": "رفض",
+      "cancel": "إلغاء",
+      "convert": "تحويل",
+      "login": "تسجيل دخول",
+      "logout": "تسجيل خروج",
+      "print": "طباعة",
+      "export": "تصدير"
+    },
+    "actionOptions": {
+      "create": "إنشاء",
+      "update": "تحديث",
+      "delete": "حذف",
+      "statusChange": "تغيير الحالة",
+      "submit": "إرسال",
+      "approve": "اعتماد",
+      "reject": "رفض",
+      "cancel": "إلغاء",
+      "convert": "تحويل"
+    },
+    "entityTypes": {
+      "work_order": "أمر عمل",
+      "estimate": "تقدير",
+      "customer": "عميل",
+      "vehicle": "مركبة",
+      "item": "صنف",
+      "appointment": "موعد",
+      "sale": "بيع",
+      "supplier": "مورد",
+      "purchase": "شراء",
+      "purchase_order": "أمر شراء",
+      "category": "فئة",
+      "gift_card": "بطاقة هدية",
+      "employee": "موظف",
+      "warehouse": "مستودع",
+      "stock_transfer": "تحويل مخزون",
+      "stock_take": "جرد مخزون",
+      "held_sale": "بيع محتجز",
+      "settings": "إعدادات",
+      "user": "مستخدم",
+      "saved_report": "تقرير محفوظ",
+      "print_template": "قالب طباعة",
+      "letter_head": "ترويسة رسالة",
+      "notification_template": "قالب إشعار",
+      "vehicle_make": "ماركة مركبة",
+      "vehicle_model": "طراز مركبة",
+      "staff_invite": "دعوة موظف",
+      "custom_role": "دور مخصص",
+      "role_permissions": "صلاحيات الدور",
+      "sms_settings": "إعدادات الرسائل النصية",
+      "email_settings": "إعدادات البريد الإلكتروني",
+      "warehouse_stock": "مخزون المستودع",
+      "account": "حساب",
+      "gl_entry": "قيد دفتر الأستاذ",
+      "journal_entry": "قيد اليومية",
+      "payment_entry": "قيد الدفع",
+      "employee_profile": "ملف الموظف",
+      "session": "جلسة"
+    },
+    "entityTypeOptions": {
+      "work_order": "أوامر العمل",
+      "estimate": "التقديرات",
+      "customer": "العملاء",
+      "vehicle": "المركبات",
+      "item": "الأصناف",
+      "appointment": "المواعيد",
+      "sale": "المبيعات",
+      "supplier": "الموردون",
+      "purchase": "المشتريات",
+      "purchase_order": "أوامر الشراء",
+      "category": "الفئات",
+      "gift_card": "بطاقات الهدايا",
+      "employee": "الموظفون",
+      "warehouse": "المستودعات",
+      "stock_transfer": "تحويلات المخزون",
+      "stock_take": "جرد المخزون",
+      "held_sale": "المبيعات المحتجزة",
+      "settings": "الإعدادات",
+      "user": "المستخدمون",
+      "saved_report": "التقارير المحفوظة",
+      "print_template": "قوالب الطباعة",
+      "letter_head": "ترويسات الرسائل",
+      "notification_template": "قوالب الإشعارات",
+      "vehicle_make": "ماركات المركبات",
+      "vehicle_model": "طرازات المركبات",
+      "sms_settings": "إعدادات الرسائل النصية",
+      "email_settings": "إعدادات البريد الإلكتروني"
+    },
+    "showing": "عرض {from} إلى {to} من {total} {count, plural, zero {سجل} one {سجل} two {سجلان} few {سجلات} many {سجلاً} other {سجل}}",
+    "pageOf": "صفحة {page} من {total}",
+    "previousPage": "الصفحة السابقة",
+    "nextPage": "الصفحة التالية",
+    "messages": {
+      "accessDenied": "تم رفض الوصول. يمكن للمديرين والمالكين فقط الاطلاع على سجل الأنشطة.",
+      "loadFailed": "تعذر تحميل سجل الأنشطة"
+    }
+  }
+}

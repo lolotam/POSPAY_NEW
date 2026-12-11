@@ -8,6 +8,7 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { ReportExportButton } from '@/components/reports/ReportExportButton'
+import { useTranslations } from 'next-intl'
 
 interface AccountRow {
   accountNumber: string
@@ -54,6 +55,9 @@ function getComparisonAmount(rows: AccountRow[], accountName: string, accountNum
 }
 
 export default function BalanceSheetPage() {
+  const t = useTranslations('reports.balanceSheet')
+  const tc = useTranslations('reports.common')
+  const ts = useTranslations('reports.shell')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
   const [asOfDate, setAsOfDate] = useState('')
@@ -80,7 +84,7 @@ export default function BalanceSheetPage() {
 
   async function handleGenerate() {
     if (!asOfDate) {
-      toast.error('Please select an as-of date')
+      toast.error(tc('messages.selectAsOfDate'))
       return
     }
     setLoading(true)
@@ -121,10 +125,10 @@ export default function BalanceSheetPage() {
         })
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to generate balance sheet')
+        toast.error(err.error || t('messages.failedToGenerate'))
       }
     } catch {
-      toast.error('Error generating balance sheet')
+      toast.error(t('messages.errorGenerating'))
     } finally {
       setLoading(false)
     }
@@ -133,7 +137,7 @@ export default function BalanceSheetPage() {
   const hasComparison = !!data?.comparison
 
   const inputClass =
-    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
+    'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
 
   const colSpanAll = hasComparison ? 4 : 2
 
@@ -175,23 +179,23 @@ export default function BalanceSheetPage() {
             <thead className="bg-pp-surface-2">
               <tr>
                 <th scope="col" className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">
-                  Account
+                  {t('columns.account')}
                 </th>
                 {hasComparison ? (
                   <>
                     <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                      Current
+                      {t('columns.current')}
                     </th>
                     <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                      Comparison
+                      {t('columns.comparison')}
                     </th>
                     <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                      Change
+                      {t('columns.change')}
                     </th>
                   </>
                 ) : (
                   <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                    Balance
+                    {t('columns.balance')}
                   </th>
                 )}
               </tr>
@@ -200,7 +204,7 @@ export default function BalanceSheetPage() {
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-pp-fg-muted">
-                    No accounts with balances.
+                    {t('messages.noAccountsWithBalances')}
                   </td>
                 </tr>
               ) : (
@@ -213,7 +217,7 @@ export default function BalanceSheetPage() {
                       <td className="px-4 py-2.5">
                         <span className="text-sm text-pp-fg">{row.accountName}</span>
                         <span className="ms-2 text-xs text-pp-fg-muted font-mono">
-                          {row.accountNumber}
+                          <bdi dir="ltr">{row.accountNumber}</bdi>
                         </span>
                       </td>
                       <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
@@ -239,7 +243,7 @@ export default function BalanceSheetPage() {
                     <td className="px-4 py-2.5">
                       <span className="text-sm text-pp-fg">{cr.accountName}</span>
                       <span className="ms-2 text-xs text-pp-fg-muted font-mono">
-                        {cr.accountNumber}
+                        <bdi dir="ltr">{cr.accountNumber}</bdi>
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
@@ -256,7 +260,7 @@ export default function BalanceSheetPage() {
             <tfoot>
               <tr className={`border-t-2 ${borderClass}`}>
                 <td className={`px-4 py-3 text-sm font-semibold ${colorClass}`}>
-                  Total {title}
+                  {t('summary.totalSection', { section: title })}
                 </td>
                 <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${colorClass}`}>
                   {displayMoney(total, currency, { symbol: true })}
@@ -286,32 +290,32 @@ export default function BalanceSheetPage() {
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Accounting
+          {ts('breadcrumb.accounting')}
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
-        <span className="text-pp-fg-muted">Reports</span>
+        <span className="text-pp-fg-muted">{ts('breadcrumb.reports')}</span>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
-        <span className="text-pp-fg font-medium">Balance Sheet</span>
+        <span className="text-pp-fg font-medium">{t('title')}</span>
       </div>
 
       {/* Title + Export */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-pp-fg">Balance Sheet</h1>
+        <h1 className="text-xl font-semibold text-pp-fg">{t('title')}</h1>
         {data && <ReportExportButton
           data={[
-            ...data.assets.map(r => ({ section: 'Assets', accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
-            { section: '', accountNumber: '', accountName: 'Total Assets', amount: data.totalAssets },
-            ...data.liabilities.map(r => ({ section: 'Liabilities', accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
-            { section: '', accountNumber: '', accountName: 'Total Liabilities', amount: data.totalLiabilities },
-            ...data.equity.map(r => ({ section: 'Equity', accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
-            { section: 'Equity', accountNumber: '', accountName: 'Net Profit (Current Period)', amount: data.netProfit },
-            { section: '', accountNumber: '', accountName: 'Total Equity', amount: data.totalEquity + data.netProfit },
+            ...data.assets.map(r => ({ section: t('sections.assets'), accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
+            { section: '', accountNumber: '', accountName: t('summary.totalAssets'), amount: data.totalAssets },
+            ...data.liabilities.map(r => ({ section: t('sections.liabilities'), accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
+            { section: '', accountNumber: '', accountName: t('summary.totalLiabilities'), amount: data.totalLiabilities },
+            ...data.equity.map(r => ({ section: t('sections.equity'), accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
+            { section: t('sections.equity'), accountNumber: '', accountName: t('summary.netProfitCurrentPeriod'), amount: data.netProfit },
+            { section: '', accountNumber: '', accountName: t('summary.totalEquity'), amount: data.totalEquity + data.netProfit },
           ]}
           columns={[
-            { key: 'section', header: 'Section', width: 12 },
-            { key: 'accountNumber', header: 'Account #', width: 15 },
-            { key: 'accountName', header: 'Account', width: 30 },
-            { key: 'amount', header: 'Balance', format: 'currency' as const, width: 15 },
+            { key: 'section', header: t('columns.section'), width: 12 },
+            { key: 'accountNumber', header: t('columns.accountNumber'), width: 15 },
+            { key: 'accountName', header: t('columns.account'), width: 30 },
+            { key: 'amount', header: t('columns.balance'), format: 'currency' as const, width: 15 },
           ]}
           reportName="Balance Sheet"
         />}
@@ -322,7 +326,7 @@ export default function BalanceSheetPage() {
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px] max-w-xs">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              As of Date
+              {tc('filters.asOfDate')}
             </label>
             <input
               type="date"
@@ -333,14 +337,14 @@ export default function BalanceSheetPage() {
           </div>
           <div className="flex-1 min-w-[180px] max-w-xs">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Cost Center
+              {tc('filters.costCenter')}
             </label>
             <select
               value={costCenterId}
               onChange={(e) => setCostCenterId(e.target.value)}
               className={inputClass}
             >
-              <option value="">All Cost Centers</option>
+              <option value="">{tc('filters.allCostCenters')}</option>
               {costCentersList.map((cc) => (
                 <option key={cc.id} value={cc.id}>{cc.name}</option>
               ))}
@@ -352,11 +356,11 @@ export default function BalanceSheetPage() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <BarChart3 size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
           <div className="flex-1 min-w-[180px] max-w-xs">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Compare As of Date
+              {t('filters.compareAsOfDate')}
             </label>
             <input
               type="date"
@@ -373,7 +377,7 @@ export default function BalanceSheetPage() {
         <div className="space-y-4">
           {/* Assets */}
           {renderSection(
-            'Assets',
+            t('sections.assets'),
             data.assets,
             data.totalAssets,
             data.comparison?.assets,
@@ -385,7 +389,7 @@ export default function BalanceSheetPage() {
 
           {/* Liabilities */}
           {renderSection(
-            'Liabilities',
+            t('sections.liabilities'),
             data.liabilities,
             data.totalLiabilities,
             data.comparison?.liabilities,
@@ -398,31 +402,31 @@ export default function BalanceSheetPage() {
           {/* Equity */}
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border bg-pp-accent-soft rounded-t-lg">
-              <h2 className="text-sm font-semibold text-pp-accent-soft-fg">Equity</h2>
+              <h2 className="text-sm font-semibold text-pp-accent-soft-fg">{t('sections.equity')}</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
-                <caption className="sr-only">Equity</caption>
+                <caption className="sr-only">{t('sections.equity')}</caption>
                 <thead className="bg-pp-surface-2">
                   <tr>
                     <th scope="col" className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">
-                      Account
+                      {t('columns.account')}
                     </th>
                     {hasComparison ? (
                       <>
                         <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                          Current
+                          {t('columns.current')}
                         </th>
                         <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                          Comparison
+                          {t('columns.comparison')}
                         </th>
                         <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                          Change
+                          {t('columns.change')}
                         </th>
                       </>
                     ) : (
                       <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
-                        Balance
+                        {t('columns.balance')}
                       </th>
                     )}
                   </tr>
@@ -431,7 +435,7 @@ export default function BalanceSheetPage() {
                   {data.equity.length === 0 && data.netProfit === 0 ? (
                     <tr>
                       <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-pp-fg-muted">
-                        No equity accounts with balances.
+                        {t('messages.noEquityAccounts')}
                       </td>
                     </tr>
                   ) : (
@@ -445,8 +449,8 @@ export default function BalanceSheetPage() {
                             <td className="px-4 py-2.5">
                               <span className="text-sm text-pp-fg">{row.accountName}</span>
                               <span className="ms-2 text-xs text-pp-fg-muted font-mono">
-                                {row.accountNumber}
-                              </span>
+                                <bdi dir="ltr">{row.accountNumber}</bdi>
+                                </span>
                             </td>
                             <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                               {displayMoney(row.amount, currency, { symbol: true })}
@@ -470,8 +474,8 @@ export default function BalanceSheetPage() {
                             <td className="px-4 py-2.5">
                               <span className="text-sm text-pp-fg">{cr.accountName}</span>
                               <span className="ms-2 text-xs text-pp-fg-muted font-mono">
-                                {cr.accountNumber}
-                              </span>
+                                <bdi dir="ltr">{cr.accountNumber}</bdi>
+                                </span>
                             </td>
                             <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                               {displayMoney(0, currency, { symbol: true })}
@@ -491,7 +495,7 @@ export default function BalanceSheetPage() {
                               ? 'text-pp-success'
                               : 'text-pp-danger'
                           }`}>
-                            Net Profit (Current Period)
+                            {t('summary.netProfitCurrentPeriod')}
                           </span>
                         </td>
                         <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-medium ${
@@ -516,7 +520,7 @@ export default function BalanceSheetPage() {
                 <tfoot>
                   <tr className="border-t-2 border-pp-accent">
                     <td className="px-4 py-3 text-sm font-semibold text-pp-accent-soft-fg">
-                      Total Equity (incl. Net Profit)
+                      {t('summary.totalEquity')}
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-accent-soft-fg">
                       {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true })}
@@ -542,41 +546,41 @@ export default function BalanceSheetPage() {
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="space-y-2">
               <div className="flex justify-between items-center text-sm">
-                <span className="font-medium text-pp-fg-soft">Total Assets</span>
+                <span className="font-medium text-pp-fg-soft">{t('summary.totalAssets')}</span>
                 <div className="flex items-center gap-4">
                   <span className="font-mono tabular-nums font-semibold text-pp-fg">
                     {displayMoney(data.totalAssets, currency, { symbol: true })}
                   </span>
                   {hasComparison && data.comparison && (
                     <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
-                      vs {displayMoney(data.comparison.totalAssets, currency, { symbol: true })}
+                      {t('summary.vs', { amount: displayMoney(data.comparison.totalAssets, currency, { symbol: true }) })}
                     </span>
                   )}
                 </div>
               </div>
               <div className="border-t border-pp-border" />
               <div className="flex justify-between items-center text-sm">
-                <span className="font-medium text-pp-fg-soft">Total Liabilities</span>
+                <span className="font-medium text-pp-fg-soft">{t('summary.totalLiabilities')}</span>
                 <div className="flex items-center gap-4">
                   <span className="font-mono tabular-nums text-pp-fg">
                     {displayMoney(data.totalLiabilities, currency, { symbol: true })}
                   </span>
                   {hasComparison && data.comparison && (
                     <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
-                      vs {displayMoney(data.comparison.totalLiabilities, currency, { symbol: true })}
+                      {t('summary.vs', { amount: displayMoney(data.comparison.totalLiabilities, currency, { symbol: true }) })}
                     </span>
                   )}
                 </div>
               </div>
               <div className="flex justify-between items-center text-sm">
-                <span className="font-medium text-pp-fg-soft">Total Equity (incl. Net Profit)</span>
+                <span className="font-medium text-pp-fg-soft">{t('summary.totalEquity')}</span>
                 <div className="flex items-center gap-4">
                   <span className="font-mono tabular-nums text-pp-fg">
                     {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true })}
                   </span>
                   {hasComparison && data.comparison && (
                     <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
-                      vs {displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true })}
+                      {t('summary.vs', { amount: displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true }) })}
                     </span>
                   )}
                 </div>
@@ -584,7 +588,7 @@ export default function BalanceSheetPage() {
               <div className="border-t-2 border-pp-border pt-2">
                 <div className="flex justify-between items-center text-sm">
                   <span className="font-semibold text-pp-fg">
-                    Total Liabilities + Equity
+                    {t('summary.totalLiabilitiesAndEquity')}
                   </span>
                   <div className="flex items-center gap-4">
                     <span className="font-mono tabular-nums font-bold text-pp-fg">
@@ -592,7 +596,7 @@ export default function BalanceSheetPage() {
                     </span>
                     {hasComparison && data.comparison && (
                       <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
-                        vs {displayMoney(data.comparison.totalLiabilities + data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true })}
+                        {t('summary.vs', { amount: displayMoney(data.comparison.totalLiabilities + data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true }) })}
                       </span>
                     )}
                   </div>
@@ -600,8 +604,9 @@ export default function BalanceSheetPage() {
               </div>
               {Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity) > 0.01 && (
                 <div className="mt-2 p-2 bg-pp-danger-soft rounded text-sm text-pp-danger">
-                  Warning: Balance sheet does not balance. Difference:{' '}
-                  {displayMoney(Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity), currency, { symbol: true })}
+                  {t('messages.balanceWarning', {
+                    amount: displayMoney(Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity), currency, { symbol: true }),
+                  })}
                 </div>
               )}
             </div>
@@ -613,7 +618,7 @@ export default function BalanceSheetPage() {
         <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <BarChart3 size={40} className="mx-auto mb-3 text-pp-fg-muted" />
           <p className="text-pp-fg-muted">
-            Select an as-of date and click Generate to view the balance sheet.
+            {t('messages.emptyHint')}
           </p>
         </div>
       )}

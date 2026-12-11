@@ -89,7 +89,7 @@ export default function SalesByStaffPage() {
     }
   }
 
-  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+  const inputClass = 'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
   const top10 = (data ?? []).slice(0, 10)
   // The chart card draws its own "no data" box when every value it plots is
   // zero. The table below it has rows, so the chart is only drawn when it has
@@ -135,7 +135,7 @@ export default function SalesByStaffPage() {
       emptyMessage={t('empty')}
       exportData={(data ?? []).map((row) => ({ ...row, staffName: staffLabel(row) }))}
       exportColumns={exportColumns}
-      exportName={t('title')}
+      exportName="sales-by-staff"
       chart={top10.length > 0 && chartHasValues ? (
         <BarChart
           labels={top10.map((d) => staffLabel(d).slice(0, 20))}

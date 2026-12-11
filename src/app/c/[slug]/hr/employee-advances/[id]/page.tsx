@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, use } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useRealtimeDocument } from '@/hooks'
@@ -8,9 +9,12 @@ import { toast } from '@/components/ui/toast'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { CancellationReasonModal } from '@/components/modals'
+import { Modal, ModalFooter } from '@/components/ui/modal'
 import { Loader2, ArrowLeft, CheckCircle, XCircle, DollarSign } from 'lucide-react'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+import { Button } from '@/components/ui/button'
+import { useStaffStatusLabel } from '@/app/c/[slug]/hr/_shared/staff-i18n'
 import Link from 'next/link'
 
 interface RecoveryRecord {
@@ -62,11 +66,9 @@ function fmt(val: string | number | null, currency: string) {
   return displayMoney(val, currency)
 }
 
-function statusLabel(status: string) {
-  return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-}
-
 export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const t = useTranslations('staff')
+  const statusLabel = useStaffStatusLabel()
   const { currency } = useCurrency()
   const { slug, id } = use(params)
   const [advance, setAdvance] = useState<AdvanceDetail | null>(null)
@@ -76,16 +78,22 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
   const [approvalNotes, setApprovalNotes] = useState('')
   const [showApproveModal, setShowApproveModal] = useState(false)
 
+  // The stored recovery method stays the payload; only the caption is translated.
+  const recoveryMethodLabels: Record<string, string> = {
+    salary_deduction: t('advanceForm.recoveryMethods.salaryDeduction'),
+    lump_sum: t('advanceForm.recoveryMethods.lumpSum'),
+  }
+
   const fetchAdvance = useCallback(async () => {
     try {
       const res = await fetch(`/api/employee-advances/${id}`)
       if (res.ok) setAdvance(await res.json())
     } catch {
-      toast.error('Failed to load advance')
+      toast.error(t('advanceDetail.messages.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [id])
+  }, [id, t])
 
   useRealtimeDocument('employee-advance', id, fetchAdvance)
 
@@ -101,15 +109,15 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
         }),
       })
       if (res.ok) {
-        toast.success('Advance approved')
+        toast.success(t('advanceDetail.messages.approved'))
         setShowApproveModal(false)
         fetchAdvance()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to approve')
+        toast.error(err.error || t('advanceDetail.messages.approveFailed'))
       }
     } catch {
-      toast.error('Failed to approve')
+      toast.error(t('advanceDetail.messages.approveFailed'))
     } finally {
       setProcessing(false)
     }
@@ -122,11 +130,11 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
       body: JSON.stringify({}),
     })
     if (res.ok) {
-      toast.success('Advance disbursed')
+      toast.success(t('advanceDetail.messages.disbursed'))
       fetchAdvance()
     } else {
       const err = await res.json()
-      toast.error(err.error || 'Failed to disburse')
+      toast.error(err.error || t('advanceDetail.messages.disburseFailed'))
     }
   }
 
@@ -139,15 +147,15 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
         body: JSON.stringify({ cancellationReason: reason }),
       })
       if (res.ok) {
-        toast.success('Advance cancelled')
+        toast.success(t('advanceDetail.messages.cancelled'))
         setShowCancelModal(false)
         fetchAdvance()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to cancel')
+        toast.error(err.error || t('advanceDetail.messages.cancelFailed'))
       }
     } catch {
-      toast.error('Failed to cancel')
+      toast.error(t('advanceDetail.messages.cancelFailed'))
     } finally {
       setProcessing(false)
     }
@@ -157,7 +165,7 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
     return <div className="flex items-center justify-center py-24"><Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" /></div>
   }
   if (!advance) {
-    return <div className="p-6 text-center text-pp-fg-muted">Advance not found</div>
+    return <div className="p-6 text-center text-pp-fg-muted">{t('advanceDetail.notFound')}</div>
   }
 
   const canApprove = advance.status === 'draft' || advance.status === 'pending_approval'
@@ -168,91 +176,126 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
     <PermissionGuard permission="approveAdvances">
       <div className="p-6 space-y-6 max-w-3xl mx-auto">
         <div className="flex items-center gap-4">
-          <Link href={`/c/${slug}/hr/employee-advances`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-pp-fg-muted hover:text-pp-fg-soft">
+          <Link
+            href={`/c/${slug}/hr/employee-advances`}
+            aria-label={t('common.actions.back')}
+            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-pp-fg-muted hover:text-pp-fg-soft"
+          >
             <ArrowLeft className="w-5 h-5 rtl:-scale-x-100" />
           </Link>
-          <Breadcrumb items={[
-            { label: 'HR' },
-            { label: 'Employee Advances', href: `/c/${slug}/hr/employee-advances` },
-            { label: advance.advanceNo },
-          ]} />
+          <Breadcrumb
+            items={[
+              { label: t('common.breadcrumb.hr') },
+              { label: t('advances.title'), href: `/c/${slug}/hr/employee-advances` },
+              { label: advance.advanceNo },
+            ]}
+          />
         </div>
 
         <div className="bg-pp-surface rounded border border-pp-border p-6">
-          <div className="flex items-start justify-between">
-            <div>
-              <h1 className="text-2xl font-bold">{advance.advanceNo}</h1>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold">
+                <bdi dir="ltr">{advance.advanceNo}</bdi>
+              </h1>
               <p className="text-pp-fg-soft mt-1">{advance.employeeName}</p>
             </div>
-            <span className={`px-3 py-1 text-sm font-medium rounded-full ${statusColors[advance.status] || ''}`}>
+            <span className={`px-3 py-1 text-sm font-medium rounded-full flex-shrink-0 ${statusColors[advance.status] || ''}`}>
               {statusLabel(advance.status)}
             </span>
           </div>
 
-
           {advance.cancellationReason && (
             <div className="mt-4 p-3 bg-pp-danger-soft border border-pp-danger rounded text-sm text-pp-danger">
-              <strong>Cancelled:</strong> {advance.cancellationReason}
+              <strong>{t('advanceDetail.cancelled')}</strong> {advance.cancellationReason}
             </div>
           )}
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Requested</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('advanceDetail.summary.requested')}</p>
             <p className="text-lg font-semibold mt-1">{fmt(advance.requestedAmount, currency)}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Approved</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('advanceDetail.summary.approved')}</p>
             <p className="text-lg font-semibold mt-1">{fmt(advance.approvedAmount, currency)}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Recovered</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('advanceDetail.summary.recovered')}</p>
             <p className="text-lg font-semibold mt-1 text-pp-success">{fmt(advance.recoveredAmount, currency)}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Balance</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('advanceDetail.summary.balance')}</p>
             <p className="text-lg font-bold mt-1 text-pp-warning">{fmt(advance.balanceAmount, currency)}</p>
           </div>
         </div>
 
         <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
-          <h3 className="text-sm font-semibold">Details</h3>
-          <div className="grid grid-cols-2 gap-3 text-sm">
-            <div><span className="text-pp-fg-muted">Recovery Method:</span> <span className="font-medium">{advance.recoveryMethod?.replace(/_/g, ' ')}</span></div>
-            <div><span className="text-pp-fg-muted">Installments:</span> <span className="font-medium">{advance.recoveryInstallments || '—'}</span></div>
-            <div><span className="text-pp-fg-muted">Per Installment:</span> <span className="font-medium">{fmt(advance.recoveryAmountPerInstallment, currency)}</span></div>
-            <div><span className="text-pp-fg-muted">Purpose:</span> <span className="font-medium">{advance.purpose || '—'}</span></div>
+          <h3 className="text-sm font-semibold">{t('advanceDetail.details')}</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <div>
+              <span className="text-pp-fg-muted">{t('advanceDetail.labels.recoveryMethod')}</span>{' '}
+              <span className="font-medium">
+                {recoveryMethodLabels[advance.recoveryMethod] ?? advance.recoveryMethod}
+              </span>
+            </div>
+            <div>
+              <span className="text-pp-fg-muted">{t('advanceDetail.labels.installments')}</span>{' '}
+              <span className="font-medium">
+                <bdi dir="ltr">{advance.recoveryInstallments || '—'}</bdi>
+              </span>
+            </div>
+            <div>
+              <span className="text-pp-fg-muted">{t('advanceDetail.labels.perInstallment')}</span>{' '}
+              <span className="font-medium">{fmt(advance.recoveryAmountPerInstallment, currency)}</span>
+            </div>
+            <div>
+              <span className="text-pp-fg-muted">{t('advanceDetail.labels.purpose')}</span>{' '}
+              <span className="font-medium">{advance.purpose || '—'}</span>
+            </div>
           </div>
           {advance.reason && (
-            <div className="text-sm"><span className="text-pp-fg-muted">Reason:</span> <span className="font-medium">{advance.reason}</span></div>
+            <div className="text-sm">
+              <span className="text-pp-fg-muted">{t('advanceDetail.labels.reason')}</span>{' '}
+              <span className="font-medium">{advance.reason}</span>
+            </div>
           )}
           {advance.approvalNotes && (
-            <div className="text-sm"><span className="text-pp-fg-muted">Approval Notes:</span> <span className="font-medium">{advance.approvalNotes}</span></div>
+            <div className="text-sm">
+              <span className="text-pp-fg-muted">{t('advanceDetail.labels.approvalNotes')}</span>{' '}
+              <span className="font-medium">{advance.approvalNotes}</span>
+            </div>
           )}
         </div>
 
         {advance.recoveryRecords && advance.recoveryRecords.length > 0 && (
           <div className="bg-pp-surface rounded border border-pp-border">
-            <div className="px-4 py-3 border-b border-pp-border"><h3 className="text-sm font-semibold">Recovery Records</h3></div>
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
-                  <th className="px-4 py-2">Date</th>
-                  <th className="px-4 py-2 text-end">Amount</th>
-                  <th className="px-4 py-2 text-end">Balance After</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-pp-border">
-                {advance.recoveryRecords.map((r) => (
-                  <tr key={r.id}>
-                    <td className="px-4 py-2 text-sm">{new Date(r.createdAt).toLocaleDateString()}</td>
-                    <td className="px-4 py-2 text-sm text-end">{fmt(r.amount, currency)}</td>
-                    <td className="px-4 py-2 text-sm text-end">{fmt(r.balanceAfter, currency)}</td>
+            <div className="px-4 py-3 border-b border-pp-border">
+              <h3 className="text-sm font-semibold">{t('advanceDetail.recoveryRecords')}</h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
+                    <th className="px-4 py-2">{t('advanceDetail.columns.date')}</th>
+                    <th className="px-4 py-2 text-end">{t('advanceDetail.columns.amount')}</th>
+                    <th className="px-4 py-2 text-end">{t('advanceDetail.columns.balanceAfter')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-pp-border">
+                  {advance.recoveryRecords.map((r) => (
+                    <tr key={r.id}>
+                      <td className="px-4 py-2 text-sm">
+                        <bdi dir="ltr">{new Date(r.createdAt).toLocaleDateString()}</bdi>
+                      </td>
+                      <td className="px-4 py-2 text-sm text-end">{fmt(r.amount, currency)}</td>
+                      <td className="px-4 py-2 text-sm text-end">{fmt(r.balanceAfter, currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
@@ -264,30 +307,54 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
         />
 
         {/* Approve Modal */}
-        {showApproveModal && (
-          <div className="fixed inset-0 bg-[var(--pp-overlay)] z-50 flex items-center justify-center p-4">
-            <div className="bg-pp-surface rounded shadow-lg max-w-md w-full p-6 space-y-4">
-              <h3 className="text-lg font-semibold">Approve Advance</h3>
-              <p className="text-sm text-pp-fg-soft">Approving {advance.advanceNo} for {advance.employeeName}</p>
-              <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Approval Notes (optional)</label>
-                <textarea
-                  value={approvalNotes}
-                  onChange={(e) => setApprovalNotes(e.target.value)}
-                  className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm"
-                  rows={3}
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button onClick={() => setShowApproveModal(false)} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2">Cancel</button>
-                <button onClick={handleApprove} disabled={processing}
-                  className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-success text-pp-primary-fg rounded hover:brightness-95 disabled:opacity-50 flex items-center gap-2">
-                  {processing && <Loader2 className="w-4 h-4 animate-spin" />} Approve
-                </button>
-              </div>
+        <Modal
+          isOpen={showApproveModal}
+          onClose={() => setShowApproveModal(false)}
+          title={t('advanceDetail.approveTitle')}
+          size="md"
+          footer={
+            <ModalFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowApproveModal(false)}
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
+              >
+                {t('common.actions.cancel')}
+              </Button>
+              <Button
+                type="button"
+                onClick={handleApprove}
+                disabled={processing}
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-2 text-sm bg-pp-success text-pp-primary-fg rounded hover:brightness-95 disabled:opacity-50 flex items-center gap-2"
+              >
+                {processing && <Loader2 className="w-4 h-4 animate-spin" />}{' '}
+                {t('advanceDetail.actions.approve')}
+              </Button>
+            </ModalFooter>
+          }
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-pp-fg-soft">
+              {t('advanceDetail.approveDescription', {
+                advanceNo: advance.advanceNo,
+                employeeName: advance.employeeName,
+              })}
+            </p>
+            <div>
+              <label htmlFor="approval-notes" className="block text-sm font-medium text-pp-fg-soft mb-1">
+                {t('advanceDetail.approvalNotesLabel')}
+              </label>
+              <textarea
+                id="approval-notes"
+                value={approvalNotes}
+                onChange={(e) => setApprovalNotes(e.target.value)}
+                className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg"
+                rows={3}
+              />
             </div>
           </div>
-        )}
+        </Modal>
 
         {/* Action Bar */}
         <DetailPageActions actions={(() => {
@@ -295,7 +362,7 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
           if (canCancel) {
             a.push({
               key: 'cancel',
-              label: 'Cancel',
+              label: t('advanceDetail.actions.cancel'),
               icon: <XCircle className="w-4 h-4" />,
               variant: 'danger',
               position: 'left',
@@ -305,7 +372,7 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
           if (canApprove) {
             a.push({
               key: 'approve',
-              label: 'Approve',
+              label: t('advanceDetail.actions.approve'),
               icon: <CheckCircle className="w-4 h-4" />,
               variant: 'success',
               onClick: () => setShowApproveModal(true),
@@ -314,15 +381,19 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
           if (canDisburse) {
             a.push({
               key: 'disburse',
-              label: 'Disburse',
+              label: t('advanceDetail.actions.disburse'),
               icon: <DollarSign className="w-4 h-4" />,
               variant: 'primary',
               onClick: handleDisburse,
               confirmation: {
-                title: 'Disburse Advance',
-                message: `Disburse ${advance.advanceNo} (${fmt(advance.approvedAmount, currency)}) to ${advance.employeeName}?`,
+                title: t('advanceDetail.confirmDisburse.title'),
+                message: t('advanceDetail.confirmDisburse.message', {
+                  advanceNo: advance.advanceNo,
+                  amount: fmt(advance.approvedAmount, currency),
+                  employeeName: advance.employeeName,
+                }),
                 variant: 'success',
-                confirmText: 'Disburse',
+                confirmText: t('advanceDetail.confirmDisburse.confirm'),
               },
             })
           }
@@ -333,8 +404,8 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
           isOpen={showCancelModal}
           onClose={() => setShowCancelModal(false)}
           onConfirm={handleCancel}
-          title="Cancel Advance"
-          itemName={`Advance ${advance.advanceNo}`}
+          title={t('advanceDetail.cancelModal.title')}
+          itemName={t('advanceDetail.cancelModal.itemName', { advanceNo: advance.advanceNo })}
           processing={processing}
         />
       </div>

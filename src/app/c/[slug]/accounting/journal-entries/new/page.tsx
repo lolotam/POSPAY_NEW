@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
@@ -38,22 +39,8 @@ interface LineItem {
   remarks: string
 }
 
-const entryTypes = [
-  { value: 'journal', label: 'Journal' },
-  { value: 'opening', label: 'Opening' },
-  { value: 'adjustment', label: 'Adjustment' },
-  { value: 'depreciation', label: 'Depreciation' },
-  { value: 'closing', label: 'Closing' },
-]
-
-const partyTypes = [
-  { value: '', label: 'None' },
-  { value: 'customer', label: 'Customer' },
-  { value: 'supplier', label: 'Supplier' },
-  { value: 'employee', label: 'Employee' },
-]
-
 export default function NewJournalEntryPage() {
+  const t = useTranslations('accountingDocs')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
   const router = useRouter()
@@ -64,6 +51,26 @@ export default function NewJournalEntryPage() {
   const [saving, setSaving] = useState(false)
   // Track selected party options for display labels
   const [partyOptions, setPartyOptions] = useState<Record<string, AsyncSelectOption>>({})
+
+  // The stored enum code stays untouched; only its display label is translated.
+  const entryTypeOptions = [
+    { value: 'journal', label: t('entryTypes.journal') },
+    { value: 'opening', label: t('entryTypes.opening') },
+    { value: 'adjustment', label: t('entryTypes.adjustment') },
+    { value: 'depreciation', label: t('entryTypes.depreciation') },
+    { value: 'closing', label: t('entryTypes.closing') },
+  ]
+  const partyTypeOptions = [
+    { value: '', label: t('partyTypes.none') },
+    { value: 'customer', label: t('partyTypes.customer') },
+    { value: 'supplier', label: t('partyTypes.supplier') },
+    { value: 'employee', label: t('partyTypes.employee') },
+  ]
+  const partyTypeLabels: Record<string, string> = {
+    customer: t('partyTypes.customer'),
+    supplier: t('partyTypes.supplier'),
+    employee: t('partyTypes.employee'),
+  }
 
   function newLineItem(): LineItem {
     lineCounterRef.current++
@@ -101,13 +108,13 @@ export default function NewJournalEntryPage() {
         const costCenterList = Array.isArray(costCentersRes) ? costCentersRes : costCentersRes.data || []
         setCostCenters(costCenterList.filter((c: CostCenter) => !c.isGroup))
       } catch {
-        toast.error('Failed to load data')
+        toast.error(t('newJournalEntry.loadFailed'))
       } finally {
         setLoading(false)
       }
     }
     loadData()
-  }, [])
+  }, [t])
 
   // Async search functions for party dropdowns
   const searchCustomers = useCallback(async (search: string): Promise<AsyncSelectOption[]> => {
@@ -144,7 +151,7 @@ export default function NewJournalEntryPage() {
 
   function removeRow(id: string) {
     if (lines.length <= 2) {
-      toast.error('A journal entry must have at least 2 lines')
+      toast.error(t('newJournalEntry.minLines'))
       return
     }
     setLines(lines.filter((l) => l.id !== id))
@@ -195,13 +202,13 @@ export default function NewJournalEntryPage() {
 
   function validate(): boolean {
     if (!postingDate) {
-      toast.error('Posting date is required')
+      toast.error(t('newJournalEntry.postingDateRequired'))
       return false
     }
 
     const validLines = lines.filter((l) => l.accountId && (parseFloat(l.debit) || parseFloat(l.credit)))
     if (validLines.length < 2) {
-      toast.error('At least 2 line items with accounts and amounts are required')
+      toast.error(t('newJournalEntry.minLineItems'))
       return false
     }
 
@@ -209,13 +216,13 @@ export default function NewJournalEntryPage() {
     const lineCredit = validLines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0)
     // Fix #15: Match server-side validation - require exact balance (rounded to 2dp)
     if (Math.round((lineDebit - lineCredit) * 100) / 100 !== 0) {
-      toast.error('Total debits must equal total credits')
+      toast.error(t('newJournalEntry.unbalanced'))
       return false
     }
 
     for (const line of validLines) {
       if (parseFloat(line.debit) && parseFloat(line.credit)) {
-        toast.error('A line item cannot have both debit and credit amounts')
+        toast.error(t('newJournalEntry.bothAmounts'))
         return false
       }
     }
@@ -225,7 +232,10 @@ export default function NewJournalEntryPage() {
       const accountType = getAccountType(line.accountId)
       if ((accountType === 'receivable' || accountType === 'payable') && !line.partyId) {
         const account = accounts.find((a) => a.id === line.accountId)
-        toast.error(`Party is required for account "${account?.name || 'Unknown'}" (${accountType})`)
+        toast.error(t('newJournalEntry.partyRequired', {
+          name: account?.name || t('common.none'),
+          type: accountType,
+        }))
         return false
       }
     }
@@ -235,7 +245,10 @@ export default function NewJournalEntryPage() {
       for (const line of validLines) {
         if (isIncomeOrExpenseAccount(line.accountId) && !line.costCenterId) {
           const account = accounts.find((a) => a.id === line.accountId)
-          toast.error(`Cost Center is required for account "${account?.name || 'Unknown'}" (${getAccountType(line.accountId)})`)
+          toast.error(t('newJournalEntry.costCenterRequired', {
+            name: account?.name || t('common.none'),
+            type: getAccountType(line.accountId),
+          }))
           return false
         }
       }
@@ -276,7 +289,7 @@ export default function NewJournalEntryPage() {
 
       if (!res.ok) {
         const data = await res.json()
-        toast.error(data.error || 'Failed to create journal entry')
+        toast.error(data.error || t('newJournalEntry.createFailed'))
         return
       }
 
@@ -289,31 +302,31 @@ export default function NewJournalEntryPage() {
         })
         if (!submitRes.ok) {
           const submitData = await submitRes.json()
-          toast.error(submitData.error || 'Entry saved but failed to submit')
+          toast.error(submitData.error || t('newJournalEntry.savedButSubmitFailed'))
           router.push(`/c/${tenantSlug}/accounting/journal-entries/${entryId}`)
           return
         }
-        toast.success('Journal entry created and submitted')
+        toast.success(t('newJournalEntry.createdAndSubmitted'))
       } else {
-        toast.success('Journal entry saved as draft')
+        toast.success(t('newJournalEntry.savedAsDraft'))
       }
 
       router.push(`/c/${tenantSlug}/accounting/journal-entries/${entryId}`)
     } catch {
-      toast.error('Error creating journal entry')
+      toast.error(t('newJournalEntry.createError'))
     } finally {
       setSaving(false)
     }
   }
 
   if (loading) {
-    return <PageLoading text="Loading..." />
+    return <PageLoading text={t('common.loading')} />
   }
 
   const inputClass =
-    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
+    'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
   const selectClass =
-    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
+    'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
@@ -324,19 +337,19 @@ export default function NewJournalEntryPage() {
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Accounting
+          {t('common.module')}
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <Link href={`/c/${tenantSlug}/accounting/journal-entries`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Journal Entries
+          {t('journalEntries.title')}
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
-        <span className="text-pp-fg font-medium">New</span>
+        <span className="text-pp-fg font-medium">{t('common.new')}</span>
       </div>
 
       {/* Title */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-pp-fg">New Journal Entry</h1>
+        <h1 className="text-xl font-semibold text-pp-fg">{t('newJournalEntry.title')}</h1>
       </div>
 
       {/* Header Fields */}
@@ -344,7 +357,7 @@ export default function NewJournalEntryPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Posting Date *
+              {t('newJournalEntry.postingDateLabel')}
             </label>
             <input
               type="date"
@@ -356,233 +369,236 @@ export default function NewJournalEntryPage() {
           </div>
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Entry Type
+              {t('newJournalEntry.entryTypeLabel')}
             </label>
             <select
               value={entryType}
               onChange={(e) => setEntryType(e.target.value)}
+              aria-label={t('newJournalEntry.entryTypeLabel')}
               className={selectClass}
             >
-              {entryTypes.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
+              {entryTypeOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Remarks
+              {t('newJournalEntry.remarksLabel')}
             </label>
             <input
               type="text"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               className={inputClass}
-              placeholder="Optional remarks..."
+              placeholder={t('newJournalEntry.optionalRemarks')}
             />
           </div>
         </div>
       </div>
 
       {/* Line Items */}
-      <div className="bg-pp-surface rounded border border-pp-border">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-pp-fg">Line Items</h2>
+          <h2 className="text-sm font-semibold text-pp-fg">{t('newJournalEntry.lineItems')}</h2>
           <button
             onClick={addRow}
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors"
           >
             <Plus size={14} />
-            Add Row
+            {t('newJournalEntry.addRow')}
           </button>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <caption className="sr-only">Journal entry line items</caption>
-            <thead className="bg-pp-surface-2">
-              <tr>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[250px]">
-                  Account *
-                </th>
-                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft min-w-[130px]">
-                  Debit
-                </th>
-                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft min-w-[130px]">
-                  Credit
-                </th>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[120px]">
-                  Party Type
-                </th>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[180px]">
-                  Party
-                </th>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[160px]">
-                  Cost Center
-                </th>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[160px]">
-                  Remarks
-                </th>
-                <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft w-[50px]">
-                  &nbsp;
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {lines.map((line) => {
-                const showParty = isPartyAccount(line.accountId) || line.partyType
-                const partySearchFn = getPartySearchFn(line.partyType)
+        <table className="w-full">
+          <caption className="sr-only">{t('newJournalEntry.caption')}</caption>
+          <thead className="bg-pp-surface-2 table-sticky-header">
+            <tr>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm min-w-[250px]">
+                {t('newJournalEntry.accountColumn')}
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm min-w-[130px]">
+                {t('newJournalEntry.debitColumn')}
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm min-w-[130px]">
+                {t('newJournalEntry.creditColumn')}
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm min-w-[120px]">
+                {t('newJournalEntry.partyTypeColumn')}
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm min-w-[180px]">
+                {t('newJournalEntry.partyColumn')}
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm min-w-[160px]">
+                {t('newJournalEntry.costCenterColumn')}
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm min-w-[160px]">
+                {t('newJournalEntry.remarksColumn')}
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-center text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm w-[50px]">
+                &nbsp;
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((line) => {
+              const showParty = isPartyAccount(line.accountId) || line.partyType
+              const partySearchFn = getPartySearchFn(line.partyType)
 
-                return (
-                  <tr key={line.id} className="border-t border-pp-border">
-                    <td className="px-4 py-2">
+              return (
+                <tr key={line.id} className="border-t border-pp-border">
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <select
+                      value={line.accountId}
+                      onChange={(e) => handleAccountChange(line.id, e.target.value)}
+                      aria-label={t('newJournalEntry.accountColumn')}
+                      className={selectClass}
+                    >
+                      <option value="">{t('newJournalEntry.selectAccount')}</option>
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.accountNumber} - {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <input
+                      type="number"
+                      value={line.debit}
+                      onChange={(e) => updateLine(line.id, 'debit', e.target.value)}
+                      className={`${inputClass} text-end`}
+                      placeholder={moneyText(0, currency)}
+                      min="0"
+                      step={moneyInputStep(currency)}
+                    />
+                  </td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <input
+                      type="number"
+                      value={line.credit}
+                      onChange={(e) => updateLine(line.id, 'credit', e.target.value)}
+                      className={`${inputClass} text-end`}
+                      placeholder={moneyText(0, currency)}
+                      min="0"
+                      step={moneyInputStep(currency)}
+                    />
+                  </td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    {showParty ? (
                       <select
-                        value={line.accountId}
-                        onChange={(e) => handleAccountChange(line.id, e.target.value)}
+                        value={line.partyType}
+                        onChange={(e) => {
+                          setLines(lines.map((l) =>
+                            l.id === line.id ? { ...l, partyType: e.target.value, partyId: '' } : l
+                          ))
+                        }}
                         className={selectClass}
                       >
-                        <option value="">Select account...</option>
-                        {accounts.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.accountNumber} - {a.name}
+                        {partyTypeOptions.map((pt) => (
+                          <option key={pt.value} value={pt.value}>
+                            {pt.label}
                           </option>
                         ))}
                       </select>
-                    </td>
-                    <td className="px-4 py-2">
-                      <input
-                        type="number"
-                        value={line.debit}
-                        onChange={(e) => updateLine(line.id, 'debit', e.target.value)}
-                        className={`${inputClass} text-end`}
-                        placeholder={moneyText(0, currency)}
-                        min="0"
-                        step={moneyInputStep(currency)}
+                    ) : (
+                      <span className="text-sm text-pp-fg-muted px-1">-</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    {showParty && line.partyType && partySearchFn ? (
+                      <AsyncCreatableSelect
+                        fetchOptions={partySearchFn}
+                        cacheKey={`journal-entry-party-${line.partyType}`}
+                        value={line.partyId}
+                        onChange={(val, option) => {
+                          updateLine(line.id, 'partyId', val)
+                          if (option) {
+                            setPartyOptions(prev => ({ ...prev, [line.id]: option }))
+                          }
+                        }}
+                        placeholder={t('newJournalEntry.searchParty', {
+                          partyType: partyTypeLabels[line.partyType] ?? line.partyType,
+                        })}
+                        selectedOption={partyOptions[line.id] || null}
                       />
-                    </td>
-                    <td className="px-4 py-2">
-                      <input
-                        type="number"
-                        value={line.credit}
-                        onChange={(e) => updateLine(line.id, 'credit', e.target.value)}
-                        className={`${inputClass} text-end`}
-                        placeholder={moneyText(0, currency)}
-                        min="0"
-                        step={moneyInputStep(currency)}
-                      />
-                    </td>
-                    <td className="px-4 py-2">
-                      {showParty ? (
-                        <select
-                          value={line.partyType}
-                          onChange={(e) => {
-                            setLines(lines.map((l) =>
-                              l.id === line.id ? { ...l, partyType: e.target.value, partyId: '' } : l
-                            ))
-                          }}
-                          className={selectClass}
-                        >
-                          {partyTypes.map((pt) => (
-                            <option key={pt.value} value={pt.value}>
-                              {pt.label}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-sm text-pp-fg-muted px-1">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2">
-                      {showParty && line.partyType && partySearchFn ? (
-                        <AsyncCreatableSelect
-                          fetchOptions={partySearchFn}
-                          cacheKey={`journal-entry-party-${line.partyType}`}
-                          value={line.partyId}
-                          onChange={(val, option) => {
-                            updateLine(line.id, 'partyId', val)
-                            if (option) {
-                              setPartyOptions(prev => ({ ...prev, [line.id]: option }))
-                            }
-                          }}
-                          placeholder={`Search ${line.partyType}...`}
-                          selectedOption={partyOptions[line.id] || null}
-                        />
-                      ) : (
-                        <span className="text-sm text-pp-fg-muted px-1">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2">
-                      <select
-                        value={line.costCenterId}
-                        onChange={(e) => updateLine(line.id, 'costCenterId', e.target.value)}
-                        className={selectClass}
-                      >
-                        <option value="">None</option>
-                        {costCenters.map((cc) => (
-                          <option key={cc.id} value={cc.id}>
-                            {cc.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-4 py-2">
-                      <input
-                        type="text"
-                        value={line.remarks}
-                        onChange={(e) => updateLine(line.id, 'remarks', e.target.value)}
-                        className={inputClass}
-                        placeholder="Line remarks..."
-                      />
-                    </td>
-                    <td className="px-4 py-2 text-center">
-                      <button
-                        onClick={() => removeRow(line.id)}
-                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                        aria-label="Remove row"
-                      >
-                        <X size={16} />
-                      </button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="border-t-2 border-pp-border bg-pp-surface-2">
-                <td className="px-4 py-3 text-sm font-semibold text-pp-fg text-end">
-                  Totals
-                </td>
-                <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                  {displayMoney(totalDebit, currency, { symbol: true })}
-                </td>
-                <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                  {displayMoney(totalCredit, currency, { symbol: true })}
-                </td>
-                <td colSpan={5} className="px-4 py-3">
-                  {Math.abs(difference) > 0.01 && (
-                    <span className="text-sm font-semibold text-pp-danger">
-                      Difference: {displayMoney(Math.abs(difference), currency, { symbol: true })}
-                    </span>
-                  )}
-                  {Math.abs(difference) <= 0.01 && totalDebit > 0 && (
-                    <span className="text-sm font-semibold text-pp-success">
-                      Balanced
-                    </span>
-                  )}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+                    ) : (
+                      <span className="text-sm text-pp-fg-muted px-1">-</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <select
+                      value={line.costCenterId}
+                      onChange={(e) => updateLine(line.id, 'costCenterId', e.target.value)}
+                      aria-label={t('newJournalEntry.costCenterColumn')}
+                      className={selectClass}
+                    >
+                      <option value="">{t('common.none')}</option>
+                      {costCenters.map((cc) => (
+                        <option key={cc.id} value={cc.id}>
+                          {cc.name}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <input
+                      type="text"
+                      value={line.remarks}
+                      onChange={(e) => updateLine(line.id, 'remarks', e.target.value)}
+                      className={inputClass}
+                      placeholder={t('newJournalEntry.lineRemarks')}
+                    />
+                  </td>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-center">
+                    <button
+                      onClick={() => removeRow(line.id)}
+                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                      aria-label={t('newJournalEntry.removeRow')}
+                    >
+                      <X size={16} />
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-pp-border bg-pp-surface-2">
+              <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-pp-fg text-end">
+                {t('common.totals')}
+              </td>
+              <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
+                {displayMoney(totalDebit, currency, { symbol: true })}
+              </td>
+              <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
+                {displayMoney(totalCredit, currency, { symbol: true })}
+              </td>
+              <td colSpan={5} className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                {Math.abs(difference) > 0.01 && (
+                  <span className="font-semibold text-pp-danger">
+                    {t('common.difference', { amount: displayMoney(Math.abs(difference), currency, { symbol: true }) })}
+                  </span>
+                )}
+                {Math.abs(difference) <= 0.01 && totalDebit > 0 && (
+                  <span className="font-semibold text-pp-success">
+                    {t('common.balanced')}
+                  </span>
+                )}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
 
       {/* Action Buttons */}
-      <div className="flex items-center justify-end gap-3">
+      <div className="flex items-center justify-end gap-3 flex-wrap">
         <Link
           href={`/c/${tenantSlug}/accounting/journal-entries`}
           className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
         >
-          Cancel
+          {t('common.cancel')}
         </Link>
         <button
           onClick={() => handleSave(false)}
@@ -590,7 +606,7 @@ export default function NewJournalEntryPage() {
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm border border-pp-info text-pp-info rounded hover:bg-pp-info-soft disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-          Save as Draft
+          {t('newJournalEntry.saveAsDraft')}
         </button>
         <button
           onClick={() => handleSave(true)}
@@ -598,7 +614,7 @@ export default function NewJournalEntryPage() {
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-          Save &amp; Submit
+          {t('newJournalEntry.saveAndSubmit')}
         </button>
       </div>
     </div>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { ShieldCheck, Loader2 } from 'lucide-react'
@@ -48,19 +49,25 @@ const STATUS_COLORS: Record<string, string> = {
   cancelled: 'text-pp-danger bg-pp-danger-soft',
 }
 
-const exportColumns: ExportColumn[] = [
-  { key: 'createdAt', header: 'Date', format: 'date', width: 15 },
-  { key: 'invoiceNo', header: 'Invoice', width: 15 },
-  { key: 'customerName', header: 'Customer', width: 20 },
-  { key: 'vehicleInfo', header: 'Vehicle', width: 25 },
-  { key: 'vin', header: 'VIN', width: 20 },
-  { key: 'warrantyType', header: 'Warranty Type', width: 18 },
-  { key: 'provider', header: 'Provider', width: 18 },
-  { key: 'price', header: 'Cost', format: 'currency', width: 12 },
-  { key: 'status', header: 'Status', width: 12 },
-]
+// The warranty type and the status come from the API: the raw value stays
+// for the logic and the report, and the label that is shown is translated.
+const WARRANTY_TYPE_KEYS: Record<string, string> = {
+  manufacturer: 'warrantyTypes.manufacturer',
+  extended: 'warrantyTypes.extended',
+  certified_preowned: 'warrantyTypes.certifiedPreowned',
+  powertrain: 'warrantyTypes.powertrain',
+}
+
+const STATUS_KEYS: Record<string, string> = {
+  active: 'statuses.active',
+  expired: 'statuses.expired',
+  claimed: 'statuses.claimed',
+  cancelled: 'statuses.cancelled',
+}
 
 export default function WarrantyTrackerPage() {
+  const t = useTranslations('reports.warrantyTracker')
+  const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -68,57 +75,92 @@ export default function WarrantyTrackerPage() {
   const [loading, setLoading] = useState(false)
 
   async function handleGenerate() {
-    if (!fromDate || !toDate) { toast.error('Please select both dates'); return }
+    if (!fromDate || !toDate) { toast.error(tc('messages.selectBothDates')); return }
     setLoading(true)
     try {
       const params = new URLSearchParams({ fromDate, toDate })
       const res = await fetch(`/api/reports/warranty-tracker?${params}`)
       if (res.ok) setData(await res.json())
-      else toast.error('Failed to generate report')
-    } catch { toast.error('Error generating report') }
+      else toast.error(tc('messages.failedToGenerate'))
+    } catch { toast.error(tc('messages.errorGenerating')) }
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+  const inputClass = 'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
   const chartLabels = data ? Object.keys(data.byType) : []
   const chartValues = data ? Object.values(data.byType) : []
 
+  // The name of a warranty type and of a status: the label that is shown is
+  // translated, and a value the report does not know keeps its raw value.
+  function warrantyTypeLabel(warrantyType: string): string {
+    if (warrantyType === 'N/A') return t('messages.notAvailable')
+    const key = WARRANTY_TYPE_KEYS[warrantyType]
+    return key ? t(key as Parameters<typeof t>[0]) : warrantyType.replace(/_/g, ' ')
+  }
+
+  // The customer of a claim without a name is the walk-in customer: the
+  // report sends that word as the name, and the screen shows it in its own
+  // language.
+  function customerNameLabel(customerName: string): string {
+    return customerName === 'Walk-in' ? t('messages.walkIn') : customerName
+  }
+
+  function statusLabel(status: string | null): string {
+    if (!status) return ''
+    const key = STATUS_KEYS[status]
+    return key ? t(key as Parameters<typeof t>[0]) : status
+  }
+
+  // The export columns are built here: the header is a translated text, the
+  // key stays the value of the API.
+  const exportColumns: ExportColumn[] = [
+    { key: 'createdAt', header: t('columns.date'), format: 'date', width: 15 },
+    { key: 'invoiceNo', header: t('columns.invoice'), width: 15 },
+    { key: 'customerName', header: t('columns.customer'), width: 20 },
+    { key: 'vehicleInfo', header: t('columns.vehicle'), width: 25 },
+    { key: 'vin', header: t('columns.vin'), width: 20 },
+    { key: 'warrantyType', header: t('columns.warrantyType'), width: 18 },
+    { key: 'provider', header: t('columns.provider'), width: 18 },
+    { key: 'price', header: t('columns.cost'), format: 'currency', width: 12 },
+    { key: 'status', header: t('columns.status'), width: 12 },
+  ]
+
   return (
     <ReportPageLayout
-      title="Warranty Tracker"
+      title={t('title')}
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.fromDate')}</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.toDate')}</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       }
       loading={loading}
       hasData={!!data && data.data.length > 0}
       emptyIcon={<ShieldCheck size={40} />}
-      emptyMessage="Select a date range to view warranty claims."
+      emptyMessage={t('messages.empty')}
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       exportData={data?.data as any}
       exportColumns={exportColumns}
       exportName="Warranty Tracker"
       summaryCards={data ? <>
-        <SummaryCard label="Total Claims" value={data.summary.totalClaims.toString()} color="blue" />
-        <SummaryCard label="Total Cost" value={formatCurrency(data.summary.totalCost, currency)} color="red" />
-        <SummaryCard label="Avg Cost / Claim" value={formatCurrency(data.summary.avgCostPerClaim, currency)} color="amber" />
-        <SummaryCard label="Warranty Types" value={Object.keys(data.byType).length.toString()} color="purple" />
+        <SummaryCard label={t('summary.totalClaims')} value={data.summary.totalClaims.toString()} color="blue" />
+        <SummaryCard label={t('summary.totalCost')} value={formatCurrency(data.summary.totalCost, currency)} color="red" />
+        <SummaryCard label={t('summary.avgCostPerClaim')} value={formatCurrency(data.summary.avgCostPerClaim, currency)} color="amber" />
+        <SummaryCard label={t('summary.warrantyTypes')} value={Object.keys(data.byType).length.toString()} color="purple" />
       </> : undefined}
       chart={chartLabels.length > 0 ? (
-        <BarChart labels={chartLabels} datasets={[{ label: 'Claims by Type', data: chartValues }]} height={250} color="blue" />
+        <BarChart labels={chartLabels.map(warrantyTypeLabel)} datasets={[{ label: t('charts.claimsByType'), data: chartValues }]} height={250} color="blue" />
       ) : undefined}
     >
       {data && (
@@ -127,13 +169,13 @@ export default function WarrantyTrackerPage() {
             <table className="w-full">
               <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Date</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Customer</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Vehicle</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Type</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Provider</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Cost</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Status</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.date')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.customer')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.vehicle')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.warrantyType')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.provider')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.cost')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.status')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -141,19 +183,19 @@ export default function WarrantyTrackerPage() {
                   <tr key={row.id} className="border-t border-pp-border">
                     <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{new Date(row.createdAt).toLocaleDateString()}</td>
                     <td className="px-4 py-2.5 text-sm text-pp-fg">
-                      {row.customerName}
-                      <span className="ms-2 text-xs text-pp-fg-muted font-mono">{row.invoiceNo}</span>
+                      {customerNameLabel(row.customerName)}
+                      <span className="ms-2 text-xs text-pp-fg-muted font-mono"><bdi dir="ltr">{row.invoiceNo}</bdi></span>
                     </td>
                     <td className="px-4 py-2.5 text-sm text-pp-fg">
                       {row.vehicleInfo}
-                      {row.vin && <span className="ms-2 text-xs text-pp-fg-muted font-mono">{row.vin}</span>}
+                      {row.vin && <span className="ms-2 text-xs text-pp-fg-muted font-mono"><bdi dir="ltr">{row.vin}</bdi></span>}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft capitalize">{row.warrantyType.replace(/_/g, ' ')}</td>
-                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.provider}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft capitalize">{warrantyTypeLabel(row.warrantyType)}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.provider === 'N/A' ? t('messages.notAvailable') : row.provider}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.price, currency)}</td>
                     <td className="px-4 py-2.5">
                       <span className={`px-2 py-0.5 text-xs rounded-full font-medium ${STATUS_COLORS[row.status] || ''}`}>
-                        {row.status}
+                        {statusLabel(row.status)}
                       </span>
                     </td>
                   </tr>

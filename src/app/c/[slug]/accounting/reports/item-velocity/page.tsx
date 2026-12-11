@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Activity, Loader2 } from 'lucide-react'
@@ -31,24 +32,9 @@ const VELOCITY_COLORS: Record<string, string> = {
   dead: 'text-pp-danger bg-pp-danger-soft',
 }
 
-const VELOCITY_LABELS: Record<string, string> = {
-  fast: 'Fast',
-  normal: 'Normal',
-  slow: 'Slow',
-  dead: 'Dead',
-}
-
-const exportColumns: ExportColumn[] = [
-  { key: 'itemName', header: 'Item', width: 25 },
-  { key: 'sku', header: 'SKU', width: 15 },
-  { key: 'categoryName', header: 'Category', width: 15 },
-  { key: 'currentStock', header: 'Stock', format: 'number', width: 10 },
-  { key: 'qtySold', header: 'Qty Sold', format: 'number', width: 10 },
-  { key: 'totalRevenue', header: 'Revenue', format: 'currency', width: 15 },
-  { key: 'velocity', header: 'Velocity', width: 10 },
-]
-
 export default function ItemVelocityPage() {
+  const t = useTranslations('reports.itemVelocity')
+  const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -57,18 +43,47 @@ export default function ItemVelocityPage() {
   const [loading, setLoading] = useState(false)
 
   async function handleGenerate() {
-    if (!fromDate || !toDate) { toast.error('Please select both dates'); return }
+    if (!fromDate || !toDate) { toast.error(tc('messages.selectBothDates')); return }
     setLoading(true)
     try {
       const params = new URLSearchParams({ fromDate, toDate })
       const res = await fetch(`/api/reports/item-velocity?${params}`)
       if (res.ok) setData(await res.json())
-      else toast.error('Failed to generate report')
-    } catch { toast.error('Error generating report') }
+      else toast.error(tc('messages.failedToGenerate'))
+    } catch { toast.error(tc('messages.errorGenerating')) }
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+  const inputClass = 'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
+
+  // The velocity is a value of the API: the label is translated, the raw
+  // value still decides the colour of the badge and the filter.
+  function velocityLabel(velocity: string): string {
+    switch (velocity) {
+      case 'fast': return t('velocity.fast')
+      case 'normal': return t('velocity.normal')
+      case 'slow': return t('velocity.slow')
+      case 'dead': return t('velocity.dead')
+      default: return velocity
+    }
+  }
+
+  // The API names the items without a category 'Uncategorized'.
+  function categoryLabel(categoryName: string): string {
+    return categoryName === 'Uncategorized' ? t('messages.uncategorized') : categoryName
+  }
+
+  // The export columns are built here: the header is a translated text, the
+  // key stays the value of the API.
+  const exportColumns: ExportColumn[] = [
+    { key: 'itemName', header: t('columns.item'), width: 25 },
+    { key: 'sku', header: t('columns.sku'), width: 15 },
+    { key: 'categoryName', header: t('columns.category'), width: 15 },
+    { key: 'currentStock', header: t('columns.stock'), format: 'number', width: 10 },
+    { key: 'qtySold', header: t('columns.qtySold'), format: 'number', width: 10 },
+    { key: 'totalRevenue', header: t('columns.revenue'), format: 'currency', width: 15 },
+    { key: 'velocity', header: t('columns.velocity'), width: 10 },
+  ]
 
   const filtered = velocityFilter ? data?.filter(d => d.velocity === velocityFilter) : data
   const fastCount = data?.filter(d => d.velocity === 'fast').length || 0
@@ -78,46 +93,46 @@ export default function ItemVelocityPage() {
 
   return (
     <ReportPageLayout
-      title="Item Velocity"
+      title={t('title')}
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.fromDate')}</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.toDate')}</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Velocity</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('filters.velocity')}</label>
             <select value={velocityFilter} onChange={(e) => setVelocityFilter(e.target.value)} className={inputClass}>
-              <option value="">All</option>
-              <option value="fast">Fast Moving</option>
-              <option value="normal">Normal</option>
-              <option value="slow">Slow Moving</option>
-              <option value="dead">Dead Stock</option>
+              <option value="">{tc('filters.all')}</option>
+              <option value="fast">{t('filters.fastMoving')}</option>
+              <option value="normal">{t('filters.normal')}</option>
+              <option value="slow">{t('filters.slowMoving')}</option>
+              <option value="dead">{t('filters.deadStock')}</option>
             </select>
           </div>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Activity size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       }
       loading={loading}
       hasData={!!filtered && filtered.length > 0}
       emptyIcon={<Activity size={40} />}
-      emptyMessage="Select a date range to view item velocity."
+      emptyMessage={t('messages.empty')}
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       exportData={filtered as any}
       exportColumns={exportColumns}
       exportName="Item Velocity"
       summaryCards={data ? <>
-        <SummaryCard label="Fast Moving" value={fastCount.toString()} color="green" />
-        <SummaryCard label="Normal" value={normalCount.toString()} color="blue" />
-        <SummaryCard label="Slow Moving" value={slowCount.toString()} color="amber" />
-        <SummaryCard label="Dead Stock" value={deadCount.toString()} color="red" />
+        <SummaryCard label={t('summary.fastMoving')} value={fastCount.toString()} color="green" />
+        <SummaryCard label={t('summary.normal')} value={normalCount.toString()} color="blue" />
+        <SummaryCard label={t('summary.slowMoving')} value={slowCount.toString()} color="amber" />
+        <SummaryCard label={t('summary.deadStock')} value={deadCount.toString()} color="red" />
       </> : undefined}
     >
       {filtered && (
@@ -126,13 +141,13 @@ export default function ItemVelocityPage() {
             <table className="w-full">
               <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Item</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Category</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Stock</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Qty Sold</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Revenue</th>
-                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Last Sale</th>
-                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Velocity</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.item')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.category')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.stock')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.qtySold')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.revenue')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.lastSale')}</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('columns.velocity')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -140,18 +155,18 @@ export default function ItemVelocityPage() {
                   <tr key={i} className="border-t border-pp-border">
                     <td className="px-4 py-2.5 text-sm text-pp-fg">
                       {row.itemName}
-                      <span className="ms-2 text-xs text-pp-fg-muted font-mono">{row.sku}</span>
+                      <span className="ms-2 text-xs text-pp-fg-muted font-mono"><bdi dir="ltr">{row.sku}</bdi></span>
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-pp-fg-muted">{row.categoryName}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-muted">{categoryLabel(row.categoryName)}</td>
                     <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.currentStock}</td>
                     <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.qtySold}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.totalRevenue, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-end text-pp-fg-muted">
-                      {row.daysSinceLastSale != null ? `${row.daysSinceLastSale}d ago` : 'Never'}
+                      {row.daysSinceLastSale != null ? t('messages.daysAgo', { count: row.daysSinceLastSale }) : t('messages.never')}
                     </td>
                     <td className="px-4 py-2.5">
                       <span className={`px-2 py-0.5 text-xs rounded-full font-medium ${VELOCITY_COLORS[row.velocity] || ''}`}>
-                        {VELOCITY_LABELS[row.velocity] || row.velocity}
+                        {velocityLabel(row.velocity)}
                       </span>
                     </td>
                   </tr>

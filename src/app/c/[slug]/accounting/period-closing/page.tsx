@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useParams } from 'next/navigation'
 import { Plus, Loader2, Trash2, CheckCircle } from 'lucide-react'
@@ -45,6 +46,7 @@ const emptyForm = {
 }
 
 export default function PeriodClosingPage() {
+  const t = useTranslations('accounting')
   const params = useParams()
   const _slug = params.slug as string
   const { currency } = useCurrency()
@@ -96,11 +98,11 @@ export default function PeriodClosingPage() {
         setEquityAccounts(allAcc.filter((a: Account) => a.rootType === 'equity' && !a.isGroup))
       }
     } catch {
-      toast.error('Failed to load dropdown data')
+      toast.error(t('periodClosing.loadDropdownsFailed'))
     } finally {
       setLoadingDropdowns(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     if (showModal) {
@@ -121,7 +123,7 @@ export default function PeriodClosingPage() {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (!form.fiscalYearId || !form.closingDate || !form.closingAccountId) {
-      toast.error('All fields are required')
+      toast.error(t('periodClosing.allFieldsRequired'))
       return
     }
 
@@ -138,15 +140,15 @@ export default function PeriodClosingPage() {
       })
 
       if (res.ok) {
-        toast.success('Period closing voucher created')
+        toast.success(t('periodClosing.created'))
         handleCloseModal()
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to create period closing voucher')
+        toast.error(data.error || t('periodClosing.createFailed'))
       }
     } catch {
-      toast.error('Error creating period closing voucher')
+      toast.error(t('periodClosing.createError'))
     } finally {
       setSaving(false)
     }
@@ -160,14 +162,14 @@ export default function PeriodClosingPage() {
       })
 
       if (res.ok) {
-        toast.success('Period closing voucher submitted successfully')
+        toast.success(t('periodClosing.submitted'))
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to submit voucher')
+        toast.error(data.error || t('periodClosing.submitFailed'))
       }
     } catch {
-      toast.error('Error submitting voucher')
+      toast.error(t('periodClosing.submitError'))
     } finally {
       setProcessing(false)
       setConfirmAction(null)
@@ -182,14 +184,14 @@ export default function PeriodClosingPage() {
       })
 
       if (res.ok) {
-        toast.success('Period closing voucher deleted')
+        toast.success(t('periodClosing.deleted'))
         refresh()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete voucher')
+        toast.error(data.error || t('periodClosing.deleteFailed'))
       }
     } catch {
-      toast.error('Error deleting voucher')
+      toast.error(t('periodClosing.deleteError'))
     } finally {
       setProcessing(false)
       setConfirmAction(null)
@@ -197,53 +199,53 @@ export default function PeriodClosingPage() {
   }
 
   if (loading && vouchers.length === 0) {
-    return <PageLoading text="Loading period closing vouchers..." />
+    return <PageLoading text={t('periodClosing.loading')} />
   }
 
   const inputClass =
-    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
+    'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <ListPageLayout
-      module="Accounting"
+      module={t('common.module')}
       moduleHref="/accounting"
-      title="Period Closing"
+      title={t('periodClosing.title')}
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search period closing vouchers..."
+      searchPlaceholder={t('periodClosing.searchPlaceholder')}
       actionContent={
         <button
           onClick={handleAdd}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          New Period Closing
+          {t('periodClosing.newPeriodClosing')}
         </button>
       }
     >
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
-          <caption className="sr-only">List of period closing vouchers</caption>
+          <caption className="sr-only">{t('periodClosing.caption')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Fiscal Year
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('periodClosing.fiscalYearColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Closing Date
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('periodClosing.closingDateColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Closing Account
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('periodClosing.closingAccountColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                Net P&amp;L
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('periodClosing.netProfitLossColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
-                Status
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('periodClosing.statusColumn')}
               </th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
-                Actions
+              <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('periodClosing.actionsColumn')}
               </th>
             </tr>
           </thead>
@@ -251,31 +253,31 @@ export default function PeriodClosingPage() {
             {vouchers.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-12 text-center text-pp-fg-muted">
-                  {search ? 'No period closing vouchers match your search' : 'No period closing vouchers yet. Create your first one.'}
+                  {search ? t('periodClosing.noMatch') : t('periodClosing.empty')}
                 </td>
               </tr>
             ) : (
               vouchers.map((v) => (
                 <tr key={v.id} className="border-t border-pp-border hover:bg-pp-surface-2">
-                  <td className="px-4 py-3">
-                    <span className="font-medium text-pp-fg">{v.fiscalYearName}</span>
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
+                    <span className="font-medium text-pp-fg whitespace-nowrap">{v.fiscalYearName}</span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                    {new Date(v.closingDate).toLocaleDateString()}
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
+                    <bdi dir="ltr">{new Date(v.closingDate).toLocaleDateString()}</bdi>
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
                     {v.closingAccountName}
                   </td>
-                  <td className="px-4 py-3 text-sm text-end font-mono tabular-nums">
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums whitespace-nowrap">
                     <span className={v.netProfitLoss >= 0 ? 'text-pp-success' : 'text-pp-danger'}>
-                      {displayMoney(Math.abs(v.netProfitLoss), currency, { symbol: true })}
-                      {v.netProfitLoss < 0 && ' (Loss)'}
+                      <bdi dir="ltr">{displayMoney(Math.abs(v.netProfitLoss), currency, { symbol: true })}</bdi>
+                      {v.netProfitLoss < 0 && ` ${t('periodClosing.loss')}`}
                     </span>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                     <StatusBadge status={v.status} />
                   </td>
-                  <td className="px-4 py-3 text-end">
+                  <td className="px-3 py-2.5 text-end">
                     {v.status === 'draft' && (
                       <div className="flex items-center justify-end gap-2">
                         <button
@@ -283,19 +285,19 @@ export default function PeriodClosingPage() {
                           className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-pp-success bg-pp-success-soft border border-pp-success rounded hover:brightness-95 transition-colors"
                         >
                           <CheckCircle size={12} />
-                          Submit
+                          {t('periodClosing.submit')}
                         </button>
                         <button
                           onClick={() => setConfirmAction({ type: 'delete', id: v.id })}
                           className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-pp-danger bg-pp-danger-soft border border-pp-danger rounded hover:brightness-95 transition-colors"
                         >
                           <Trash2 size={12} />
-                          Delete
+                          {t('periodClosing.delete')}
                         </button>
                       </div>
                     )}
                     {v.status === 'submitted' && (
-                      <span className="text-xs text-pp-fg-muted">Read-only</span>
+                      <span className="text-xs text-pp-fg-muted">{t('periodClosing.readOnly')}</span>
                     )}
                   </td>
                 </tr>
@@ -320,17 +322,17 @@ export default function PeriodClosingPage() {
         <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
           <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6">
             <h2 className="text-lg font-semibold text-pp-fg mb-4">
-              New Period Closing
+              {t('periodClosing.newTitle')}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Fiscal Year *
+                  {t('periodClosing.fiscalYearLabel')}
                 </label>
                 {loadingDropdowns ? (
                   <div className="flex items-center gap-2 text-sm text-pp-fg-muted py-2">
                     <Loader2 size={14} className="animate-spin" />
-                    Loading...
+                    {t('common.loading')}
                   </div>
                 ) : (
                   <select
@@ -339,7 +341,7 @@ export default function PeriodClosingPage() {
                     className={inputClass}
                     required
                   >
-                    <option value="">Select fiscal year</option>
+                    <option value="">{t('periodClosing.selectFiscalYear')}</option>
                     {fiscalYears.map((fy) => (
                       <option key={fy.id} value={fy.id}>
                         {fy.name}
@@ -351,7 +353,7 @@ export default function PeriodClosingPage() {
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Closing Date *
+                  {t('periodClosing.closingDateLabel')}
                 </label>
                 <input
                   type="date"
@@ -364,12 +366,12 @@ export default function PeriodClosingPage() {
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Closing Account (Equity) *
+                  {t('periodClosing.closingAccountLabel')}
                 </label>
                 {loadingDropdowns ? (
                   <div className="flex items-center gap-2 text-sm text-pp-fg-muted py-2">
                     <Loader2 size={14} className="animate-spin" />
-                    Loading...
+                    {t('common.loading')}
                   </div>
                 ) : (
                   <select
@@ -378,7 +380,7 @@ export default function PeriodClosingPage() {
                     className={inputClass}
                     required
                   >
-                    <option value="">Select equity account</option>
+                    <option value="">{t('periodClosing.selectEquityAccount')}</option>
                     {equityAccounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
                         {acc.accountNumber} - {acc.accountName}
@@ -394,7 +396,7 @@ export default function PeriodClosingPage() {
                   onClick={handleCloseModal}
                   className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -402,7 +404,7 @@ export default function PeriodClosingPage() {
                   className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
-                  Create
+                  {t('common.create')}
                 </button>
               </div>
             </form>
@@ -415,9 +417,9 @@ export default function PeriodClosingPage() {
         isOpen={confirmAction?.type === 'submit'}
         onClose={() => setConfirmAction(null)}
         onConfirm={() => confirmAction && handleSubmit(confirmAction.id)}
-        title="Submit Period Closing"
-        message="Are you sure you want to submit this period closing voucher? This will post the closing entries to the general ledger and cannot be undone."
-        confirmText="Submit"
+        title={t('periodClosing.submitTitle')}
+        message={t('periodClosing.submitMessage')}
+        confirmText={t('periodClosing.submit')}
         variant="warning"
         processing={processing}
       />
@@ -427,9 +429,9 @@ export default function PeriodClosingPage() {
         isOpen={confirmAction?.type === 'delete'}
         onClose={() => setConfirmAction(null)}
         onConfirm={() => confirmAction && handleDelete(confirmAction.id)}
-        title="Delete Period Closing"
-        message="Are you sure you want to delete this draft period closing voucher? This action cannot be undone."
-        confirmText="Delete"
+        title={t('periodClosing.deleteTitle')}
+        message={t('periodClosing.deleteMessage')}
+        confirmText={t('periodClosing.delete')}
         variant="danger"
         processing={processing}
       />

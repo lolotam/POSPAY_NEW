@@ -1,0 +1,795 @@
+{
+  "common": {
+    "actions": {
+      "cancel": "Cancel",
+      "close": "Close",
+      "create": "Create",
+      "update": "Update",
+      "submit": "Submit",
+      "print": "Print",
+      "view": "View",
+      "edit": "Edit",
+      "save": "Save",
+      "add": "Add",
+      "back": "Back"
+    },
+    "status": {
+      "active": "Active",
+      "inactive": "Inactive",
+      "onLeave": "On Leave",
+      "suspended": "Suspended",
+      "terminated": "Terminated",
+      "resigned": "Resigned",
+      "draft": "Draft",
+      "submitted": "Submitted",
+      "cancelled": "Cancelled",
+      "processing": "Processing",
+      "completed": "Completed",
+      "failed": "Failed",
+      "pendingApproval": "Pending Approval",
+      "approved": "Approved",
+      "disbursed": "Disbursed",
+      "partiallyRecovered": "Partially Recovered",
+      "fullyRecovered": "Fully Recovered",
+      "pending": "Pending",
+      "paid": "Paid"
+    },
+    "componentType": {
+      "earning": "Earning",
+      "deduction": "Deduction"
+    },
+    "months": {
+      "short": {
+        "jan": "Jan",
+        "feb": "Feb",
+        "mar": "Mar",
+        "apr": "Apr",
+        "may": "May",
+        "jun": "Jun",
+        "jul": "Jul",
+        "aug": "Aug",
+        "sep": "Sep",
+        "oct": "Oct",
+        "nov": "Nov",
+        "dec": "Dec"
+      },
+      "full": {
+        "jan": "January",
+        "feb": "February",
+        "mar": "March",
+        "apr": "April",
+        "may": "May",
+        "jun": "June",
+        "jul": "July",
+        "aug": "August",
+        "sep": "September",
+        "oct": "October",
+        "nov": "November",
+        "dec": "December"
+      }
+    },
+    "columns": {
+      "name": "Name",
+      "description": "Description",
+      "status": "Status",
+      "actions": "Actions",
+      "amount": "Amount",
+      "date": "Date",
+      "employee": "Employee",
+      "period": "Period",
+      "formula": "Formula",
+      "abbreviation": "Abbreviation",
+      "component": "Component"
+    },
+    "breadcrumb": {
+      "hr": "HR"
+    }
+  },
+  "hr": {
+    "title": "Human Resources",
+    "subtitle": "Manage employees, payroll, salary structures, and advances",
+    "cards": {
+      "employees": {
+        "title": "Employees",
+        "description": "Manage employee profiles, employment details, and bank information"
+      },
+      "salaryComponents": {
+        "title": "Salary Components",
+        "description": "Configure earnings, deductions, and statutory components with formulas"
+      },
+      "salaryStructures": {
+        "title": "Salary Structures",
+        "description": "Create salary templates by grouping components together"
+      },
+      "salarySlips": {
+        "title": "Salary Slips",
+        "description": "View and manage monthly salary slips for employees"
+      },
+      "payrollRuns": {
+        "title": "Payroll Runs",
+        "description": "Process bulk payroll for all eligible employees"
+      },
+      "employeeAdvances": {
+        "title": "Employee Advances",
+        "description": "Manage advance requests, approvals, and salary deductions"
+      }
+    }
+  },
+  "employees": {
+    "title": "Employees",
+    "subtitle": "Manage employee profiles and HR records",
+    "addEmployee": "Add Employee",
+    "editEmployee": "Edit Employee",
+    "createEmployee": "Create Employee",
+    "updateEmployee": "Update Employee",
+    "searchPlaceholder": "Search by name or employee code...",
+    "allStatuses": "All Statuses",
+    "loading": "Loading employees...",
+    "emptyFiltered": "No employees match the current filters.",
+    "emptyNone": "No employees yet. Click \"{action}\" to get started.",
+    "editAction": "Edit employee",
+    "columns": {
+      "employeeCode": "Employee Code",
+      "name": "Name",
+      "email": "Email",
+      "department": "Department",
+      "designation": "Designation",
+      "status": "Status",
+      "baseSalary": "Base Salary",
+      "actions": "Actions"
+    },
+    "sections": {
+      "basic": "Basic Information",
+      "compensation": "Compensation",
+      "bank": "Bank Details",
+      "statutory": "Statutory IDs",
+      "personal": "Personal Information"
+    },
+    "fields": {
+      "user": "User",
+      "employeeCode": "Employee Code",
+      "employmentType": "Employment Type",
+      "employmentStatus": "Employment Status",
+      "department": "Department",
+      "designation": "Designation",
+      "hireDate": "Hire Date",
+      "baseSalary": "Base Salary",
+      "salaryFrequency": "Salary Frequency",
+      "bankName": "Bank Name",
+      "branch": "Branch",
+      "accountNumber": "Account Number",
+      "accountName": "Account Name",
+      "taxId": "Tax ID",
+      "taxIdType": "Tax ID Type",
+      "socialSecurityId": "Social Security ID",
+      "socialSecurityIdType": "Social Security ID Type",
+      "employerContributionId": "Employer Contribution ID",
+      "contributionIdType": "Contribution ID Type",
+      "dateOfBirth": "Date of Birth",
+      "gender": "Gender",
+      "emergencyContactName": "Emergency Contact Name",
+      "emergencyContactPhone": "Emergency Contact Phone",
+      "address": "Address",
+      "notes": "Notes"
+    },
+    "placeholders": {
+      "employeeCode": "e.g. EMP-001",
+      "department": "e.g. Sales, Engineering",
+      "designation": "e.g. Senior Developer",
+      "bankName": "e.g. Commercial Bank",
+      "branch": "e.g. Main Branch",
+      "accountNumber": "Account number",
+      "accountName": "Name on account",
+      "taxId": "Tax identification number",
+      "taxIdType": "e.g. TIN, PAN",
+      "socialSecurityId": "Social security number",
+      "socialSecurityIdType": "e.g. SSN, EPF",
+      "employerContributionId": "Employer contribution number",
+      "contributionIdType": "e.g. ETF, NIC",
+      "address": "Full address",
+      "notes": "Any additional notes about this employee",
+      "emergencyContactName": "Emergency contact full name",
+      "emergencyContactPhone": "Emergency contact phone number"
+    },
+    "loadingUsers": "Loading users...",
+    "selectUser": "Select a user",
+    "employmentTypes": {
+      "fullTime": "Full Time",
+      "partTime": "Part Time",
+      "contract": "Contract",
+      "intern": "Intern",
+      "probation": "Probation"
+    },
+    "salaryFrequencies": {
+      "monthly": "Monthly",
+      "biWeekly": "Bi-Weekly",
+      "weekly": "Weekly",
+      "daily": "Daily"
+    },
+    "genders": {
+      "select": "Select gender",
+      "male": "Male",
+      "female": "Female",
+      "other": "Other"
+    },
+    "messages": {
+      "selectUserRequired": "Please select a user",
+      "conflict": "This record was modified by another user. Please refresh and try again.",
+      "created": "Employee created successfully",
+      "updated": "Employee updated successfully",
+      "createFailed": "Failed to create employee",
+      "updateFailed": "Failed to update employee",
+      "saveFailed": "Error saving employee"
+    }
+  },
+  "salaryComponents": {
+    "title": "Salary Components",
+    "createTitle": "Create Salary Component",
+    "editTitle": "Edit Salary Component",
+    "searchPlaceholder": "Search components...",
+    "allTypes": "All Types",
+    "addComponent": "Add Component",
+    "empty": "No salary components found",
+    "emptyHint": "Create your first salary component to get started.",
+    "columns": {
+      "name": "Name",
+      "abbr": "Abbr",
+      "type": "Type",
+      "formulaAmount": "Formula / Amount",
+      "flags": "Flags",
+      "sort": "Sort",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "viewDetails": "View details",
+    "editAction": "Edit",
+    "activate": "Activate",
+    "deactivate": "Deactivate",
+    "flagStatutory": "Statutory",
+    "flagEmployer": "Payable by Employer",
+    "fields": {
+      "name": "Name",
+      "abbreviation": "Abbreviation",
+      "componentType": "Component Type",
+      "formulaExpression": "Formula Expression",
+      "defaultAmount": "Default Amount",
+      "options": "Options",
+      "description": "Description",
+      "sortOrder": "Sort Order"
+    },
+    "hints": {
+      "abbreviation": "Auto-generated, editable",
+      "formula": "Variables: base, gross, net, amount, {abbr}. E.g.: base * 0.08",
+      "defaultAmount": "Used when no formula is defined",
+      "sortOrder": "Controls display order in salary slips"
+    },
+    "placeholders": {
+      "name": "e.g. Basic Salary",
+      "abbreviation": "e.g. BS",
+      "formula": "e.g. base * 0.08",
+      "description": "Optional description"
+    },
+    "options": {
+      "isStatutory": "Is Statutory",
+      "isFlexibleBenefit": "Is Flexible Benefit",
+      "dependsOnPaymentDays": "Depends on Payment Days",
+      "doNotIncludeInTotal": "Do Not Include in Total",
+      "isPayableByEmployer": "Is Payable by Employer"
+    },
+    "preview": "Preview",
+    "previewWith": "With base=50,000, gross=65,000, net=55,000: {preview}",
+    "previewFailed": "Could not preview formula",
+    "properties": {
+      "title": "Properties",
+      "statutory": "Statutory",
+      "flexibleBenefit": "Flexible Benefit",
+      "dependsOnPaymentDays": "Depends on Payment Days",
+      "notInTotal": "Not Included in Total",
+      "employer": "Payable by Employer",
+      "none": "No special properties"
+    },
+    "detailLabels": {
+      "componentType": "Component Type",
+      "status": "Status",
+      "formula": "Formula",
+      "defaultAmount": "Default Amount",
+      "description": "Description",
+      "sortOrder": "Sort Order",
+      "created": "Created"
+    },
+    "messages": {
+      "nameRequired": "Name is required",
+      "abbreviationRequired": "Abbreviation is required",
+      "created": "Component created",
+      "updated": "Component updated",
+      "saveFailed": "Failed to save component",
+      "statusFailed": "Failed to update status",
+      "activated": "Component activated",
+      "deactivated": "Component deactivated"
+    }
+  },
+  "salaryStructures": {
+    "title": "Salary Structures",
+    "createTitle": "Create Salary Structure",
+    "editTitle": "Edit Salary Structure",
+    "searchPlaceholder": "Search structures...",
+    "addStructure": "Add Structure",
+    "empty": "No salary structures found",
+    "columns": {
+      "name": "Name",
+      "description": "Description",
+      "components": "Components",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "componentCount": "{count, plural, one {{countText} component} other {{countText} components}}",
+    "fields": {
+      "name": "Name",
+      "description": "Description",
+      "components": "Components"
+    },
+    "placeholders": {
+      "name": "e.g. Standard Monthly Salary",
+      "description": "Optional description",
+      "overrideFormula": "Override formula (optional)"
+    },
+    "addComponentOption": "+ Add component...",
+    "messages": {
+      "componentAlreadyAdded": "Component already added",
+      "nameRequired": "Name is required",
+      "created": "Structure created",
+      "updated": "Structure updated",
+      "saveFailed": "Failed to save"
+    }
+  },
+  "salarySlips": {
+    "title": "Salary Slips",
+    "searchPlaceholder": "Search by employee name...",
+    "allMonths": "All Months",
+    "allStatus": "All Status",
+    "empty": "No salary slips found",
+    "columns": {
+      "slipNo": "Slip No",
+      "employee": "Employee",
+      "period": "Period",
+      "grossPay": "Gross Pay",
+      "deductions": "Deductions",
+      "netPay": "Net Pay",
+      "status": "Status"
+    },
+    "viewSlip": "View salary slip"
+  },
+  "salarySlipDetail": {
+    "notFound": "Salary slip not found",
+    "cancelled": "Cancelled:",
+    "summary": {
+      "baseSalary": "Base Salary",
+      "grossPay": "Gross Pay",
+      "totalDeductions": "Total Deductions",
+      "netPay": "Net Pay"
+    },
+    "workingDays": "Working Days:",
+    "paymentDays": "Payment Days:",
+    "period": "Period:",
+    "periodRange": "{start} to {end}",
+    "earnings": "Earnings",
+    "deductions": "Deductions",
+    "employerContributions": "Employer Contributions (Not deducted from salary)",
+    "totalEarnings": "Total Earnings (Gross Pay)",
+    "totalDeductions": "Total Deductions",
+    "totalEmployerContributions": "Total Employer Contributions",
+    "netPayLabel": "NET PAY",
+    "commission": "Commission",
+    "advanceRecovery": "Advance Recovery",
+    "statutory": "(Statutory)",
+    "columns": {
+      "component": "Component",
+      "abbreviation": "Abbreviation",
+      "formula": "Formula",
+      "amount": "Amount"
+    },
+    "actions": {
+      "cancel": "Cancel",
+      "submit": "Submit",
+      "print": "Print"
+    },
+    "confirmSubmit": {
+      "title": "Submit Salary Slip",
+      "message": "Submit salary slip {slipNo} for {employeeName}? This will finalize the slip.",
+      "confirm": "Submit"
+    },
+    "cancelModal": {
+      "title": "Cancel Salary Slip",
+      "itemName": "Salary slip {slipNo} for {employeeName}"
+    },
+    "messages": {
+      "loadFailed": "Failed to load salary slip",
+      "submitted": "Salary slip submitted",
+      "submitFailed": "Failed to submit",
+      "cancelled": "Salary slip cancelled",
+      "cancelFailed": "Failed to cancel"
+    }
+  },
+  "payrollRuns": {
+    "title": "Payroll Runs",
+    "newRun": "New Payroll Run",
+    "createTitle": "Create Payroll Run",
+    "empty": "No payroll runs yet",
+    "emptyHint": "Create your first payroll run to generate salary slips",
+    "columns": {
+      "runNo": "Run No",
+      "period": "Period",
+      "employees": "Employees",
+      "totalGross": "Total Gross",
+      "totalNet": "Total Net",
+      "status": "Status"
+    },
+    "viewRun": "View payroll run",
+    "fields": {
+      "month": "Month",
+      "year": "Year",
+      "totalWorkingDays": "Total Working Days"
+    },
+    "generateHint": "This will generate salary slips for all active employees with salary structures assigned.",
+    "createAndGenerate": "Create & Generate Slips",
+    "messages": {
+      "created": "Payroll run created with salary slips",
+      "createFailed": "Failed to create",
+      "createRunFailed": "Failed to create payroll run"
+    }
+  },
+  "payrollRunDetail": {
+    "notFound": "Payroll run not found",
+    "cancelled": "Cancelled:",
+    "employeeCount": "{count, plural, one {{countText} employee} other {{countText} employees}}",
+    "summary": {
+      "totalGross": "Total Gross",
+      "totalDeductions": "Total Deductions",
+      "employerContributions": "Employer Contributions",
+      "totalNetPay": "Total Net Pay",
+      "commissions": "Commissions"
+    },
+    "salarySlips": "Salary Slips",
+    "columns": {
+      "slipNo": "Slip No",
+      "employee": "Employee",
+      "grossPay": "Gross Pay",
+      "deductions": "Deductions",
+      "netPay": "Net Pay",
+      "status": "Status"
+    },
+    "viewSlip": "View salary slip",
+    "actions": {
+      "cancel": "Cancel",
+      "process": "Process Payroll"
+    },
+    "confirmProcess": {
+      "title": "Process Payroll Run",
+      "message": "Process {runNo}? This will submit all {count} draft salary slips.",
+      "confirm": "Process"
+    },
+    "cancelModal": {
+      "title": "Cancel Payroll Run",
+      "itemName": "Payroll run {runNo}"
+    },
+    "messages": {
+      "loadFailed": "Failed to load payroll run",
+      "processed": "Payroll run processed successfully",
+      "processFailed": "Failed to process",
+      "cancelled": "Payroll run cancelled",
+      "cancelFailed": "Failed to cancel"
+    }
+  },
+  "advances": {
+    "title": "Employee Advances",
+    "searchPlaceholder": "Search by employee...",
+    "allStatus": "All Status",
+    "newAdvance": "New Advance",
+    "empty": "No employee advances found",
+    "columns": {
+      "advanceNo": "Advance No",
+      "employee": "Employee",
+      "requested": "Requested",
+      "approved": "Approved",
+      "balance": "Balance",
+      "status": "Status"
+    },
+    "viewAdvance": "View advance"
+  },
+  "advanceForm": {
+    "title": "New Employee Advance",
+    "createAdvance": "Create Advance",
+    "fields": {
+      "employee": "Employee",
+      "requestedAmount": "Requested Amount",
+      "recoveryMethod": "Recovery Method",
+      "recoveryInstallments": "Recovery Installments",
+      "purpose": "Purpose",
+      "reason": "Reason",
+      "notes": "Notes"
+    },
+    "selectEmployee": "Select employee...",
+    "unknownEmployee": "Unknown",
+    "recoveryMethods": {
+      "salaryDeduction": "Salary Deduction",
+      "lumpSum": "Lump Sum"
+    },
+    "recoveryPerInstallment": "Recovery per installment:",
+    "placeholders": {
+      "purpose": "e.g. Medical, Housing, Education",
+      "reason": "Detailed reason for the advance...",
+      "notes": "Internal notes..."
+    },
+    "messages": {
+      "required": "Employee and requested amount are required",
+      "created": "Advance created",
+      "createFailed": "Failed to create",
+      "createAdvanceFailed": "Failed to create advance"
+    }
+  },
+  "advanceDetail": {
+    "notFound": "Advance not found",
+    "cancelled": "Cancelled:",
+    "summary": {
+      "requested": "Requested",
+      "approved": "Approved",
+      "recovered": "Recovered",
+      "balance": "Balance"
+    },
+    "details": "Details",
+    "labels": {
+      "recoveryMethod": "Recovery Method:",
+      "installments": "Installments:",
+      "perInstallment": "Per Installment:",
+      "purpose": "Purpose:",
+      "reason": "Reason:",
+      "approvalNotes": "Approval Notes:"
+    },
+    "recoveryRecords": "Recovery Records",
+    "columns": {
+      "date": "Date",
+      "amount": "Amount",
+      "balanceAfter": "Balance After"
+    },
+    "approveTitle": "Approve Advance",
+    "approveDescription": "Approving {advanceNo} for {employeeName}",
+    "approvalNotesLabel": "Approval Notes (optional)",
+    "actions": {
+      "cancel": "Cancel",
+      "approve": "Approve",
+      "disburse": "Disburse"
+    },
+    "confirmDisburse": {
+      "title": "Disburse Advance",
+      "message": "Disburse {advanceNo} ({amount}) to {employeeName}?",
+      "confirm": "Disburse"
+    },
+    "cancelModal": {
+      "title": "Cancel Advance",
+      "itemName": "Advance {advanceNo}"
+    },
+    "messages": {
+      "loadFailed": "Failed to load advance",
+      "approved": "Advance approved",
+      "approveFailed": "Failed to approve",
+      "disbursed": "Advance disbursed",
+      "disburseFailed": "Failed to disburse",
+      "cancelled": "Advance cancelled",
+      "cancelFailed": "Failed to cancel"
+    }
+  },
+  "myPortal": {
+    "title": "My Portal",
+    "subtitle": "Access your personal salary, commission, and advance information.",
+    "cards": {
+      "salarySlips": {
+        "title": "My Salary Slips",
+        "description": "View your monthly salary slips and payment history",
+        "stat": "{count, plural, one {{countText} total slip} other {{countText} total slips}}"
+      },
+      "commissions": {
+        "title": "My Commissions",
+        "description": "Track your commission earnings and payouts",
+        "stat": "{count, plural, one {{countText} record} other {{countText} records}}"
+      },
+      "advances": {
+        "title": "My Advances",
+        "description": "View advance requests and recovery status",
+        "stat": "{countText} pending"
+      }
+    }
+  },
+  "mySalarySlips": {
+    "title": "My Salary Slips",
+    "empty": "No salary slips found",
+    "emptyHint": "Your salary slips will appear here once submitted",
+    "columns": {
+      "slipNo": "Slip No",
+      "period": "Period",
+      "grossPay": "Gross Pay",
+      "deductions": "Deductions",
+      "netPay": "Net Pay",
+      "status": "Status"
+    },
+    "viewSlip": "View salary slip"
+  },
+  "mySalarySlipDetail": {
+    "notFound": "Salary slip not found",
+    "print": "Print",
+    "earnings": "Earnings",
+    "totalEarnings": "Total Earnings",
+    "deductions": "Deductions",
+    "totalDeductions": "Total Deductions",
+    "employerContributions": "Employer Contributions",
+    "totalEmployerContributions": "Total Employer Contributions",
+    "netPay": "Net Pay",
+    "commission": "Commission",
+    "advanceRecovery": "Advance Recovery",
+    "workingDaysLabel": "Working Days:",
+    "baseSalaryLabel": "Base Salary:"
+  },
+  "myAdvances": {
+    "title": "My Advances",
+    "requestAdvance": "Request Advance",
+    "empty": "No advances found",
+    "emptyHint": "Request an advance to get started",
+    "columns": {
+      "advanceNo": "Advance No",
+      "date": "Date",
+      "requested": "Requested",
+      "balance": "Balance",
+      "status": "Status"
+    },
+    "modalTitle": "Request Advance",
+    "fields": {
+      "amount": "Amount",
+      "purpose": "Purpose",
+      "reason": "Reason"
+    },
+    "placeholders": {
+      "purpose": "e.g. Medical, Housing, Education",
+      "reason": "Reason for requesting the advance..."
+    },
+    "note": "Your request will be submitted for approval.",
+    "submitRequest": "Submit Request",
+    "messages": {
+      "amountRequired": "Amount is required",
+      "submitted": "Advance request submitted",
+      "submitFailed": "Failed to submit request"
+    }
+  },
+  "myCommissions": {
+    "title": "My Commissions",
+    "empty": "No commissions found",
+    "emptyHint": "Your commission earnings will appear here",
+    "columns": {
+      "date": "Date",
+      "description": "Description",
+      "amount": "Amount",
+      "status": "Status"
+    },
+    "saleCommission": "Sale Commission",
+    "serviceCommission": "Service Commission",
+    "commission": "Commission"
+  },
+  "activityLog": {
+    "title": "Activity Log",
+    "module": "Reports",
+    "loading": "Loading activity logs...",
+    "export": "Export",
+    "empty": "No activity logs found",
+    "filters": {
+      "entityType": "Filter by entity type",
+      "action": "Filter by action",
+      "user": "Filter by user",
+      "allTypes": "All Types",
+      "allActions": "All Actions",
+      "allUsers": "All Users",
+      "startDate": "Start date",
+      "endDate": "End date",
+      "clear": "Clear filters"
+    },
+    "actions": {
+      "create": "create",
+      "update": "update",
+      "delete": "delete",
+      "statusChange": "status change",
+      "submit": "submit",
+      "approve": "approve",
+      "reject": "reject",
+      "cancel": "cancel",
+      "convert": "convert",
+      "login": "login",
+      "logout": "logout",
+      "print": "print",
+      "export": "export"
+    },
+    "actionOptions": {
+      "create": "Create",
+      "update": "Update",
+      "delete": "Delete",
+      "statusChange": "Status Change",
+      "submit": "Submit",
+      "approve": "Approve",
+      "reject": "Reject",
+      "cancel": "Cancel",
+      "convert": "Convert"
+    },
+    "entityTypes": {
+      "work_order": "work order",
+      "estimate": "estimate",
+      "customer": "customer",
+      "vehicle": "vehicle",
+      "item": "item",
+      "appointment": "appointment",
+      "sale": "sale",
+      "supplier": "supplier",
+      "purchase": "purchase",
+      "purchase_order": "purchase order",
+      "category": "category",
+      "gift_card": "gift card",
+      "employee": "employee",
+      "warehouse": "warehouse",
+      "stock_transfer": "stock transfer",
+      "stock_take": "stock take",
+      "held_sale": "held sale",
+      "settings": "settings",
+      "user": "user",
+      "saved_report": "saved report",
+      "print_template": "print template",
+      "letter_head": "letter head",
+      "notification_template": "notification template",
+      "vehicle_make": "vehicle make",
+      "vehicle_model": "vehicle model",
+      "staff_invite": "staff invite",
+      "custom_role": "custom role",
+      "role_permissions": "role permissions",
+      "sms_settings": "sms settings",
+      "email_settings": "email settings",
+      "warehouse_stock": "warehouse stock",
+      "account": "account",
+      "gl_entry": "general ledger entry",
+      "journal_entry": "journal entry",
+      "payment_entry": "payment entry",
+      "employee_profile": "employee profile",
+      "session": "session"
+    },
+    "entityTypeOptions": {
+      "work_order": "Work Orders",
+      "estimate": "Estimates",
+      "customer": "Customers",
+      "vehicle": "Vehicles",
+      "item": "Items",
+      "appointment": "Appointments",
+      "sale": "Sales",
+      "supplier": "Suppliers",
+      "purchase": "Purchases",
+      "purchase_order": "Purchase Orders",
+      "category": "Categories",
+      "gift_card": "Gift Cards",
+      "employee": "Employees",
+      "warehouse": "Warehouses",
+      "stock_transfer": "Stock Transfers",
+      "stock_take": "Stock Takes",
+      "held_sale": "Held Sales",
+      "settings": "Settings",
+      "user": "Users",
+      "saved_report": "Saved Reports",
+      "print_template": "Print Templates",
+      "letter_head": "Letter Heads",
+      "notification_template": "Notification Templates",
+      "vehicle_make": "Vehicle Makes",
+      "vehicle_model": "Vehicle Models",
+      "sms_settings": "SMS Settings",
+      "email_settings": "Email Settings"
+    },
+    "showing": "Showing {from} to {to} of {total} {count, plural, one {entry} other {entries}}",
+    "pageOf": "Page {page} of {total}",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "messages": {
+      "accessDenied": "Access denied. Only managers and owners can view activity logs.",
+      "loadFailed": "Failed to load activity logs"
+    }
+  }
+}

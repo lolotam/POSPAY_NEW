@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 
@@ -25,7 +26,7 @@ const KWD_COMPANY: CompanyContext = {
 }
 
 function renderWithCompany(ui: React.ReactElement) {
-  return render(
+  return renderWithIntl(
     <CompanyContextProvider value={KWD_COMPANY}>
       {ui}
     </CompanyContextProvider>,

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, use } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useRealtimeDocument } from '@/hooks'
@@ -11,6 +12,7 @@ import { CancellationReasonModal } from '@/components/modals'
 import { Loader2, ArrowLeft, Play, XCircle, Eye } from 'lucide-react'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+import { useStaffMonths, useStaffStatusLabel } from '@/app/c/[slug]/hr/_shared/staff-i18n'
 import Link from 'next/link'
 
 interface PayrollRunDetail {
@@ -38,8 +40,6 @@ interface PayrollRunDetail {
   }>
 }
 
-const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-
 function fmt(val: string | number, currency: string) {
   return displayMoney(val, currency)
 }
@@ -54,6 +54,9 @@ const statusColors: Record<string, string> = {
 }
 
 export default function PayrollRunDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const t = useTranslations('staff')
+  const { full: months } = useStaffMonths()
+  const statusLabel = useStaffStatusLabel()
   const { currency } = useCurrency()
   const { slug, id } = use(params)
   const [run, setRun] = useState<PayrollRunDetail | null>(null)
@@ -66,22 +69,22 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
       const res = await fetch(`/api/payroll-runs/${id}`)
       if (res.ok) setRun(await res.json())
     } catch {
-      toast.error('Failed to load payroll run')
+      toast.error(t('payrollRunDetail.messages.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [id])
+  }, [id, t])
 
   useRealtimeDocument('payroll-run', id, fetchRun)
 
   async function handleProcess() {
     const res = await fetch(`/api/payroll-runs/${id}/process`, { method: 'POST' })
     if (res.ok) {
-      toast.success('Payroll run processed successfully')
+      toast.success(t('payrollRunDetail.messages.processed'))
       fetchRun()
     } else {
       const err = await res.json()
-      toast.error(err.error || 'Failed to process')
+      toast.error(err.error || t('payrollRunDetail.messages.processFailed'))
     }
   }
 
@@ -94,15 +97,15 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
         body: JSON.stringify({ cancellationReason: reason }),
       })
       if (res.ok) {
-        toast.success('Payroll run cancelled')
+        toast.success(t('payrollRunDetail.messages.cancelled'))
         setShowCancelModal(false)
         fetchRun()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to cancel')
+        toast.error(err.error || t('payrollRunDetail.messages.cancelFailed'))
       }
     } catch {
-      toast.error('Failed to cancel')
+      toast.error(t('payrollRunDetail.messages.cancelFailed'))
     } finally {
       setProcessing(false)
     }
@@ -117,64 +120,80 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
   }
 
   if (!run) {
-    return <div className="p-6 text-center text-pp-fg-muted">Payroll run not found</div>
+    return <div className="p-6 text-center text-pp-fg-muted">{t('payrollRunDetail.notFound')}</div>
   }
 
   return (
     <PermissionGuard permission="processPayroll">
       <div className="p-6 space-y-6 max-w-5xl mx-auto">
         <div className="flex items-center gap-4">
-          <Link href={`/c/${slug}/hr/payroll-runs`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-pp-fg-muted hover:text-pp-fg-soft">
+          <Link
+            href={`/c/${slug}/hr/payroll-runs`}
+            aria-label={t('common.actions.back')}
+            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-pp-fg-muted hover:text-pp-fg-soft"
+          >
             <ArrowLeft className="w-5 h-5 rtl:-scale-x-100" />
           </Link>
-          <Breadcrumb items={[
-            { label: 'HR' },
-            { label: 'Payroll Runs', href: `/c/${slug}/hr/payroll-runs` },
-            { label: run.runNo },
-          ]} />
+          <Breadcrumb
+            items={[
+              { label: t('common.breadcrumb.hr') },
+              { label: t('payrollRuns.title'), href: `/c/${slug}/hr/payroll-runs` },
+              { label: run.runNo },
+            ]}
+          />
         </div>
 
         {/* Header */}
         <div className="bg-pp-surface rounded border border-pp-border p-6">
-          <div className="flex items-start justify-between">
-            <div>
-              <h1 className="text-2xl font-bold">{run.runNo}</h1>
-              <p className="text-pp-fg-soft mt-1">{MONTHS[run.payrollMonth]} {run.payrollYear}</p>
-              <p className="text-sm text-pp-fg-muted mt-1">{run.totalEmployees} employees</p>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold">
+                <bdi dir="ltr">{run.runNo}</bdi>
+              </h1>
+              <p className="text-pp-fg-soft mt-1">
+                <bdi dir="ltr">
+                  {months[run.payrollMonth - 1]} {run.payrollYear}
+                </bdi>
+              </p>
+              <p className="text-sm text-pp-fg-muted mt-1">
+                {t('payrollRunDetail.employeeCount', {
+                  count: run.totalEmployees,
+                  countText: String(run.totalEmployees),
+                })}
+              </p>
             </div>
-            <span className={`px-3 py-1 text-sm font-medium rounded-full ${statusColors[run.status] || ''}`}>
-              {run.status}
+            <span className={`px-3 py-1 text-sm font-medium rounded-full flex-shrink-0 ${statusColors[run.status] || ''}`}>
+              {statusLabel(run.status)}
             </span>
           </div>
 
-
           {run.cancellationReason && (
             <div className="mt-4 p-3 bg-pp-danger-soft border border-pp-danger rounded text-sm text-pp-danger">
-              <strong>Cancelled:</strong> {run.cancellationReason}
+              <strong>{t('payrollRunDetail.cancelled')}</strong> {run.cancellationReason}
             </div>
           )}
         </div>
 
         {/* Summary */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Total Gross</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('payrollRunDetail.summary.totalGross')}</p>
             <p className="text-lg font-semibold mt-1">{fmt(run.totalGrossPay, currency)}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Total Deductions</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('payrollRunDetail.summary.totalDeductions')}</p>
             <p className="text-lg font-semibold mt-1 text-pp-danger">{fmt(run.totalDeductions, currency)}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Employer Contributions</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('payrollRunDetail.summary.employerContributions')}</p>
             <p className="text-lg font-semibold mt-1 text-pp-accent-soft-fg">{fmt(run.totalEmployerContributions, currency)}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Total Net Pay</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('payrollRunDetail.summary.totalNetPay')}</p>
             <p className="text-lg font-bold mt-1">{fmt(run.totalNetPay, currency)}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <p className="text-xs text-pp-fg-muted uppercase">Commissions</p>
+            <p className="text-xs text-pp-fg-muted uppercase">{t('payrollRunDetail.summary.commissions')}</p>
             <p className="text-lg font-semibold mt-1 text-pp-primary">{fmt(run.totalCommissions, currency)}</p>
           </div>
         </div>
@@ -182,45 +201,51 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
         {/* Salary Slips Table */}
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border">
-            <h3 className="text-sm font-semibold">Salary Slips</h3>
+            <h3 className="text-sm font-semibold">{t('payrollRunDetail.salarySlips')}</h3>
           </div>
-          <table className="w-full">
-            <thead className="table-sticky-header">
-              <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
-                <th className="px-4 py-3">Slip No</th>
-                <th className="px-4 py-3">Employee</th>
-                <th className="px-4 py-3 text-end">Gross Pay</th>
-                <th className="px-4 py-3 text-end">Deductions</th>
-                <th className="px-4 py-3 text-end">Net Pay</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 w-16"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-pp-border">
-              {(run.salarySlips || []).map((slip) => (
-                <tr key={slip.id} className="hover:bg-pp-surface-2">
-                  <td className="px-4 py-3 text-sm font-mono">{slip.slipNo}</td>
-                  <td className="px-4 py-3 text-sm font-medium">{slip.employeeName}</td>
-                  <td className="px-4 py-3 text-sm text-end">{fmt(slip.grossPay, currency)}</td>
-                  <td className="px-4 py-3 text-sm text-end text-pp-danger">{fmt(slip.totalDeductions, currency)}</td>
-                  <td className="px-4 py-3 text-sm text-end font-medium">{fmt(slip.netPay, currency)}</td>
-                  <td className="px-4 py-3">
-                    <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[slip.status] || ''}`}>
-                      {slip.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Link
-                      href={`/c/${slug}/hr/salary-slips/${slip.id}`}
-                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
-                    >
-                      <Eye className="w-4 h-4" />
-                    </Link>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="table-sticky-header">
+                <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
+                  <th className="px-4 py-3">{t('payrollRunDetail.columns.slipNo')}</th>
+                  <th className="px-4 py-3">{t('payrollRunDetail.columns.employee')}</th>
+                  <th className="px-4 py-3 text-end">{t('payrollRunDetail.columns.grossPay')}</th>
+                  <th className="px-4 py-3 text-end">{t('payrollRunDetail.columns.deductions')}</th>
+                  <th className="px-4 py-3 text-end">{t('payrollRunDetail.columns.netPay')}</th>
+                  <th className="px-4 py-3">{t('payrollRunDetail.columns.status')}</th>
+                  <th className="px-4 py-3 w-16"></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-pp-border">
+                {(run.salarySlips || []).map((slip) => (
+                  <tr key={slip.id} className="hover:bg-pp-surface-2">
+                    <td className="px-4 py-3 text-sm font-mono">
+                      <bdi dir="ltr">{slip.slipNo}</bdi>
+                    </td>
+                    <td className="px-4 py-3 text-sm font-medium">{slip.employeeName}</td>
+                    <td className="px-4 py-3 text-sm text-end">{fmt(slip.grossPay, currency)}</td>
+                    <td className="px-4 py-3 text-sm text-end text-pp-danger">{fmt(slip.totalDeductions, currency)}</td>
+                    <td className="px-4 py-3 text-sm text-end font-medium">{fmt(slip.netPay, currency)}</td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[slip.status] || ''}`}>
+                        {statusLabel(slip.status)}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Link
+                        href={`/c/${slug}/hr/salary-slips/${slip.id}`}
+                        aria-label={t('payrollRunDetail.viewSlip')}
+                        title={t('payrollRunDetail.viewSlip')}
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {/* Comments & Activity */}
@@ -236,7 +261,7 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
           if (run.status === 'draft') {
             a.push({
               key: 'cancel',
-              label: 'Cancel',
+              label: t('payrollRunDetail.actions.cancel'),
               icon: <XCircle className="w-4 h-4" />,
               variant: 'danger',
               position: 'left',
@@ -244,15 +269,18 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
             })
             a.push({
               key: 'process',
-              label: 'Process Payroll',
+              label: t('payrollRunDetail.actions.process'),
               icon: <Play className="w-4 h-4" />,
               variant: 'success',
               onClick: handleProcess,
               confirmation: {
-                title: 'Process Payroll Run',
-                message: `Process ${run.runNo}? This will submit all ${run.totalEmployees} draft salary slips.`,
+                title: t('payrollRunDetail.confirmProcess.title'),
+                message: t('payrollRunDetail.confirmProcess.message', {
+                  runNo: run.runNo,
+                  count: run.totalEmployees,
+                }),
                 variant: 'success',
-                confirmText: 'Process',
+                confirmText: t('payrollRunDetail.confirmProcess.confirm'),
               },
             })
           }
@@ -263,8 +291,8 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
           isOpen={showCancelModal}
           onClose={() => setShowCancelModal(false)}
           onConfirm={handleCancel}
-          title="Cancel Payroll Run"
-          itemName={`Payroll run ${run.runNo}`}
+          title={t('payrollRunDetail.cancelModal.title')}
+          itemName={t('payrollRunDetail.cancelModal.itemName', { runNo: run.runNo })}
           processing={processing}
         />
       </div>

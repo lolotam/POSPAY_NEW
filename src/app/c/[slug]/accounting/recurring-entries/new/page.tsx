@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
@@ -53,30 +54,8 @@ function newLineItem(): LineItem {
   }
 }
 
-const entryTypes = [
-  { value: 'journal', label: 'Journal' },
-  { value: 'opening', label: 'Opening' },
-  { value: 'adjustment', label: 'Adjustment' },
-  { value: 'depreciation', label: 'Depreciation' },
-  { value: 'closing', label: 'Closing' },
-]
-
-const recurrencePatterns = [
-  { value: 'daily', label: 'Daily' },
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'monthly', label: 'Monthly' },
-  { value: 'quarterly', label: 'Quarterly' },
-  { value: 'yearly', label: 'Yearly' },
-]
-
-const partyTypes = [
-  { value: '', label: 'None' },
-  { value: 'customer', label: 'Customer' },
-  { value: 'supplier', label: 'Supplier' },
-  { value: 'employee', label: 'Employee' },
-]
-
 export default function NewRecurringEntryPage() {
+  const t = useTranslations('accountingDocs')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
   const router = useRouter()
@@ -96,6 +75,36 @@ export default function NewRecurringEntryPage() {
   const [remarks, setRemarks] = useState('')
   const [lines, setLines] = useState<LineItem[]>([newLineItem(), newLineItem()])
   const [partyOptions, setPartyOptions] = useState<Record<string, AsyncSelectOption>>({})
+
+  // The stored enum code stays untouched; only its display label is translated.
+  const entryTypeOptions = [
+    { value: 'journal', label: t('entryTypes.journal') },
+    { value: 'opening', label: t('entryTypes.opening') },
+    { value: 'adjustment', label: t('entryTypes.adjustment') },
+    { value: 'depreciation', label: t('entryTypes.depreciation') },
+    { value: 'closing', label: t('entryTypes.closing') },
+  ]
+
+  const recurrencePatternOptions = [
+    { value: 'daily', label: t('recurrencePatterns.daily') },
+    { value: 'weekly', label: t('recurrencePatterns.weekly') },
+    { value: 'monthly', label: t('recurrencePatterns.monthly') },
+    { value: 'quarterly', label: t('recurrencePatterns.quarterly') },
+    { value: 'yearly', label: t('recurrencePatterns.yearly') },
+  ]
+
+  const partyTypeOptions = [
+    { value: '', label: t('partyTypes.none') },
+    { value: 'customer', label: t('partyTypes.customer') },
+    { value: 'supplier', label: t('partyTypes.supplier') },
+    { value: 'employee', label: t('partyTypes.employee') },
+  ]
+
+  const partyTypeLabels: Record<string, string> = {
+    customer: t('partyTypes.customer'),
+    supplier: t('partyTypes.supplier'),
+    employee: t('partyTypes.employee'),
+  }
 
   // Async search functions for party dropdowns
   const searchCustomers = useCallback(async (search: string): Promise<AsyncSelectOption[]> => {
@@ -136,13 +145,13 @@ export default function NewRecurringEntryPage() {
         const costCenterList = Array.isArray(costCentersRes) ? costCentersRes : costCentersRes.data || []
         setCostCenters(costCenterList.filter((c: CostCenter) => !c.isGroup))
       } catch {
-        toast.error('Failed to load data')
+        toast.error(t('newRecurringEntry.loadFailed'))
       } finally {
         setLoading(false)
       }
     }
     loadData()
-  }, [])
+  }, [t])
 
   const totalDebit = lines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0)
   const totalCredit = lines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0)
@@ -154,7 +163,7 @@ export default function NewRecurringEntryPage() {
 
   function removeRow(id: string) {
     if (lines.length <= 2) {
-      toast.error('A template must have at least 2 lines')
+      toast.error(t('newRecurringEntry.minLines'))
       return
     }
     setLines(lines.filter((l) => l.id !== id))
@@ -205,36 +214,36 @@ export default function NewRecurringEntryPage() {
 
   function validate(): boolean {
     if (!name.trim()) {
-      toast.error('Name is required')
+      toast.error(t('newRecurringEntry.nameRequired'))
       return false
     }
 
     if (!startDate) {
-      toast.error('Start date is required')
+      toast.error(t('newRecurringEntry.startDateRequired'))
       return false
     }
 
     if (endDate && endDate < startDate) {
-      toast.error('End date must be after start date')
+      toast.error(t('newRecurringEntry.endDateAfterStart'))
       return false
     }
 
     const validLines = lines.filter((l) => l.accountId && (parseFloat(l.debit) || parseFloat(l.credit)))
     if (validLines.length < 2) {
-      toast.error('At least 2 line items with accounts and amounts are required')
+      toast.error(t('newRecurringEntry.minLineItems'))
       return false
     }
 
     const lineDebit = validLines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0)
     const lineCredit = validLines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0)
     if (Math.round((lineDebit - lineCredit) * 100) / 100 !== 0) {
-      toast.error('Total debits must equal total credits')
+      toast.error(t('newRecurringEntry.unbalanced'))
       return false
     }
 
     for (const line of validLines) {
       if (parseFloat(line.debit) && parseFloat(line.credit)) {
-        toast.error('A line item cannot have both debit and credit amounts')
+        toast.error(t('newRecurringEntry.bothAmounts'))
         return false
       }
     }
@@ -244,7 +253,7 @@ export default function NewRecurringEntryPage() {
       const accountType = getAccountType(line.accountId)
       if ((accountType === 'receivable' || accountType === 'payable') && !line.partyId) {
         const account = accounts.find((a) => a.id === line.accountId)
-        toast.error(`Party is required for account "${account?.name || 'Unknown'}" (${accountType})`)
+        toast.error(t('newRecurringEntry.partyRequired', { name: account?.name || t('common.none'), type: accountType }))
         return false
       }
     }
@@ -254,7 +263,7 @@ export default function NewRecurringEntryPage() {
       for (const line of validLines) {
         if (isIncomeOrExpenseAccount(line.accountId) && !line.costCenterId) {
           const account = accounts.find((a) => a.id === line.accountId)
-          toast.error(`Cost Center is required for account "${account?.name || 'Unknown'}" (${getAccountType(line.accountId)})`)
+          toast.error(t('newRecurringEntry.costCenterRequired', { name: account?.name || t('common.none'), type: getAccountType(line.accountId) }))
           return false
         }
       }
@@ -298,28 +307,28 @@ export default function NewRecurringEntryPage() {
 
       if (!res.ok) {
         const data = await res.json()
-        toast.error(data.error || 'Failed to create recurring entry template')
+        toast.error(data.error || t('newRecurringEntry.createFailed'))
         return
       }
 
       const created = await res.json()
-      toast.success('Recurring entry template created')
+      toast.success(t('newRecurringEntry.created'))
       router.push(`/c/${tenantSlug}/accounting/recurring-entries/${created.id}`)
     } catch {
-      toast.error('Error creating recurring entry template')
+      toast.error(t('newRecurringEntry.createError'))
     } finally {
       setSaving(false)
     }
   }
 
   if (loading) {
-    return <PageLoading text="Loading..." />
+    return <PageLoading text={t('common.loading')} />
   }
 
   const inputClass =
-    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
+    'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
   const selectClass =
-    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
+    'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
@@ -330,19 +339,19 @@ export default function NewRecurringEntryPage() {
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Accounting
+          {t('common.module')}
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <Link href={`/c/${tenantSlug}/accounting/recurring-entries`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Recurring Entries
+          {t('recurringEntries.title')}
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
-        <span className="text-pp-fg font-medium">New</span>
+        <span className="text-pp-fg font-medium">{t('common.new')}</span>
       </div>
 
       {/* Title */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-pp-fg">New Recurring Entry Template</h1>
+        <h1 className="text-xl font-semibold text-pp-fg">{t('newRecurringEntry.title')}</h1>
       </div>
 
       {/* Header Fields */}
@@ -350,43 +359,43 @@ export default function NewRecurringEntryPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Template Name *
+              {t('newRecurringEntry.templateNameLabel')}
             </label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className={inputClass}
-              placeholder="e.g., Monthly Rent, Quarterly Depreciation"
+              placeholder={t('newRecurringEntry.templateNamePlaceholder')}
               required
             />
           </div>
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Entry Type
+              {t('newRecurringEntry.entryTypeLabel')}
             </label>
             <select
               value={entryType}
               onChange={(e) => setEntryType(e.target.value)}
               className={selectClass}
             >
-              {entryTypes.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
+              {entryTypeOptions.map((et) => (
+                <option key={et.value} value={et.value}>
+                  {et.label}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Recurrence Pattern *
+              {t('newRecurringEntry.recurrencePatternLabel')}
             </label>
             <select
               value={recurrencePattern}
               onChange={(e) => setRecurrencePattern(e.target.value)}
               className={selectClass}
             >
-              {recurrencePatterns.map((p) => (
+              {recurrencePatternOptions.map((p) => (
                 <option key={p.value} value={p.value}>
                   {p.label}
                 </option>
@@ -395,7 +404,7 @@ export default function NewRecurringEntryPage() {
           </div>
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Start Date *
+              {t('newRecurringEntry.startDateLabel')}
             </label>
             <input
               type="date"
@@ -407,26 +416,26 @@ export default function NewRecurringEntryPage() {
           </div>
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              End Date
+              {t('newRecurringEntry.endDateLabel')}
             </label>
             <input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
               className={inputClass}
-              placeholder="Optional"
+              placeholder={t('newRecurringEntry.optionalPlaceholder')}
             />
           </div>
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Remarks
+              {t('newRecurringEntry.remarksLabel')}
             </label>
             <input
               type="text"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               className={inputClass}
-              placeholder="Optional remarks..."
+              placeholder={t('newRecurringEntry.optionalRemarks')}
             />
           </div>
         </div>
@@ -435,42 +444,42 @@ export default function NewRecurringEntryPage() {
       {/* Line Items */}
       <div className="bg-pp-surface rounded border border-pp-border">
         <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-pp-fg">Line Items</h2>
+          <h2 className="text-sm font-semibold text-pp-fg">{t('common.lineItems')}</h2>
           <button
             onClick={addRow}
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors"
           >
             <Plus size={14} />
-            Add Row
+            {t('newRecurringEntry.addRow')}
           </button>
         </div>
-        <div className="overflow-x-auto">
+        <div className="list-container-xl overflow-x-auto">
           <table className="w-full">
-            <caption className="sr-only">Recurring entry template line items</caption>
+            <caption className="sr-only">{t('newRecurringEntry.caption')}</caption>
             <thead className="bg-pp-surface-2">
               <tr>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[250px]">
-                  Account *
+                <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap min-w-[250px] sm:px-4 sm:py-3 sm:text-sm">
+                  {t('newRecurringEntry.accountColumn')}
                 </th>
-                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft min-w-[130px]">
-                  Debit
+                <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap min-w-[130px] sm:px-4 sm:py-3 sm:text-sm">
+                  {t('newRecurringEntry.debitColumn')}
                 </th>
-                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft min-w-[130px]">
-                  Credit
+                <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap min-w-[130px] sm:px-4 sm:py-3 sm:text-sm">
+                  {t('newRecurringEntry.creditColumn')}
                 </th>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[120px]">
-                  Party Type
+                <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap min-w-[120px] sm:px-4 sm:py-3 sm:text-sm">
+                  {t('newRecurringEntry.partyTypeColumn')}
                 </th>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[180px]">
-                  Party
+                <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap min-w-[180px] sm:px-4 sm:py-3 sm:text-sm">
+                  {t('newRecurringEntry.partyColumn')}
                 </th>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[160px]">
-                  Cost Center
+                <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap min-w-[160px] sm:px-4 sm:py-3 sm:text-sm">
+                  {t('newRecurringEntry.costCenterColumn')}
                 </th>
-                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[160px]">
-                  Remarks
+                <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap min-w-[160px] sm:px-4 sm:py-3 sm:text-sm">
+                  {t('newRecurringEntry.remarksColumn')}
                 </th>
-                <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft w-[50px]">
+                <th scope="col" className="px-3 py-2.5 text-center text-[11px] font-medium text-pp-fg-soft whitespace-nowrap w-[50px] sm:px-4 sm:py-3 sm:text-sm">
                   &nbsp;
                 </th>
               </tr>
@@ -482,13 +491,13 @@ export default function NewRecurringEntryPage() {
 
                 return (
                   <tr key={line.id} className="border-t border-pp-border">
-                    <td className="px-4 py-2">
+                    <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                       <select
                         value={line.accountId}
                         onChange={(e) => handleAccountChange(line.id, e.target.value)}
                         className={selectClass}
                       >
-                        <option value="">Select account...</option>
+                        <option value="">{t('newRecurringEntry.selectAccount')}</option>
                         {accounts.map((a) => (
                           <option key={a.id} value={a.id}>
                             {a.accountNumber} - {a.name}
@@ -496,7 +505,7 @@ export default function NewRecurringEntryPage() {
                         ))}
                       </select>
                     </td>
-                    <td className="px-4 py-2">
+                    <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                       <input
                         type="number"
                         value={line.debit}
@@ -507,7 +516,7 @@ export default function NewRecurringEntryPage() {
                         step={moneyInputStep(currency)}
                       />
                     </td>
-                    <td className="px-4 py-2">
+                    <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                       <input
                         type="number"
                         value={line.credit}
@@ -518,7 +527,7 @@ export default function NewRecurringEntryPage() {
                         step={moneyInputStep(currency)}
                       />
                     </td>
-                    <td className="px-4 py-2">
+                    <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                       {showParty ? (
                         <select
                           value={line.partyType}
@@ -529,7 +538,7 @@ export default function NewRecurringEntryPage() {
                           }}
                           className={selectClass}
                         >
-                          {partyTypes.map((pt) => (
+                          {partyTypeOptions.map((pt) => (
                             <option key={pt.value} value={pt.value}>
                               {pt.label}
                             </option>
@@ -539,7 +548,7 @@ export default function NewRecurringEntryPage() {
                         <span className="text-sm text-pp-fg-muted px-1">-</span>
                       )}
                     </td>
-                    <td className="px-4 py-2">
+                    <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                       {showParty && line.partyType && partySearchFn ? (
                         <AsyncCreatableSelect
                           fetchOptions={partySearchFn}
@@ -551,20 +560,22 @@ export default function NewRecurringEntryPage() {
                               setPartyOptions(prev => ({ ...prev, [line.id]: option }))
                             }
                           }}
-                          placeholder={`Search ${line.partyType}...`}
+                          placeholder={t('newRecurringEntry.searchParty', {
+                            partyType: partyTypeLabels[line.partyType] ?? line.partyType,
+                          })}
                           selectedOption={partyOptions[line.id] || null}
                         />
                       ) : (
                         <span className="text-sm text-pp-fg-muted px-1">-</span>
                       )}
                     </td>
-                    <td className="px-4 py-2">
+                    <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                       <select
                         value={line.costCenterId}
                         onChange={(e) => updateLine(line.id, 'costCenterId', e.target.value)}
                         className={selectClass}
                       >
-                        <option value="">None</option>
+                        <option value="">{t('common.none')}</option>
                         {costCenters.map((cc) => (
                           <option key={cc.id} value={cc.id}>
                             {cc.name}
@@ -572,20 +583,20 @@ export default function NewRecurringEntryPage() {
                         ))}
                       </select>
                     </td>
-                    <td className="px-4 py-2">
+                    <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                       <input
                         type="text"
                         value={line.remarks}
                         onChange={(e) => updateLine(line.id, 'remarks', e.target.value)}
                         className={inputClass}
-                        placeholder="Line remarks..."
+                        placeholder={t('newRecurringEntry.lineRemarks')}
                       />
                     </td>
-                    <td className="px-4 py-2 text-center">
+                    <td className="px-3 py-2.5 text-center text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                       <button
                         onClick={() => removeRow(line.id)}
                         className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                        aria-label="Remove row"
+                        aria-label={t('newRecurringEntry.removeRow')}
                       >
                         <X size={16} />
                       </button>
@@ -596,24 +607,24 @@ export default function NewRecurringEntryPage() {
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-pp-border bg-pp-surface-2">
-                <td className="px-4 py-3 text-sm font-semibold text-pp-fg text-end">
-                  Totals
+                <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-pp-fg text-end">
+                  {t('common.totals')}
                 </td>
-                <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
+                <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                   {displayMoney(totalDebit, currency, { symbol: true })}
                 </td>
-                <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
+                <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                   {displayMoney(totalCredit, currency, { symbol: true })}
                 </td>
-                <td colSpan={5} className="px-4 py-3">
+                <td colSpan={5} className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                   {Math.abs(difference) > 0.01 && (
                     <span className="text-sm font-semibold text-pp-danger">
-                      Difference: {displayMoney(Math.abs(difference), currency, { symbol: true })}
+                      {t('common.difference', { amount: displayMoney(Math.abs(difference), currency, { symbol: true }) })}
                     </span>
                   )}
                   {Math.abs(difference) <= 0.01 && totalDebit > 0 && (
                     <span className="text-sm font-semibold text-pp-success">
-                      Balanced
+                      {t('common.balanced')}
                     </span>
                   )}
                 </td>
@@ -629,7 +640,7 @@ export default function NewRecurringEntryPage() {
           href={`/c/${tenantSlug}/accounting/recurring-entries`}
           className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
         >
-          Cancel
+          {t('common.cancel')}
         </Link>
         <button
           onClick={handleSave}
@@ -637,7 +648,7 @@ export default function NewRecurringEntryPage() {
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-          Save Template
+          {t('newRecurringEntry.saveTemplate')}
         </button>
       </div>
     </div>

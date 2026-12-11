@@ -7,6 +7,7 @@ import { Home, ChevronRight, BarChart3, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
 import { ReportExportButton } from '@/components/reports/ReportExportButton'
+import { useTranslations } from 'next-intl'
 
 interface TrialBalanceRow {
   accountNumber: string
@@ -36,6 +37,9 @@ function formatCurrency(amount: number, currency: string): string {
 }
 
 export default function TrialBalancePage() {
+  const t = useTranslations('reports.trialBalance')
+  const tc = useTranslations('reports.common')
+  const ts = useTranslations('reports.shell')
   const { tenantSlug, currency } = useCompany()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -61,7 +65,7 @@ export default function TrialBalancePage() {
 
   async function handleGenerate() {
     if (!fromDate || !toDate) {
-      toast.error('Please select both from and to dates')
+      toast.error(tc('messages.selectBothFromAndToDates'))
       return
     }
     setLoading(true)
@@ -74,17 +78,17 @@ export default function TrialBalancePage() {
         setData(result)
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to generate trial balance')
+        toast.error(err.error || t('messages.failedToGenerate'))
       }
     } catch {
-      toast.error('Error generating trial balance')
+      toast.error(t('messages.errorGenerating'))
     } finally {
       setLoading(false)
     }
   }
 
   const inputClass =
-    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
+    'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
@@ -95,17 +99,17 @@ export default function TrialBalancePage() {
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
         <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
-          Accounting
+          {ts('breadcrumb.accounting')}
         </Link>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
-        <span className="text-pp-fg-muted">Reports</span>
+        <span className="text-pp-fg-muted">{ts('breadcrumb.reports')}</span>
         <ChevronRight className="rtl:-scale-x-100" size={14} />
-        <span className="text-pp-fg font-medium">Trial Balance</span>
+        <span className="text-pp-fg font-medium">{t('title')}</span>
       </div>
 
       {/* Title + Export */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-pp-fg">Trial Balance</h1>
+        <h1 className="text-xl font-semibold text-pp-fg">{t('title')}</h1>
         {data && data.rows.length > 0 && <ReportExportButton
           data={data.rows.map(r => ({
             accountNumber: r.accountNumber,
@@ -118,14 +122,14 @@ export default function TrialBalancePage() {
             closingCredit: r.closingCredit,
           }))}
           columns={[
-            { key: 'accountNumber', header: 'Account #', width: 12 },
-            { key: 'accountName', header: 'Account', width: 25 },
-            { key: 'openingDebit', header: 'Opening Debit', format: 'currency' as const, width: 12 },
-            { key: 'openingCredit', header: 'Opening Credit', format: 'currency' as const, width: 12 },
-            { key: 'periodDebit', header: 'Period Debit', format: 'currency' as const, width: 12 },
-            { key: 'periodCredit', header: 'Period Credit', format: 'currency' as const, width: 12 },
-            { key: 'closingDebit', header: 'Closing Debit', format: 'currency' as const, width: 12 },
-            { key: 'closingCredit', header: 'Closing Credit', format: 'currency' as const, width: 12 },
+            { key: 'accountNumber', header: t('columns.accountNumber'), width: 12 },
+            { key: 'accountName', header: t('columns.accountName'), width: 25 },
+            { key: 'openingDebit', header: t('columns.openingDebit'), format: 'currency' as const, width: 12 },
+            { key: 'openingCredit', header: t('columns.openingCredit'), format: 'currency' as const, width: 12 },
+            { key: 'periodDebit', header: t('columns.periodDebit'), format: 'currency' as const, width: 12 },
+            { key: 'periodCredit', header: t('columns.periodCredit'), format: 'currency' as const, width: 12 },
+            { key: 'closingDebit', header: t('columns.closingDebit'), format: 'currency' as const, width: 12 },
+            { key: 'closingCredit', header: t('columns.closingCredit'), format: 'currency' as const, width: 12 },
           ]}
           reportName="Trial Balance"
         />}
@@ -136,7 +140,7 @@ export default function TrialBalancePage() {
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px]">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              From Date
+              {tc('filters.fromDate')}
             </label>
             <input
               type="date"
@@ -147,7 +151,7 @@ export default function TrialBalancePage() {
           </div>
           <div className="flex-1 min-w-[180px]">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              To Date
+              {tc('filters.toDate')}
             </label>
             <input
               type="date"
@@ -158,14 +162,14 @@ export default function TrialBalancePage() {
           </div>
           <div className="flex-1 min-w-[180px]">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Cost Center
+              {tc('filters.costCenter')}
             </label>
             <select
               value={costCenterId}
               onChange={(e) => setCostCenterId(e.target.value)}
               className={inputClass}
             >
-              <option value="">All Cost Centers</option>
+              <option value="">{tc('filters.allCostCenters')}</option>
               {costCentersList.map((cc) => (
                 <option key={cc.id} value={cc.id}>{cc.name}</option>
               ))}
@@ -177,7 +181,7 @@ export default function TrialBalancePage() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <BarChart3 size={14} />}
-            Generate
+            {tc('filters.generate')}
           </button>
         </div>
       </div>
@@ -186,43 +190,43 @@ export default function TrialBalancePage() {
       {data && (
         <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
           <table className="w-full">
-            <caption className="sr-only">Trial Balance Report</caption>
+            <caption className="sr-only">{t('caption')}</caption>
             <thead className="bg-pp-surface-2">
               <tr>
                 <th scope="col" rowSpan={2} className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft border-b border-pp-border">
-                  Account Number
+                  {t('columns.accountNumber')}
                 </th>
                 <th scope="col" rowSpan={2} className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft border-b border-pp-border">
-                  Account Name
+                  {t('columns.accountName')}
                 </th>
                 <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b border-pp-border">
-                  Opening
+                  {t('columns.opening')}
                 </th>
                 <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b border-pp-border">
-                  Period
+                  {t('columns.period')}
                 </th>
                 <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b border-pp-border">
-                  Closing
+                  {t('columns.closing')}
                 </th>
               </tr>
               <tr>
                 <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
-                  Debit
+                  {t('columns.debit')}
                 </th>
                 <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
-                  Credit
+                  {t('columns.credit')}
                 </th>
                 <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
-                  Debit
+                  {t('columns.debit')}
                 </th>
                 <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
-                  Credit
+                  {t('columns.credit')}
                 </th>
                 <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
-                  Debit
+                  {t('columns.debit')}
                 </th>
                 <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
-                  Credit
+                  {t('columns.credit')}
                 </th>
               </tr>
             </thead>
@@ -230,7 +234,7 @@ export default function TrialBalancePage() {
               {data.rows.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-12 text-center text-pp-fg-muted">
-                    No data available for the selected period.
+                    {t('messages.noData')}
                   </td>
                 </tr>
               ) : (
@@ -240,7 +244,7 @@ export default function TrialBalancePage() {
                     className="border-t border-pp-border hover:bg-pp-surface-2"
                   >
                     <td className="px-4 py-2.5 text-sm text-pp-fg-soft font-mono">
-                      {row.accountNumber}
+                      <bdi dir="ltr">{row.accountNumber}</bdi>
                     </td>
                     <td className="px-4 py-2.5 text-sm text-pp-fg">
                       {row.accountName}
@@ -271,7 +275,7 @@ export default function TrialBalancePage() {
               <tfoot>
                 <tr className="border-t-2 border-pp-border bg-pp-surface-2">
                   <td colSpan={2} className="px-4 py-3 text-sm font-semibold text-pp-fg text-end">
-                    Totals
+                    {t('summary.totals')}
                   </td>
                   <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                     {formatCurrency(data.totals.openingDebit, currency)}
@@ -302,7 +306,7 @@ export default function TrialBalancePage() {
         <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <BarChart3 size={40} className="mx-auto mb-3 text-pp-fg-muted" />
           <p className="text-pp-fg-muted">
-            Select a date range and click Generate to view the trial balance.
+            {t('messages.emptyHint')}
           </p>
         </div>
       )}
