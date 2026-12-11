@@ -5,10 +5,14 @@ import { moneyInputStep } from '@/lib/money'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import type { ServiceGroupSeed } from '@/lib/setup/seed-data'
 import { useState, useEffect } from 'react'
-import { Plus, X, ChevronDown, ChevronUp, Wrench } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { Plus, X, ChevronDown, ChevronUp, Wrench, Check } from 'lucide-react'
 import { AISuggestionBanner, AISuggestionChip } from './AISuggestionChip'
-import { FormInput, FormField } from '@/components/ui/form-elements'
-import { Button } from '@/components/ui/button'
+import { Input } from '@ui-sdk/react/input'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Button } from '@ui-sdk/react/button'
+import { setupButtonClass, setupStyles } from './setupUi'
 
 interface DealershipConfigProps {
   data: SetupWizardData
@@ -25,6 +29,7 @@ interface DealershipConfigProps {
 }
 
 export function DealershipConfig({ data, onChange, currency, suggestions, suggestionsLoading, dismissed, onDismiss }: DealershipConfigProps) {
+  const t = useTranslations('onboarding')
   const [customCategory, setCustomCategory] = useState('')
   const [serviceEnabled, setServiceEnabled] = useState(false)
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null)
@@ -98,17 +103,17 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
       {/* Vehicle & Parts Categories */}
       <div>
         <label className="block text-sm font-medium text-pp-fg-soft mb-3">
-          Vehicle & Parts Categories
+          {t('categories.dealership.categories')}
         </label>
         <p className="text-xs text-pp-fg-muted mb-3">
-          Select the categories you want to start with. You can add more later.
+          {t('categories.dealership.subtitle')}
         </p>
 
         {!dismissed?.has('categories') && (
           <AISuggestionBanner
             items={suggestions?.suggestedCategories || []}
             loading={suggestionsLoading}
-            itemLabel="categories"
+            itemLabel={t('categories.dealership.itemLabel')}
             onApplyAll={() => {
               if (suggestions?.suggestedCategories) {
                 onChange({ selectedCategories: suggestions.suggestedCategories })
@@ -128,33 +133,38 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
                   : 'border-pp-border hover:border-pp-border-strong'
               }`}
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={data.selectedCategories.includes(name)}
-                onChange={() => toggleCategory(name)}
-                className="rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-              />
+                onCheckedChange={() => toggleCategory(name)}
+                aria-label={name}
+                className={setupStyles.checkbox}
+              >
+                <CheckboxIndicator>
+                  <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
+                </CheckboxIndicator>
+              </Checkbox>
               <span className="text-sm">{name}</span>
             </label>
           ))}
         </div>
 
         <div className="flex gap-2 max-w-sm mt-3">
-          <FormInput
+          <Input
             value={customCategory}
-            onChange={(e) => setCustomCategory(e.target.value)}
+            onValueChange={(value) => setCustomCategory(value)}
             onKeyDown={(e) => e.key === 'Enter' && addCustom()}
-            placeholder="Add custom category..."
-            className="flex-1"
+            placeholder={t('categories.dealership.addPlaceholder')}
+            aria-label={t('categories.dealership.addPlaceholder')}
+            className={`${setupStyles.input} flex-1`}
           />
           <Button
             type="button"
-            variant="outline"
-            size="icon"
+            data-variant="outline"
+            pendingAnnouncement=""
             onClick={addCustom}
             disabled={!customCategory.trim()}
-            aria-label="Add custom category"
-            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
+            aria-label={t('categories.dealership.addAria')}
+            className={setupButtonClass('outline', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0')}
           >
             <Plus size={18} />
           </Button>
@@ -170,7 +180,7 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
                   <button
                     type="button"
                     onClick={() => toggleCategory(name)}
-                    aria-label={`Remove ${name}`}
+                    aria-label={t('categories.dealership.removeAria', { name })}
                     className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-info"
                   >
                     <X size={14} />
@@ -186,6 +196,7 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
         <button
           type="button"
           onClick={toggleServiceCenter}
+          aria-pressed={serviceEnabled}
           className={`w-full min-h-[44px] xl:min-h-0 flex items-center justify-between gap-3 px-4 py-3.5 transition-colors ${
             serviceEnabled
               ? 'bg-pp-success-soft'
@@ -199,9 +210,9 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
               <Wrench size={16} className={serviceEnabled ? 'text-pp-success' : 'text-pp-fg-muted'} />
             </div>
             <div className="text-start">
-              <span className="text-sm font-medium text-pp-fg">Enable Service Center</span>
+              <span className="text-sm font-medium text-pp-fg">{t('categories.dealership.enableServiceCenter')}</span>
               <p className="text-xs text-pp-fg-muted">
-                Add work orders, appointments, and service management
+                {t('categories.dealership.serviceCenterHint')}
               </p>
             </div>
           </div>
@@ -219,7 +230,7 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
             {/* Service Groups */}
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-2">
-                Service Groups
+                {t('categories.dealership.groups')}
               </label>
               <div className="space-y-2">
                 {autoServiceGroups.map((group) => (
@@ -233,16 +244,20 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
                       onClick={() => setExpandedGroup(expandedGroup === group.name ? null : group.name)}
                     >
                       <label className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={isGroupSelected(group.name)}
-                          onChange={() => toggleGroup(group)}
-                          className="rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-                        />
+                          onCheckedChange={() => toggleGroup(group)}
+                          aria-label={group.name}
+                          className={setupStyles.checkbox}
+                        >
+                          <CheckboxIndicator>
+                            <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
+                          </CheckboxIndicator>
+                        </Checkbox>
                         <div>
                           <span className="text-sm font-medium text-pp-fg">{group.name}</span>
                           <span className="text-xs text-pp-fg-muted ms-2">
-                            ({group.services.length} services)
+                            {t('categories.dealership.services', { count: group.services.length })}
                           </span>
                         </div>
                       </label>
@@ -255,7 +270,9 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
                             <div key={service.name} className="text-xs text-pp-fg-soft py-0.5">
                               {service.name}
                               {service.defaultHours && (
-                                <span className="text-pp-fg-muted ms-1">({service.defaultHours}h)</span>
+                                <span className="text-pp-fg-muted ms-1">
+                                  <bdi dir="ltr">({service.defaultHours}h)</bdi>
+                                </span>
                               )}
                             </div>
                           ))}
@@ -268,16 +285,17 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
             </div>
 
             {/* Default Labor Rate */}
-            <FormField label="Default Labor Rate (per hour)">
-              <FormInput
+            <Field name="defaultLaborRate" className={setupStyles.field}>
+              <FieldLabel className={setupStyles.fieldLabel}>{t('categories.dealership.laborRate')}</FieldLabel>
+              <Input
                 type="number"
                 min="0"
                 step={currency ? moneyInputStep(currency) : '0.01'}
-                value={data.defaultLaborRate || 50}
-                onChange={(e) => onChange({ defaultLaborRate: parseFloat(e.target.value) || 0 })}
-                className="w-full sm:w-40"
+                value={String(data.defaultLaborRate || 50)}
+                onValueChange={(value) => onChange({ defaultLaborRate: parseFloat(value) || 0 })}
+                className={`${setupStyles.input} w-full sm:w-40`}
               />
-            </FormField>
+            </Field>
             {!dismissed?.has('laborRate') && (
               <AISuggestionChip
                 label={suggestions?.defaultLaborRate ? `${suggestions.defaultLaborRate} ${currency || ''}/hr` : ''}

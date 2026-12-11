@@ -6,6 +6,7 @@ import { renderTemplate, type RenderContext } from './templates/renderer'
 import { COMPANY_SCOPE } from '@/lib/branches/scope'
 import { sendSmsWithLogging, companyCountry } from './sms/send'
 import { sendEmailWithLogging } from './email/send'
+import { resolveRecipientLocale, savedLocaleOfRecipient } from './recipient-locale'
 
 export type TriggerEvent =
   | 'appointment_confirmed'
@@ -97,6 +98,18 @@ export async function triggerNotification(
 
       if (recentLog) continue // Skip duplicate
 
+      // The language of the recipient, resolved for the destination of this
+      // message. A background job has no operator language to fall back on,
+      // so it ends at Arabic unless the company holds a verified relationship
+      // with the destination. The content of the tenant is never translated.
+      const savedLocale = await savedLocaleOfRecipient({
+        tenantId,
+        type: context.customerId ? 'customer' : null,
+        id: context.customerId,
+        contact: recipient,
+      })
+      const locale = resolveRecipientLocale({ saved: savedLocale })
+
       // Render template content
       const renderContext: RenderContext = {
         tenantId,
@@ -107,6 +120,7 @@ export async function triggerNotification(
         saleId: context.saleId,
         estimateId: context.estimateId,
         variables: context.variables,
+        locale,
       }
 
       // Send via appropriate channel

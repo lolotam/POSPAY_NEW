@@ -3,10 +3,13 @@
 import { retailCategories } from '@/lib/setup/seed-data'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { useState, useEffect } from 'react'
-import { Plus, X } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { Plus, X, Check } from 'lucide-react'
 import { AISuggestionBanner } from './AISuggestionChip'
-import { FormInput } from '@/components/ui/form-elements'
-import { Button } from '@/components/ui/button'
+import { Input } from '@ui-sdk/react/input'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Button } from '@ui-sdk/react/button'
+import { setupButtonClass, setupStyles } from './setupUi'
 
 interface RetailConfigProps {
   data: SetupWizardData
@@ -18,6 +21,7 @@ interface RetailConfigProps {
 }
 
 export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, dismissed, onDismiss }: RetailConfigProps) {
+  const t = useTranslations('onboarding')
   const [customCategory, setCustomCategory] = useState('')
 
   const toggleCategory = (name: string) => {
@@ -54,10 +58,10 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
     <div className="space-y-4">
       <div>
         <label className="block text-sm font-medium text-pp-fg-soft mb-3">
-          Product Categories
+          {t('categories.retail.title')}
         </label>
         <p className="text-xs text-pp-fg-muted mb-3">
-          Select the categories you want to start with. You can add more later.
+          {t('categories.retail.subtitle')}
         </p>
 
         {/* AI suggestion banner */}
@@ -65,7 +69,7 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
           <AISuggestionBanner
             items={suggestions?.suggestedCategories || []}
             loading={suggestionsLoading}
-            itemLabel="categories"
+            itemLabel={t('categories.retail.itemLabel')}
             onApplyAll={() => {
               if (suggestions?.suggestedCategories) {
                 onChange({ selectedCategories: suggestions.suggestedCategories })
@@ -85,12 +89,16 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
                   : 'border-pp-border hover:border-pp-border-strong'
               }`}
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={data.selectedCategories.includes(name)}
-                onChange={() => toggleCategory(name)}
-                className="rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-              />
+                onCheckedChange={() => toggleCategory(name)}
+                aria-label={name}
+                className={setupStyles.checkbox}
+              >
+                <CheckboxIndicator>
+                  <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
+                </CheckboxIndicator>
+              </Checkbox>
               <span className="text-sm">{name}</span>
             </label>
           ))}
@@ -99,21 +107,22 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
 
       {/* Add custom category */}
       <div className="flex gap-2 max-w-sm">
-        <FormInput
+        <Input
           value={customCategory}
-          onChange={(e) => setCustomCategory(e.target.value)}
+          onValueChange={(value) => setCustomCategory(value)}
           onKeyDown={(e) => e.key === 'Enter' && addCustom()}
-          placeholder="Add custom category..."
-          className="flex-1"
+          placeholder={t('categories.retail.addPlaceholder')}
+          aria-label={t('categories.retail.addPlaceholder')}
+          className={`${setupStyles.input} flex-1`}
         />
         <Button
           type="button"
-          variant="outline"
-          size="icon"
+          data-variant="outline"
+          pendingAnnouncement=""
           onClick={addCustom}
-          aria-label="Add category"
+          aria-label={t('categories.retail.addAria')}
           disabled={!customCategory.trim()}
-          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
+          className={setupButtonClass('outline', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0')}
         >
           <Plus size={18} />
         </Button>
@@ -130,7 +139,7 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
                 <button
                   type="button"
                   onClick={() => toggleCategory(name)}
-                  aria-label={`Remove ${name}`}
+                  aria-label={t('categories.retail.removeAria', { name })}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-info"
                 >
                   <X size={14} />

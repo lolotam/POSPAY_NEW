@@ -1,6 +1,8 @@
 'use client'
 
 import React, { useState, useEffect, useCallback, useRef, useMemo, use } from 'react'
+import { useLocale, useTranslations } from 'next-intl'
+import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
 import { moneyInputStep } from '@/lib/money'
 import { attachmentUrlOf } from '@/lib/files/attachment-url'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
@@ -192,6 +194,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   const router = useRouter()
   const { tenantSlug, businessType, currency } = useCompany()
   const { fDate, fDateTime } = useDateFormat()
+  const locale = useLocale()
+  const tPrint = useTranslations('print')
   const isCreateMode = estimateId === 'new'
 
   const [estimate, setEstimate] = useState<InsuranceEstimate | null>(null)
@@ -303,6 +307,25 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
   // Print preview state
   const [showPrintPreview, setShowPrintPreview] = useState(false)
+  // The language and the title of the printed document, captured when the
+  // preview opens, so a language switch does not change the open document.
+  const [printSnapshot, setPrintSnapshot] = useState<{ locale: AppLocale; title: string } | null>(null)
+
+  /**
+   * Opens the preview of the printed document.
+   *
+   * The language of the screen and the title of the document are captured
+   * here, before the preview loads the print settings, so the document keeps
+   * the language it was opened in.
+   */
+  const openPrintPreview = useCallback(() => {
+    const snapshotLocale = toAppLocale(locale) ?? DEFAULT_LOCALE
+    setPrintSnapshot({
+      locale: snapshotLocale,
+      title: tPrint('titles.estimate', { estimateNo: estimate?.estimateNo ?? '' }),
+    })
+    setShowPrintPreview(true)
+  }, [locale, tPrint, estimate?.estimateNo])
 
   // E24: Revision comparison state
   const [showRevisionComparison, setShowRevisionComparison] = useState(false)
@@ -3172,11 +3195,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         }
         a.push({
           key: 'print',
-          label: 'Print',
+          label: tPrint('action.print'),
           icon: <Printer size={14} />,
           variant: 'outline',
           position: 'left',
-          onClick: () => setShowPrintPreview(true),
+          onClick: openPrintPreview,
         })
 
         // Right side actions
@@ -3486,7 +3509,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         isOpen={showPrintPreview}
         onClose={() => setShowPrintPreview(false)}
         documentType="estimate"
-        title={`Estimate ${estimate.estimateNo}`}
+        title={printSnapshot?.title ?? ''}
+        locale={printSnapshot?.locale}
       >
         <EstimateTemplate
           estimate={{

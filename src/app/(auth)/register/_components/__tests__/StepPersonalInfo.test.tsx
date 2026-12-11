@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import { StepPersonalInfo } from '../StepPersonalInfo'
 
 describe('register personal info step', () => {
   function renderStep() {
-    return render(
+    return renderWithIntl(
       <StepPersonalInfo
         fullName=""
         email=""

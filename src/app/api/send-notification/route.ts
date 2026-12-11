@@ -12,13 +12,23 @@ import type { SendNotificationResult } from '@/lib/notifications/types'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation'
 import { sendNotificationSchema } from '@/lib/validation/schemas/settings'
+import { errorResponse } from '@/lib/errors/response'
+import { isErrorContractEnabled } from '@/lib/errors/contract'
+import {
+  resolveRecipientLocale,
+  savedLocaleOfRecipient,
+} from '@/lib/notifications/recipient-locale'
 
 // POST - Send SMS or email notification
 export async function POST(request: Request) {
   try {
     const session = await auth()
     if (!session?.user?.tenantId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
     const permError = requirePermission(session, 'manageSettings')
@@ -102,6 +112,10 @@ export async function POST(request: Request) {
     let totalSent = 0
     let totalFailed = 0
 
+    // The descriptor of a failure is a part of the new representation only:
+    // the legacy body of the result stays exactly as it was.
+    const contractEnabled = isErrorContractEnabled(request)
+
     for (const recipient of recipients) {
       // Send SMS
       if ((channel === 'sms' || channel === 'both') && finalSmsContent) {
@@ -111,6 +125,19 @@ export async function POST(request: Request) {
           company,
           knownCustomerCountries,
         )
+
+        // The language of this recipient on this channel, resolved against
+        // the destination the message really goes to. A recipient that the
+        // company does not know, a destination that the row does not carry
+        // and a manual address all end at Arabic.
+        const locale = resolveRecipientLocale({
+          saved: await savedLocaleOfRecipient({
+            tenantId: session.user.tenantId,
+            type: recipient.type,
+            id: recipient.id,
+            contact: recipient.contact,
+          }),
+        })
 
         const smsResult = await sendSmsWithLogging({
           to: recipient.contact,
@@ -125,15 +152,22 @@ export async function POST(request: Request) {
           entityReference,
           templateId,
           defaultCountry,
+          locale,
         })
 
-        results.push({
+        const smsOutcome: SendNotificationResult['results'][number] = {
           channel: 'sms',
           recipient: recipient.contact,
           success: smsResult.success,
           messageId: smsResult.messageId,
           errorMessage: smsResult.errorMessage,
-        })
+        }
+
+        if (contractEnabled && !smsResult.success && smsResult.issue) {
+          smsOutcome.issue = smsResult.issue
+        }
+
+        results.push(smsOutcome)
 
         if (smsResult.success) totalSent++
         else totalFailed++
@@ -141,6 +175,18 @@ export async function POST(request: Request) {
 
       // Send Email
       if ((channel === 'email' || channel === 'both') && finalEmailSubject && finalEmailBody) {
+        // The language of this recipient on this channel, resolved on its
+        // own: the same recipient may read mail in one language and receive
+        // a text message in another.
+        const locale = resolveRecipientLocale({
+          saved: await savedLocaleOfRecipient({
+            tenantId: session.user.tenantId,
+            type: recipient.type,
+            id: recipient.id,
+            contact: recipient.contact,
+          }),
+        })
+
         const emailResult = await sendEmailWithLogging({
           to: recipient.contact,
           subject: finalEmailSubject,
@@ -154,15 +200,22 @@ export async function POST(request: Request) {
           entityId,
           entityReference,
           templateId,
+          locale,
         })
 
-        results.push({
+        const emailOutcome: SendNotificationResult['results'][number] = {
           channel: 'email',
           recipient: recipient.contact,
           success: emailResult.success,
           messageId: emailResult.messageId,
           errorMessage: emailResult.errorMessage,
-        })
+        }
+
+        if (contractEnabled && !emailResult.success && emailResult.issue) {
+          emailOutcome.issue = emailResult.issue
+        }
+
+        results.push(emailOutcome)
 
         if (emailResult.success) totalSent++
         else totalFailed++
@@ -183,6 +236,10 @@ export async function POST(request: Request) {
     if (refusal) return refusal
 
     logError('api/send-notification', error)
-    return NextResponse.json({ error: 'Failed to send notification' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to send notification' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }

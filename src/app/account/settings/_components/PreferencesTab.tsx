@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Palette, Sun, Moon, Monitor, Globe, Calendar, Loader2, Check } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Label } from '@ui-sdk/react/label'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import { toast } from '@/components/ui/toast'
 import { CURRENCIES as SUPPORTED_CURRENCIES } from '@/lib/money/currencies'
@@ -140,35 +142,35 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
       <div className="p-6 space-y-6 max-w-lg">
         {/* Theme Selection */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+          <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
             {t('settings.preferences.theme')}
-          </label>
+          </Label>
           <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label={t('settings.preferences.theme')}>
             {themeOptions.map((opt) => (
-              <button
+              <Button
                 key={opt.id}
                 type="button"
                 role="radio"
                 aria-checked={theme === opt.id}
                 onClick={() => setTheme(opt.id)}
-                className={`flex flex-col items-center justify-center gap-2 p-4 min-h-[44px] rounded-md border-2 transition-all ${
+                className={`flex h-auto min-h-[44px] flex-col items-center justify-center gap-2 border-2 p-4 rounded-md transition-all ${
                   theme === opt.id
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30'
-                    : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30 hover:bg-blue-50 dark:hover:bg-blue-900/30'
+                    : 'border-gray-200 dark:border-gray-700 bg-transparent hover:bg-transparent hover:border-gray-300 dark:hover:border-gray-600'
                 }`}
               >
                 <opt.icon className={`w-6 h-6 ${theme === opt.id ? 'text-blue-600' : 'text-gray-500 dark:text-gray-400'}`} />
                 <span className={`text-sm font-medium ${theme === opt.id ? 'text-blue-600' : 'text-gray-700 dark:text-gray-300'}`}>
                   {opt.label}
                 </span>
-              </button>
+              </Button>
             ))}
           </div>
         </div>
 
         {selectFields.map((field) => (
           <div key={field.key}>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               {field.icon ? (
                 <span className="flex items-center gap-2">
                   <field.icon className="w-4 h-4" />
@@ -177,7 +179,7 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
               ) : (
                 field.label
               )}
-            </label>
+            </Label>
             <select
               value={field.value}
               onChange={(e) => onPreferencesChange({ ...preferences, [field.key]: e.target.value })}
@@ -193,10 +195,11 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
           </div>
         ))}
 
-        <button
+        <Button
           onClick={handleSave}
           disabled={saving}
-          className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] xl:min-h-0 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors"
+          pendingAnnouncement=""
+          className="inline-flex h-auto items-center gap-2 border-0 px-6 py-3 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors min-h-[44px] xl:min-h-0"
         >
           {saving ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -204,7 +207,7 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
             <Check className="w-4 h-4" />
           ) : null}
           {saved ? t('common.saved') : t('settings.savePreferences')}
-        </button>
+        </Button>
       </div>
     </div>
   )

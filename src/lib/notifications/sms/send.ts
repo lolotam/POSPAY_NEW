@@ -5,6 +5,7 @@ import type { SendSmsRequest, SendSmsResult, SmsSettings } from '../types'
 import { toGccCountryCode } from '@/lib/utils/countries'
 import type { GccCountryCode } from '@/lib/utils/countries'
 import { sendSms } from './index'
+import { rateLimitedDeliveryFailure } from '../delivery'
 
 /**
  * Send SMS with full logging and rate limiting
@@ -22,6 +23,7 @@ export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendS
     return {
       success: false,
       errorMessage: 'SMS settings not configured',
+      issue: { code: 'SMS_SETTINGS_MISSING' },
     }
   }
 
@@ -29,6 +31,7 @@ export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendS
     return {
       success: false,
       errorMessage: 'SMS is disabled',
+      issue: { code: 'SMS_DISABLED' },
     }
   }
 
@@ -36,9 +39,11 @@ export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendS
   try {
     const rateLimitResult = await checkRateLimits(tenantId, settings)
     if (!rateLimitResult.allowed) {
+      const failure = rateLimitedDeliveryFailure()
       return {
         success: false,
         errorMessage: rateLimitResult.message,
+        issue: failure.issue,
       }
     }
   } catch (e) {

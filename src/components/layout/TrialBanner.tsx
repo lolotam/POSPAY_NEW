@@ -131,7 +131,7 @@ export function TrialBanner({ companySlug }: TrialBannerProps) {
             aria-label={t('banner.dismiss')}
             className="h-auto w-auto p-1 text-white hover:bg-white/20 hover:text-white active:bg-white/30"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </Button>
         </div>
       </div>

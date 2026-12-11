@@ -3,6 +3,9 @@
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Shield, Eye, EyeOff, Loader2 } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { Label } from '@ui-sdk/react/label'
 import { toast } from '@/components/ui/toast'
 
 export function SecurityTab() {
@@ -75,38 +78,39 @@ export function SecurityTab() {
         )}
         {passwordFields.map((field) => (
           <div key={field.key}>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               {field.label}
-            </label>
+            </Label>
             <div className="relative">
-              <input
+              <Input
                 type={showPasswords[field.key] ? 'text' : 'password'}
                 value={passwords[field.key]}
                 onChange={(e) => setPasswords({ ...passwords, [field.key]: e.target.value })}
                 autoComplete={field.key === 'current' ? 'current-password' : 'new-password'}
                 dir="ltr"
-                className="w-full px-4 py-3 pe-12 border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                className="w-full h-auto px-4 py-3 pe-12 border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
               />
-              <button
+              <Button
                 type="button"
                 onClick={() => setShowPasswords({ ...showPasswords, [field.key]: !showPasswords[field.key] })}
                 aria-label={showPasswords[field.key] ? t('common.hidePassword') : t('common.showPassword')}
-                className="absolute end-4 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-gray-400"
+                className="absolute end-4 top-1/2 -translate-y-1/2 h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 border-0 bg-transparent p-0 text-gray-400 shadow-none hover:bg-transparent hover:text-gray-600"
               >
                 {showPasswords[field.key] ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-              </button>
+              </Button>
             </div>
             {field.hint && <p className="text-xs text-gray-500 mt-2">{field.hint}</p>}
           </div>
         ))}
-        <button
+        <Button
           onClick={handleChangePassword}
           disabled={saving || !passwords.current || !passwords.new || !passwords.confirm}
-          className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] xl:min-h-0 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors"
+          pendingAnnouncement=""
+          className="inline-flex h-auto items-center gap-2 border-0 px-6 py-3 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors min-h-[44px] xl:min-h-0"
         >
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}
           {t('common.updatePassword')}
-        </button>
+        </Button>
       </div>
     </div>
   )

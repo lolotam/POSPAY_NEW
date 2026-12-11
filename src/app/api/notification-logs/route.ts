@@ -9,6 +9,7 @@ import { validateSearchParams } from '@/lib/validation'
 import { notificationLogsListSchema } from '@/lib/validation/schemas/settings'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { errorResponse } from '@/lib/errors/response'
 
 // GET - List notification logs with pagination
 export async function GET(request: Request) {
@@ -105,7 +106,11 @@ export async function GET(request: Request) {
     })
 
     if (!result) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
     if ('error' in result && result.error instanceof Response) {
@@ -119,6 +124,10 @@ export async function GET(request: Request) {
     if (refusal) return refusal
 
     logError('api/notification-logs', error)
-    return NextResponse.json({ error: 'Failed to fetch logs' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to fetch logs' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }

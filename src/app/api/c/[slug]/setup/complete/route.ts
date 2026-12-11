@@ -9,6 +9,7 @@ import { createSeedData } from '@/lib/setup/create-seed-data'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { logError } from '@/lib/ai/error-logger'
 import { sendStaffInviteEmail } from '@/lib/email/system-email'
+import { resolveRecipientLocale, savedLocaleOfAccountEmail } from '@/lib/notifications/recipient-locale'
 import { validateBody } from '@/lib/validation/helpers'
 import { setupCompleteSchema } from '@/lib/validation/schemas/settings'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -251,6 +252,13 @@ export async function POST(
             companyName: transactionResult.tenant?.name || 'the company',
             role: role || 'cashier',
             inviteUrl,
+            // The invitation of the setup is written in the language of the
+            // person it invites, when an account that owns that address has
+            // saved one. The setup may run in English and the invitation is
+            // still Arabic.
+            locale: resolveRecipientLocale({
+              saved: await savedLocaleOfAccountEmail(email),
+            }),
           })
         } catch (emailError) {
           logError('api/c/[slug]/setup/complete/invite-email', emailError)

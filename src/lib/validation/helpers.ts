@@ -1,9 +1,15 @@
 import { NextResponse } from 'next/server'
 import type { ZodType, ZodError } from 'zod'
+import { errorResponse } from '@/lib/errors/response'
+import { isValidParams, type ErrorCode, type ErrorParams } from '@/lib/errors/catalogue'
+import type { FieldIssue } from '@/lib/errors/contract'
 
 type ValidationSuccess<T> = { success: true; data: T }
 type ValidationFailure = { success: false; response: NextResponse }
 type ValidationResult<T> = ValidationSuccess<T> | ValidationFailure
+
+/** The refusal of the validator, as the contract describes it. */
+type ZodIssue = ZodError['issues'][number]
 
 /**
  * Parse and validate JSON request body against a Zod schema.
@@ -23,6 +29,12 @@ type ValidationResult<T> = ValidationSuccess<T> | ValidationFailure
  * A non-JSON Content-Type is refused with 415 so a cross-site "simple" request
  * (text/plain, form) cannot reach a JSON route without a CORS preflight (SC5).
  *
+ * The refusal of the validator keeps its legacy body, with its `error` and its
+ * `details`, for every client. A request that opts into the error contract
+ * (see `X-PosPay-Error-Contract`) also receives the descriptor of the refusal
+ * and the descriptor of every field, so the display side can translate the
+ * outcome instead of showing the prose of the server.
+ *
  * Usage:
  *   const parsed = await validateBody(request, createCustomerSchema)
  *   if (!parsed.success) return parsed.response
@@ -36,9 +48,10 @@ export async function validateBody<T>(
   if (!isJsonContentType(request.headers.get('content-type'))) {
     return {
       success: false,
-      response: NextResponse.json(
+      response: errorResponse(
+        request,
         { error: 'Content-Type must be application/json' },
-        { status: 415 }
+        { status: 415, issue: { code: 'UNSUPPORTED_MEDIA_TYPE' } }
       ),
     }
   }
@@ -49,9 +62,10 @@ export async function validateBody<T>(
   } catch {
     return {
       success: false,
-      response: NextResponse.json(
+      response: errorResponse(
+        request,
         { error: 'Invalid JSON in request body' },
-        { status: 400 }
+        { status: 400, issue: { code: 'INVALID_JSON' } }
       ),
     }
   }
@@ -63,12 +77,17 @@ export async function validateBody<T>(
   if (!result.success) {
     return {
       success: false,
-      response: NextResponse.json(
+      response: errorResponse(
+        request,
         {
           error: 'Validation failed',
           details: formatZodErrors(result.error),
         },
-        { status: 400 }
+        {
+          status: 400,
+          issue: { code: 'VALIDATION_FAILED' },
+          fieldIssues: formatFieldIssues(result.error),
+        }
       ),
     }
   }
@@ -79,6 +98,10 @@ export async function validateBody<T>(
 /**
  * Parse and validate URL search params against a Zod schema.
  * Use z.coerce.number() in schemas to auto-convert string params to numbers.
+ *
+ * The refusal keeps its legacy body for every client; a request that opts
+ * into the error contract also receives the descriptor of the refusal and
+ * the descriptor of every field.
  *
  * Usage:
  *   const parsed = validateSearchParams(request, customersListSchema)
@@ -99,12 +122,17 @@ export function validateSearchParams<T>(
   if (!result.success) {
     return {
       success: false,
-      response: NextResponse.json(
+      response: errorResponse(
+        request,
         {
           error: 'Invalid query parameters',
           details: formatZodErrors(result.error),
         },
-        { status: 400 }
+        {
+          status: 400,
+          issue: { code: 'INVALID_QUERY_PARAMETERS' },
+          fieldIssues: formatFieldIssues(result.error),
+        }
       ),
     }
   }
@@ -115,26 +143,37 @@ export function validateSearchParams<T>(
 /**
  * Validate dynamic route path params (e.g., { id: string }).
  *
+ * The request is optional: a route that has it passes it, so the refusal
+ * carries the descriptor of the contract when the request asked for the new
+ * representation. A route that does not pass it keeps the legacy body.
+ *
  * Usage:
- *   const parsed = validateParams(params, idParamSchema)
+ *   const parsed = validateParams(params, idParamSchema, request)
  *   if (!parsed.success) return parsed.response
  *   const { id } = parsed.data
  */
 export function validateParams<T>(
   params: Record<string, string>,
-  schema: ZodType<T>
+  schema: ZodType<T>,
+  request?: Request
 ): ValidationResult<T> {
   const result = schema.safeParse(params)
   if (!result.success) {
+    const body = {
+      error: 'Invalid path parameters',
+      details: formatZodErrors(result.error),
+    }
+    const representation = {
+      status: 400,
+      issue: { code: 'INVALID_PATH_PARAMETERS' as const },
+      fieldIssues: formatFieldIssues(result.error),
+    }
+
     return {
       success: false,
-      response: NextResponse.json(
-        {
-          error: 'Invalid path parameters',
-          details: formatZodErrors(result.error),
-        },
-        { status: 400 }
-      ),
+      response: request
+        ? errorResponse(request, body, representation)
+        : NextResponse.json(body, { status: 400 }),
     }
   }
 
@@ -155,6 +194,81 @@ function formatZodErrors(error: ZodError): Array<{ field: string; message: strin
 }
 
 /**
+ * The descriptor of every field the validator refused.
+ *
+ * The order of the fields is the order of the validator, and the path of a
+ * field is the dotted path of the schema, the same path the legacy
+ * `details` use.
+ */
+function formatFieldIssues(error: ZodError): FieldIssue[] {
+  return error.issues.map((issue) => fieldIssueOf(issue))
+}
+
+/** The descriptor of one refusal of the validator. */
+function fieldIssueOf(issue: ZodIssue): FieldIssue {
+  const field = issue.path.join('.')
+
+  switch (issue.code) {
+    case 'invalid_type':
+      return fieldIssue(field, 'INVALID_TYPE', { expected: String(issue.expected) })
+    case 'invalid_format': {
+      const code = formatIssueCode(issue.format)
+      return code === 'INVALID_FORMAT'
+        ? fieldIssue(field, code, { format: String(issue.format) })
+        : fieldIssue(field, code)
+    }
+    case 'too_small':
+      return issue.origin === 'string'
+        ? fieldIssue(field, 'TOO_SHORT', { min: Number(issue.minimum) })
+        : fieldIssue(field, 'TOO_SMALL', { min: Number(issue.minimum) })
+    case 'too_big':
+      return issue.origin === 'string'
+        ? fieldIssue(field, 'TOO_LONG', { max: Number(issue.maximum) })
+        : fieldIssue(field, 'TOO_BIG', { max: Number(issue.maximum) })
+    case 'invalid_value':
+      return fieldIssue(field, 'INVALID_VALUE', {
+        value: issue.values.map((value) => String(value)).join(', ').slice(0, 64),
+      })
+    case 'not_multiple_of':
+      return fieldIssue(field, 'INVALID_VALUE', { value: String(issue.divisor) })
+    case 'unrecognized_keys':
+      return fieldIssue(field, 'UNRECOGNIZED_KEYS', { keys: issue.keys.join(', ').slice(0, 200) })
+    case 'invalid_union':
+      return fieldIssue(field, 'INVALID_UNION')
+    default:
+      return fieldIssue(field, 'INVALID_VALUE')
+  }
+}
+
+/**
+ * The code of a refusal of a format. The formats the product knows have
+ * their own code; the others share the generic one.
+ */
+function formatIssueCode(format: string): ErrorCode {
+  switch (format) {
+    case 'email':
+      return 'INVALID_EMAIL'
+    case 'uuid':
+    case 'guid':
+      return 'INVALID_UUID'
+    case 'date':
+    case 'time':
+    case 'datetime':
+      return 'INVALID_DATE'
+    default:
+      return 'INVALID_FORMAT'
+  }
+}
+
+/**
+ * A field issue with the parameters the catalogue allows for its code: a
+ * parameter the code does not declare is never sent.
+ */
+function fieldIssue(field: string, code: ErrorCode, params?: ErrorParams): FieldIssue {
+  return params && isValidParams(code, params) ? { field, code, params } : { field, code }
+}
+
+/**
  * Recursively remove null and empty-string keys from objects so that Zod sees
  * them as missing (i.e. `undefined`).  This handles two common frontend
  * patterns that clash with Zod validation:
@@ -168,8 +282,8 @@ function formatZodErrors(error: ZodError): Array<{ field: string; message: strin
  * Both are safe to strip because API routes use `value || null` when writing
  * to the database, treating undefined and null/empty identically.
  *
- * With `{ keepNulls: true }` explicit `null` values are kept and only `""` is
- * removed, for update routes where `null` means "clear this column".
+ * With `{ keepNulls: true }` explicit `null` values are kept and only `""`
+ * is removed, for update routes where `null` means "clear this column".
  *
  * Array elements are NOT stripped — only object properties.
  */

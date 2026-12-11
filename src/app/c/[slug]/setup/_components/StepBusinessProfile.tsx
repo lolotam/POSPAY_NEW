@@ -1,14 +1,25 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Building2, DollarSign, BookOpen, Calendar, ChevronRight, ChevronDown, Folder, FolderOpen, FileText } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { Building2, DollarSign, BookOpen, Calendar, ChevronRight, ChevronDown, Folder, FolderOpen, FileText, Check } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { getChartOfAccountsForBusinessType, type AccountTemplate } from '@/lib/accounting/default-coa'
 import { useStepSuggestions } from './useStepSuggestions'
 // AI suggestions are used for fiscal year pre-fill only (tax moved to settings)
 import { LogoUpload } from '@/components/ui/logo-upload'
-import { FormInput, FormField, FormSelect } from '@/components/ui/form-elements'
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
 import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE } from '@/lib/money/currencies'
+import { setupStyles } from './setupUi'
 
 interface StepBusinessProfileProps {
   data: SetupWizardData
@@ -138,6 +149,7 @@ export function StepBusinessProfile({
   aiEnabled,
   onChange,
 }: StepBusinessProfileProps) {
+  const t = useTranslations('onboarding')
   const coaTemplate = data.coaTemplate || 'numbered'
   const coaTree = useMemo(() => getChartOfAccountsForBusinessType(businessType), [businessType])
   const totalAccounts = useMemo(() => countAccounts(coaTree), [coaTree])
@@ -204,15 +216,27 @@ export function StepBusinessProfile({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fiscalYearEnd, fiscalYearName])
 
+  const timezoneValue = data.timezone || DEFAULT_TIMEZONE
+  const timezoneItems = useMemo(() => {
+    const items = COMMON_TIMEZONES.map((tz) => ({ value: tz.value, label: tz.label }))
+    // The detected timezone is not always on the common list.
+    if (data.timezone && !items.some((item) => item.value === data.timezone)) {
+      items.push({ value: data.timezone, label: data.timezone })
+    }
+    return items
+  }, [data.timezone])
+
+  const coaTemplateItems = [{ value: 'numbered', label: t('businessProfile.accounting.coaTemplateNumbered') }]
+
   return (
     <div className="space-y-5">
       {/* Step Header */}
       <div>
         <h2 className="text-lg font-bold text-pp-fg tracking-tight">
-          Business Profile
+          {t('businessProfile.title')}
         </h2>
         <p className="text-sm text-pp-fg-muted mt-0.5">
-          Configure the core settings for your business.
+          {t('businessProfile.subtitle')}
         </p>
       </div>
 
@@ -224,8 +248,8 @@ export function StepBusinessProfile({
               <Building2 size={16} className="text-pp-accent" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-pp-fg">Company Branding</h3>
-              <p className="text-[11px] text-pp-fg-muted">Logo for invoices, receipts, and reports</p>
+              <h3 className="text-sm font-semibold text-pp-fg">{t('businessProfile.branding.title')}</h3>
+              <p className="text-[11px] text-pp-fg-muted">{t('businessProfile.branding.subtitle')}</p>
             </div>
           </div>
           <LogoUpload
@@ -245,29 +269,44 @@ export function StepBusinessProfile({
               <Calendar size={16} className="text-pp-warning" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-pp-fg">Fiscal Year</h3>
-              <p className="text-[11px] text-pp-fg-muted">End date is auto-calculated (12 months)</p>
+              <h3 className="text-sm font-semibold text-pp-fg">{t('businessProfile.fiscal.title')}</h3>
+              <p className="text-[11px] text-pp-fg-muted">{t('businessProfile.fiscal.subtitle')}</p>
             </div>
           </div>
-          <FormField label="Start Date" required>
-            <FormInput
-              type="date"
-              value={data.fiscalYearStart || ''}
-              onChange={(e) => onChange({ fiscalYearStart: e.target.value })}
-              leftIcon={<Calendar size={16} />}
-              required
-            />
-          </FormField>
+          <Field name="fiscalYearStart" className={setupStyles.field}>
+            <FieldLabel className={setupStyles.fieldLabel}>{t('businessProfile.fiscal.startDate')}</FieldLabel>
+            <div className="relative">
+              <Calendar
+                size={16}
+                aria-hidden="true"
+                className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted"
+              />
+              <Input
+                type="date"
+                value={data.fiscalYearStart || ''}
+                onValueChange={(value) => onChange({ fiscalYearStart: value })}
+                className={`${setupStyles.input} ps-9`}
+                dir="ltr"
+                required
+              />
+            </div>
+          </Field>
           {data.fiscalYearStart && fiscalYearEnd && (
             <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="px-3 py-2.5 bg-pp-surface-2 rounded-lg">
-                <div className="text-[10px] uppercase tracking-wider text-pp-fg-muted font-medium">Period</div>
+                <div className="text-[10px] uppercase tracking-wider text-pp-fg-muted font-medium">
+                  {t('businessProfile.fiscal.period')}
+                </div>
                 <div className="text-sm font-semibold text-pp-fg mt-0.5">{fiscalYearName}</div>
               </div>
               <div className="px-3 py-2.5 bg-pp-surface-2 rounded-lg">
-                <div className="text-[10px] uppercase tracking-wider text-pp-fg-muted font-medium">Ends</div>
+                <div className="text-[10px] uppercase tracking-wider text-pp-fg-muted font-medium">
+                  {t('businessProfile.fiscal.ends')}
+                </div>
                 <div className="text-sm font-semibold text-pp-fg mt-0.5">
-                  {new Date(fiscalYearEnd).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                  <bdi dir="ltr">
+                    {new Date(fiscalYearEnd).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                  </bdi>
                 </div>
               </div>
             </div>
@@ -282,46 +321,89 @@ export function StepBusinessProfile({
             <DollarSign size={16} className="text-pp-primary" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-pp-fg">Accounting Settings</h3>
-            <p className="text-[11px] text-pp-fg-muted">Currency and chart of accounts configuration</p>
+            <h3 className="text-sm font-semibold text-pp-fg">{t('businessProfile.accounting.title')}</h3>
+            <p className="text-[11px] text-pp-fg-muted">{t('businessProfile.accounting.subtitle')}</p>
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <FormField label="Currency" hint="Set during company creation">
-            <FormInput
+          <Field name="currency" className={setupStyles.field}>
+            <FieldLabel className={setupStyles.fieldLabel}>{t('businessProfile.accounting.currency')}</FieldLabel>
+            <Input
               type="text"
               value={currency || DEFAULT_CURRENCY_CODE}
               disabled
-              leftIcon={<DollarSign size={16} />}
+              dir="ltr"
+              className={setupStyles.input}
             />
-          </FormField>
-          <FormField label="Timezone">
-            <FormSelect
-              value={data.timezone || DEFAULT_TIMEZONE}
-              onChange={(e) => onChange({ timezone: e.target.value })}
+            <FieldDescription className={setupStyles.fieldDescription}>
+              {t('businessProfile.accounting.currencyHint')}
+            </FieldDescription>
+          </Field>
+          <Field name="timezone" className={setupStyles.field}>
+            <FieldLabel className={setupStyles.fieldLabel}>{t('businessProfile.accounting.timezone')}</FieldLabel>
+            <Select
+              items={timezoneItems}
+              value={timezoneValue}
+              onValueChange={(value) => {
+                if (value) onChange({ timezone: value })
+              }}
             >
-              {COMMON_TIMEZONES.map((tz) => (
-                <option key={tz.value} value={tz.value}>{tz.label}</option>
-              ))}
-              {/* Include detected timezone if not in the common list */}
-              {data.timezone && !COMMON_TIMEZONES.some(tz => tz.value === data.timezone) && (
-                <option value={data.timezone}>{data.timezone}</option>
-              )}
-            </FormSelect>
-          </FormField>
+              <SelectTrigger className={setupStyles.selectTrigger}>
+                <SelectValue placeholder={t('businessProfile.accounting.timezone')} />
+                <ChevronDown size={15} className="shrink-0 text-pp-fg-muted" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className={setupStyles.selectContent}>
+                {timezoneItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className={setupStyles.selectItem}
+                  >
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check size={14} aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
-          <FormField label="Chart of Accounts Template">
+          <Field name="coaTemplate" className={setupStyles.field}>
+            <FieldLabel className={setupStyles.fieldLabel}>{t('businessProfile.accounting.coaTemplate')}</FieldLabel>
             {/* The unnumbered template was removed: it wrote a NULL account
                 number into a NOT NULL column, and the account numbers drive
                 the mapping of the system accounts. */}
-            <FormSelect
+            <Select
+              items={coaTemplateItems}
               value={coaTemplate}
-              onChange={(e) => onChange({ coaTemplate: e.target.value as 'numbered' })}
+              onValueChange={(value) => {
+                if (value) onChange({ coaTemplate: value as 'numbered' })
+              }}
             >
-              <option value="numbered">Numbered (Recommended)</option>
-            </FormSelect>
-          </FormField>
+              <SelectTrigger className={setupStyles.selectTrigger}>
+                <SelectValue placeholder={t('businessProfile.accounting.coaTemplate')} />
+                <ChevronDown size={15} className="shrink-0 text-pp-fg-muted" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className={setupStyles.selectContent}>
+                {coaTemplateItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className={setupStyles.selectItem}
+                  >
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check size={14} aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
         </div>
       </div>
 
@@ -332,10 +414,10 @@ export function StepBusinessProfile({
             <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-success-soft">
               <BookOpen size={16} className="text-pp-success" />
             </div>
-            <h3 className="text-sm font-semibold text-pp-fg">Chart of Accounts Preview</h3>
+            <h3 className="text-sm font-semibold text-pp-fg">{t('businessProfile.coaPreview.title')}</h3>
           </div>
           <span className="text-xs text-pp-fg-muted font-medium bg-pp-surface-2 px-2 py-1 rounded-md">
-            {totalAccounts} accounts
+            {t('businessProfile.coaPreview.accounts', { count: totalAccounts })}
           </span>
         </div>
         <div className="bg-pp-surface-2/80 rounded-lg border border-pp-border p-3 max-h-56 overflow-y-auto">

@@ -3,6 +3,7 @@
 import { PrintSettings } from '@/lib/print/types'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { displayMoney } from '@/lib/utils/money-values'
+import { usePrintDocument } from './document-labels'
 
 interface WorkOrderService {
   id: string
@@ -81,6 +82,7 @@ export function WorkOrderTemplate({
   businessEmail,
   currencyCode = DEFAULT_CURRENCY_CODE
 }: WorkOrderTemplateProps) {
+  const { t, locale, dir, statusLabel, priorityLabel } = usePrintDocument()
   const formatAmount = (value: string | null) => {
     if (!value) return '-'
     return displayMoney(value, currencyCode, { symbol: true })
@@ -106,30 +108,8 @@ export function WorkOrderTemplate({
     })
   }
 
-  const getStatusLabel = (status: string) => {
-    const labels: Record<string, string> = {
-      pending: 'Pending',
-      in_progress: 'In Progress',
-      waiting_parts: 'Waiting for Parts',
-      ready: 'Ready for Pickup',
-      completed: 'Completed',
-      cancelled: 'Cancelled'
-    }
-    return labels[status] || status
-  }
-
-  const getPriorityLabel = (priority: string) => {
-    const labels: Record<string, string> = {
-      low: 'Low',
-      normal: 'Normal',
-      high: 'High',
-      urgent: 'Urgent'
-    }
-    return labels[priority] || priority
-  }
-
   return (
-    <div className="print-content">
+    <div className="print-content" dir={dir} lang={locale}>
       {/* Header */}
       {settings.showHeader && (
         <div className="text-center mb-4 border-b pb-4">
@@ -145,14 +125,14 @@ export function WorkOrderTemplate({
 
       {/* Document Title */}
       <div className="text-center mb-4">
-        <h2 className="text-xl font-bold">WORK ORDER</h2>
+        <h2 className="text-xl font-bold">{t('documents.workOrder.title')}</h2>
         <p className="text-lg font-semibold">{workOrder.workOrderNo}</p>
         <div className="flex justify-center gap-4 text-sm mt-2">
           <span className="px-2 py-1 bg-gray-100 rounded">
-            Status: {getStatusLabel(workOrder.status)}
+            {t('labels.status')}: {statusLabel(workOrder.status)}
           </span>
           <span className="px-2 py-1 bg-gray-100 rounded">
-            Priority: {getPriorityLabel(workOrder.priority)}
+            {t('labels.priority')}: {priorityLabel(workOrder.priority)}
           </span>
         </div>
       </div>
@@ -160,18 +140,18 @@ export function WorkOrderTemplate({
       {/* Dates */}
       <div className="grid grid-cols-3 gap-4 mb-4 text-sm">
         <div>
-          <span className="text-gray-600">Created:</span>{' '}
+          <span className="text-gray-600">{t('labels.created')}:</span>{' '}
           <span className="font-medium">{formatDateTime(workOrder.createdAt)}</span>
         </div>
         {workOrder.scheduledDate && (
           <div>
-            <span className="text-gray-600">Scheduled:</span>{' '}
+            <span className="text-gray-600">{t('labels.scheduled')}:</span>{' '}
             <span className="font-medium">{formatDate(workOrder.scheduledDate)}</span>
           </div>
         )}
         {workOrder.completedAt && (
           <div>
-            <span className="text-gray-600">Completed:</span>{' '}
+            <span className="text-gray-600">{t('labels.completed')}:</span>{' '}
             <span className="font-medium">{formatDateTime(workOrder.completedAt)}</span>
           </div>
         )}
@@ -180,7 +160,7 @@ export function WorkOrderTemplate({
       {/* Customer & Vehicle Info */}
       <div className="grid grid-cols-2 gap-4 mb-4">
         <div className="border rounded p-3">
-          <h3 className="font-semibold text-sm mb-2 border-b pb-1">Customer</h3>
+          <h3 className="font-semibold text-sm mb-2 border-b pb-1">{t('labels.customer')}</h3>
           {workOrder.customer ? (
             <>
               <p className="font-medium">{workOrder.customer.name}</p>
@@ -189,24 +169,26 @@ export function WorkOrderTemplate({
               {workOrder.customer.address && <p className="text-sm">{workOrder.customer.address}</p>}
             </>
           ) : (
-            <p className="text-gray-500 text-sm">No customer assigned</p>
+            <p className="text-gray-500 text-sm">{t('labels.noCustomer')}</p>
           )}
         </div>
         <div className="border rounded p-3">
-          <h3 className="font-semibold text-sm mb-2 border-b pb-1">Vehicle</h3>
+          <h3 className="font-semibold text-sm mb-2 border-b pb-1">{t('labels.vehicle')}</h3>
           {workOrder.vehicle ? (
             <>
               <p className="font-medium">{workOrder.vehicle.make} {workOrder.vehicle.model}</p>
-              <p className="text-sm">Plate: {workOrder.vehicle.plateNumber}</p>
-              {workOrder.vehicle.year && <p className="text-sm">Year: {workOrder.vehicle.year}</p>}
-              {workOrder.vehicle.color && <p className="text-sm">Color: {workOrder.vehicle.color}</p>}
-              {workOrder.vehicle.vin && <p className="text-sm">VIN: {workOrder.vehicle.vin}</p>}
+              <p className="text-sm">{t('labels.plate')}: {workOrder.vehicle.plateNumber}</p>
+              {workOrder.vehicle.year && <p className="text-sm">{t('labels.year')}: {workOrder.vehicle.year}</p>}
+              {workOrder.vehicle.color && <p className="text-sm">{t('labels.color')}: {workOrder.vehicle.color}</p>}
+              {workOrder.vehicle.vin && <p className="text-sm">{t('labels.vin')}: {workOrder.vehicle.vin}</p>}
               {workOrder.vehicle.currentMileage && (
-                <p className="text-sm">Mileage: {workOrder.vehicle.currentMileage.toLocaleString()} km</p>
+                <p className="text-sm">
+                  {t('labels.mileage')}: {workOrder.vehicle.currentMileage.toLocaleString()} {t('labels.kilometers')}
+                </p>
               )}
             </>
           ) : (
-            <p className="text-gray-500 text-sm">No vehicle assigned</p>
+            <p className="text-gray-500 text-sm">{t('labels.noVehicle')}</p>
           )}
         </div>
       </div>
@@ -214,15 +196,15 @@ export function WorkOrderTemplate({
       {/* Services */}
       {workOrder.services.length > 0 && (
         <div className="mb-4">
-          <h3 className="font-semibold text-sm mb-2">Services</h3>
+          <h3 className="font-semibold text-sm mb-2">{t('labels.services')}</h3>
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gray-100">
-                <th className="text-left py-2 px-2">Service</th>
-                <th className="text-left py-2 px-2">Technician</th>
-                <th className="text-right py-2 px-2">Hours</th>
-                <th className="text-right py-2 px-2">Rate</th>
-                <th className="text-right py-2 px-2">Amount</th>
+                <th className="text-start py-2 px-2">{t('labels.service')}</th>
+                <th className="text-start py-2 px-2">{t('labels.technician')}</th>
+                <th className="text-end py-2 px-2">{t('labels.hours')}</th>
+                <th className="text-end py-2 px-2">{t('labels.rate')}</th>
+                <th className="text-end py-2 px-2">{t('labels.amount')}</th>
               </tr>
             </thead>
             <tbody>
@@ -235,9 +217,9 @@ export function WorkOrderTemplate({
                     )}
                   </td>
                   <td className="py-2 px-2">{service.technician?.name || '-'}</td>
-                  <td className="text-right py-2 px-2">{service.hours || '-'}</td>
-                  <td className="text-right py-2 px-2">{formatAmount(service.rate)}</td>
-                  <td className="text-right py-2 px-2">{formatAmount(service.amount)}</td>
+                  <td className="text-end py-2 px-2">{service.hours || '-'}</td>
+                  <td className="text-end py-2 px-2">{formatAmount(service.rate)}</td>
+                  <td className="text-end py-2 px-2">{formatAmount(service.amount)}</td>
                 </tr>
               ))}
             </tbody>
@@ -248,15 +230,15 @@ export function WorkOrderTemplate({
       {/* Parts */}
       {workOrder.parts.length > 0 && (
         <div className="mb-4">
-          <h3 className="font-semibold text-sm mb-2">Parts</h3>
+          <h3 className="font-semibold text-sm mb-2">{t('labels.parts')}</h3>
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gray-100">
-                <th className="text-left py-2 px-2">Part</th>
-                <th className="text-left py-2 px-2">SKU</th>
-                <th className="text-right py-2 px-2">Qty</th>
-                <th className="text-right py-2 px-2">Unit Price</th>
-                <th className="text-right py-2 px-2">Total</th>
+                <th className="text-start py-2 px-2">{t('labels.part')}</th>
+                <th className="text-start py-2 px-2">{t('labels.sku')}</th>
+                <th className="text-end py-2 px-2">{t('labels.qty')}</th>
+                <th className="text-end py-2 px-2">{t('labels.unitPrice')}</th>
+                <th className="text-end py-2 px-2">{t('labels.total')}</th>
               </tr>
             </thead>
             <tbody>
@@ -264,9 +246,9 @@ export function WorkOrderTemplate({
                 <tr key={part.id} className="border-b">
                   <td className="py-2 px-2">{part.item?.name || part.partName || '-'}</td>
                   <td className="py-2 px-2">{part.item?.sku || '-'}</td>
-                  <td className="text-right py-2 px-2">{part.quantity}</td>
-                  <td className="text-right py-2 px-2">{formatAmount(part.unitPrice)}</td>
-                  <td className="text-right py-2 px-2">{formatAmount(part.totalPrice)}</td>
+                  <td className="text-end py-2 px-2">{part.quantity}</td>
+                  <td className="text-end py-2 px-2">{formatAmount(part.unitPrice)}</td>
+                  <td className="text-end py-2 px-2">{formatAmount(part.totalPrice)}</td>
                 </tr>
               ))}
             </tbody>
@@ -279,15 +261,15 @@ export function WorkOrderTemplate({
         <div className="flex justify-end">
           <div className="w-64">
             <div className="flex justify-between text-sm mb-1">
-              <span className="text-gray-600">Subtotal:</span>
+              <span className="text-gray-600">{t('labels.subtotal')}:</span>
               <span>{formatAmount(workOrder.subtotal)}</span>
             </div>
             <div className="flex justify-between text-sm mb-1">
-              <span className="text-gray-600">Tax:</span>
+              <span className="text-gray-600">{t('labels.tax')}:</span>
               <span>{formatAmount(workOrder.taxAmount)}</span>
             </div>
             <div className="flex justify-between font-bold text-lg border-t pt-2">
-              <span>Total:</span>
+              <span>{t('labels.total')}:</span>
               <span>{formatAmount(workOrder.total)}</span>
             </div>
           </div>
@@ -297,7 +279,7 @@ export function WorkOrderTemplate({
       {/* Notes */}
       {workOrder.notes && (
         <div className="border rounded p-3 mt-4">
-          <h3 className="font-semibold text-sm mb-2">Notes</h3>
+          <h3 className="font-semibold text-sm mb-2">{t('labels.notes')}</h3>
           <p className="text-sm whitespace-pre-wrap">{workOrder.notes}</p>
         </div>
       )}
@@ -305,22 +287,22 @@ export function WorkOrderTemplate({
       {/* Signature Areas */}
       <div className="grid grid-cols-2 gap-8 mt-8 pt-4">
         <div className="border-t pt-2">
-          <p className="text-sm text-gray-600 mb-8">Customer Signature</p>
+          <p className="text-sm text-gray-600 mb-8">{t('labels.customerSignature')}</p>
           <div className="border-b border-gray-400 mb-1"></div>
-          <p className="text-xs text-gray-500">Date: _______________</p>
+          <p className="text-xs text-gray-500">{t('labels.date')}: _______________</p>
         </div>
         <div className="border-t pt-2">
-          <p className="text-sm text-gray-600 mb-8">Authorized Signature</p>
+          <p className="text-sm text-gray-600 mb-8">{t('labels.authorizedSignature')}</p>
           <div className="border-b border-gray-400 mb-1"></div>
-          <p className="text-xs text-gray-500">Date: _______________</p>
+          <p className="text-xs text-gray-500">{t('labels.date')}: _______________</p>
         </div>
       </div>
 
       {/* Footer */}
       {settings.showFooter && (
         <div className="text-center mt-8 pt-4 border-t text-sm text-gray-600">
-          <p>Thank you for your business!</p>
-          <p className="text-xs mt-1">All work guaranteed. Payment due upon completion.</p>
+          <p>{t('labels.thankYouBusiness')}</p>
+          <p className="text-xs mt-1">{t('labels.workGuarantee')}</p>
         </div>
       )}
     </div>

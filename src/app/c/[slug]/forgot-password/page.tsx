@@ -2,9 +2,15 @@
 
 import { useState, useEffect, Suspense, use } from 'react'
 import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 import { Mail, Lock, Loader2, ArrowLeft, CheckCircle, Eye, EyeOff } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { Button } from '@/components/ui/button'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { Label } from '@ui-sdk/react/label'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 
 function StaffForgotPasswordForm({ slug }: { slug: string }) {
   const searchParams = useSearchParams()
@@ -19,6 +25,7 @@ function StaffForgotPasswordForm({ slug }: { slug: string }) {
 }
 
 function ForgotPasswordForm({ slug }: { slug: string }) {
+  const t = useTranslations('auth')
   const [email, setEmail] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -46,17 +53,21 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
         body: JSON.stringify({ email, tenantSlug: slug }),
       })
 
-      const data = await res.json()
+      await res.json().catch(() => null)
 
       if (!res.ok) {
-        setError(data.error || 'Something went wrong. Please try again.')
+        // A limit is its own answer; every other refusal is a failure of the
+        // request itself, never a statement about the address.
+        setError(res.status === 429 ? t('forgotPassword.rateLimited') : t('common.genericError'))
         setLoading(false)
         return
       }
 
+      // One acknowledgement for every state of the address: existing, missing
+      // and restricted staff rows read the same.
       setSubmitted(true)
     } catch {
-      setError('An error occurred. Please try again.')
+      setError(t('common.genericError'))
     } finally {
       setLoading(false)
     }
@@ -76,37 +87,41 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
               <div className="mx-auto w-16 h-16 rounded-full bg-pp-success-soft border border-pp-success flex items-center justify-center mb-6">
                 <CheckCircle className="text-pp-success" size={32} />
               </div>
-              <h2 className="text-2xl font-bold text-pp-fg mb-2">Check your email</h2>
+              <h2 className="text-2xl font-bold text-pp-fg mb-2">{t('forgotPassword.checkTitle')}</h2>
               <p className="text-pp-fg-soft mb-6">
-                If a staff account exists with <span className="font-medium text-pp-fg">{email}</span> at {displayName}, we&apos;ve sent password reset instructions.
+                {t.rich('forgotPassword.staffCheckBody', {
+                  email,
+                  company: displayName,
+                  emailText: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+                })}
               </p>
               <p className="text-pp-fg-muted text-sm mb-8">
-                Didn&apos;t receive an email? Check your spam folder, or try again.
+                {t('forgotPassword.staffCheckHint')}
               </p>
               <div className="space-y-3">
                 <Button
                   type="button"
-                  variant="outline"
+                  data-variant="secondary"
                   onClick={() => { setSubmitted(false); setEmail('') }}
                   className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 font-medium"
                 >
-                  Try another email
+                  {t('forgotPassword.tryAnother')}
                 </Button>
                 <Link
                   href={`/c/${slug}/login`}
                   className="w-full min-h-[44px] py-3 px-4 btn-glow flex items-center justify-center gap-2"
                 >
                   <ArrowLeft size={18} className="rtl:-scale-x-100" />
-                  Back to Sign In
+                  {t('common.backToSignIn')}
                 </Link>
               </div>
             </div>
           ) : (
             <>
               <div className="text-center mb-8">
-                <h2 className="text-2xl font-bold text-pp-fg">Forgot password?</h2>
+                <h2 className="text-2xl font-bold text-pp-fg">{t('forgotPassword.title')}</h2>
                 <p className="text-pp-fg-muted mt-1">
-                  Enter your email and we&apos;ll send you a link to reset your {displayName} password.
+                  {t('forgotPassword.staffSubtitle', { company: displayName })}
                 </p>
               </div>
 
@@ -118,16 +133,16 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
 
               <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
-                  <label htmlFor="email" className="block text-sm font-medium text-pp-fg-soft mb-2">
-                    Email Address
-                  </label>
+                  <Label htmlFor="email" className="block text-sm font-medium text-pp-fg-soft mb-2">
+                    {t('common.emailAddress')}
+                  </Label>
                   <div className="relative">
                     <Mail className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
-                    <input
+                    <Input
                       id="email"
                       name="email"
                       type="email"
-                      placeholder="you@example.com"
+                      placeholder={t('accountLogin.emailPlaceholder')}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       required
@@ -145,10 +160,10 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
                   {loading ? (
                     <>
                       <Loader2 size={20} className="animate-spin" />
-                      Sending...
+                      {t('forgotPassword.sending')}
                     </>
                   ) : (
-                    'Send Reset Link'
+                    t('forgotPassword.send')
                   )}
                 </Button>
               </form>
@@ -159,7 +174,7 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
                   className="text-pp-primary hover:underline font-medium inline-flex items-center min-h-[44px] xl:min-h-0 gap-1.5"
                 >
                   <ArrowLeft size={16} className="rtl:-scale-x-100" />
-                  Back to Sign In
+                  {t('common.backToSignIn')}
                 </Link>
               </div>
             </>
@@ -168,7 +183,7 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
 
         <div className="mt-6 flex items-center justify-center gap-2 text-pp-fg-muted">
           <Lock size={14} />
-          <span className="text-xs">Company-secured workspace</span>
+          <span className="text-xs">{t('forgotPassword.companySecured')}</span>
         </div>
       </div>
     </div>
@@ -176,6 +191,8 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
 }
 
 function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
+  const t = useTranslations('auth')
+  const { describe, describeStatus } = useErrorDisplay()
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -198,12 +215,12 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
     setError('')
 
     if (newPassword !== confirmPassword) {
-      setError('Passwords do not match.')
+      setError(t('resetPassword.passwordsDoNotMatch'))
       return
     }
 
     if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters.')
+      setError(t('resetPassword.tooShort'))
       return
     }
 
@@ -212,21 +229,22 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
     try {
       const res = await fetch('/api/auth/staff-reset-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({ token, newPassword }),
       })
 
       const data = await res.json()
 
       if (!res.ok) {
-        setError(data.error || 'Failed to reset password. Please try again.')
+        const descriptor = resolveErrorDescriptor(data)
+        setError(descriptor ? describe(descriptor) : describeStatus(res.status))
         setLoading(false)
         return
       }
 
       setSuccess(true)
     } catch {
-      setError('An error occurred. Please try again.')
+      setError(t('common.genericError'))
     } finally {
       setLoading(false)
     }
@@ -246,23 +264,23 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
               <div className="mx-auto w-16 h-16 rounded-full bg-pp-success-soft border border-pp-success flex items-center justify-center mb-6">
                 <CheckCircle className="text-pp-success" size={32} />
               </div>
-              <h2 className="text-2xl font-bold text-pp-fg mb-2">Password reset!</h2>
+              <h2 className="text-2xl font-bold text-pp-fg mb-2">{t('resetPassword.successTitle')}</h2>
               <p className="text-pp-fg-soft mb-8">
-                Your password has been updated successfully. You can now sign in to {displayName} with your new password.
+                {t('resetPassword.staffSuccessBody', { company: displayName })}
               </p>
               <Link
                 href={`/c/${slug}/login`}
                 className="btn-glow w-full py-3 px-4 flex items-center justify-center gap-2"
               >
-                Sign In
+                {t('resetPassword.signIn')}
               </Link>
             </div>
           ) : (
             <>
               <div className="text-center mb-8">
-                <h2 className="text-2xl font-bold text-pp-fg">Set new password</h2>
+                <h2 className="text-2xl font-bold text-pp-fg">{t('resetPassword.staffTitle')}</h2>
                 <p className="text-pp-fg-muted mt-1">
-                  Choose a new password for your {displayName} account.
+                  {t('resetPassword.staffSubtitle', { company: displayName })}
                 </p>
               </div>
 
@@ -274,15 +292,15 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
 
               <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
-                  <label htmlFor="newPassword" className="block text-sm font-medium text-pp-fg-soft mb-2">
-                    New Password
-                  </label>
+                  <Label htmlFor="newPassword" className="block text-sm font-medium text-pp-fg-soft mb-2">
+                    {t('resetPassword.newPasswordLabel')}
+                  </Label>
                   <div className="relative">
                     <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
-                    <input
+                    <Input
                       id="newPassword"
                       type={showPassword ? 'text' : 'password'}
-                      placeholder="Enter new password"
+                      placeholder={t('resetPassword.newPasswordPlaceholder')}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       required
@@ -294,7 +312,7 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-label={showPassword ? t('common.hidePassword') : t('common.showPassword')}
                       className="absolute end-0.5 top-1/2 -translate-y-1/2 w-[44px] h-[44px] flex items-center justify-center rounded-pp-md text-pp-fg-muted hover:text-pp-fg-soft focus-visible:outline-2 focus-visible:outline-pp-ring transition-colors"
                     >
                       {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -303,15 +321,15 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
                 </div>
 
                 <div>
-                  <label htmlFor="confirmPassword" className="block text-sm font-medium text-pp-fg-soft mb-2">
-                    Confirm Password
-                  </label>
+                  <Label htmlFor="confirmPassword" className="block text-sm font-medium text-pp-fg-soft mb-2">
+                    {t('resetPassword.confirmPasswordLabel')}
+                  </Label>
                   <div className="relative">
                     <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
-                    <input
+                    <Input
                       id="confirmPassword"
                       type={showPassword ? 'text' : 'password'}
-                      placeholder="Confirm new password"
+                      placeholder={t('resetPassword.confirmPasswordPlaceholder')}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       required
@@ -329,10 +347,10 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
                   {loading ? (
                     <>
                       <Loader2 size={20} className="animate-spin" />
-                      Resetting...
+                      {t('resetPassword.submitting')}
                     </>
                   ) : (
-                    'Reset Password'
+                    t('resetPassword.submit')
                   )}
                 </Button>
               </form>
@@ -343,7 +361,7 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
                   className="text-pp-primary hover:underline font-medium inline-flex items-center min-h-[44px] xl:min-h-0 gap-1.5"
                 >
                   <ArrowLeft size={16} className="rtl:-scale-x-100" />
-                  Back to Sign In
+                  {t('common.backToSignIn')}
                 </Link>
               </div>
             </>
@@ -352,7 +370,7 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
 
         <div className="mt-6 flex items-center justify-center gap-2 text-pp-fg-muted">
           <Lock size={14} />
-          <span className="text-xs">Company-secured workspace</span>
+          <span className="text-xs">{t('forgotPassword.companySecured')}</span>
         </div>
       </div>
     </div>
@@ -360,11 +378,12 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
 }
 
 function PageFallback() {
+  const t = useTranslations('auth')
   return (
     <div className="min-h-dvh flex items-center justify-center bg-gradient-to-br from-pp-surface-2 to-pp-info-soft">
       <div className="flex items-center gap-3">
         <Loader2 size={24} className="animate-spin text-pp-primary" />
-        <span className="text-pp-fg-soft">Loading...</span>
+        <span className="text-pp-fg-soft">{t('common.loading')}</span>
       </div>
     </div>
   )

@@ -1,6 +1,7 @@
 'use client'
 
 import { PrintSettings, Margins, MAX_MARGIN, MAX_COPIES } from './types'
+import { DEFAULT_LOCALE, dirOf, toAppLocale, type AppLocale } from '@/i18n/config'
 
 /**
  * Clamp margin values to valid range (0 to MAX_MARGIN mm)
@@ -22,8 +23,32 @@ export function clampCopies(copies: number): number {
 }
 
 /**
+ * The language of a printed document.
+ *
+ * A caller that already knows the language of the document passes it. When it
+ * does not, the language of the page that asked for the print is used, and
+ * Arabic is the last resort: the document is then written right to left.
+ */
+export function resolvePrintLocale(locale?: unknown): AppLocale {
+  const explicit = toAppLocale(locale)
+  if (explicit) return explicit
+
+  if (typeof document !== 'undefined') {
+    const pageLocale = toAppLocale(document.documentElement?.getAttribute('lang'))
+    if (pageLocale) return pageLocale
+  }
+
+  return DEFAULT_LOCALE
+}
+
+/**
  * Build CSS styles for print output.
  * Extracted from usePrint.ts to share across all print consumers.
+ *
+ * The alignment of the printed tables is logical: the headings and the cells
+ * start at the start of the writing direction, and the numbers end at its end.
+ * The margins of the paper stay physical, because a sheet of paper has no
+ * writing direction.
  */
 export function buildPrintStyles(settings: PrintSettings, width: number, height: number): string {
   const margins = clampMargins(settings.margins)
@@ -58,7 +83,7 @@ export function buildPrintStyles(settings: PrintSettings, width: number, height:
 
     th, td {
       padding: 4px 8px;
-      text-align: left;
+      text-align: start;
       border-bottom: 1px solid #ddd;
     }
 
@@ -67,7 +92,8 @@ export function buildPrintStyles(settings: PrintSettings, width: number, height:
       background: #f5f5f5;
     }
 
-    .text-right { text-align: right; }
+    .text-start { text-align: start; }
+    .text-end { text-align: end; }
     .text-center { text-align: center; }
     .font-bold { font-weight: 700; }
     .font-semibold { font-weight: 600; }
@@ -112,7 +138,7 @@ export function buildPrintStyles(settings: PrintSettings, width: number, height:
 
     .flex { display: flex; }
     .justify-between { justify-content: space-between; }
-    .justify-end { justify-content: flex-end; }
+    .justify-end { justify-content: end; }
     .items-center { align-items: center; }
     .gap-2 { gap: 8px; }
     .gap-4 { gap: 16px; }
@@ -169,16 +195,23 @@ export function buildPrintStyles(settings: PrintSettings, width: number, height:
 }
 
 /**
- * Execute print using a hidden iframe (never blocked by popup blockers).
- * Falls back to window.open() if iframe fails.
- * Resolves immediately once the print dialog is triggered — callers
- * should NOT use the return value to toggle loading spinners.
+ * The standalone document of a print.
+ *
+ * The document carries the language and the direction of the printed page, so
+ * an Arabic document is written right to left and an English one left to
+ * right. The fragment itself keeps the direction it needs: the grid of the
+ * barcode labels says so itself.
  */
-export function executePrint(title: string, styles: string, content: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const html = `<!DOCTYPE html>
-<html>
+export function buildStandaloneDocument(
+  title: string,
+  styles: string,
+  content: string,
+  locale: AppLocale
+): string {
+  return `<!DOCTYPE html>
+<html lang="${locale}" dir="${dirOf(locale)}">
 <head>
+  <meta charset="utf-8">
   <title>${escapeHtml(title)}</title>
   <style>${styles}</style>
 </head>
@@ -186,6 +219,24 @@ export function executePrint(title: string, styles: string, content: string): Pr
   <div class="print-content">${content}</div>
 </body>
 </html>`
+}
+
+/**
+ * Execute print using a hidden iframe (never blocked by popup blockers).
+ * Falls back to window.open() if iframe fails.
+ * Resolves immediately once the print dialog is triggered — callers
+ * should NOT use the return value to toggle loading spinners.
+ */
+export function executePrint(
+  title: string,
+  styles: string,
+  content: string,
+  locale?: AppLocale
+): Promise<boolean> {
+  const documentLocale = resolvePrintLocale(locale)
+
+  return new Promise((resolve) => {
+    const html = buildStandaloneDocument(title, styles, content, documentLocale)
 
     let resolved = false
     const resolveOnce = (value: boolean) => {
@@ -205,7 +256,7 @@ export function executePrint(title: string, styles: string, content: string): Pr
 
       if (!iframeDoc || !iframeWin) {
         document.body.removeChild(iframe)
-        resolveOnce(fallbackPrint(title, styles, content))
+        resolveOnce(fallbackPrint(title, styles, content, documentLocale))
         return
       }
 
@@ -258,7 +309,7 @@ export function executePrint(title: string, styles: string, content: string): Pr
           setTimeout(cleanup, 60000)
         } catch {
           cleanup()
-          resolveOnce(fallbackPrint(title, styles, content))
+          resolveOnce(fallbackPrint(title, styles, content, documentLocale))
         }
       }
 
@@ -270,7 +321,7 @@ export function executePrint(title: string, styles: string, content: string): Pr
       }
 
     } catch {
-      resolveOnce(fallbackPrint(title, styles, content))
+      resolveOnce(fallbackPrint(title, styles, content, documentLocale))
     }
   })
 }
@@ -278,21 +329,18 @@ export function executePrint(title: string, styles: string, content: string): Pr
 /**
  * Fallback: open in a popup window (may be blocked by popup blockers).
  */
-function fallbackPrint(title: string, styles: string, content: string): boolean {
+function fallbackPrint(
+  title: string,
+  styles: string,
+  content: string,
+  locale: AppLocale
+): boolean {
   const printWindow = window.open('', '_blank', 'width=800,height=600')
   if (!printWindow) {
     return false
   }
 
-  printWindow.document.write(`<!DOCTYPE html>
-<html>
-<head>
-  <title>${escapeHtml(title)}</title>
-  <style>${styles}</style>
-</head>
-<body>
-  <div class="print-content">${content}</div>
-  <script>
+  const script = `<script>
     window.onload = function() {
       // Set onafterprint BEFORE calling print() so it works in
       // both blocking (Chrome) and non-blocking (Safari) browsers.
@@ -302,9 +350,14 @@ function fallbackPrint(title: string, styles: string, content: string): boolean 
       // close window after print() returns (blocking browsers).
       setTimeout(function() { window.close(); }, 500);
     };
-  </script>
-</body>
-</html>`)
+  </script>`
+
+  const popupDocument = buildStandaloneDocument(title, styles, content, locale).replace(
+    '</body>',
+    `${script}</body>`
+  )
+
+  printWindow.document.write(popupDocument)
   printWindow.document.close()
   return true
 }

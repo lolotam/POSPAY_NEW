@@ -4,6 +4,7 @@ import { db, withTenant } from '@/lib/db'
 import { tenants, users, setupProgress } from '@/lib/db/schema'
 import { eq, and, desc } from 'drizzle-orm'
 import { systemTenant } from '@/lib/db/system-tenant'
+import { errorResponse } from '@/lib/errors/response'
 
 export async function GET(
   request: NextRequest,
@@ -12,7 +13,7 @@ export async function GET(
   try {
     const session = await auth()
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(request, { error: 'Unauthorized' }, { status: 401, issue: { code: 'UNAUTHORIZED' } })
     }
 
     const { slug } = await params
@@ -23,7 +24,7 @@ export async function GET(
     })
 
     if (!tenant) {
-      return NextResponse.json({ error: 'Company not found' }, { status: 404 })
+      return errorResponse(request, { error: 'Company not found' }, { status: 404, issue: { code: 'SETUP_COMPANY_NOT_FOUND' } })
     }
 
     // Verify user has access to this tenant
@@ -38,7 +39,7 @@ export async function GET(
     })
 
     if (!userRecord) {
-      return NextResponse.json({ error: 'No access to this company' }, { status: 403 })
+      return errorResponse(request, { error: 'No access to this company' }, { status: 403, issue: { code: 'SETUP_ACCESS_DENIED' } })
     }
 
     // Get all setup progress entries for this tenant (uses withTenant for RLS)
@@ -68,9 +69,10 @@ export async function GET(
     })
   } catch (error) {
     console.error('Failed to load setup progress:', error)
-    return NextResponse.json(
+    return errorResponse(
+      request,
       { error: 'Failed to load setup progress' },
-      { status: 500 }
+      { status: 500, issue: { code: 'SETUP_LOAD_FAILED' } }
     )
   }
 }

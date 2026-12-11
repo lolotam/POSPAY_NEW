@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { staffInvites, tenants, accounts } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { errorResponse } from '@/lib/errors/response'
 
 // Rate limiting map: IP/token -> { count, firstRequest }
 const rateLimitMap = new Map<string, { count: number; firstRequest: number }>()
@@ -42,7 +43,11 @@ export async function GET(
           if (elapsed < MIN_RESPONSE_TIME) {
             await new Promise(resolve => setTimeout(resolve, MIN_RESPONSE_TIME - elapsed))
           }
-          return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 })
+          return errorResponse(
+            request,
+            { error: 'Too many requests. Please try again later.' },
+            { status: 429, issue: { code: 'RATE_LIMITED' } }
+          )
         }
         rateLimit.count++
       } else {
@@ -63,7 +68,11 @@ export async function GET(
       if (elapsed < MIN_RESPONSE_TIME) {
         await new Promise(resolve => setTimeout(resolve, MIN_RESPONSE_TIME - elapsed))
       }
-      return NextResponse.json({ error: 'Invalid or expired invite' }, { status: 404 })
+      return errorResponse(
+        request,
+        { error: 'Invalid or expired invite' },
+        { status: 404, issue: { code: 'INVITE_INVALID' } }
+      )
     }
 
     // Check if already accepted
@@ -72,7 +81,11 @@ export async function GET(
       if (elapsed < MIN_RESPONSE_TIME) {
         await new Promise(resolve => setTimeout(resolve, MIN_RESPONSE_TIME - elapsed))
       }
-      return NextResponse.json({ error: 'Invalid or expired invite' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'Invalid or expired invite' },
+        { status: 400, issue: { code: 'INVITE_INVALID' } }
+      )
     }
 
     // Check if expired
@@ -140,6 +153,10 @@ export async function GET(
     if (elapsed < MIN_RESPONSE_TIME) {
       await new Promise(resolve => setTimeout(resolve, MIN_RESPONSE_TIME - elapsed))
     }
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Internal server error' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }

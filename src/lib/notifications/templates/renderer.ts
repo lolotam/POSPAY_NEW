@@ -14,6 +14,8 @@ import {
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
+import { substituteTemplate } from './substitute'
+import type { AppLocale } from '@/i18n/config'
 
 /**
  * Template Renderer
@@ -31,6 +33,13 @@ export interface RenderContext {
   estimateId?: string | null
   // Direct values (override database lookups)
   variables?: Record<string, string>
+  // The clock of the composition, for a message that is composed for a
+  // fixed moment. The current date and time of the template come from it.
+  now?: Date
+  // The language of the recipient of the message. The content of the tenant
+  // is never translated, but every fragment the product composes inside the
+  // message is written in this language.
+  locale?: AppLocale
 }
 
 /**
@@ -44,10 +53,9 @@ export async function renderTemplate(scope: BranchScope, template: string, conte
   // Build the variables object from context
   const variables = await buildVariables(scope, context)
 
-  // Replace all {{variable_name}} placeholders
-  return template.replace(/\{\{(\w+)\}\}/g, (match, key) => {
-    return variables[key] ?? match
-  })
+  // Replace all {{variable_name}} placeholders. The rule is the one of the
+  // sample preview of the editor: a tag without a value keeps its tag.
+  return substituteTemplate(template, variables)
 }
 
 /**
@@ -62,7 +70,7 @@ async function buildVariables(scope: BranchScope, context: RenderContext): Promi
   }
 
   // Add date/time variables
-  const now = new Date()
+  const now = context.now ?? new Date()
   variables.current_date = formatDate(now)
   variables.current_time = formatTime(now)
   variables.current_year = now.getFullYear().toString()

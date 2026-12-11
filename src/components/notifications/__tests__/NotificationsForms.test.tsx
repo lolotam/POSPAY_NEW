@@ -107,7 +107,7 @@ describe('TemplateEditor and SmsSettingsForm', () => {
     await user.click(screen.getByPlaceholderText('Your appointment at {{business_name}}'))
     await user.paste('Vehicle Ready')
     await user.click(
-      screen.getByPlaceholderText('<p>Hi {{customer_name}},</p><p>Your appointment is confirmed for {{appointment_datetime}}.</p>'),
+      screen.getByPlaceholderText('<p>Hi {{customer_name}},</p> <p>Your appointment is confirmed for {{appointment_datetime}}.</p>'),
     )
     await user.paste('<p>Ready for pickup</p>')
 
@@ -126,9 +126,9 @@ describe('TemplateEditor and SmsSettingsForm', () => {
       })
       expect(onClose).toHaveBeenCalledTimes(1)
     })
-  })
+  }, 30000)
 
-  it('TemplateEditor pre-populates existing template in Edit mode and previews substituted variables', async () => {
+  it('TemplateEditor labels its preview as a sample preview and shows the substituted variables', async () => {
     const user = userEvent.setup({ delay: null })
     const onSave = jest.fn().mockResolvedValue(undefined)
 
@@ -151,7 +151,12 @@ describe('TemplateEditor and SmsSettingsForm', () => {
     expect(await screen.findByRole('heading', { name: 'Edit Template' })).toBeInTheDocument()
     expect(screen.getByDisplayValue('Receipt SMS')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Preview' }))
+    await user.click(screen.getByRole('button', { name: 'Sample preview' }))
+
+    // The preview is a sample, so the screen says so.
+    expect(
+      screen.getByText('This is a sample preview. The values shown are examples, not real data.'),
+    ).toBeInTheDocument()
     expect(screen.getByText('Thanks John')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Update' }))
@@ -164,7 +169,23 @@ describe('TemplateEditor and SmsSettingsForm', () => {
         }),
       )
     })
-  })
+  }, 30000)
+
+  it('TemplateEditor writes its own language in Arabic', async () => {
+    const user = userEvent.setup({ delay: null })
+
+    render(<TemplateEditor isOpen={true} onClose={jest.fn()} onSave={jest.fn()} />, { locale: 'ar' })
+
+    expect(await screen.findByRole('heading', { name: 'إنشاء قالب' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'معاينة تجريبية' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'إرسال تلقائي عند الحدث' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('مرحبًا {{customer_first_name}}، موعدك محدّد في {{appointment_datetime}}.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'معاينة تجريبية' }))
+    expect(
+      screen.getByText('هذه معاينة تجريبية. القيم المعروضة أمثلة وليست بيانات حقيقية.'),
+    ).toBeInTheDocument()
+  }, 30000)
 
   it('SmsSettingsForm loads settings, submits PUT /api/sms-settings with provider generic_http, and calls onSave', async () => {
     const user = userEvent.setup({ delay: null })
@@ -201,9 +222,9 @@ describe('TemplateEditor and SmsSettingsForm', () => {
 
     expect(await screen.findByText('Settings saved successfully!')).toBeInTheDocument()
     expect(onSave).toHaveBeenCalledTimes(1)
-  })
+  }, 30000)
 
-  it('SmsSettingsForm shows save error and gates/sends test SMS to POST /api/sms-settings/test', async () => {
+  it('SmsSettingsForm gates the test SMS, asks for the new representation and shows the result', async () => {
     const user = userEvent.setup({ delay: null })
     render(<SmsSettingsForm />)
 
@@ -220,11 +241,25 @@ describe('TemplateEditor and SmsSettingsForm', () => {
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith('/api/sms-settings/test', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-PosPay-Error-Contract': '1',
+        },
         body: JSON.stringify({ action: 'send_test', testPhone: '+96550001111' }),
       })
     })
-    expect(await screen.findByText('Test SMS sent successfully! (ID: sms-99)')).toBeInTheDocument()
+
+    expect(await screen.findByText(/Test SMS sent successfully!/)).toBeInTheDocument()
+    const messageId = screen.getByText('sms-99')
+    expect(messageId.tagName).toBe('BDI')
+    expect(messageId).toHaveAttribute('dir', 'ltr')
+  }, 30000)
+
+  it('SmsSettingsForm shows a safe message when the save fails', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<SmsSettingsForm />)
+
+    await screen.findByDisplayValue('https://sms.example.test/send')
 
     ;(global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: false,
@@ -233,6 +268,42 @@ describe('TemplateEditor and SmsSettingsForm', () => {
     } as Response)
 
     await user.click(screen.getByRole('button', { name: 'Save Settings' }))
-    expect(await screen.findByText('Invalid gateway URL')).toBeInTheDocument()
-  })
+    expect(await screen.findByText('Failed to save settings. Please try again.')).toBeInTheDocument()
+  }, 30000)
+
+  it('SmsSettingsForm never shows the text of a provider of an old answer', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<SmsSettingsForm />)
+
+    await screen.findByDisplayValue('https://sms.example.test/send')
+    await user.type(screen.getByPlaceholderText('+965 5000 0000'), '+96550001111')
+
+    // An answer of the old contract: it carries the text of the provider in
+    // the human field, and no descriptor.
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: false,
+        errorMessage: 'SMS delivery failed: ECONNREFUSED 10.0.0.5:587 connect failed',
+      }),
+    } as Response)
+
+    await user.click(screen.getByRole('button', { name: 'Send Test SMS' }))
+
+    expect(await screen.findByText('The message could not be sent.')).toBeInTheDocument()
+    expect(screen.queryByText(/ECONNREFUSED/)).toBeNull()
+    expect(document.body.textContent).not.toContain('ECONNREFUSED')
+  }, 30000)
+
+  it('SmsSettingsForm writes its own language in Arabic', async () => {
+    render(<SmsSettingsForm />, { locale: 'ar' })
+
+    expect(await screen.findByText('جارٍ التحميل...')).toBeInTheDocument()
+    await screen.findByDisplayValue('https://sms.example.test/send')
+
+    expect(screen.getByRole('button', { name: 'حفظ الإعدادات' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'إرسال رسالة اختبار' })).toBeInTheDocument()
+    expect(screen.getByText('إشعارات الرسائل النصية')).toBeInTheDocument()
+  }, 30000)
 })

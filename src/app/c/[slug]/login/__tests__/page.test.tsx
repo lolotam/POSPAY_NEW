@@ -26,6 +26,8 @@ jest.mock('@/lib/auth/events', () => ({
 
 import CompanyLoginPage from '@/app/c/[slug]/login/page'
 import { broadcastAuthEvent } from '@/lib/auth/events'
+import enMessages from '../../../../../../messages/en/auth.json'
+import arMessages from '../../../../../../messages/ar/auth.json'
 
 function createFetchMock(overrides?: {
   publicInfo?: Record<string, unknown>
@@ -201,6 +203,92 @@ describe('CompanyLoginPage', () => {
       })
     })
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('No access')
+    // The refusal of the transfer reads one sentence, in the language of
+    // the screen; the reason of the server stays out of it.
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      enMessages.companyLogin.transferFailed,
+    )
   })
+})
+
+/** The refusals the provider can answer with. */
+const REFUSALS = [
+  'CredentialsSignin',
+  'UserNotFound',
+  'PasswordInvalid',
+  'UserInactive',
+  'NoCompanyAccess',
+]
+
+describe('the refusal of the company login', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    mockSignIn.mockReset()
+    currentSearchParams = new URLSearchParams()
+    global.fetch = createFetchMock()
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  /** Signs in once per refusal and reads the sentence the screen shows. */
+  async function readRefusals(locale: 'en' | 'ar'): Promise<string[]> {
+    const messages = locale === 'ar' ? arMessages : enMessages
+
+    let view: ReturnType<typeof renderWithIntl> | undefined
+    await act(async () => {
+      view = renderWithIntl(
+        <CompanyLoginPage params={Promise.resolve({ slug: 'acme' })} />,
+        { locale },
+      )
+    })
+
+    const user = userEvent.setup({ delay: null })
+    await user.type(
+      await screen.findByLabelText(messages.common.emailAddress),
+      'staff@acme.test',
+    )
+    await user.type(screen.getByLabelText(messages.common.password), 'secret123')
+
+    const submit = screen.getByRole('button', { name: messages.companyLogin.signIn })
+    const texts: string[] = []
+
+    for (const refusal of REFUSALS) {
+      mockSignIn.mockResolvedValue({ error: refusal })
+      await user.click(submit)
+
+      const alert = await screen.findByRole('alert')
+      await waitFor(() =>
+        expect(alert.textContent).toBe(messages.companyLogin.invalidCredentials),
+      )
+      texts.push(alert.textContent ?? '')
+    }
+
+    view?.unmount()
+    return texts
+  }
+
+  it('reads the same sentence for every refusal, in English', async () => {
+    const texts = await readRefusals('en')
+
+    expect(new Set(texts).size).toBe(1)
+    expect(texts[0]).toBe(enMessages.companyLogin.invalidCredentials)
+  }, 30000)
+
+  it('reads the same sentence for every refusal, in Arabic', async () => {
+    const texts = await readRefusals('ar')
+
+    expect(new Set(texts).size).toBe(1)
+    expect(texts[0]).toBe(arMessages.companyLogin.invalidCredentials)
+  }, 30000)
+
+  it('keeps the two languages apart', async () => {
+    const english = await readRefusals('en')
+    const arabic = await readRefusals('ar')
+
+    expect(english[0]).not.toBe(arabic[0])
+    expect(arabic[0]).toMatch(/[\u0600-\u06FF]/)
+  }, 60000)
 })

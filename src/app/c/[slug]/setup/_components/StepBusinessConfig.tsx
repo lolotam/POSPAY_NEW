@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { RetailConfig } from './RetailConfig'
 import { RestaurantConfig } from './RestaurantConfig'
 import { SupermarketConfig } from './SupermarketConfig'
@@ -28,7 +29,17 @@ interface BusinessConfigSuggestion {
   laborRateNote?: string
 }
 
-import { getBusinessTypeLabel } from '@/lib/constants/business-types'
+/** The business types the setup knows a name for. */
+const BUSINESS_TYPE_KEYS = ['retail', 'restaurant', 'supermarket', 'auto_service', 'dealership', 'salon'] as const
+
+type BusinessTypeKey = (typeof BUSINESS_TYPE_KEYS)[number]
+
+/** The key of the name of a business type, or the generic one. */
+function businessTypeKeyOf(value: string): BusinessTypeKey | 'generic' {
+  return (BUSINESS_TYPE_KEYS as readonly string[]).includes(value)
+    ? (value as BusinessTypeKey)
+    : 'generic'
+}
 
 export function StepBusinessConfig({
   data,
@@ -40,6 +51,7 @@ export function StepBusinessConfig({
   aiEnabled,
   onChange,
 }: StepBusinessConfigProps) {
+  const t = useTranslations('onboarding')
   const { suggestions, loading, dismissed, dismiss } = useStepSuggestions<BusinessConfigSuggestion>({
     step: 'business_config',
     context: { businessType, country, countryName, currency },
@@ -47,14 +59,16 @@ export function StepBusinessConfig({
     enabled: aiEnabled,
   })
 
+  const typeLabel = t(`businessTypes.${businessTypeKeyOf(businessType)}`)
+
   return (
     <div className="space-y-5">
       <div>
         <h2 className="text-lg font-bold text-pp-fg tracking-tight">
-          {getBusinessTypeLabel(businessType) || 'Business'} Setup
+          {t('categories.heading', { type: typeLabel })}
         </h2>
         <p className="text-sm text-pp-fg-muted mt-0.5">
-          Configure defaults for your {getBusinessTypeLabel(businessType)?.toLowerCase() || 'business'}.
+          {t('categories.subtitle', { type: typeLabel })}
         </p>
       </div>
 

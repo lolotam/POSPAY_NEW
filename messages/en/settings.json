@@ -363,6 +363,1273 @@
         "SCOPE_GRANT_NOT_FOUND": "One or more of the selected activities or branches does not exist.",
         "USER_NOT_FOUND": "This staff member does not exist."
       }
+    },
+    "title": "Staff",
+    "add": "Add Staff Member",
+    "addTitle": "Add Staff Member",
+    "editTitle": "Edit Staff Member",
+    "tableCaption": "Staff members",
+    "loading": "Loading staff members...",
+    "emptyTitle": "No staff members found",
+    "emptyActiveTitle": "No active staff members",
+    "accessDenied": "You do not have permission to access this page.",
+    "you": "(You)",
+    "joined": "Joined {date}",
+    "manageWarehouses": "Manage",
+    "filters": {
+      "ariaLabel": "Staff list filter",
+      "activeOnly": "Active Only",
+      "showInactive": "Show Inactive"
+    },
+    "columns": {
+      "name": "Name",
+      "email": "Email",
+      "role": "Role",
+      "lastLogin": "Last Login",
+      "status": "Status",
+      "warehouses": "Warehouses",
+      "actions": "Actions"
+    },
+    "invites": {
+      "title": "Pending Invitations",
+      "awaiting": "{count, plural, one {{countText} invitation awaiting response} other {{countText} invitations awaiting response}}",
+      "expires": "Expires {date}",
+      "resend": "Resend invitation",
+      "cancel": "Cancel invitation"
+    },
+    "actions": {
+      "add": "Add",
+      "update": "Update",
+      "edit": "Edit",
+      "activate": "Activate",
+      "deactivate": "Deactivate"
+    },
+    "fields": {
+      "fullName": "Full Name",
+      "email": "Email",
+      "emailPlaceholder": "colleague@example.com",
+      "password": "Password (leave blank to keep current)",
+      "passwordPlaceholder": "Leave blank to keep current",
+      "passwordHint": "Minimum 8 characters",
+      "role": "Role",
+      "ownRoleWarning": "You cannot change your own role",
+      "addHint": "If this person already has an account, they'll be added immediately. Otherwise, an invitation email will be sent."
+    },
+    "roles": {
+      "owner": "Owner",
+      "manager": "Manager",
+      "cashier": "Cashier",
+      "technician": "Technician",
+      "chef": "Chef",
+      "waiter": "Waiter",
+      "system_manager": "System Manager",
+      "accounts_manager": "Accounts Manager",
+      "sales_manager": "Sales Manager",
+      "purchase_manager": "Purchase Manager",
+      "hr_manager": "HR Manager",
+      "stock_manager": "Stock Manager",
+      "pos_user": "POS User",
+      "report_user": "Report User",
+      "dealer_sales": "Dealer Sales"
+    },
+    "warehouses": {
+      "title": "Warehouse Access",
+      "ownerAutoAccess": "Owner has automatic access",
+      "selectedCount": "{count, plural, one {{countText} warehouse selected} other {{countText} warehouses selected}}",
+      "fullAccessTitle": "Full Access",
+      "fullAccessDescription": "Owners automatically have access to all warehouses.",
+      "emptyTitle": "No warehouses found.",
+      "emptyDescription": "Create warehouses in Settings first.",
+      "selectPrompt": "Select warehouses this user can access:"
+    },
+    "validation": {
+      "fullNameRequired": "Full name is required",
+      "emailRequired": "Email is required",
+      "passwordTooShort": "Password must be at least 8 characters"
+    },
+    "toasts": {
+      "updated": "Staff member updated",
+      "added": "Staff member added successfully",
+      "invitationSent": "Invitation sent to {email}",
+      "deactivated": "Staff member deactivated",
+      "activated": "Staff member activated",
+      "invitationResent": "Invitation resent to {email}",
+      "invitationCancelled": "Invitation cancelled",
+      "warehousesUpdated": "Warehouse assignments updated",
+      "ownStatus": "You cannot change your own status"
+    }
+  },
+  "aiConsent": {
+    "title": "Enable AI Features",
+    "intro": "AI features include a chat assistant, business insights, smart suggestions during setup, letterhead generation, and error analysis.",
+    "dataUsageHeading": "How your data is used",
+    "providersBody": "AI features are powered by <gemini>Google Gemini</gemini> and <deepseek>DeepSeek</deepseek>. When you use AI features, relevant business data (e.g. sales summaries, error details) is sent to these providers for processing.",
+    "providersPolicy": "These AI providers have their own data handling policies. We do not use your business data to train AI models, but the providers may process data according to their terms.",
+    "disableHint": "You can disable AI features at any time from your company settings. No data will be sent to AI providers while disabled.",
+    "privacyPrefix": "For full details, see our",
+    "privacyPolicy": "Privacy Policy",
+    "consentLabel": "I understand that business data may be processed by third-party AI providers and I consent to enabling AI features for this company.",
+    "cancel": "Cancel",
+    "agree": "I Agree & Enable",
+    "enabling": "Enabling..."
+  },
+  "index": {
+    "title": "Settings",
+    "subtitle": "Configure your business settings and preferences",
+    "searchPlaceholder": "Search settings...",
+    "searchLabel": "Search settings",
+    "navAriaLabel": "Settings sections",
+    "noResults": "No settings match \"{query}\"",
+    "breadcrumb": {
+      "home": "Home",
+      "settings": "Settings"
+    },
+    "nav": {
+      "staff": {
+        "title": "Staff",
+        "description": "Manage users and roles"
+      },
+      "rolePermissions": {
+        "title": "Role Permissions",
+        "description": "Customize permissions per role"
+      },
+      "commissions": {
+        "title": "Commissions",
+        "description": "Rates, payouts and tracking"
+      },
+      "notifications": {
+        "title": "Notifications",
+        "description": "Email, SMS and alerts"
+      },
+      "files": {
+        "title": "File Manager",
+        "description": "Upload and manage files"
+      },
+      "importExport": {
+        "title": "Import / Export",
+        "description": "Bulk data import and export"
+      },
+      "warehouses": {
+        "title": "Warehouses",
+        "description": "Manage inventory locations"
+      },
+      "posProfiles": {
+        "title": "POS Profiles",
+        "description": "Configure POS terminals"
+      },
+      "loyalty": {
+        "title": "Loyalty Program",
+        "description": "Points and rewards tiers"
+      },
+      "giftCards": {
+        "title": "Gift Cards",
+        "description": "Manage gift cards and balances"
+      },
+      "vehicleTypes": {
+        "title": "Vehicle Types",
+        "description": "Body types and diagrams"
+      },
+      "inspections": {
+        "title": "Inspections",
+        "description": "Vehicle inspection checklists"
+      },
+      "aiIntelligence": {
+        "title": "AI Intelligence",
+        "description": "Error logs and AI analysis"
+      },
+      "letterHeads": {
+        "title": "Letter Heads",
+        "description": "Company branding for prints"
+      },
+      "printTemplates": {
+        "title": "Print Templates",
+        "description": "Configure print layouts"
+      },
+      "systemAudit": {
+        "title": "System Audit",
+        "description": "Integrity checks and diagnostics"
+      }
+    },
+    "account": {
+      "title": "Account Information",
+      "businessName": "Business Name",
+      "businessCode": "Business Code",
+      "yourName": "Your Name",
+      "email": "Email",
+      "role": "Role"
+    },
+    "ai": {
+      "title": "AI Features",
+      "description": "Enable AI-powered chat assistant, business insights, smart suggestions, and error analysis.",
+      "enableLabel": "Enable AI Features",
+      "enabledDescription": "AI features are active for this company",
+      "previouslyEnabled": "Previously enabled — no new consent required to re-enable",
+      "consentRequired": "You will need to accept the AI data processing terms",
+      "updating": "Updating..."
+    },
+    "subscription": {
+      "title": "Subscription",
+      "free": "Free",
+      "freeDescription": "first month free, then subscribe",
+      "upgrade": "Upgrade"
+    },
+    "print": {
+      "title": "Print Settings",
+      "saving": "Saving...",
+      "paperSize": "Paper Size",
+      "orientation": "Orientation",
+      "portrait": "Portrait",
+      "landscape": "Landscape",
+      "defaultCopies": "Default Copies",
+      "margins": "Margins (mm)",
+      "displayOptions": "Display Options",
+      "showHeader": "Show Header",
+      "showFooter": "Show Footer",
+      "showLogo": "Show Logo",
+      "marginSides": {
+        "top": "Top",
+        "right": "Right",
+        "bottom": "Bottom",
+        "left": "Left"
+      },
+      "documents": {
+        "receipt": {
+          "label": "Receipt",
+          "description": "POS sales receipts"
+        },
+        "workOrder": {
+          "label": "Work Order",
+          "description": "Service work orders"
+        },
+        "estimate": {
+          "label": "Estimate",
+          "description": "Insurance/direct estimates"
+        },
+        "invoice": {
+          "label": "Invoice",
+          "description": "Customer invoices"
+        }
+      },
+      "paperSizes": {
+        "thermal58mm": "58mm Thermal",
+        "thermal80mm": "80mm Thermal",
+        "a4": "A4",
+        "a5": "A5",
+        "letter": "Letter",
+        "legal": "Legal"
+      }
+    },
+    "logo": {
+      "title": "Company Logo",
+      "help": "Your logo will appear on invoices, receipts, reports, and other printed documents.",
+      "recommended": "Recommended: Square image, transparent background, at least 200×200 pixels."
+    },
+    "session": {
+      "title": "Session",
+      "description": "Log out of your current session on this device",
+      "logout": "Logout"
+    },
+    "toasts": {
+      "printSaved": "Print settings saved",
+      "printReloadFailed": "Could not reload print settings",
+      "aiEnabled": "AI features enabled",
+      "aiDisabled": "AI features disabled",
+      "logoUploaded": "Logo uploaded successfully!",
+      "logoRemoved": "Logo removed successfully!"
+    }
+  },
+  "moduleAccess": {
+    "title": "Module Access Control",
+    "breadcrumb": "Module Access",
+    "description": "Control which modules each role can access. Unchecked modules will be hidden from the sidebar.",
+    "tableCaption": "Module access by role",
+    "save": "Save Changes",
+    "loading": "Loading module access...",
+    "accessDenied": "You do not have permission to access this page.",
+    "columns": {
+      "module": "Module"
+    },
+    "note": {
+      "label": "Note:",
+      "text": "Module access controls visibility only. Permission checks still apply at the API level. Modules with no row default to enabled for all roles."
+    },
+    "modules": {
+      "dashboard": "Dashboard",
+      "stock": "Stock",
+      "selling": "Selling",
+      "buying": "Buying",
+      "auto-service": "Auto Service",
+      "restaurant": "Restaurant",
+      "hr": "HR",
+      "accounting": "Accounting",
+      "reports": "Reports",
+      "my": "My Portal",
+      "settings": "Settings"
+    },
+    "roles": {
+      "owner": "Owner",
+      "manager": "Manager",
+      "system_manager": "Sys Manager",
+      "accounts_manager": "Accounts Mgr",
+      "sales_manager": "Sales Mgr",
+      "purchase_manager": "Purchase Mgr",
+      "hr_manager": "HR Manager",
+      "stock_manager": "Stock Mgr",
+      "cashier": "Cashier",
+      "technician": "Technician",
+      "chef": "Chef",
+      "waiter": "Waiter",
+      "pos_user": "POS User",
+      "report_user": "Report User",
+      "dealer_sales": "Dealer Sales"
+    },
+    "toasts": {
+      "updated": "Module access updated"
+    }
+  },
+  "rolePermissions": {
+    "title": "Role Permissions",
+    "subtitle": "Customize what each role can access across your business",
+    "builtinRoles": "Built-in Roles",
+    "customRoles": "Custom Roles",
+    "customRoleName": "Custom Role",
+    "createCustomRole": "Create custom role",
+    "noCustomRoles": "No custom roles yet",
+    "overrideCount": "{count, plural, one {{countText} override} other {{countText} overrides}}",
+    "basedOn": "Based on {role}",
+    "ownerImmutable": "All permissions (immutable)",
+    "searchPlaceholder": "Search permissions...",
+    "loading": "Loading role permissions...",
+    "emptySearch": "No permissions match your search",
+    "actions": {
+      "reset": "Reset",
+      "delete": "Delete",
+      "save": "Save"
+    },
+    "badges": {
+      "granted": "granted",
+      "revoked": "revoked",
+      "custom": "custom",
+      "ownerOnly": "owner only"
+    },
+    "confirmReset": {
+      "message": "Reset {role} to system defaults? All overrides will be removed."
+    },
+    "confirmDelete": {
+      "message": "Delete this custom role? This action cannot be undone."
+    },
+    "categories": {
+      "settingsSystem": "Settings & System",
+      "userManagement": "User Management",
+      "inventory": "Inventory",
+      "sales": "Sales",
+      "purchases": "Purchases",
+      "customers": "Customers",
+      "autoService": "Auto Service",
+      "restaurant": "Restaurant",
+      "accounting": "Accounting",
+      "hrPayroll": "HR & Payroll",
+      "filesReports": "Files & Reports",
+      "commissionsDealers": "Commissions & Dealers"
+    },
+    "roles": {
+      "owner": "Owner",
+      "manager": "Manager",
+      "system_manager": "System Manager",
+      "accounts_manager": "Accounts Manager",
+      "sales_manager": "Sales Manager",
+      "purchase_manager": "Purchase Manager",
+      "hr_manager": "HR Manager",
+      "stock_manager": "Stock Manager",
+      "cashier": "Cashier",
+      "technician": "Technician",
+      "chef": "Chef",
+      "waiter": "Waiter",
+      "pos_user": "POS User",
+      "report_user": "Report User",
+      "dealer_sales": "Dealer Sales"
+    },
+    "permissions": {
+      "manageSettings": "Manage Settings",
+      "manageTenant": "Manage Tenant",
+      "manageModuleAccess": "Manage Module Access",
+      "manageUsers": "Manage Users",
+      "manageItems": "Manage Items",
+      "manageCategories": "Manage Categories",
+      "manageInventory": "Manage Inventory",
+      "manageServiceTypes": "Manage Service Types",
+      "manageVehicleTypes": "Manage Vehicle Types",
+      "manageInspectionTemplates": "Manage Inspection Templates",
+      "manageVehicles": "Manage Vehicles",
+      "manageWorkOrders": "Manage Work Orders",
+      "deleteWorkOrders": "Delete Work Orders",
+      "invoiceWorkOrders": "Invoice Work Orders",
+      "createSales": "Create Sales",
+      "voidSales": "Void Sales",
+      "processReturns": "Process Returns",
+      "manageSales": "Manage Sales",
+      "managePurchases": "Manage Purchases",
+      "createRequisitions": "Create Requisitions",
+      "approveRequisitions": "Approve Requisitions",
+      "manageCustomers": "Manage Customers",
+      "manageCustomerCredit": "Manage Customer Credit",
+      "manageAppointments": "Manage Appointments",
+      "manageRestaurantOrders": "Manage Restaurant Orders",
+      "manageTables": "Manage Tables",
+      "manageInsuranceEstimates": "Manage Insurance Estimates",
+      "manageInsuranceCompanies": "Manage Insurance Companies",
+      "manageFiles": "Manage Files",
+      "uploadFiles": "Upload Files",
+      "deleteFiles": "Delete Files",
+      "viewReports": "View Reports",
+      "manageCommissions": "Manage Commissions",
+      "manageDealers": "Manage Dealers",
+      "managePOS": "Manage POS",
+      "managePrintTemplates": "Manage Print Templates",
+      "viewActivityLogs": "View Activity Logs",
+      "manageSavedReports": "Manage Saved Reports",
+      "viewAccounting": "View Accounting",
+      "manageAccounting": "Manage Accounting",
+      "manageEmployees": "Manage Employees",
+      "manageSalaryComponents": "Manage Salary Components",
+      "processPayroll": "Process Payroll",
+      "viewPayroll": "View Payroll",
+      "viewOwnPaySlips": "View Own Pay Slips",
+      "viewOwnCommissions": "View Own Commissions",
+      "requestAdvance": "Request Advance",
+      "approveAdvances": "Approve Advances",
+      "disburseAdvances": "Disburse Advances",
+      "managePaymentConnectors": "Manage Payment Connectors"
+    },
+    "createDialog": {
+      "title": "Create Custom Role",
+      "description": "Custom roles inherit permissions from a base role.",
+      "nameLabel": "Role Name",
+      "namePlaceholder": "e.g., Senior Cashier",
+      "baseRoleLabel": "Base Role",
+      "baseRoleHint": "Determines hierarchy level and default permissions",
+      "baseRoleOption": "{role} (Level {levelText})",
+      "descriptionLabel": "Description",
+      "descriptionPlaceholder": "What this role is for...",
+      "colorLabel": "Color",
+      "cancel": "Cancel",
+      "create": "Create Role",
+      "nameRequired": "Name is required",
+      "created": "Custom role \"{name}\" created"
+    },
+    "toasts": {
+      "saved": "Permissions saved",
+      "resetDone": "Reset to system defaults",
+      "deleted": "Custom role deleted"
+    }
+  },
+  "commissions": {
+    "accessDenied": "You do not have permission to access this page.",
+    "subtitle": "Manage commission rates, track earned commissions, and process payouts.",
+    "title": "Commissions",
+    "tabs": {
+      "entries": "Commissions",
+      "matrix": "Rate Matrix",
+      "payouts": "Payouts",
+      "rates": "Commission Rates"
+    },
+    "rates": {
+      "add": "Add Rate",
+      "all": "All",
+      "defaultAllUsers": "Default (All Users)",
+      "description": "Define commission rates for staff members by service type or category.",
+      "emptyDescription": "Add a commission rate so the staff members earn on the work you sell.",
+      "emptyTitle": "No commission rates found",
+      "tableCaption": "Commission rates of the company",
+      "actions": {
+        "delete": "Delete",
+        "edit": "Edit"
+      },
+      "columns": {
+        "actions": "Actions",
+        "rate": "Rate",
+        "scope": "Service Type / Category",
+        "status": "Status",
+        "user": "User"
+      },
+      "confirmDelete": {
+        "message": "Are you sure you want to delete this commission rate?"
+      },
+      "dialog": {
+        "addTitle": "Add Commission Rate",
+        "editTitle": "Edit Commission Rate",
+        "update": "Update",
+        "fields": {
+          "allCategories": "All Categories",
+          "allServiceTypes": "All Service Types",
+          "allUsers": "All Users (Default)",
+          "category": "Category",
+          "categoryHint": "Leave empty to apply this rate to every category.",
+          "fixedAmount": "Fixed Amount ({currency})",
+          "percentage": "Percentage (%)",
+          "rateType": "Rate Type",
+          "rateValue": "Rate Value",
+          "serviceType": "Service Type",
+          "serviceTypeHint": "Leave empty to apply this rate to every service type.",
+          "user": "User",
+          "userHint": "Leave empty to apply this rate to every user (the default rate)."
+        }
+      },
+      "toasts": {
+        "activated": "Rate activated.",
+        "created": "Commission rate created.",
+        "deactivated": "Rate deactivated.",
+        "deleted": "Commission rate deleted.",
+        "updated": "Commission rate updated."
+      },
+      "validation": {
+        "invalidRate": "Please enter a valid rate."
+      }
+    },
+    "matrix": {
+      "apply": "Apply",
+      "applyToAll": "Apply to all:",
+      "categoryRates": "Category Commission Rates",
+      "categoryTableCaption": "Commission rates of the categories",
+      "columns": {
+        "category": "Category",
+        "rate": "Rate",
+        "serviceType": "Service Type",
+        "type": "Type"
+      },
+      "employee": "Employee",
+      "empty": "Select an employee to view and edit their commission rates.",
+      "fixed": "Fixed",
+      "rateType": "Rate type",
+      "saveAll": "Save All",
+      "selectEmployee": "Select employee...",
+      "serviceTypeRates": "Service Type Commission Rates",
+      "serviceTypeTableCaption": "Commission rates of the service types",
+      "toasts": {
+        "saved": "Rates saved."
+      }
+    }
+  },
+  "commissionsEntries": {
+    "tableCaption": "Commissions of the company",
+    "emptyDescription": "No commission matches the chosen filters.",
+    "emptyTitle": "No commissions found",
+    "actions": {
+      "approve": "Approve",
+      "cancel": "Cancel"
+    },
+    "cancelDialog": {
+      "itemName": "this commission",
+      "title": "Cancel Commission"
+    },
+    "columns": {
+      "actions": "Actions",
+      "amount": "Amount",
+      "commission": "Commission",
+      "date": "Date",
+      "item": "Item",
+      "reference": "Reference",
+      "status": "Status",
+      "user": "User"
+    },
+    "filters": {
+      "allStatuses": "All Statuses",
+      "allUsers": "All Users",
+      "fromDate": "From Date",
+      "status": "Status",
+      "toDate": "To Date",
+      "user": "User"
+    },
+    "rateType": {
+      "fixed": "fixed"
+    },
+    "reference": {
+      "sale": "Sale",
+      "workOrder": "WO"
+    },
+    "status": {
+      "approved": "Approved",
+      "cancelled": "Cancelled",
+      "paid": "Paid",
+      "pending": "Pending"
+    },
+    "toasts": {
+      "approved": "Commission approved.",
+      "cancelled": "Commission cancelled."
+    }
+  },
+  "commissionsPayouts": {
+    "create": "Create Payout",
+    "description": "Create and manage commission payouts for staff members.",
+    "emptyDescription": "Create a payout to pay the commissions that are approved.",
+    "emptyTitle": "No payouts found",
+    "tableCaption": "Commission payouts of the company",
+    "actions": {
+      "approve": "Approve",
+      "cancel": "Cancel",
+      "markAsPaid": "Mark as Paid",
+      "viewDetails": "View Details"
+    },
+    "columns": {
+      "actions": "Actions",
+      "amount": "Amount",
+      "items": "Items",
+      "payment": "Payment",
+      "payoutNo": "Payout #",
+      "period": "Period",
+      "status": "Status",
+      "user": "User"
+    },
+    "confirmCancel": {
+      "message": "Are you sure you want to cancel this payout? The linked commissions will be unlinked."
+    },
+    "createDialog": {
+      "calculating": "Calculating...",
+      "eligibleAmount": "Eligible Commission Amount",
+      "noApproved": "No approved commissions found for this period",
+      "notes": "Notes",
+      "notesHint": "Optional notes for this payout",
+      "notesPlaceholder": "Add any notes about this payout...",
+      "periodEnd": "Period End",
+      "periodStart": "Period Start",
+      "selectUser": "Select User",
+      "title": "Create Payout",
+      "user": "User"
+    },
+    "detail": {
+      "columns": {
+        "amount": "Amount",
+        "date": "Date",
+        "item": "Item",
+        "reference": "Reference"
+      },
+      "fields": {
+        "paymentMethod": "Payment Method",
+        "period": "Period",
+        "reference": "Reference",
+        "status": "Status",
+        "total": "Total",
+        "user": "User"
+      },
+      "includedCommissions": "Included Commissions (<bdi>{count}</bdi>)",
+      "notes": "Notes",
+      "tableCaption": "Commissions included in the payout",
+      "title": "Payout <bdi>{number}</bdi>",
+      "titleEmpty": "Payout"
+    },
+    "paymentMethod": {
+      "bank_transfer": "Bank Transfer",
+      "cash": "Cash",
+      "cheque": "Cheque",
+      "other": "Other"
+    },
+    "payDialog": {
+      "confirm": "Confirm Payment",
+      "paymentMethod": "Payment Method",
+      "reference": "Reference Number",
+      "referenceHint": "Optional transaction reference",
+      "referencePlaceholder": "e.g., Transaction ID, Cheque #",
+      "selectMethod": "Select Method",
+      "title": "Mark Payout as Paid"
+    },
+    "status": {
+      "approved": "Approved",
+      "cancelled": "Cancelled",
+      "draft": "Draft",
+      "paid": "Paid"
+    },
+    "toasts": {
+      "approved": "Payout approved.",
+      "cancelled": "Payout cancelled.",
+      "created": "Payout created successfully.",
+      "markedPaid": "Payout marked as paid."
+    },
+    "validation": {
+      "noEligible": "No eligible commissions found for the selected period.",
+      "paymentMethodRequired": "Payment method is required.",
+      "requiredFields": "Please fill in all required fields."
+    }
+  },
+  "importExport": {
+    "title": "Import / Export Data",
+    "breadcrumb": "Import / Export",
+    "home": "Home",
+    "subtitle": "Bulk import data from CSV/Excel files or export your data for backup and analysis",
+    "importData": "Import Data",
+    "exportData": "Export Data",
+    "importDescription": "Upload CSV or Excel files to create/update records",
+    "exportDescription": "Download your data as CSV or Excel files",
+    "importableFields": "{count, plural, zero {no importable fields} one {{countText} importable field} other {{countText} importable fields}}",
+    "exportFields": "{count, plural, zero {no fields} one {{countText} field} other {{countText} fields}}",
+    "lineItems": "+ line items",
+    "downloadExcelTemplate": "Download Excel template",
+    "downloadCsvTemplate": "Download CSV template",
+    "formats": {
+      "xlsx": "XLSX",
+      "csv": "CSV"
+    },
+    "importAction": "Import",
+    "exportAction": "Export",
+    "activity": {
+      "title": "Recent Activity",
+      "subtitle": "Last 20 import/export operations",
+      "loading": "Loading activity...",
+      "emptyTitle": "No import/export activity yet",
+      "emptyDescription": "Activity will appear here after your first import or export",
+      "importedFallback": "Imported {entity}",
+      "exportedFallback": "Exported {entity}",
+      "skipped": "{count, plural, zero {no records skipped} one {{countText} skipped} other {{countText} skipped}}",
+      "rows": "{count, plural, zero {no rows} one {{countText} row} other {{countText} rows}}"
+    }
+  },
+  "inspectionTemplates": {
+    "customBadge": "Custom",
+    "customTemplatesTitle": "Custom Templates",
+    "emptyDescription": "Clone a system template to customize it.",
+    "emptyTitle": "No custom templates yet",
+    "loading": "Loading inspection templates...",
+    "systemTemplatesDescription": "Clone these templates to customize them for your business.",
+    "systemTemplatesTitle": "System Default Templates",
+    "title": "Inspection Templates",
+    "actions": {
+      "activate": "Activate",
+      "clone": "Clone template",
+      "collapse": "Collapse template",
+      "deactivate": "Deactivate",
+      "expand": "Expand template"
+    },
+    "cloneDialog": {
+      "cloning": "Cloning...",
+      "description": "Create a copy of \"{name}\" that you can customize.",
+      "nameLabel": "New Template Name",
+      "namePlaceholder": "Enter template name",
+      "submit": "Clone Template",
+      "title": "Clone Template"
+    },
+    "inspectionType": {
+      "checkIn": "Check-in",
+      "checkOut": "Check-out"
+    },
+    "summary": "<bdi>{categoriesText}</bdi> {categoriesWord}, <bdi>{itemsText}</bdi> {itemsWord}",
+    "toasts": {
+      "activated": "Template activated.",
+      "cloned": "Template cloned successfully.",
+      "deactivated": "Template deactivated."
+    },
+    "validation": {
+      "nameRequired": "The template name is required."
+    },
+    "categoriesWord": "{count, plural, one {category} other {categories}}",
+    "itemsWord": "{count, plural, one {item} other {items}}"
+  },
+  "laborGuides": {
+    "add": "Add Labor Guide",
+    "emptyDescription": "Add labor guides to define standard hours for services by vehicle.",
+    "emptyTitle": "No labor guides yet",
+    "hoursUnit": "hrs",
+    "loading": "Loading labor guides...",
+    "searchPlaceholder": "Search by service type, make, model...",
+    "tableCaption": "Labor guides of the company",
+    "title": "Labor Guides",
+    "unknownServiceType": "Unknown",
+    "actions": {
+      "deleteFor": "Delete the labor guide for {name}",
+      "editFor": "Edit the labor guide for {name}"
+    },
+    "columns": {
+      "hours": "Hours",
+      "model": "Model",
+      "serviceType": "Service Type",
+      "vehicleMake": "Vehicle Make",
+      "yearRange": "Year Range"
+    },
+    "confirmDelete": {
+      "confirm": "Delete",
+      "message": "Are you sure you want to delete the labor guide for \"{name}\"? This action cannot be undone.",
+      "title": "Delete Labor Guide"
+    },
+    "filters": {
+      "allMakes": "All Makes",
+      "allModels": "All Models",
+      "allServiceTypes": "All Service Types",
+      "clear": "Clear filters"
+    },
+    "form": {
+      "create": "Create Guide",
+      "editTitle": "Edit Labor Guide",
+      "laborHours": "Labor Hours",
+      "laborHoursHint": "Standard labor hours for this service on the specified vehicle",
+      "laborHoursPlaceholder": "e.g., 2.5",
+      "newTitle": "New Labor Guide",
+      "serviceType": "Service Type",
+      "serviceTypePlaceholder": "Select a service type",
+      "update": "Update Guide",
+      "vehicleMake": "Vehicle Make",
+      "vehicleMakeHint": "Leave empty to apply to all makes",
+      "vehicleModel": "Vehicle Model",
+      "vehicleModelHintAll": "Leave empty to apply to all models",
+      "vehicleModelHintSelectMake": "Select a make first",
+      "yearFrom": "Year From",
+      "yearFromPlaceholder": "e.g., 2018",
+      "yearTo": "Year To",
+      "yearToPlaceholder": "e.g., 2024"
+    },
+    "toasts": {
+      "created": "Labor guide created.",
+      "deleted": "Labor guide deleted.",
+      "updated": "Labor guide updated."
+    },
+    "validation": {
+      "hoursInvalid": "Hours must be a positive number.",
+      "serviceTypeRequired": "Service type is required.",
+      "yearRangeInvalid": "Year From cannot be greater than Year To."
+    },
+    "yearRange": {
+      "allYears": "All Years",
+      "upTo": "Up to <bdi>{year}</bdi>"
+    }
+  },
+  "loyalty": {
+    "title": "Loyalty Program",
+    "subtitle": "Configure customer loyalty rewards",
+    "backToSelling": "Back to Selling",
+    "loading": "Loading loyalty program...",
+    "programSettings": "Program Settings",
+    "fields": {
+      "programName": "Program Name",
+      "collectionFactor": "Collection Factor",
+      "collectionFactorHint": "(points per currency unit spent)",
+      "conversionFactor": "Conversion Factor",
+      "conversionFactorHint": "(currency value per point)",
+      "minRedemptionPoints": "Min Redemption Points"
+    },
+    "expiry": {
+      "pointsExpire": "Points expire",
+      "after": "after",
+      "days": "days"
+    },
+    "tiers": {
+      "title": "Loyalty Tiers",
+      "tableCaption": "Loyalty tiers of the company",
+      "columns": {
+        "tier": "Tier",
+        "minPoints": "Min Points",
+        "earnRate": "Earn Rate",
+        "redeemRate": "Redeem Rate",
+        "active": "Active"
+      },
+      "multiplier": "multiplier"
+    },
+    "howItWorks": {
+      "title": "How it works:",
+      "pointsEarned": "Points earned = Sale amount x Collection Factor x Earn Rate",
+      "redemptionValue": "Redemption value = Points x Conversion Factor x Redeem Rate",
+      "example": "Example: A {rate}x earn rate {tier} customer spending 1000 earns {points} points"
+    },
+    "validation": {
+      "nameRequired": "Program name is required."
+    },
+    "toasts": {
+      "saved": "Loyalty program saved"
+    }
+  },
+  "posProfiles": {
+    "title": "POS Profile",
+    "loading": "Loading POS profiles...",
+    "add": "Add Profile",
+    "create": "Create Profile",
+    "emptyTitle": "No POS profiles yet",
+    "emptyDescription": "Create your first POS profile to configure point of sale settings",
+    "usersCount": "{count, plural, one {{countText} user} other {{countText} users}}",
+    "paymentMethodsCount": "{count, plural, one {{countText} payment method} other {{countText} payment methods}}",
+    "actions": {
+      "edit": "Edit",
+      "activate": "Activate",
+      "deactivate": "Deactivate"
+    },
+    "confirmDelete": {
+      "title": "Delete POS Profile",
+      "message": "Are you sure you want to delete \"{name}\"? This action cannot be undone.",
+      "confirm": "Delete"
+    },
+    "toasts": {
+      "activated": "Profile activated",
+      "deactivated": "Profile deactivated",
+      "deleted": "Profile deleted"
+    }
+  },
+  "vehicleTypes": {
+    "title": "Vehicle Types",
+    "actions": {
+      "add": "Add Custom Type",
+      "edit": "Edit",
+      "update": "Update",
+      "delete": "Delete",
+      "manageDiagram": "Manage Diagram",
+      "activate": "Activate",
+      "deactivate": "Deactivate"
+    },
+    "form": {
+      "createTitle": "Create Vehicle Type",
+      "editTitle": "Edit Vehicle Type"
+    },
+    "fields": {
+      "name": "Name",
+      "namePlaceholder": "e.g., Electric Scooter",
+      "bodyType": "Body Type",
+      "wheelCount": "Wheel Count",
+      "description": "Description",
+      "descriptionPlaceholder": "Optional description"
+    },
+    "sections": {
+      "systemDefaults": "System Default Types",
+      "customTypes": "Custom Types"
+    },
+    "badges": {
+      "custom": "Custom",
+      "diagram": "Diagram",
+      "noDiagram": "No Diagram",
+      "checklistOnly": "Checklist Only"
+    },
+    "bodyTypes": {
+      "motorcycle": "Motorcycle",
+      "scooter": "Scooter",
+      "three_wheeler": "Three-Wheeler",
+      "sedan": "Sedan",
+      "hatchback": "Hatchback",
+      "suv": "SUV",
+      "pickup": "Pickup",
+      "van": "Van",
+      "coupe": "Coupe",
+      "wagon": "Wagon",
+      "convertible": "Convertible",
+      "mini_truck": "Mini Truck",
+      "lorry": "Lorry",
+      "bus": "Bus",
+      "other": "Other"
+    },
+    "counts": {
+      "wheels": "<bdi>{count}</bdi> wheels"
+    },
+    "defaultDescription": "Default {name} type",
+    "empty": {
+      "hint": "No vehicle types yet. Add one to get started.",
+      "customTitle": "No custom vehicle types yet",
+      "customDescription": "Create custom types for specialized vehicles"
+    },
+    "validation": {
+      "nameRequired": "Name is required"
+    },
+    "toasts": {
+      "created": "Vehicle type created",
+      "updated": "Vehicle type updated",
+      "activated": "Vehicle type activated",
+      "deactivated": "Vehicle type deactivated",
+      "diagramUploaded": "Diagram uploaded successfully",
+      "diagramDeleted": "Diagram deleted"
+    },
+    "diagram": {
+      "title": "Manage Diagram - {name}",
+      "imageAlt": "{name} diagram",
+      "emptyTitle": "No diagram uploaded yet",
+      "emptyDescription": "Upload a top-view diagram image for damage marking during inspections.",
+      "recommendation": "Recommended: PNG or JPG, max 5MB",
+      "uploadImage": "Upload Image",
+      "replaceImage": "Replace Image",
+      "invalidType": "Only PNG, JPG, and WebP images are allowed",
+      "fileTooLarge": "File size must be under 5MB",
+      "deleteTitle": "Delete Diagram",
+      "deleteMessage": "Are you sure you want to delete the diagram for this vehicle type?"
+    }
+  },
+  "warehouses": {
+    "title": "Warehouses",
+    "actions": {
+      "add": "Add Warehouse",
+      "edit": "Edit",
+      "update": "Update",
+      "delete": "Delete",
+      "manageStock": "Manage Stock",
+      "activate": "Activate",
+      "deactivate": "Deactivate"
+    },
+    "form": {
+      "createTitle": "Create Warehouse",
+      "editTitle": "Edit Warehouse"
+    },
+    "fields": {
+      "name": "Name",
+      "namePlaceholder": "e.g., Main Warehouse",
+      "code": "Code",
+      "codePlaceholder": "e.g., MAIN",
+      "codeHint": "Short code for quick reference",
+      "address": "Address",
+      "addressPlaceholder": "Optional address",
+      "phone": "Phone",
+      "email": "Email",
+      "optional": "Optional",
+      "setDefault": "Set as default warehouse"
+    },
+    "empty": {
+      "title": "No warehouses yet",
+      "description": "Create your first warehouse to manage inventory",
+      "createAction": "Create Warehouse"
+    },
+    "counts": {
+      "stockItems": "<bdi>{count}</bdi> items",
+      "assignedUsers": "<bdi>{count}</bdi> users"
+    },
+    "validation": {
+      "nameRequired": "Name is required",
+      "codeRequired": "Code is required"
+    },
+    "toasts": {
+      "created": "Warehouse created",
+      "updated": "Warehouse updated",
+      "activated": "Warehouse activated",
+      "deactivated": "Warehouse deactivated",
+      "deleted": "Warehouse deleted"
+    },
+    "deleteDialog": {
+      "title": "Delete Warehouse",
+      "message": "Are you sure you want to delete \"{name}\"? This action cannot be undone."
+    }
+  },
+  "aiLogs": {
+    "title": "Error Log & Bug Reports",
+    "stats": {
+      "errors24h": "Errors (last 24 hours)",
+      "unresolved": "Unresolved",
+      "userReports": "User Reports",
+      "frontend24h": "Frontend (last 24 hours)"
+    },
+    "tabs": {
+      "all": "All Errors",
+      "system": "System",
+      "userReports": "User Reports",
+      "frontend": "Frontend"
+    },
+    "levels": {
+      "error": "Error",
+      "warning": "Warning",
+      "info": "Info"
+    },
+    "sources": {
+      "system": "System",
+      "userReport": "User Report",
+      "frontend": "Frontend"
+    },
+    "statuses": {
+      "open": "Open",
+      "investigating": "Investigating",
+      "resolved": "Resolved",
+      "wontFix": "Won't Fix"
+    },
+    "filters": {
+      "level": "Level:",
+      "status": "Status:",
+      "all": "All",
+      "levelError": "Errors",
+      "levelWarning": "Warnings",
+      "levelInfo": "Info",
+      "statusOpen": "Open",
+      "statusInvestigating": "Investigating",
+      "statusResolved": "Resolved",
+      "statusWontFix": "Won't Fix"
+    },
+    "loading": "Loading the error log...",
+    "empty": "No errors found",
+    "loadError": "The error log could not be loaded.",
+    "sections": {
+      "userDescription": "User Description",
+      "errorMessage": "Error Message",
+      "context": "Context",
+      "stackTrace": "Stack Trace",
+      "aiAnalysis": "AI Analysis",
+      "suggestedFix": "Suggested Fix",
+      "status": "Status:",
+      "notes": "Notes:"
+    },
+    "labels": {
+      "aiAnalyzed": "AI analyzed",
+      "by": "by {name}",
+      "page": "Page:",
+      "created": "Created: {date}",
+      "lastSeen": "Last seen: {date}"
+    },
+    "userReportLocked": "Status and notes for user-reported errors can only be changed from System Control.",
+    "notes": {
+      "edit": "Edit",
+      "add": "Add notes",
+      "placeholder": "Add resolution notes...",
+      "none": "No notes"
+    },
+    "time": {
+      "justNow": "Just now",
+      "minutesAgo": "{minutes, plural, one {# minute ago} other {# minutes ago}}",
+      "hoursAgo": "{hours, plural, one {# hour ago} other {# hours ago}}",
+      "daysAgo": "{days, plural, one {# day ago} other {# days ago}}"
+    },
+    "toasts": {
+      "statusChanged": "Status changed to {status}",
+      "notesSaved": "Notes saved"
+    }
+  },
+  "systemAudit": {
+    "title": "System Audit",
+    "subtitle": "Comprehensive integrity checks across all workflows",
+    "breadcrumb": {
+      "home": "Home",
+      "settings": "Settings"
+    },
+    "actions": {
+      "runAudit": "Run Full Audit",
+      "auditRunning": "Audit running...",
+      "clearFilters": "Clear filters",
+      "dismissAll": "Dismiss page",
+      "dismissAllTitle": "Dismiss all visible findings",
+      "dismiss": "Dismiss",
+      "viewEntity": "View entity"
+    },
+    "progress": {
+      "checking": "Checking {category}...",
+      "initializing": "Initializing...",
+      "categories": "{completed}/{total} categories, {findings, plural, one {# issue found} other {# issues found}}"
+    },
+    "completed": "{count, plural, one {Audit completed — # issue found} other {Audit completed — # issues found}}",
+    "errors": {
+      "auditFailed": "Audit failed:",
+      "unknown": "Unknown error"
+    },
+    "categories": {
+      "sales": "Sales",
+      "purchases": "Purchases",
+      "stock": "Stock",
+      "accounting": "Accounting",
+      "customers": "Customers",
+      "suppliers": "Suppliers",
+      "workOrders": "Work Orders",
+      "layaways": "Layaways",
+      "giftCards": "Gift Cards",
+      "posShifts": "POS Shifts"
+    },
+    "filters": {
+      "allCategories": "All Categories",
+      "allSeverities": "All Severities"
+    },
+    "severities": {
+      "critical": "Critical",
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low"
+    },
+    "loading": "Loading the audit results...",
+    "empty": {
+      "noIssues": "No issues found. Run an audit to check the integrity of the system.",
+      "noMatches": "No issues matching the current filters."
+    },
+    "lastAudit": "Last audit: {date}",
+    "tableCaption": "System audit findings",
+    "columns": {
+      "severity": "Severity",
+      "category": "Category",
+      "issue": "Issue",
+      "date": "Date",
+      "actions": "Actions"
+    },
+    "toasts": {
+      "started": "System audit started",
+      "dismissedAll": "{count, plural, one {Dismissed # finding} other {Dismissed # findings}}"
+    }
+  },
+  "posProfilesForm": {
+    "title": {
+      "create": "Create POS Profile",
+      "edit": "Edit POS Profile"
+    },
+    "tabs": {
+      "general": "General",
+      "permissions": "Permissions",
+      "display": "Display",
+      "payments": "Payment Methods",
+      "users": "Users"
+    },
+    "fields": {
+      "name": "Name",
+      "namePlaceholder": "e.g., Main Counter",
+      "code": "Code",
+      "codePlaceholder": "e.g., POS1",
+      "warehouse": "Warehouse",
+      "warehousePlaceholder": "Select warehouse...",
+      "costCenter": "Cost Center",
+      "costCenterPlaceholder": "Select cost center...",
+      "applyDiscountOn": "Apply Discount On",
+      "isDefaultProfile": "Set as default profile",
+      "maxDiscountPercent": "Max Discount (%)",
+      "allowRateChange": "Allow price changes",
+      "allowDiscountChange": "Allow discounts",
+      "allowNegativeStock": "Allow negative stock (sell without stock)",
+      "validateStockOnSave": "Validate stock when completing sale",
+      "allowCreditSale": "Allow credit sales",
+      "hideUnavailableItems": "Hide items with zero stock",
+      "autoAddItemToCart": "Auto-add item to cart on scan/search",
+      "receiptSettings": "Receipt Settings",
+      "receiptFormat": "Receipt Format",
+      "printReceiptOnComplete": "Print receipt automatically on sale completion",
+      "skipPrintPreview": "Skip print preview (send directly to printer)",
+      "skipPrintPreviewHint": "For fully silent printing without a dialog, use Chrome with the --kiosk-printing flag.",
+      "showLogoOnReceipt": "Show logo on receipt",
+      "receiptHeader": "Receipt Header",
+      "receiptHeaderPlaceholder": "Custom header text...",
+      "receiptFooter": "Receipt Footer",
+      "receiptFooterPlaceholder": "e.g., Thank you for your purchase!",
+      "defaultPaymentMethod": "Default Payment Method",
+      "enabledPaymentMethods": "Enabled Payment Methods",
+      "allowInReturns": "Returns",
+      "assignedUsers": "Assigned Users",
+      "assignedUsersHint": "Only assigned users can open shifts with this profile",
+      "userDefault": "Default"
+    },
+    "options": {
+      "applyDiscountOn": {
+        "grandTotal": "Grand Total",
+        "netTotal": "Net Total"
+      },
+      "receiptFormats": {
+        "thermal": "Thermal",
+        "paper": "A4 Paper"
+      },
+      "paymentMethods": {
+        "cash": "Cash",
+        "card": "Card",
+        "bankTransfer": "Bank Transfer",
+        "credit": "Store Credit",
+        "giftCard": "Gift Card",
+        "mobilePayment": "Mobile Payment",
+        "knet": "KNET"
+      }
+    },
+    "actions": {
+      "addPaymentMethod": "Add",
+      "addUser": "Add User",
+      "removePaymentMethod": "Remove payment method",
+      "removeUser": "Remove user",
+      "update": "Update"
+    },
+    "empty": {
+      "paymentMethods": "No payment methods configured",
+      "users": "At least one user must be assigned *"
+    },
+    "validation": {
+      "nameRequired": "Name is required",
+      "warehouseRequired": "Warehouse is required",
+      "costCenterRequired": "Cost Center is required",
+      "paymentMethodsRequired": "At least one payment method is required",
+      "usersRequired": "At least one user must be assigned"
+    },
+    "toasts": {
+      "created": "Profile created",
+      "updated": "Profile updated"
     }
   }
 }

@@ -2,13 +2,20 @@
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, useCallback } from 'react'
-import { Star, Save, Loader2, ChevronLeft } from 'lucide-react'
-import { toast } from '@/components/ui/toast'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { useRealtimeData } from '@/hooks/useRealtimeData'
-import { useCompany } from '@/components/providers/CompanyContextProvider'
 import Link from 'next/link'
+import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import { Check, ChevronLeft, Loader2, Save, Star } from 'lucide-react'
+import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { toast } from '@/components/ui/toast'
+import { useRealtimeData } from '@/hooks/useRealtimeData'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { cn } from '@/lib/utils'
 
 interface LoyaltyTier {
   name: string
@@ -26,7 +33,29 @@ const DEFAULT_TIERS: LoyaltyTier[] = [
   { name: 'Platinum', tier: 'platinum', minPoints: 5000, earnRate: 2, redeemRate: 1.5, isActive: true },
 ]
 
+/**
+ * The sentence of a failed request. The routes of this screen keep their
+ * legacy bodies, so the adapter reads the outcome of the body and the page
+ * never shows the English sentence of the server.
+ */
+function useApiError() {
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+
+  const messageFor = useCallback(
+    (body: unknown, status: number): string => {
+      const descriptor = resolveErrorDescriptor(body)
+      return descriptor ? describe(descriptor) : describeStatus(status)
+    },
+    [describe, describeStatus],
+  )
+
+  return { messageFor, describeNetwork }
+}
+
 function LoyaltySettingsPageInner() {
+  const t = useTranslations('settings')
+  const { messageFor, describeNetwork } = useApiError()
+
   const { tenantSlug } = useCompany()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -83,7 +112,7 @@ function LoyaltySettingsPageInner() {
 
   async function handleSave() {
     if (!name.trim()) {
-      toast.error('Program name is required')
+      toast.error(t('loyalty.validation.nameRequired'))
       return
     }
 
@@ -106,14 +135,14 @@ function LoyaltySettingsPageInner() {
       if (res.ok) {
         const data = await res.json()
         setProgramId(data.id)
-        toast.success('Loyalty program saved')
+        toast.success(t('loyalty.toasts.saved'))
       } else {
-        const error = await res.json()
-        toast.error(error.error || 'Failed to save')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch (error) {
       console.error('Error saving loyalty program:', error)
-      toast.error('Failed to save loyalty program')
+      toast.error(describeNetwork())
     } finally {
       setSaving(false)
     }
@@ -125,11 +154,19 @@ function LoyaltySettingsPageInner() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="animate-spin text-pp-accent" size={32} />
+      <div
+        className="flex items-center justify-center py-20"
+        role="status"
+        aria-label={t('loyalty.loading')}
+      >
+        <Loader2 className="animate-spin text-pp-accent" size={32} aria-hidden="true" />
       </div>
     )
   }
+
+  const exampleTier = tiers[0]
+  const exampleRate = exampleTier ? exampleTier.earnRate : 1
+  const examplePoints = Math.floor(1000 * (parseFloat(collectionFactor) || 1) * exampleRate)
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -137,107 +174,122 @@ function LoyaltySettingsPageInner() {
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href={`/c/${tenantSlug}/selling`}
-            aria-label="Back to Selling"
+            aria-label={t('loyalty.backToSelling')}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 hover:bg-pp-surface-2 rounded text-pp-fg-soft"
           >
-            <ChevronLeft size={20} className="rtl:-scale-x-100" />
+            <ChevronLeft size={20} className="rtl:-scale-x-100" aria-hidden="true" />
           </Link>
           <div className="w-10 h-10 shrink-0 bg-pp-accent-soft rounded-md flex items-center justify-center">
-            <Star className="text-pp-accent" size={20} />
+            <Star className="text-pp-accent" size={20} aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-pp-fg">Loyalty Program</h1>
-            <p className="text-pp-fg-muted text-sm">Configure customer loyalty rewards</p>
+            <h1 className="text-2xl font-bold text-pp-fg">{t('loyalty.title')}</h1>
+            <p className="text-pp-fg-muted text-sm">{t('loyalty.subtitle')}</p>
           </div>
         </div>
         <Button
           type="button"
+          data-variant="primary"
+          pendingAnnouncement=""
           onClick={handleSave}
           disabled={saving}
-          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-6 py-2.5 bg-pp-primary text-pp-primary-fg rounded font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 self-end sm:self-auto"
+          className={cn(hierarchyStyles.primaryButton, 'h-auto min-h-[44px] xl:min-h-0 self-end sm:self-auto')}
         >
-          {saving ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
-          Save
+          {saving ? (
+            <Loader2 className="animate-spin" size={18} aria-hidden="true" />
+          ) : (
+            <Save size={18} aria-hidden="true" />
+          )}
+          {t('common.save')}
         </Button>
       </div>
 
       {/* Program Settings */}
       <div className="bg-pp-surface rounded border border-pp-border p-4 sm:p-6 space-y-4">
-        <h2 className="text-lg font-semibold text-pp-fg">Program Settings</h2>
+        <h2 className="text-lg font-semibold text-pp-fg">{t('loyalty.programSettings')}</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Program Name</label>
+          <Field name="programName" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('loyalty.fields.programName')}
+            </FieldLabel>
             <Input
               type="text"
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              onValueChange={(value) => setName(value)}
+              className={cn(hierarchyStyles.input, 'h-auto min-h-[44px] xl:min-h-0')}
             />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Collection Factor
-              <span className="text-xs text-pp-fg-muted ms-1">(points per currency unit spent)</span>
-            </label>
+          </Field>
+          <Field name="collectionFactor" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('loyalty.fields.collectionFactor')}
+              <span className="text-pp-xs text-pp-fg-muted ms-1">
+                {t('loyalty.fields.collectionFactorHint')}
+              </span>
+            </FieldLabel>
             <Input
               type="number"
               step="0.01"
               min="0"
               value={collectionFactor}
-              onChange={(e) => setCollectionFactor(e.target.value)}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              onValueChange={(value) => setCollectionFactor(value)}
+              className={cn(hierarchyStyles.input, 'h-auto min-h-[44px] xl:min-h-0')}
             />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Conversion Factor
-              <span className="text-xs text-pp-fg-muted ms-1">(currency value per point)</span>
-            </label>
+          </Field>
+          <Field name="conversionFactor" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('loyalty.fields.conversionFactor')}
+              <span className="text-pp-xs text-pp-fg-muted ms-1">
+                {t('loyalty.fields.conversionFactorHint')}
+              </span>
+            </FieldLabel>
             <Input
               type="number"
               step="0.001"
               min="0"
               value={conversionFactor}
-              onChange={(e) => setConversionFactor(e.target.value)}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              onValueChange={(value) => setConversionFactor(value)}
+              className={cn(hierarchyStyles.input, 'h-auto min-h-[44px] xl:min-h-0')}
             />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Min Redemption Points
-            </label>
+          </Field>
+          <Field name="minRedemptionPoints" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('loyalty.fields.minRedemptionPoints')}
+            </FieldLabel>
             <Input
               type="number"
               min="1"
               value={minRedemptionPoints}
-              onChange={(e) => setMinRedemptionPoints(e.target.value)}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              onValueChange={(value) => setMinRedemptionPoints(value)}
+              className={cn(hierarchyStyles.input, 'h-auto min-h-[44px] xl:min-h-0')}
             />
-          </div>
+          </Field>
         </div>
 
         <div className="flex flex-wrap items-center gap-4 sm:gap-6 pt-2">
           <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={pointsExpire}
-              onChange={(e) => setPointsExpire(e.target.checked)}
-              className="w-4 h-4 rounded border-pp-border-strong accent-pp-accent"
-            />
-            <span className="text-sm text-pp-fg-soft">Points expire</span>
+              onCheckedChange={(checked) => setPointsExpire(checked === true)}
+              className={hierarchyStyles.checkbox}
+            >
+              <CheckboxIndicator>
+                <Check className="size-3.5" aria-hidden="true" />
+              </CheckboxIndicator>
+            </Checkbox>
+            <span className="text-sm text-pp-fg-soft">{t('loyalty.expiry.pointsExpire')}</span>
           </label>
           {pointsExpire && (
             <div className="flex items-center gap-2">
-              <span className="text-sm text-pp-fg-soft">after</span>
+              <span className="text-sm text-pp-fg-soft">{t('loyalty.expiry.after')}</span>
               <Input
                 type="number"
                 min="1"
                 value={expiryDays}
-                onChange={(e) => setExpiryDays(e.target.value)}
-                className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded text-sm focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                onValueChange={(value) => setExpiryDays(value)}
+                className={cn(hierarchyStyles.input, 'h-auto min-h-[44px] xl:min-h-0 w-20')}
               />
-              <span className="text-sm text-pp-fg-soft">days</span>
+              <span className="text-sm text-pp-fg-soft">{t('loyalty.expiry.days')}</span>
             </div>
           )}
         </div>
@@ -245,31 +297,63 @@ function LoyaltySettingsPageInner() {
 
       {/* Tiers */}
       <div className="bg-pp-surface rounded border border-pp-border p-4 sm:p-6">
-        <h2 className="text-lg font-semibold text-pp-fg mb-4">Loyalty Tiers</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs sm:text-sm">
+        <h2 className="text-lg font-semibold text-pp-fg mb-4">{t('loyalty.tiers.title')}</h2>
+        <div
+          role="region"
+          aria-label={t('loyalty.tiers.tableCaption')}
+          tabIndex={0}
+          className={hierarchyStyles.tableContainer}
+        >
+          <table className="w-full min-w-[720px] border-collapse text-pp-xs sm:text-pp-sm">
+            <caption className="sr-only">{t('loyalty.tiers.tableCaption')}</caption>
             <thead>
-              <tr className="bg-pp-surface-2 border-b border-pp-border">
-                <th className="text-start py-3 px-4 font-medium text-pp-fg-soft">Tier</th>
-                <th className="text-start py-3 px-4 font-medium text-pp-fg-soft">Min Points</th>
-                <th className="text-start py-3 px-4 font-medium text-pp-fg-soft">
-                  Earn Rate
-                  <span className="text-xs text-pp-fg-muted block">multiplier</span>
+              <tr className="border-b border-pp-border bg-pp-surface-2">
+                <th
+                  scope="col"
+                  className="px-2.5 py-2.5 text-start font-semibold whitespace-nowrap text-pp-fg-muted text-pp-2xs md:text-pp-xs sm:px-4"
+                >
+                  {t('loyalty.tiers.columns.tier')}
                 </th>
-                <th className="text-start py-3 px-4 font-medium text-pp-fg-soft">
-                  Redeem Rate
-                  <span className="text-xs text-pp-fg-muted block">multiplier</span>
+                <th
+                  scope="col"
+                  className="px-2.5 py-2.5 text-start font-semibold whitespace-nowrap text-pp-fg-muted text-pp-2xs md:text-pp-xs sm:px-4"
+                >
+                  {t('loyalty.tiers.columns.minPoints')}
                 </th>
-                <th className="text-center py-3 px-4 font-medium text-pp-fg-soft">Active</th>
+                <th
+                  scope="col"
+                  className="px-2.5 py-2.5 text-start font-semibold whitespace-nowrap text-pp-fg-muted text-pp-2xs md:text-pp-xs sm:px-4"
+                >
+                  {t('loyalty.tiers.columns.earnRate')}
+                  <span className="text-pp-2xs text-pp-fg-muted block">
+                    {t('loyalty.tiers.multiplier')}
+                  </span>
+                </th>
+                <th
+                  scope="col"
+                  className="px-2.5 py-2.5 text-start font-semibold whitespace-nowrap text-pp-fg-muted text-pp-2xs md:text-pp-xs sm:px-4"
+                >
+                  {t('loyalty.tiers.columns.redeemRate')}
+                  <span className="text-pp-2xs text-pp-fg-muted block">
+                    {t('loyalty.tiers.multiplier')}
+                  </span>
+                </th>
+                <th
+                  scope="col"
+                  className="px-2.5 py-2.5 text-center font-semibold whitespace-nowrap text-pp-fg-muted text-pp-2xs md:text-pp-xs sm:px-4"
+                >
+                  {t('loyalty.tiers.columns.active')}
+                </th>
               </tr>
             </thead>
             <tbody>
               {tiers.map((tier, index) => (
                 <tr key={tier.tier} className="border-b border-pp-border last:border-b-0 hover:bg-pp-surface-2">
-                  <td className="py-3 px-4">
+                  <td className="px-2.5 py-2.5 whitespace-nowrap sm:px-4">
                     <div className="flex items-center gap-2">
                       <Star
                         size={16}
+                        aria-hidden="true"
                         className={
                           tier.tier === 'platinum' ? 'text-pp-fg-soft' :
                           tier.tier === 'gold' ? 'text-pp-warning' :
@@ -280,42 +364,45 @@ function LoyaltySettingsPageInner() {
                       <span className="font-medium capitalize text-pp-fg">{tier.name}</span>
                     </div>
                   </td>
-                  <td className="py-3 px-4">
+                  <td className="px-2.5 py-2.5 sm:px-4">
                     <Input
                       type="number"
                       min="0"
-                      value={tier.minPoints}
-                      onChange={(e) => updateTier(index, 'minPoints', parseInt(e.target.value) || 0)}
-                      className="h-auto min-h-[44px] xl:min-h-0 w-24 px-2 py-1.5 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                      value={String(tier.minPoints)}
+                      onValueChange={(value) => updateTier(index, 'minPoints', parseInt(value) || 0)}
+                      className={cn(hierarchyStyles.input, 'h-auto min-h-[44px] xl:min-h-0 w-24')}
                     />
                   </td>
-                  <td className="py-3 px-4">
-                    <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={tier.earnRate}
-                      onChange={(e) => updateTier(index, 'earnRate', parseFloat(e.target.value) || 0)}
-                      className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1.5 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                    />
-                  </td>
-                  <td className="py-3 px-4">
+                  <td className="px-2.5 py-2.5 sm:px-4">
                     <Input
                       type="number"
                       step="0.01"
                       min="0"
-                      value={tier.redeemRate}
-                      onChange={(e) => updateTier(index, 'redeemRate', parseFloat(e.target.value) || 0)}
-                      className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1.5 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                      value={String(tier.earnRate)}
+                      onValueChange={(value) => updateTier(index, 'earnRate', parseFloat(value) || 0)}
+                      className={cn(hierarchyStyles.input, 'h-auto min-h-[44px] xl:min-h-0 w-20')}
                     />
                   </td>
-                  <td className="py-3 px-4 text-center">
-                    <input
-                      type="checkbox"
+                  <td className="px-2.5 py-2.5 sm:px-4">
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={String(tier.redeemRate)}
+                      onValueChange={(value) => updateTier(index, 'redeemRate', parseFloat(value) || 0)}
+                      className={cn(hierarchyStyles.input, 'h-auto min-h-[44px] xl:min-h-0 w-20')}
+                    />
+                  </td>
+                  <td className="px-2.5 py-2.5 text-center sm:px-4">
+                    <Checkbox
                       checked={tier.isActive}
-                      onChange={(e) => updateTier(index, 'isActive', e.target.checked)}
-                      className="w-4 h-4 rounded border-pp-border-strong accent-pp-accent"
-                    />
+                      onCheckedChange={(checked) => updateTier(index, 'isActive', checked === true)}
+                      className={cn(hierarchyStyles.checkbox, 'mx-auto')}
+                    >
+                      <CheckboxIndicator>
+                        <Check className="size-3.5" aria-hidden="true" />
+                      </CheckboxIndicator>
+                    </Checkbox>
                   </td>
                 </tr>
               ))}
@@ -324,10 +411,16 @@ function LoyaltySettingsPageInner() {
         </div>
 
         <div className="mt-4 p-4 bg-pp-info-soft rounded text-sm text-pp-info space-y-1">
-          <p><strong>How it works:</strong></p>
-          <p>Points earned = Sale amount x Collection Factor x Earn Rate</p>
-          <p>Redemption value = Points x Conversion Factor x Redeem Rate</p>
-          <p>Example: A {tiers[0].earnRate}x earn rate Silver customer spending 1000 earns {Math.floor(1000 * (parseFloat(collectionFactor) || 1) * tiers[0].earnRate)} points</p>
+          <p><strong>{t('loyalty.howItWorks.title')}</strong></p>
+          <p>{t('loyalty.howItWorks.pointsEarned')}</p>
+          <p>{t('loyalty.howItWorks.redemptionValue')}</p>
+          <p>
+            {t('loyalty.howItWorks.example', {
+              rate: String(exampleRate),
+              tier: exampleTier ? exampleTier.name : '',
+              points: String(examplePoints),
+            })}
+          </p>
         </div>
       </div>
     </div>

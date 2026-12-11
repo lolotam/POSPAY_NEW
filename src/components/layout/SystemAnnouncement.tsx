@@ -70,11 +70,12 @@ export function SystemAnnouncement() {
           <p className="text-sm font-medium">{announcement.message}</p>
         </div>
         <button
+          type="button"
           onClick={handleDismiss}
-          className="p-1 hover:bg-white/20 rounded transition-colors flex-shrink-0"
+          className="inline-flex min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex-shrink-0 items-center justify-center rounded p-1 transition-colors hover:bg-white/20"
           aria-label={t('banner.dismiss')}
         >
-          <X className="w-4 h-4" />
+          <X className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
     </div>

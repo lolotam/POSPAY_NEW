@@ -1,0 +1,455 @@
+{
+  "wizard": {
+    "title": "معالج إعداد الشركة",
+    "loading": "جارٍ تحميل معالج الإعداد...",
+    "companyFallback": "شركتك",
+    "invitesFailed": "اكتمل الإعداد، لكن رسائل دعوة البريد الإلكتروني فشلت لـ: {emails}. يمكنك إعادة إرسال الدعوات من الإعدادات.",
+    "back": "رجوع",
+    "continue": "متابعة",
+    "complete": "إكمال الإعداد",
+    "settingUp": "جارٍ الإعداد...",
+    "reset": "إعادة تعيين الإعداد",
+    "resetTitle": "إعادة تعيين الإعداد",
+    "resetBody": "هل أنت متأكد من إعادة تعيين الإعداد؟ ستُفقد جميع خطوات التقدم.",
+    "resetConfirm": "إعادة التعيين",
+    "resetCancel": "إلغاء",
+    "companyReady": "شركتك جاهزة!",
+    "redirecting": "جارٍ التحويل إلى لوحة التحكم...",
+    "toggleAi": "مساعد الذكاء الاصطناعي",
+    "closeAi": "إغلاق مساعد الذكاء الاصطناعي",
+    "mute": "كتم الأصوات",
+    "unmute": "تشغيل الأصوات",
+    "stepOf": "الخطوة {current} من {total}",
+    "stepAria": "الخطوة {number}: {label}",
+    "validation": {
+      "fiscalYearRequired": "تاريخ بداية السنة المالية مطلوب.",
+      "warehouseRequired": "مطلوب مستودع واحد على الأقل باسم صحيح.",
+      "costCenterRequired": "مطلوب مركز تكلفة واحد على الأقل باسم صحيح.",
+      "invalidEmail": "بريد إلكتروني غير صالح: {email}",
+      "loadFailed": "تعذّر تحميل تقدم الإعداد. يرجى تحديث الصفحة."
+    }
+  },
+  "steps": {
+    "business": {
+      "label": "الملف التجاري",
+      "title": "الملف التجاري"
+    },
+    "categories": {
+      "label": "الفئات",
+      "title": "الفئات والخدمات"
+    },
+    "warehouses": {
+      "label": "المستودعات",
+      "title": "المستودعات"
+    },
+    "accounting": {
+      "label": "المحاسبة",
+      "title": "مراكز التكلفة والحسابات البنكية"
+    },
+    "pos": {
+      "label": "نقطة البيع والدفع",
+      "title": "نقطة البيع والدفع"
+    },
+    "users": {
+      "label": "المستخدمون",
+      "title": "المستخدمون والصلاحيات"
+    },
+    "review": {
+      "label": "المراجعة",
+      "title": "المراجعة والإعداد"
+    }
+  },
+  "businessTypes": {
+    "retail": "متجر التجزئة",
+    "restaurant": "المطاعم",
+    "supermarket": "السوبرماركت",
+    "auto_service": "صيانة السيارات",
+    "dealership": "وكالات السيارات",
+    "salon": "صالونات التجميل",
+    "generic": "النشاط التجاري"
+  },
+  "businessProfile": {
+    "title": "الملف التجاري",
+    "subtitle": "اضبط الإعدادات الأساسية لنشاطك التجاري.",
+    "branding": {
+      "title": "هوية الشركة",
+      "subtitle": "الشعار المستخدم في الفواتير والإيصالات والتقارير"
+    },
+    "fiscal": {
+      "title": "السنة المالية",
+      "subtitle": "يُحسب تاريخ النهاية تلقائيًا (12 شهرًا)",
+      "startDate": "تاريخ البداية",
+      "period": "الفترة",
+      "ends": "تنتهي في"
+    },
+    "accounting": {
+      "title": "الإعدادات المحاسبية",
+      "subtitle": "إعداد العملة ودليل الحسابات",
+      "currency": "العملة",
+      "currencyHint": "تُحدَّد عند إنشاء الشركة",
+      "timezone": "المنطقة الزمنية",
+      "coaTemplate": "قالب دليل الحسابات",
+      "coaTemplateNumbered": "مُرقَّم (موصى به)"
+    },
+    "coaPreview": {
+      "title": "معاينة دليل الحسابات",
+      "accounts": "{count} حساب"
+    }
+  },
+  "categories": {
+"salon": {  "title": "فئات الخدمات",
+  "subtitle": "يبدأ كل صالون جديد بهذه فئات الخدمات. أضف المزيد عند الحاجة.",
+  "addPlaceholder": "أضف فئة مخصصة...",
+  "addAria": "أضف فئة",
+  "removeAria": "إزالة {name}",
+  "categories": {
+    "hairServices": "خدمات الشعر",
+    "colourTreatment": "الصباغة والعناية",
+    "stylingBlowDry": "التنسيق والكي",
+    "nailCare": "العناية بالأظافر",
+    "skinFacial": "العناية بالبشرة والوجه"
+  }
+},
+    "heading": "إعداد {type}",
+    "subtitle": "اضبط الإعدادات الافتراضية لـ {type}.",
+    "retail": {
+      "title": "فئات المنتجات",
+      "subtitle": "اختر الفئات التي تريد البدء بها. يمكنك إضافة المزيد لاحقًا.",
+      "addPlaceholder": "أضف فئة مخصصة...",
+      "addAria": "إضافة فئة",
+      "removeAria": "إزالة {name}",
+      "itemLabel": "فئات"
+    },
+    "restaurant": {
+      "tables": "عدد الطاولات",
+      "areas": "مناطق الطاولات",
+      "addAreaPlaceholder": "أضف منطقة...",
+      "addAreaAria": "إضافة منطقة طاولات",
+      "removeAreaAria": "إزالة {name}",
+      "distributionHint": "تُوزَّع الطاولات بالتساوي على المناطق (مثال: T1-T4 في الصالة الرئيسية، T5-T7 في الخارج).",
+      "menuTitle": "فئات القائمة",
+      "itemLabel": "فئات القائمة",
+      "tablesSuggestion": "{count} طاولة",
+      "addPlaceholder": "أضف فئة مخصصة...",
+      "addAria": "إضافة فئة مخصصة"
+    },
+    "supermarket": {
+      "title": "فئات الأقسام",
+      "subtitle": "اختر الأقسام التي تريد البدء بها. يمكنك إضافة المزيد لاحقًا.",
+      "addPlaceholder": "أضف قسمًا مخصصًا...",
+      "addAria": "إضافة قسم مخصص",
+      "removeAria": "إزالة {name}",
+      "itemLabel": "الأقسام"
+    },
+    "autoService": {
+      "groups": "مجموعات الخدمات",
+      "services": "({count} خدمة)",
+      "laborRate": "سعر الأجر الافتراضي (لكل ساعة)",
+      "laborRateHint": "يُطبَّق على جميع أنواع الخدمات. يمكنك تعديله لكل نوع لاحقًا.",
+      "parts": "فئات قطع الغيار",
+      "addPlaceholder": "أضف فئة مخصصة...",
+      "addAria": "إضافة فئة مخصصة",
+      "removeAria": "إزالة {name}",
+      "itemLabel": "فئات قطع الغيار",
+      "loading": "جارٍ تحميل إعدادات الخدمات..."
+    },
+    "dealership": {
+      "categories": "فئات السيارات وقطع الغيار",
+      "subtitle": "اختر الفئات التي تريد البدء بها. يمكنك إضافة المزيد لاحقًا.",
+      "addPlaceholder": "أضف فئة مخصصة...",
+      "addAria": "إضافة فئة مخصصة",
+      "removeAria": "إزالة {name}",
+      "enableServiceCenter": "تفعيل مركز الخدمة",
+      "itemLabel": "فئات",
+      "serviceCenterHint": "أضف أوامر العمل والمواعيد وإدارة الخدمات",
+      "groups": "مجموعات الخدمات",
+      "services": "({count} خدمة)",
+      "laborRate": "سعر الأجر الافتراضي (لكل ساعة)"
+    }
+  },
+  "warehouses": {
+    "title": "المستودعات",
+    "subtitle": "اضبط مواقع التخزين لديك. يمكنك إضافة حتى 5 مستودعات.",
+    "name": "الاسم",
+    "code": "الرمز",
+    "default": "افتراضي",
+    "addWarehouse": "إضافة مستودع",
+    "address": "العنوان",
+    "phone": "الهاتف",
+    "email": "البريد الإلكتروني",
+    "namePlaceholder": "مثال: المستودع الرئيسي",
+    "codePlaceholder": "AUTO",
+    "addressPlaceholder": "عنوان الشارع، المدينة، إلخ.",
+    "phonePlaceholder": "+965 xxxx xxxx",
+    "emailPlaceholder": "warehouse@company.com",
+    "tip": "ستظهر عنوان المستودع وبيانات التواصل فيه في ترويسة المستندات والمطبوعات.",
+    "setDefault": "تعيينه كمستودع افتراضي",
+    "setDefaultTitle": "تعيين كافتراضي",
+    "showDetails": "عرض التفاصيل",
+    "hideDetails": "إخفاء التفاصيل",
+    "removeWarehouse": "إزالة المستودع",
+    "removeWarehouseTitle": "إزالة المستودع",
+    "itemLabel": "أسماء المستودعات"
+  },
+  "accounting": {
+    "title": "إعداد المحاسبة",
+    "subtitle": "اضبط مراكز التكلفة والحسابات البنكية لنشاطك.",
+    "tabs": {
+      "costCenters": "مراكز التكلفة",
+      "bankAccounts": "الحسابات البنكية"
+    },
+    "costCenters": {
+      "title": "مراكز التكلفة",
+      "subtitle": "نظّم المصروفات حسب القسم أو الموقع",
+      "namePlaceholder": "اسم مركز التكلفة",
+      "addCostCenter": "إضافة مركز تكلفة",
+      "default": "افتراضي",
+      "setDefault": "تعيينه كمركز تكلفة افتراضي",
+      "removeCostCenter": "إزالة مركز التكلفة",
+      "removeTitle": "إزالة",
+      "itemLabel": "مراكز التكلفة"
+    },
+    "bankAccounts": {
+      "title": "الحسابات البنكية",
+      "subtitle": "اربط حساباتك البنكية",
+      "accountNamePlaceholder": "اسم الحساب *",
+      "bankNamePlaceholder": "اسم البنك",
+      "accountNumberPlaceholder": "رقم الحساب",
+      "branchCodePlaceholder": "رمز الفرع",
+      "addBankAccount": "إضافة حساب بنكي",
+      "default": "افتراضي",
+      "setDefault": "تعيينه كحساب بنكي افتراضي",
+      "removeBankAccount": "إزالة الحساب البنكي",
+      "removeTitle": "إزالة"
+    },
+    "bankReminder": "تذكّر ضبط",
+    "bankReminderStrong": "الحسابات البنكية",
+    "modesOfPayment": {
+      "title": "طرق الدفع",
+      "description": "ستُنشأ 4 طرق دفع قياسية (نقدًا، تحويل بنكي، بطاقة ائتمان، شيك) تلقائيًا أثناء الإعداد، مرتبطة بدليل الحسابات."
+    }
+  },
+  "pos": {
+    "title": "نقطة البيع والدفع",
+    "subtitle": "اضبط نقطة البيع وطرق الدفع المقبولة.",
+    "paymentMethods": {
+      "title": "طرق الدفع",
+      "subtitle": "اختر طرق الدفع التي تقبلها",
+      "cash": "نقدًا",
+      "card": "بطاقة",
+      "bank_transfer": "تحويل بنكي"
+    },
+    "receiptFormat": {
+      "title": "صيغة الإيصال",
+      "subtitle": "حجم ورق الطابعة",
+      "thermal58": "58mm (حراري)",
+      "thermal80": "80mm (حراري)",
+      "fullPage": "A4 (صفحة كاملة)"
+    },
+    "profile": {
+      "title": "ملف نقطة البيع",
+      "subtitle": "الإعدادات الافتراضية للملف",
+      "name": "اسم الملف",
+      "namePlaceholder": "نقطة البيع الافتراضية",
+      "warehouse": "المستودع",
+      "costCenter": "مركز التكلفة"
+    },
+    "defaultSuffix": "(افتراضي)"
+  },
+  "users": {
+    "title": "المستخدمون والصلاحيات",
+    "subtitle": "ادعُ أعضاء الفريق بالبريد الإلكتروني وحدد أدوارهم.",
+    "owner": {
+      "name": "أنت (المالك)",
+      "admin": "مدير",
+      "emailFallback": "بريدك الإلكتروني"
+    },
+    "team": {
+      "title": "أعضاء الفريق",
+      "subtitle": "أضف حتى 10 أعضاء",
+      "emailPlaceholder": "email@company.com",
+      "invite": "دعوة",
+      "inviteTitle": "إرسال دعوة بالبريد الإلكتروني",
+      "roleLabel": "الدور",
+      "addMember": "إضافة عضو",
+      "removeMember": "إزالة عضو الفريق",
+      "note": "تُرسل الدعوات بعد اكتمال الإعداد. يُضاف المستخدمون الحاليون فورًا. يمكنك دائمًا إضافة مستخدمين لاحقًا من الإعدادات.",
+      "invalidEmail": "بريد إلكتروني غير صالح",
+      "valid": "صالح"
+    },
+    "roles": {
+      "system_manager": "مدير النظام",
+      "accounts_manager": "مدير الحسابات",
+      "sales_manager": "مدير المبيعات",
+      "purchase_manager": "مدير المشتريات",
+      "hr_manager": "مدير الموارد البشرية",
+      "stock_manager": "مدير المخزون",
+      "pos_user": "مستخدم نقطة بيع",
+      "report_user": "مستخدم تقارير"
+    }
+  },
+  "review": {
+    "title": "المراجعة والإكمال",
+    "subtitle": "راجع إعداداتك قبل إكمال الإعداد.",
+    "sections": {
+      "company": "معلومات الشركة",
+      "categories": "الفئات والخدمات",
+      "fiscal": "السنة المالية",
+      "warehouses": "المستودعات",
+      "costCenters": "مراكز التكلفة",
+      "bankAccounts": "الحسابات البنكية",
+      "users": "المستخدمون والصلاحيات",
+      "pos": "نقطة البيع والدفع"
+    },
+    "company": {
+      "name": "اسم الشركة",
+      "businessType": "نوع النشاط",
+      "coaTemplate": "قالب دليل الحسابات",
+      "timezone": "المنطقة الزمنية",
+      "logoUploaded": "تم رفع الشعار",
+      "noLogo": "لا يوجد شعار",
+      "notSet": "غير محدد"
+    },
+    "categories": {
+      "selected": "الفئات المختارة",
+      "none": "لم يتم اختيار أي فئة",
+      "tables": "عدد الطاولات",
+      "tableAreas": "مناطق الطاولات",
+      "serviceGroups": "مجموعات الخدمات",
+      "laborRate": "سعر الأجر الافتراضي"
+    },
+    "fiscal": {
+      "name": "السنة المالية",
+      "startDate": "تاريخ البداية",
+      "endDate": "تاريخ النهاية",
+      "notConfigured": "غير مُهيّأ"
+    },
+    "warehouses": {
+      "code": "الرمز",
+      "defaultSet": "تم تعيين الافتراضي",
+      "noDefault": "لا يوجد افتراضي",
+      "defaultCreated": "أُنشئ مستودع افتراضي أثناء الإعداد"
+    },
+    "costCenters": {
+      "default": "الافتراضي",
+      "defaultCreated": "أُنشئ مركز تكلفة افتراضي أثناء الإعداد"
+    },
+    "bank": {
+      "account": "الحساب",
+      "branch": "الفرع",
+      "none": "لم تُضبط حسابات بنكية"
+    },
+    "users": {
+      "owner": "أنت (المالك)",
+      "role": "الدور",
+      "invite": "دعوة",
+      "includingYou": "(شاملًا أنت)",
+      "invitesToSend": "• دعوات سيتم إرسالها"
+    },
+    "pos": {
+      "profile": "ملف نقطة البيع",
+      "receiptFormat": "صيغة الإيصال",
+      "methods": "طرق الدفع في نقطة البيع",
+      "modesNote": "ستُنشأ 4 طرق دفع قياسية (نقدًا، تحويل بنكي، بطاقة ائتمان، شيك) تلقائيًا، مرتبطة بدليل الحسابات."
+    },
+    "counts": {
+      "categories": "{count, plural, zero {لا فئات} one {فئة واحدة} two {فئتان} few {# فئات} many {# فئة} other {# فئة}}",
+      "warehouses": "{count, plural, zero {لا مستودعات} one {مستودع واحد} two {مستودعان} few {# مستودعات} many {# مستودعًا} other {# مستودع}}",
+      "costCenters": "{count, plural, zero {لا مراكز تكلفة} one {مركز تكلفة واحد} two {مركزا تكلفة} few {# مراكز تكلفة} many {# مركز تكلفة} other {# مركز تكلفة}}",
+      "accounts": "{count, plural, zero {لا حسابات} one {حساب واحد} two {حسابات} few {# حسابات} many {# حسابًا} other {# حساب}}",
+      "users": "{count, plural, zero {لا مستخدمين} one {مستخدم واحد} two {مستخدمان} few {# مستخدمين} many {# مستخدمًا} other {# مستخدم}}",
+      "posMethods": "{count, plural, zero {لا طرق دفع} one {طريقة دفع واحدة} two {طريقتا دفع} few {# طرق دفع} many {# طريقة دفع} other {# طريقة دفع}}",
+      "serviceGroups": "{count, plural, zero {لا مجموعات خدمات} one {مجموعة خدمات واحدة} two {مجموعتا خدمات} few {# مجموعات خدمات} many {# مجموعة خدمات} other {# مجموعة خدمات}}",
+      "areas": "{count, plural, zero {لا مناطق} one {منطقة واحدة} two {منطقتان} few {# مناطق} many {# منطقة} other {# منطقة}}",
+      "tables": "{count, plural, zero {لا طاولات} one {طاولة واحدة} two {طاولتان} few {# طاولات} many {# طاولة} other {# طاولة}}"
+    },
+    "before": {
+      "title": "قبل الإكمال",
+      "item1": "بعد الإكمال لا يمكن تعديل الإعدادات من المعالج.",
+      "item2": "يمكن تعديل معظم الإعدادات لاحقًا من صفحات الإعدادات.",
+      "item3": "قد يستغرق الإعداد لحظات لإنشاء جميع البيانات."
+    }
+  },
+  "ai": {
+    "chipLoading": "جارٍ تحميل الاقتراحات...",
+    "chipSuggests": "اقتراح الذكاء الاصطناعي: {label}",
+    "chipApply": "تطبيق",
+    "chipDismiss": "تجاهل الاقتراح",
+    "bannerLoading": "جارٍ تحميل اقتراحات الذكاء الاصطناعي...",
+    "bannerSuggests": "يقترح الذكاء الاصطناعي {count} {items}",
+    "bannerApplyAll": "تطبيق الكل",
+    "bannerDismiss": "تجاهل الاقتراح",
+    "tipLoading": "جارٍ تحميل النصائح...",
+    "notConfigured": "ميزات الذكاء الاصطناعي غير مُهيّأة. يرجى إعداد نشاطك يدويًا.",
+    "unableToHelp": "لا أستطيع المساعدة الآن. يرجى المحاولة مرة أخرى.",
+    "somethingWentWrong": "حدث خطأ ما. يرجى المحاولة مرة أخرى.",
+    "assistant": {
+      "title": "مساعد الإعداد الذكي",
+      "greeting": "مرحبًا! أنا مساعد الإعداد. اسألني عن أي شيء يخص إعداد نشاطك.",
+      "thinking": "جارٍ التفكير...",
+      "placeholder": "اكتب سؤالك...",
+      "send": "إرسال الرسالة",
+      "close": "إغلاق المساعد الذكي",
+      "unavailable": "الذكاء الاصطناعي غير متاح حاليًا. يرجى المحاولة لاحقًا أو متابعة الإعداد.",
+      "noResponse": "لم أتمكن من توليد رد. يرجى المحاولة مرة أخرى.",
+      "suggestions": {
+        "business": [
+          "ما نسبة الضريبة التي ينبغي أن أستخدمها؟",
+          "متى تبدأ سنتي المالية؟"
+        ],
+        "categories": [
+          "اقترح فئات لنشاطي"
+        ],
+        "warehouses": [
+          "كيف أسمّي مستودعاتي؟"
+        ],
+        "accounting": [
+          "ما مراكز التكلفة التي أحتاجها؟"
+        ],
+        "pos": [
+          "ما طرق الدفع التي ينبغي تفعيلها؟"
+        ],
+        "users": [
+          "ما الأدوار التي ينبغي إسنادها لفريقي؟"
+        ],
+        "review": [
+          "راجع ملخص الإعداد قبل الإكمال"
+        ]
+      }
+    }
+  },
+  "complete": {
+    "title": "اكتمل إعداد الشركة",
+    "description": "تم إعداد شركتك بنجاح.\nيمكنك البدء باستخدام لوحة التحكم.",
+    "dashboard": "الانتقال إلى لوحة التحكم",
+    "allCompanies": "كل الشركات"
+  },
+  "page": {
+    "errorTitle": "خطأ في الإعداد",
+    "errorMessage": "تعذّر تحميل معالج الإعداد. يرجى التحقق من الاتصال بقاعدة البيانات والمحاولة مرة أخرى.",
+      "unknownError": "خطأ غير معروف"
+  },
+  "defaults": {
+    "warehouseName": "المستودع الرئيسي",
+    "costCenterName": "الرئيسي",
+    "posProfileName": "نقطة البيع الافتراضية"
+  },
+  "seed": {
+    "letterHeadName": "افتراضي",
+    "templatePrefix": "افتراضي",
+    "footerThankYou": "شكرًا لتعاملكم معنا",
+    "documentTypes": {
+      "sales_invoice": "فاتورة بيع",
+      "purchase_invoice": "فاتورة شراء",
+      "sales_order": "طلب بيع",
+      "purchase_order": "طلب شراء",
+      "delivery_note": "إشعار تسليم",
+      "receipt": "إيصال / نقطة بيع",
+      "work_order": "أمر عمل",
+      "estimate": "عرض سعر",
+      "salary_slip": "قسيمة راتب",
+      "journal_entry": "قيد يومية",
+      "payment_receipt": "سند قبض"
+    }
+  }
+}

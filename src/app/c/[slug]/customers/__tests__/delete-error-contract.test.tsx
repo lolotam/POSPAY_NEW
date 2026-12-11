@@ -1,0 +1,325 @@
+/**
+ * The producer-to-display test of the pilot pair (station 2.6, foundation).
+ *
+ * The real customers page deletes through the real DELETE handler of the
+ * route, the adapter and the dictionaries are real, and only the transport
+ * and the toast are doubles. The page must ask for the new representation of
+ * the error, and the toast must show the outcome in the language of the
+ * screen.
+ */
+import '@/test-utils/fetch-globals'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { NextRequest } from 'next/server'
+import { renderWithIntl } from '@/test-utils/intl'
+
+jest.mock('next-auth/react', () => ({
+  useSession: () => ({ data: { user: { role: 'owner' } }, status: 'authenticated' }),
+}))
+
+jest.mock('@/components/ui/toast', () => ({
+  toast: {
+    success: jest.fn(),
+    error: jest.fn(),
+    warning: jest.fn(),
+    info: jest.fn(),
+  },
+  ToastContainer: () => null,
+  useToastStore: jest.fn(),
+}))
+
+jest.mock('@/hooks/useRealtimeData', () => ({
+  useRealtimeData: jest.fn(() => ({ isRealtime: false })),
+}))
+
+jest.mock('@/components/modals', () => ({
+  CustomerFormModal: () => null,
+}))
+
+jest.mock('@/components/import-export/ExportDialog', () => ({
+  ExportDialog: () => null,
+}))
+
+jest.mock('@/components/import-export/ImportWizard', () => ({
+  ImportWizard: () => null,
+}))
+
+jest.mock('@/lib/auth', () => ({
+  authWithCompany: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  logAndBroadcast: jest.fn(),
+}))
+
+jest.mock('@/lib/branches/scope', () => {
+  const actual = jest.requireActual('@/lib/branches/scope')
+  return { ...actual, scopeOf: jest.fn(() => actual.COMPANY_SCOPE) }
+})
+
+jest.mock('@/lib/db', () => ({
+  db: {},
+  withTenant: jest.fn(async (_session: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+    // A customer that is not there: every dependent record is empty and the
+    // delete removes nothing, so the route answers its own not-found.
+    cb({
+      select: () => ({
+        from: () => ({
+          where: async () => [{ count: 0 }],
+        }),
+      }),
+      delete: () => ({
+        where: () => ({
+          returning: async () => [],
+        }),
+      }),
+    })
+  ),
+}))
+
+import { toast } from '@/components/ui/toast'
+import { authWithCompany } from '@/lib/auth'
+import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
+import { DELETE as deleteCustomer } from '@/app/api/customers/[id]/route'
+import CustomersPage from '@/app/c/[slug]/customers/page'
+
+const COMPANY: CompanyContext = {
+  tenantId: 'tenant-1',
+  tenantSlug: 'test-shop',
+  tenantName: 'Test Shop',
+  businessType: 'retail',
+  role: 'owner',
+  isOwner: true,
+  currency: 'KWD',
+  dateFormat: 'DD/MM/YYYY',
+  timeFormat: '12h',
+}
+
+const CUSTOMER = {
+  id: '11111111-1111-4111-8111-111111111111',
+  name: 'John Doe',
+  firstName: null,
+  lastName: null,
+  companyName: null,
+  email: 'john@example.com',
+  phone: '+96550000001',
+  mobilePhone: null,
+  alternatePhone: null,
+  addressLine1: null,
+  addressLine2: null,
+  city: null,
+  state: null,
+  postalCode: null,
+  country: null,
+  useSameBillingAddress: true,
+  billingAddressLine1: null,
+  billingAddressLine2: null,
+  billingCity: null,
+  billingState: null,
+  billingPostalCode: null,
+  billingCountry: null,
+  taxId: null,
+  taxExempt: false,
+  businessType: 'individual',
+  creditLimit: null,
+  paymentTerms: null,
+  defaultPaymentMethod: null,
+  customerType: 'retail',
+  referralSource: null,
+  marketingOptIn: false,
+  birthday: null,
+  notes: null,
+  specialInstructions: null,
+  driverLicenseNumber: null,
+  paymentTermsTemplateId: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+}
+
+const MISSING_CUSTOMER_ID = '99999999-9999-4999-8999-999999999999'
+
+/** The session of a person who may manage the customers of the company. */
+const SESSION = {
+  user: {
+    id: '55555555-5555-4555-8555-55555555555a',
+    email: 'manager@example.com',
+    name: 'Manager User',
+    role: 'manager',
+    tenantId: '11111111-1111-4111-8111-11111111111a',
+    tenantSlug: 'test-shop',
+    tenantName: 'Test Shop',
+    businessType: 'retail',
+    aiEnabled: false,
+    isSuperAdmin: false,
+    isOwner: false,
+    accountId: '33333333-3333-4333-8333-333333333333',
+    mode: 'company' as const,
+  },
+}
+
+// jsdom lacks the Web Animations API, the CSS query API, the observer of the
+// size and the paint entries that the dialog of ui-sdk asks for.
+beforeAll(() => {
+  Element.prototype.getAnimations = () => []
+  Element.prototype.scrollIntoView = jest.fn()
+  HTMLElement.prototype.checkVisibility = function checkVisibility() {
+    if (this.closest('[hidden]')) return false
+    const style = getComputedStyle(this)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  global.CSS = {
+    ...(global.CSS || {}),
+    supports: () => false,
+  } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+  if (typeof performance.getEntriesByType !== 'function') {
+    Object.defineProperty(performance, 'getEntriesByType', {
+      configurable: true,
+      value: jest.fn(() => []),
+    })
+  }
+})
+
+const CONFIRM_LABEL = { en: 'Delete', ar: 'حذف' } as const
+const EXPECTED_TOAST = { en: 'Customer not found', ar: 'العميل غير موجود' } as const
+
+/** The requests the page sent, so the test can read the header of the delete. */
+let deleteRequests: Array<{ headers: Record<string, string> }> = []
+
+/**
+ * The transport: the list of the customers, and the delete that goes to the
+ * real handler of the route.
+ */
+function createFetchMock(options: { legacyBody?: boolean } = {}) {
+  return jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString()
+
+    if (url.startsWith('/api/customers?')) {
+      return jsonResponse({
+        data: [CUSTOMER],
+        pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+      })
+    }
+
+    if (url.startsWith('/api/customers/') && init?.method === 'DELETE') {
+      deleteRequests.push({ headers: (init.headers ?? {}) as Record<string, string> })
+
+      if (options.legacyBody) {
+        // An old server: the body of the old contract, with no descriptor.
+        return jsonResponse({ error: 'Customer not found' }, 404)
+      }
+
+      const request = new NextRequest(`http://localhost${url}`, {
+        method: 'DELETE',
+        headers: new Headers((init.headers ?? {}) as HeadersInit),
+      })
+      return deleteCustomer(request, { params: Promise.resolve({ id: MISSING_CUSTOMER_ID }) })
+    }
+
+    return jsonResponse({ error: `Unexpected URL: ${url}` }, 404)
+  })
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response
+}
+
+function renderPage(locale: 'en' | 'ar') {
+  return renderWithIntl(
+    <CompanyContextProvider value={COMPANY}>
+      <CustomersPage />
+    </CompanyContextProvider>,
+    { locale },
+  )
+}
+
+/** Opens the confirmation of the delete of the first customer and confirms it. */
+async function deleteTheFirstCustomer(locale: 'en' | 'ar') {
+  const table = await screen.findByRole('table')
+  const row = within(table).getAllByRole('row')[1]
+  const buttons = within(row).getAllByRole('button')
+  await userEvent.click(buttons[buttons.length - 1])
+  await userEvent.click(await screen.findByRole('button', { name: CONFIRM_LABEL[locale] }))
+}
+
+describe('the customers list and the contract of its errors', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    deleteRequests = []
+    ;(authWithCompany as jest.Mock).mockResolvedValue(SESSION)
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('asks for the new representation and shows the outcome in English', async () => {
+    global.fetch = createFetchMock() as unknown as typeof global.fetch
+
+    renderPage('en')
+    await deleteTheFirstCustomer('en')
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(deleteRequests).toHaveLength(1)
+    expect(deleteRequests[0].headers['X-PosPay-Error-Contract']).toBe('1')
+    expect(toast.error).toHaveBeenCalledWith(EXPECTED_TOAST.en)
+  })
+
+  it('shows the outcome in Arabic', async () => {
+    global.fetch = createFetchMock() as unknown as typeof global.fetch
+
+    renderPage('ar')
+    await deleteTheFirstCustomer('ar')
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(deleteRequests[0].headers['X-PosPay-Error-Contract']).toBe('1')
+    expect(toast.error).toHaveBeenCalledWith(EXPECTED_TOAST.ar)
+  })
+
+  it('shows the outcome of an old server, that answers without a descriptor', async () => {
+    global.fetch = createFetchMock({ legacyBody: true }) as unknown as typeof global.fetch
+
+    renderPage('ar')
+    await deleteTheFirstCustomer('ar')
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(toast.error).toHaveBeenCalledWith(EXPECTED_TOAST.ar)
+  })
+
+  it('falls back to the generic message of the status when the body names no known outcome', async () => {
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.startsWith('/api/customers?')) {
+        return jsonResponse({
+          data: [CUSTOMER],
+          pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+        })
+      }
+      if (url.startsWith('/api/customers/') && init?.method === 'DELETE') {
+        return jsonResponse({ error: 'A sentence nobody knows' }, 500)
+      }
+      return jsonResponse({ error: `Unexpected URL: ${url}` }, 404)
+    }) as unknown as typeof global.fetch
+
+    renderPage('en')
+    await deleteTheFirstCustomer('en')
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(toast.error).toHaveBeenCalledWith('Something went wrong on the server. Please try again.')
+  })
+})

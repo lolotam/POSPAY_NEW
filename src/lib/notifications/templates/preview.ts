@@ -5,13 +5,22 @@
 
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { displayMoney } from '@/lib/utils/money-values'
+import { substituteTemplate } from './substitute'
 
 /**
- * Preview template with sample data (client-safe)
- * @param currencyCode - Optional currency code for formatting (defaults to the product default)
+ * The demonstration values of the sample preview.
+ *
+ * The names are the names of the variables of the sender, so the preview
+ * shows what the sender would show for the same values.
+ *
+ * @param currencyCode The currency of the sample amounts.
+ * @param now The moment the sample dates are read from.
  */
-export function previewTemplate(template: string, currencyCode: string = DEFAULT_CURRENCY_CODE): string {
-  const sampleData: Record<string, string> = {
+export function sampleTemplateVariables(
+  currencyCode: string = DEFAULT_CURRENCY_CODE,
+  now: Date = new Date(),
+): Record<string, string> {
+  return {
     business_name: 'Auto Care Center',
     business_phone: '+965 2222 3333',
     business_email: 'info@autocare.lk',
@@ -39,14 +48,29 @@ export function previewTemplate(template: string, currencyCode: string = DEFAULT
     estimate_no: 'EST-2024-0015',
     estimate_status: 'Approved',
     estimate_total: formatCurrencyForPreview(150000, currencyCode),
-    current_date: new Date().toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' }),
-    current_time: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
-    current_year: new Date().getFullYear().toString(),
+    current_date: now.toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' }),
+    current_time: now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
+    current_year: now.getFullYear().toString(),
   }
+}
 
-  return template.replace(/\{\{(\w+)\}\}/g, (match, key) => {
-    return sampleData[key] ?? `[${key}]`
-  })
+/**
+ * Preview template with sample data (client-safe).
+ *
+ * The substitution is the one of the sender: a tag with a value becomes that
+ * value, and a tag without one keeps its tag. The preview is a sample, not
+ * the message that will be sent.
+ *
+ * @param currencyCode - Optional currency code for formatting (defaults to the product default)
+ * @param variables - The values of the variables, for a preview that shows
+ *   the same values the sender would use.
+ */
+export function previewTemplate(
+  template: string,
+  currencyCode: string = DEFAULT_CURRENCY_CODE,
+  variables?: Record<string, string>,
+): string {
+  return substituteTemplate(template, variables ?? sampleTemplateVariables(currencyCode))
 }
 
 /**

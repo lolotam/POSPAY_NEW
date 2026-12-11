@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef, Suspense, use } from 'react'
+import { useTranslations } from 'next-intl'
 import { LanguageSwitch } from '@/components/i18n/LanguageSwitch'
 import { signIn } from 'next-auth/react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -8,7 +9,9 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { Mail, Lock, Loader2, CheckCircle, Eye, EyeOff, LogIn } from 'lucide-react'
 import { Logo } from '@/components/ui/logo'
-import { Button } from '@/components/ui/button'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { Label } from '@ui-sdk/react/label'
 import { InstallPromptPopup } from '@/components/ui/install-prompt-popup'
 import { broadcastAuthEvent } from '@/lib/auth/events'
 
@@ -61,6 +64,7 @@ function CompanyLogo({
 }
 
 function CompanyLoginForm({ slug }: { slug: string }) {
+  const t = useTranslations('auth')
   const router = useRouter()
   const searchParams = useSearchParams()
   const [loading, setLoading] = useState(false)
@@ -100,7 +104,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
       signIn('transfer', { transferToken: transfer, redirect: false })
         .then(result => {
           if (result?.error) {
-            setError('Transfer failed. Please sign in manually.')
+            setError(t('companyLogin.transferFailed'))
             setCheckingSession(false)
           } else {
             broadcastAuthEvent('login', 'company')
@@ -109,7 +113,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
           }
         })
         .catch(() => {
-          setError('Transfer failed. Please sign in manually.')
+          setError(t('companyLogin.transferFailed'))
           setCheckingSession(false)
         })
       return
@@ -165,7 +169,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
         }
       })
       .catch(() => setCheckingSession(false))
-  }, [router, slug, searchParams])
+  }, [router, slug, searchParams, t])
 
   // Inject PWA manifest + theme-color + service worker
   useEffect(() => {
@@ -215,7 +219,10 @@ function CompanyLoginForm({ slug }: { slug: string }) {
       })
 
       if (result?.error) {
-        setError('Sign in failed. Please check your email and password, and ensure you have access to this company.')
+        // Every refusal of the provider reads the same: a missing account, a
+        // wrong password, an inactive staff row and an account without access
+        // to this company are the same answer.
+        setError(t('companyLogin.invalidCredentials'))
         setLoading(false)
       } else {
         broadcastAuthEvent('login', 'company')
@@ -223,7 +230,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
         window.location.href = `/c/${slug}/dashboard`
       }
     } catch {
-      setError('An error occurred. Please try again.')
+      setError(t('common.genericError'))
       setLoading(false)
     }
   }
@@ -248,13 +255,13 @@ function CompanyLoginForm({ slug }: { slug: string }) {
 
         <div className="relative z-10 flex flex-col justify-between p-10 xl:p-14 w-full">
           <div className="animate-auth-slide-left">
-            <Logo variant="full" size={36} onDark subtitle="Business Portal" />
+            <Logo variant="full" size={36} onDark subtitle={t('common.businessPortal')} />
           </div>
 
           <div className="flex flex-col items-start animate-auth-fade-in max-w-md">
             <CompanyLogo logoUrl={companyLogo} name={displayName} size={88} variant="dark" />
             <h1 className="text-pp-2xl xl:text-pp-3xl font-bold mt-6 leading-tight">{displayName}</h1>
-            <p className="text-pp-md mt-2 text-pp-fg-soft">Business Portal</p>
+            <p className="text-pp-md mt-2 text-pp-fg-soft">{t('common.businessPortal')}</p>
             <span className="mt-5 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-pp-fg/10 border border-pp-fg/20 text-pp-fg text-pp-sm">
               <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-pp-accent" />
               <span className="capitalize">{businessLabel}</span>
@@ -262,7 +269,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
           </div>
 
           <p className="text-pp-fg-muted text-pp-sm animate-auth-fade-in">
-            Need access? Ask your company administrator to invite you.
+            {t('companyLogin.needAccess')}
           </p>
         </div>
       </aside>
@@ -276,7 +283,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
         <div className="w-full max-w-[420px] animate-auth-fade-in">
           {/* Phone and tablet header: PosPay mark, then the company */}
           <div className="lg:hidden flex flex-col items-center gap-5 mb-6">
-            <Logo variant="full" size={32} subtitle="Business Portal" />
+            <Logo variant="full" size={32} subtitle={t('common.businessPortal')} />
             <div className="flex items-center gap-3">
               <CompanyLogo logoUrl={companyLogo} name={displayName} size={48} variant="light" />
               <div className="text-start">
@@ -288,7 +295,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
 
           <div className="glass-card p-6 sm:p-8">
             <div className="mb-6">
-              <h2 className="text-pp-xl font-bold text-pp-fg">Staff Sign In</h2>
+              <h2 className="text-pp-xl font-bold text-pp-fg">{t('companyLogin.title')}</h2>
               <p className="hidden lg:block text-pp-sm text-pp-fg-muted mt-1">{displayName}</p>
             </div>
 
@@ -296,8 +303,8 @@ function CompanyLoginForm({ slug }: { slug: string }) {
               <div role="status" className="mb-5 p-4 bg-pp-info-soft border border-pp-info/30 rounded-pp-md flex items-start gap-3 animate-message-in">
                 <CheckCircle className="text-pp-info flex-shrink-0 mt-0.5" size={20} />
                 <div>
-                  <p className="text-pp-fg font-medium">Invitation accepted!</p>
-                  <p className="text-pp-fg-soft text-pp-sm">You can now log in to this company.</p>
+                  <p className="text-pp-fg font-medium">{t('companyLogin.invitedTitle')}</p>
+                  <p className="text-pp-fg-soft text-pp-sm">{t('companyLogin.invitedBody')}</p>
                 </div>
               </div>
             )}
@@ -306,8 +313,8 @@ function CompanyLoginForm({ slug }: { slug: string }) {
               <div role="status" className="mb-5 p-4 bg-pp-success-soft border border-pp-success/30 rounded-pp-md flex items-start gap-3 animate-message-in">
                 <CheckCircle className="text-pp-success flex-shrink-0 mt-0.5" size={20} />
                 <div>
-                  <p className="text-pp-fg font-medium">Account created!</p>
-                  <p className="text-pp-fg-soft text-pp-sm">Sign in to access your company.</p>
+                  <p className="text-pp-fg font-medium">{t('companyLogin.registeredTitle')}</p>
+                  <p className="text-pp-fg-soft text-pp-sm">{t('companyLogin.registeredBody')}</p>
                 </div>
               </div>
             )}
@@ -323,7 +330,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
               <div className="mb-6">
                 <Button
                   type="button"
-                  variant="outline"
+                  data-variant="secondary"
                   disabled={transferring}
                   onClick={async () => {
                     setTransferring(true)
@@ -336,36 +343,39 @@ function CompanyLoginForm({ slug }: { slug: string }) {
                       })
 
                       if (!transferRes.ok) {
+                        // The transfer failed. The reason stays in the console
+                        // and the screen reads one sentence.
                         const err = await transferRes.json()
-                        throw new Error(err.error || 'Transfer failed')
+                        console.error('Transfer failed:', err?.error)
+                        throw new Error('transfer failed')
                       }
 
                       const { transferToken } = await transferRes.json()
                       const result = await signIn('transfer', { transferToken, redirect: false })
 
                       if (result?.error) {
-                        throw new Error('Sign in failed')
+                        throw new Error('sign in failed')
                       }
 
                       broadcastAuthEvent('login', 'company')
                       // Full page navigation ensures server layout runs with fresh session
                       window.location.href = `/c/${slug}/dashboard`
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : 'Quick login failed. Please sign in manually.')
+                    } catch {
+                      setError(t('companyLogin.transferFailed'))
                       setTransferring(false)
                     }
                   }}
-                  className="w-full h-auto min-h-[48px] gap-3 text-pp-md font-medium bg-pp-accent-soft text-pp-accent-soft-fg border-pp-accent/40 hover:bg-pp-accent-soft hover:brightness-95 hover:border-pp-accent active:bg-pp-accent-soft"
+                  className="w-full h-auto min-h-[48px] gap-3 text-pp-md font-medium shadow-sm bg-pp-accent-soft text-pp-accent-soft-fg border border-pp-accent/40 hover:bg-pp-accent-soft hover:brightness-95 hover:border-pp-accent active:bg-pp-accent-soft"
                 >
                   {transferring ? (
                     <>
                       <Loader2 size={18} className="animate-spin" />
-                      Signing in...
+                      {t('companyLogin.signingIn')}
                     </>
                   ) : (
                     <>
                       <LogIn size={18} className="rtl:-scale-x-100" />
-                      Continue as {accountUser.name}
+                      {t('companyLogin.continueAs', { name: accountUser.name })}
                     </>
                   )}
                 </Button>
@@ -374,7 +384,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
                     <div className="w-full border-t border-pp-border" />
                   </div>
                   <div className="relative flex justify-center text-pp-sm">
-                    <span className="px-3 bg-pp-surface text-pp-fg-muted">or sign in with email</span>
+                    <span className="px-3 bg-pp-surface text-pp-fg-muted">{t('companyLogin.orSignInWithEmail')}</span>
                   </div>
                 </div>
               </div>
@@ -382,16 +392,16 @@ function CompanyLoginForm({ slug }: { slug: string }) {
 
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
-                <label htmlFor="email" className="block text-pp-sm font-medium text-pp-fg-soft mb-2">
-                  Email Address
-                </label>
+                <Label htmlFor="email" className="block text-pp-sm font-medium text-pp-fg-soft mb-2">
+                  {t('common.emailAddress')}
+                </Label>
                 <div className="relative">
                   <Mail className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
-                  <input
+                  <Input
                     id="email"
                     name="email"
                     type="email"
-                    placeholder="you@example.com"
+                    placeholder={t('companyLogin.emailPlaceholder')}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
@@ -402,16 +412,16 @@ function CompanyLoginForm({ slug }: { slug: string }) {
               </div>
 
               <div>
-                <label htmlFor="password" className="block text-pp-sm font-medium text-pp-fg-soft mb-2">
-                  Password
-                </label>
+                <Label htmlFor="password" className="block text-pp-sm font-medium text-pp-fg-soft mb-2">
+                  {t('common.password')}
+                </Label>
                 <div className="relative">
                   <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
-                  <input
+                  <Input
                     id="password"
                     name="password"
                     type={showPassword ? 'text' : 'password'}
-                    placeholder="Enter your password"
+                    placeholder={t('companyLogin.passwordPlaceholder')}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
@@ -422,7 +432,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={showPassword ? t('common.hidePassword') : t('common.showPassword')}
                     className="absolute end-0.5 top-1/2 -translate-y-1/2 w-[44px] h-[44px] flex items-center justify-center rounded-pp-md text-pp-fg-muted hover:text-pp-fg focus-visible:outline-2 focus-visible:outline-pp-ring transition-colors"
                   >
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -435,22 +445,23 @@ function CompanyLoginForm({ slug }: { slug: string }) {
                   href={`/c/${slug}/forgot-password`}
                   className="inline-flex items-center min-h-[44px] xl:min-h-0 text-pp-sm font-medium text-pp-accent hover:text-pp-accent-hover hover:underline"
                 >
-                  Forgot password?
+                  {t('companyLogin.forgotPassword')}
                 </Link>
               </div>
 
               <Button
                 type="submit"
                 disabled={loading}
-                className="w-full h-auto min-h-[48px] gap-2 text-pp-md font-semibold bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+                data-variant="primary"
+                className="w-full h-auto min-h-[48px] gap-2 text-pp-md font-semibold shadow-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
               >
                 {loading ? (
                   <>
                     <Loader2 size={20} className="animate-spin" />
-                    Signing in...
+                    {t('companyLogin.signingIn')}
                   </>
                 ) : (
-                  'Sign In'
+                  t('companyLogin.signIn')
                 )}
               </Button>
             </form>
@@ -460,18 +471,18 @@ function CompanyLoginForm({ slug }: { slug: string }) {
 
             <div className="mt-6 pt-5 border-t border-pp-border space-y-2 text-center">
               <p className="text-pp-fg-soft text-pp-sm">
-                Don&apos;t have access?{' '}
+                {t('companyLogin.noAccess')}{' '}
                 <Link
                   href={`/c/${slug}/setup`}
                   className="inline-flex items-center min-h-[44px] xl:min-h-0 text-pp-accent hover:text-pp-accent-hover hover:underline font-medium"
                 >
-                  Company Setup
+                  {t('companyLogin.companySetup')}
                 </Link>
               </p>
               <p className="text-pp-fg-muted text-pp-xs">
-                Manage multiple companies?{' '}
+                {t('companyLogin.manageMultiple')}{' '}
                 <Link href="/login" className="inline-flex items-center min-h-[44px] xl:min-h-0 text-pp-fg-soft hover:text-pp-fg underline">
-                  Account portal
+                  {t('companyLogin.accountPortal')}
                 </Link>
               </p>
             </div>
@@ -480,10 +491,10 @@ function CompanyLoginForm({ slug }: { slug: string }) {
           {/* Security badge */}
           <div className="mt-6 flex items-center justify-center gap-2 text-pp-fg-muted animate-auth-fade-in-delay">
             <Lock size={14} />
-            <span className="text-pp-xs">Company-secured workspace</span>
+            <span className="text-pp-xs">{t('forgotPassword.companySecured')}</span>
           </div>
           <p className="lg:hidden mt-4 text-center text-pp-xs text-pp-fg-muted">
-            Need access? Ask your company administrator to invite you.
+            {t('companyLogin.needAccess')}
           </p>
         </div>
       </main>
@@ -492,11 +503,12 @@ function CompanyLoginForm({ slug }: { slug: string }) {
 }
 
 function LoginFallback() {
+  const t = useTranslations('auth')
   return (
     <div className="min-h-dvh flex items-center justify-center bg-pp-bg">
       <div role="status" className="flex items-center gap-3">
         <Loader2 size={24} className="animate-spin text-pp-accent" />
-        <span className="text-pp-fg-soft">Loading company portal...</span>
+        <span className="text-pp-fg-soft">{t('companyLogin.loading')}</span>
       </div>
     </div>
   )

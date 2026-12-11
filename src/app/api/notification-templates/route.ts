@@ -12,13 +12,18 @@ import { validateBody, validateSearchParams } from '@/lib/validation'
 import { notificationTemplatesListSchema, createNotificationTemplateSchema } from '@/lib/validation/schemas/settings'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { errorResponse } from '@/lib/errors/response'
 
 // GET - List notification templates
 export async function GET(request: Request) {
   try {
     const session = await auth()
     if (!session?.user?.tenantId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
     const parsed = validateSearchParams(request, notificationTemplatesListSchema)
@@ -102,7 +107,11 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     logError('api/notification-templates', error)
-    return NextResponse.json({ error: 'Failed to fetch templates' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to fetch templates' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }
 
@@ -111,7 +120,11 @@ export async function POST(request: Request) {
   try {
     const session = await auth()
     if (!session?.user?.tenantId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
     const permError = requirePermission(session, 'manageSettings')
@@ -162,6 +175,10 @@ export async function POST(request: Request) {
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
     logError('api/notification-templates', error)
-    return NextResponse.json({ error: 'Failed to create template' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to create template' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }

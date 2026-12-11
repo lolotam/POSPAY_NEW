@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { motion } from 'framer-motion'
+import { useTranslations } from 'next-intl'
 import { AlertCircle, FolderOpen, Users, Warehouse, Banknote, Calendar, FileText, Tag, Landmark, Info } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 
@@ -11,27 +12,70 @@ interface StepReviewProps {
   companyInfo: any
 }
 
+/** The business types the setup knows a name for. */
+const BUSINESS_TYPE_KEYS = ['retail', 'restaurant', 'supermarket', 'auto_service', 'dealership', 'salon'] as const
+
+type BusinessTypeKey = (typeof BUSINESS_TYPE_KEYS)[number]
+
+function businessTypeKeyOf(value: string): BusinessTypeKey | 'generic' {
+  return (BUSINESS_TYPE_KEYS as readonly string[]).includes(value)
+    ? (value as BusinessTypeKey)
+    : 'generic'
+}
+
 export function StepReview({ data, companyInfo }: StepReviewProps) {
+  const t = useTranslations('onboarding')
   const [showDetails, setShowDetails] = useState<Record<string, boolean>>({})
+
+  /**
+   * The label of a role is a display label: a role the setup does not know
+   * keeps the value the server sent.
+   */
+  const roleLabel = (role: string): string => {
+    switch (role) {
+      case 'system_manager': return t('users.roles.system_manager')
+      case 'accounts_manager': return t('users.roles.accounts_manager')
+      case 'sales_manager': return t('users.roles.sales_manager')
+      case 'purchase_manager': return t('users.roles.purchase_manager')
+      case 'hr_manager': return t('users.roles.hr_manager')
+      case 'stock_manager': return t('users.roles.stock_manager')
+      case 'pos_user': return t('users.roles.pos_user')
+      case 'report_user': return t('users.roles.report_user')
+      default: return role
+    }
+  }
+
+  /** The label of a payment method is a display label too. */
+  const paymentMethodLabel = (method: string): string => {
+    if (method === 'cash') return t('pos.paymentMethods.cash')
+    if (method === 'card') return t('pos.paymentMethods.card')
+    if (method === 'bank_transfer') return t('pos.paymentMethods.bank_transfer')
+    return method
+  }
 
   const toggleDetails = (section: string) => {
     setShowDetails(prev => ({ ...prev, [section]: !prev[section] }))
   }
 
   const businessType = companyInfo?.businessType || 'retail'
+  const businessTypeLabel = t(`businessTypes.${businessTypeKeyOf(businessType)}`)
   const categoryCount = data.selectedCategories?.length || 0
   const costCenters = data.costCenters || []
   const defaultCostCenter = data.defaultCostCenter || costCenters[0] || ''
+  const warehouseCount = data.warehouses?.length || 1
+  const bankAccountCount = data.bankAccounts?.length || 0
+  const userCount = (data.users?.length || 0) + 1
+  const posMethodCount = data.paymentMethods?.length || 1
 
   // Build categories summary based on business type
   const categorySummary = (() => {
-    const parts: string[] = [`${categoryCount} categor${categoryCount !== 1 ? 'ies' : 'y'}`]
+    const parts: string[] = [t('review.counts.categories', { count: categoryCount })]
     if (businessType === 'restaurant') {
-      parts.push(`${data.numberOfTables || 10} tables`)
-      if (data.tableAreas?.length) parts.push(`${data.tableAreas.length} area${data.tableAreas.length !== 1 ? 's' : ''}`)
+      parts.push(t('review.counts.tables', { count: data.numberOfTables || 10 }))
+      if (data.tableAreas?.length) parts.push(t('review.counts.areas', { count: data.tableAreas.length }))
     }
     if ((businessType === 'auto_service' || businessType === 'dealership') && data.selectedServiceGroups?.length) {
-      parts.push(`${data.selectedServiceGroups.length} service group${data.selectedServiceGroups.length !== 1 ? 's' : ''}`)
+      parts.push(t('review.counts.serviceGroups', { count: data.selectedServiceGroups.length }))
     }
     return parts.join(' • ')
   })()
@@ -40,27 +84,27 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
   const sections = [
     {
       key: 'company',
-      title: 'Company Information',
+      title: t('review.sections.company'),
       icon: <FolderOpen size={18} />,
-      summary: `${companyInfo?.name || 'Company'} • ${businessType.replace('_', ' ')} • ${data.logoUrl ? 'Logo uploaded' : 'No logo'}`,
+      summary: `${companyInfo?.name || t('wizard.companyFallback')} • ${businessTypeLabel} • ${data.logoUrl ? t('review.company.logoUploaded') : t('review.company.noLogo')}`,
       details: (
         <div className="space-y-2 text-sm">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-            <div className="text-pp-fg-muted">Company Name:</div>
+            <div className="text-pp-fg-muted">{t('review.company.name')}:</div>
             <div className="font-medium">{companyInfo?.name}</div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-            <div className="text-pp-fg-muted">Business Type:</div>
-            <div className="font-medium capitalize">{businessType.replace('_', ' ')}</div>
+            <div className="text-pp-fg-muted">{t('review.company.businessType')}:</div>
+            <div className="font-medium">{businessTypeLabel}</div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-            <div className="text-pp-fg-muted">COA Template:</div>
-            <div className="font-medium">Numbered</div>
+            <div className="text-pp-fg-muted">{t('review.company.coaTemplate')}:</div>
+            <div className="font-medium">{t('businessProfile.accounting.coaTemplateNumbered')}</div>
           </div>
           {data.timezone && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-              <div className="text-pp-fg-muted">Timezone:</div>
-              <div className="font-medium">{data.timezone}</div>
+              <div className="text-pp-fg-muted">{t('review.company.timezone')}:</div>
+              <div className="font-medium"><bdi dir="ltr">{data.timezone}</bdi></div>
             </div>
           )}
         </div>
@@ -68,7 +112,7 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
     },
     {
       key: 'categories',
-      title: 'Categories & Services',
+      title: t('review.sections.categories'),
       icon: <Tag size={18} />,
       summary: categorySummary,
       details: (
@@ -76,7 +120,7 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
           {/* Selected categories */}
           {categoryCount > 0 ? (
             <div>
-              <div className="text-pp-fg-muted mb-2">Selected Categories:</div>
+              <div className="text-pp-fg-muted mb-2">{t('review.categories.selected')}:</div>
               <div className="flex flex-wrap gap-1.5">
                 {data.selectedCategories.map((cat) => (
                   <span key={cat} className="px-2 py-1 bg-pp-info-soft text-pp-primary text-xs rounded border border-pp-primary">
@@ -86,19 +130,19 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
               </div>
             </div>
           ) : (
-            <p className="text-pp-fg-muted">No categories selected</p>
+            <p className="text-pp-fg-muted">{t('review.categories.none')}</p>
           )}
 
           {/* Restaurant-specific */}
           {businessType === 'restaurant' && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-                <div className="text-pp-fg-muted">Number of Tables:</div>
+                <div className="text-pp-fg-muted">{t('review.categories.tables')}:</div>
                 <div className="font-medium">{data.numberOfTables || 10}</div>
               </div>
               {data.tableAreas && data.tableAreas.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-                  <div className="text-pp-fg-muted">Table Areas:</div>
+                  <div className="text-pp-fg-muted">{t('review.categories.tableAreas')}:</div>
                   <div className="font-medium">{data.tableAreas.join(', ')}</div>
                 </div>
               )}
@@ -109,20 +153,22 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
           {(businessType === 'auto_service' || businessType === 'dealership') && (
             <>
               {data.selectedServiceGroups && data.selectedServiceGroups.length > 0 && (
-                <div>
-                  <div className="text-pp-fg-muted mb-1">Service Groups:</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {data.selectedServiceGroups.map((g) => (
-                      <span key={g.name} className="px-2 py-1 bg-pp-surface-2 text-pp-fg-soft text-xs rounded">
-                        {g.name} ({g.services.length})
-                      </span>
-                    ))}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
+                  <div className="text-pp-fg-muted">{t('review.categories.serviceGroups')}:</div>
+                  <div className="font-medium">
+                    <div className="flex flex-wrap gap-1.5">
+                      {data.selectedServiceGroups.map((g) => (
+                        <span key={g.name} className="px-2 py-1 bg-pp-surface-2 text-pp-fg-soft text-xs rounded">
+                          {g.name} (<bdi dir="ltr">{g.services.length}</bdi>)
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
               {data.defaultLaborRate !== undefined && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-                  <div className="text-pp-fg-muted">Default Labor Rate:</div>
+                  <div className="text-pp-fg-muted">{t('review.categories.laborRate')}:</div>
                   <div className="font-medium"><bdi dir="ltr">{data.defaultLaborRate}/hr</bdi></div>
                 </div>
               )}
@@ -133,33 +179,33 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
     },
     {
       key: 'fiscal',
-      title: 'Fiscal Year',
+      title: t('review.sections.fiscal'),
       icon: <Calendar size={18} />,
-      summary: `${data.fiscalYearName || 'FY'} • ${data.fiscalYearStart ? new Date(data.fiscalYearStart).toLocaleDateString() : 'Not set'} to ${data.fiscalYearEnd ? new Date(data.fiscalYearEnd).toLocaleDateString() : 'Not set'}`,
+      summary: `${data.fiscalYearName || 'FY'} • ${data.fiscalYearStart ? new Date(data.fiscalYearStart).toLocaleDateString() : t('review.company.notSet')} to ${data.fiscalYearEnd ? new Date(data.fiscalYearEnd).toLocaleDateString() : t('review.company.notSet')}`,
       details: data.fiscalYearStart && data.fiscalYearEnd ? (
         <div className="space-y-2 text-sm">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-            <div className="text-pp-fg-muted">Fiscal Year:</div>
+            <div className="text-pp-fg-muted">{t('review.fiscal.name')}:</div>
             <div className="font-medium">{data.fiscalYearName || `FY ${new Date(data.fiscalYearStart).getFullYear()}`}</div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-            <div className="text-pp-fg-muted">Start Date:</div>
-            <div className="font-medium">{new Date(data.fiscalYearStart).toLocaleDateString()}</div>
+            <div className="text-pp-fg-muted">{t('review.fiscal.startDate')}:</div>
+            <div className="font-medium"><bdi dir="ltr">{new Date(data.fiscalYearStart).toLocaleDateString()}</bdi></div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-            <div className="text-pp-fg-muted">End Date:</div>
-            <div className="font-medium">{new Date(data.fiscalYearEnd).toLocaleDateString()}</div>
+            <div className="text-pp-fg-muted">{t('review.fiscal.endDate')}:</div>
+            <div className="font-medium"><bdi dir="ltr">{new Date(data.fiscalYearEnd).toLocaleDateString()}</bdi></div>
           </div>
         </div>
       ) : (
-        <p className="text-sm text-pp-fg-muted">Not configured</p>
+        <p className="text-sm text-pp-fg-muted">{t('review.fiscal.notConfigured')}</p>
       )
     },
     {
       key: 'warehouses',
-      title: 'Warehouses',
+      title: t('review.sections.warehouses'),
       icon: <Warehouse size={18} />,
-      summary: `${data.warehouses?.length || 1} warehouse${(data.warehouses?.length || 1) !== 1 ? 's' : ''} • ${data.warehouses?.find(w => w.isDefault) ? 'Default set' : 'No default'}`,
+      summary: `${t('review.counts.warehouses', { count: warehouseCount })} • ${data.warehouses?.find(w => w.isDefault) ? t('review.warehouses.defaultSet') : t('review.warehouses.noDefault')}`,
       details: data.warehouses && data.warehouses.length > 0 ? (
         <div className="space-y-3">
           {data.warehouses.map((warehouse, index) => (
@@ -167,12 +213,14 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
               <div className="flex justify-between items-start">
                 <div>
                   <div className="font-medium">{warehouse.name}</div>
-                  <div className="text-sm text-pp-fg-muted">Code: <bdi dir="ltr">{warehouse.code}</bdi></div>
+                  <div className="text-sm text-pp-fg-muted">
+                    {t('review.warehouses.code')}: <bdi dir="ltr">{warehouse.code}</bdi>
+                  </div>
                   {warehouse.address && <div className="text-sm text-pp-fg-muted mt-1">{warehouse.address}</div>}
                 </div>
                 {warehouse.isDefault && (
                   <span className="px-2 py-1 bg-pp-info-soft text-pp-primary text-xs rounded-full">
-                    Default
+                    {t('warehouses.default')}
                   </span>
                 )}
               </div>
@@ -181,16 +229,16 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
         </div>
       ) : (
         <div className="p-3 rounded border border-pp-border">
-          <div className="font-medium">Main Warehouse</div>
-          <div className="text-sm text-pp-fg-muted">Default warehouse created during setup</div>
+          <div className="font-medium">{t('defaults.warehouseName')}</div>
+          <div className="text-sm text-pp-fg-muted">{t('review.warehouses.defaultCreated')}</div>
         </div>
       )
     },
     {
       key: 'cost-centers',
-      title: 'Cost Centers',
+      title: t('review.sections.costCenters'),
       icon: <Landmark size={18} />,
-      summary: `${costCenters.length || 1} cost center${(costCenters.length || 1) !== 1 ? 's' : ''} • Default: ${defaultCostCenter || 'Main'}`,
+      summary: `${t('review.counts.costCenters', { count: costCenters.length || 1 })} • ${t('review.costCenters.default')}: ${defaultCostCenter || t('defaults.costCenterName')}`,
       details: costCenters.length > 0 ? (
         <div className="space-y-1.5">
           {costCenters.filter(Boolean).map((cc) => (
@@ -199,7 +247,7 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
                 <span className="font-medium">{cc}</span>
                 {cc === defaultCostCenter && (
                   <span className="px-2 py-0.5 bg-pp-info-soft text-pp-primary text-xs rounded-full">
-                    Default
+                    {t('review.costCenters.default')}
                   </span>
                 )}
               </div>
@@ -208,16 +256,16 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
         </div>
       ) : (
         <div className="p-3 rounded border border-pp-border">
-          <div className="font-medium">Main</div>
-          <div className="text-sm text-pp-fg-muted">Default cost center created during setup</div>
+          <div className="font-medium">{t('defaults.costCenterName')}</div>
+          <div className="text-sm text-pp-fg-muted">{t('review.costCenters.defaultCreated')}</div>
         </div>
       )
     },
     {
       key: 'bank',
-      title: 'Bank Accounts',
+      title: t('review.sections.bankAccounts'),
       icon: <Banknote size={18} />,
-      summary: `${data.bankAccounts?.length || 0} account${data.bankAccounts?.length !== 1 ? 's' : ''} • ${data.bankAccounts?.find(b => b.isDefault) ? 'Default set' : 'No default'}`,
+      summary: `${t('review.counts.accounts', { count: bankAccountCount })} • ${data.bankAccounts?.find(b => b.isDefault) ? t('review.warehouses.defaultSet') : t('review.warehouses.noDefault')}`,
       details: data.bankAccounts && data.bankAccounts.length > 0 ? (
         <div className="space-y-3">
           {data.bankAccounts.map((account, index) => (
@@ -226,12 +274,20 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
                 <div>
                   <div className="font-medium">{account.accountName}</div>
                   {account.bankName && <div className="text-sm text-pp-fg-muted">{account.bankName}</div>}
-                  {account.accountNumber && <div className="text-sm text-pp-fg-muted">Account: <bdi dir="ltr">{account.accountNumber}</bdi></div>}
-                  {account.branchCode && <div className="text-sm text-pp-fg-muted">Branch: <bdi dir="ltr">{account.branchCode}</bdi></div>}
+                  {account.accountNumber && (
+                    <div className="text-sm text-pp-fg-muted">
+                      {t('review.bank.account')}: <bdi dir="ltr">{account.accountNumber}</bdi>
+                    </div>
+                  )}
+                  {account.branchCode && (
+                    <div className="text-sm text-pp-fg-muted">
+                      {t('review.bank.branch')}: <bdi dir="ltr">{account.branchCode}</bdi>
+                    </div>
+                  )}
                 </div>
                 {account.isDefault && (
                   <span className="px-2 py-1 bg-pp-info-soft text-pp-primary text-xs rounded-full">
-                    Default
+                    {t('accounting.bankAccounts.default')}
                   </span>
                 )}
               </div>
@@ -239,22 +295,24 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
           ))}
         </div>
       ) : (
-        <p className="text-sm text-pp-fg-muted">No bank accounts configured</p>
+        <p className="text-sm text-pp-fg-muted">{t('review.bank.none')}</p>
       )
     },
     {
       key: 'users',
-      title: 'Users & Permissions',
+      title: t('review.sections.users'),
       icon: <Users size={18} />,
-      summary: `${(data.users?.length || 0) + 1} user${(data.users?.length || 0) + 1 !== 1 ? 's' : ''} (including you)${data.users?.some(u => u.sendInvite) ? ' • Invites to send' : ''}`,
+      summary: `${t('review.counts.users', { count: userCount })} ${t('review.users.includingYou')}${data.users?.some(u => u.sendInvite) ? ` ${t('review.users.invitesToSend')}` : ''}`,
       details: (
         <div className="space-y-3">
           {/* Owner (always present) */}
           <div className="p-3 rounded border border-pp-success bg-pp-success-soft">
             <div className="flex justify-between items-center">
               <div>
-                <div className="font-medium text-sm">You (Owner)</div>
-                <div className="text-sm text-pp-fg-muted capitalize">Role: Owner</div>
+                <div className="font-medium text-sm">{t('review.users.owner')}</div>
+                <div className="text-sm text-pp-fg-muted">
+                  {t('review.users.role')}: {t('users.owner.admin')}
+                </div>
               </div>
             </div>
           </div>
@@ -263,12 +321,14 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
               <div key={index} className="p-3 rounded border border-pp-border">
                 <div className="flex justify-between items-start">
                   <div>
-                    <div className="font-medium text-sm">{user.email}</div>
-                    <div className="text-sm text-pp-fg-muted capitalize mt-0.5">Role: {user.role.replace('_', ' ')}</div>
+                    <div className="font-medium text-sm"><bdi dir="ltr">{user.email}</bdi></div>
+                    <div className="text-sm text-pp-fg-muted mt-0.5">
+                      {t('review.users.role')}: {roleLabel(user.role)}
+                    </div>
                   </div>
                   {user.sendInvite && (
                     <span className="px-2 py-1 bg-pp-success-soft text-pp-success text-xs rounded-full">
-                      Invite
+                      {t('review.users.invite')}
                     </span>
                   )}
                 </div>
@@ -280,29 +340,29 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
     },
     {
       key: 'pos',
-      title: 'POS & Payments',
+      title: t('review.sections.pos'),
       icon: <FileText size={18} />,
-      summary: `${data.paymentMethods?.length || 1} POS method${(data.paymentMethods?.length || 1) !== 1 ? 's' : ''} • ${data.posProfileName || 'Default POS'}`,
+      summary: `${t('review.counts.posMethods', { count: posMethodCount })} • ${data.posProfileName || t('defaults.posProfileName')}`,
       details: (
         <div className="space-y-3 text-sm">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-            <div className="text-pp-fg-muted">POS Profile:</div>
-            <div className="font-medium">{data.posProfileName || 'Default POS'}</div>
+            <div className="text-pp-fg-muted">{t('review.pos.profile')}:</div>
+            <div className="font-medium">{data.posProfileName || t('defaults.posProfileName')}</div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-            <div className="text-pp-fg-muted">Receipt Format:</div>
-            <div className="font-medium">{data.receiptFormat || '80mm'}</div>
+            <div className="text-pp-fg-muted">{t('review.pos.receiptFormat')}:</div>
+            <div className="font-medium"><bdi dir="ltr">{data.receiptFormat || '80mm'}</bdi></div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
-            <div className="text-pp-fg-muted">POS Payment Methods:</div>
+            <div className="text-pp-fg-muted">{t('review.pos.methods')}:</div>
             <div className="font-medium">
-              {(data.paymentMethods || ['cash']).map(m => m.charAt(0).toUpperCase() + m.slice(1)).join(', ')}
+              {(data.paymentMethods || ['cash']).map(paymentMethodLabel).join(', ')}
             </div>
           </div>
           <div className="mt-2 p-2.5 bg-pp-info-soft border border-pp-primary rounded flex items-start gap-2">
             <Info size={14} className="text-pp-primary flex-shrink-0 mt-0.5" />
             <span className="text-xs text-pp-primary">
-              4 standard modes of payment (Cash, Bank Transfer, Credit Card, Cheque) will be created automatically, linked to your Chart of Accounts.
+              {t('review.pos.modesNote')}
             </span>
           </div>
         </div>
@@ -315,10 +375,10 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
       {/* Header */}
       <div>
         <h2 className="text-lg font-bold text-pp-fg tracking-tight">
-          Review & Complete
+          {t('review.title')}
         </h2>
         <p className="text-sm text-pp-fg-muted mt-0.5">
-          Review your configuration before completing setup.
+          {t('review.subtitle')}
         </p>
       </div>
 
@@ -375,11 +435,11 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
             <AlertCircle size={14} className="text-pp-warning" />
           </div>
           <div>
-            <p className="text-sm font-medium text-pp-warning">Before you complete</p>
+            <p className="text-sm font-medium text-pp-warning">{t('review.before.title')}</p>
             <ul className="text-xs text-pp-warning mt-1.5 space-y-1 leading-relaxed">
-              <li>Once completed, you cannot modify settings through the wizard</li>
-              <li>Most settings can be changed later from the settings pages</li>
-              <li>Setup may take a few moments to create all data</li>
+              <li>{t('review.before.item1')}</li>
+              <li>{t('review.before.item2')}</li>
+              <li>{t('review.before.item3')}</li>
             </ul>
           </div>
         </div>

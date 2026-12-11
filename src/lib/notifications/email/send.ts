@@ -3,6 +3,7 @@ import { eq, and, gte, sql } from 'drizzle-orm'
 import { notificationLogs, notificationUsage } from '@/lib/db/schema'
 import type { SendEmailRequest, SendEmailResult } from '../types'
 import { sendEmail } from './index'
+import { rateLimitedDeliveryFailure } from '../delivery'
 
 // Platform rate limits
 const DAILY_LIMIT = 500
@@ -20,9 +21,11 @@ export async function sendEmailWithLogging(request: SendEmailRequest): Promise<S
   // 1. Check rate limits
   const rateLimitResult = await checkRateLimits(tenantId, recipients.length)
   if (!rateLimitResult.allowed) {
+    const failure = rateLimitedDeliveryFailure()
     return {
       success: false,
       errorMessage: rateLimitResult.message,
+      issue: failure.issue,
     }
   }
 

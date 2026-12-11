@@ -1,4 +1,7 @@
 import { CONTACT_EMAILS } from '@/lib/config/contact'
+import { DEFAULT_LOCALE, dirOf, type AppLocale } from '@/i18n/config'
+import { deliveryMessage } from '@/lib/i18n/delivery-messages'
+
 // System-level email transport for OTP and system emails
 // Independent of tenant email settings
 // Uses Resend API (pospay.systems verified domain)
@@ -11,6 +14,44 @@ function escapeHtml(s: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
+}
+
+/**
+ * The name of the product, in the language of the message.
+ *
+ * The name of the environment wins, so a company that renames the product
+ * keeps its name in every language. The catalogue holds the default.
+ */
+function appNameOf(locale: AppLocale): string {
+  return process.env.NEXT_PUBLIC_APP_NAME || deliveryMessage(locale, 'appName')
+}
+
+/**
+ * The document of a message.
+ *
+ * The document carries the language and the direction of its recipient, so
+ * the Arabic message is written from right to left and the English one from
+ * left to right, whatever the language of the reader of the mail client.
+ */
+function htmlDocument(locale: AppLocale, subject: string, body: string): string {
+  return `<!DOCTYPE html>
+<html lang="${locale}" dir="${dirOf(locale)}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin: 0; padding: 0; background: #f8fafc;">
+${body}
+</body>
+</html>`
+}
+
+/** The subject, the text and the document of a message. */
+export interface ComposedEmail {
+  subject: string
+  text: string
+  html: string
 }
 
 export async function sendSystemEmail(options: {
@@ -63,37 +104,68 @@ export async function sendSystemEmail(options: {
   return { success: true, messageId: data.id }
 }
 
-export async function sendStaffInviteEmail(options: {
-  email: string
+/** The footer of a message: the name of the product and the year. */
+function footerOf(locale: AppLocale): string {
+  return deliveryMessage(locale, 'footer.rights', {
+    year: new Date().getFullYear(),
+    appName: appNameOf(locale),
+  })
+}
+
+/**
+ * The invitation of a staff member.
+ *
+ * The invitation is written in the language of the recipient: the saved
+ * preference of the account that owns the address of the invitation, or
+ * Arabic. The inviter writes the invitation, but the inviter does not decide
+ * the language of the invitee.
+ */
+export function composeStaffInviteEmail(options: {
   inviterName: string
   companyName: string
   role: string
   inviteUrl: string
-}) {
-  const appName = process.env.NEXT_PUBLIC_APP_NAME || 'PosPay System'
-  const { email, inviterName, companyName, role, inviteUrl } = options
+  locale?: AppLocale
+}): ComposedEmail {
+  const locale = options.locale ?? DEFAULT_LOCALE
+  const appName = appNameOf(locale)
+  const { inviterName, companyName, role, inviteUrl } = options
 
-  // Escape user-provided values to prevent HTML injection in emails
-  const safeInviterName = escapeHtml(inviterName)
+  // Escape user-provided values to prevent HTML injection in emails. The
+  // sentences that carry a name are escaped whole, so the name never reaches
+  // the document unescaped.
   const safeCompanyName = escapeHtml(companyName)
-  const safeRole = escapeHtml(role)
+  const safeInviteUrl = escapeHtml(inviteUrl)
 
-  return sendSystemEmail({
-    to: email,
-    subject: `You've been invited to join ${companyName} - ${appName}`,
-    text: `Hi there,\n\n${inviterName} has invited you to join ${companyName} as a ${role} on ${appName}.\n\nAccept your invitation here: ${inviteUrl}\n\nThis invitation expires in 7 days.\n\nIf you didn't expect this invite, you can safely ignore this email.\n\n- ${appName}`,
-    html: `
+  const subject = deliveryMessage(locale, 'invite.subject', {
+    appName,
+    companyName,
+  })
+
+  return {
+    subject,
+    text: deliveryMessage(locale, 'invite.text', {
+      appName,
+      companyName,
+      inviterName,
+      role,
+      inviteUrl,
+    }),
+    html: htmlDocument(
+      locale,
+      subject,
+      `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; background: #ffffff;">
         <!-- Header -->
         <div style="background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%); padding: 32px 24px; text-align: center; border-radius: 12px 12px 0 0;">
-          <h1 style="color: #ffffff; font-size: 24px; font-weight: 700; margin: 0;">${appName}</h1>
+          <h1 style="color: #ffffff; font-size: 24px; font-weight: 700; margin: 0;">${escapeHtml(appName)}</h1>
         </div>
 
         <!-- Body -->
         <div style="padding: 40px 32px; border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 12px 12px;">
-          <p style="color: #334155; font-size: 16px; margin: 0 0 8px 0;">Hi there,</p>
+          <p style="color: #334155; font-size: 16px; margin: 0 0 8px 0;">${escapeHtml(deliveryMessage(locale, 'invite.greeting'))}</p>
           <p style="color: #64748b; font-size: 15px; margin: 0 0 24px 0;">
-            <strong>${safeInviterName}</strong> has invited you to join <strong>${safeCompanyName}</strong> as a <strong style="text-transform: capitalize;">${safeRole}</strong>.
+            ${escapeHtml(deliveryMessage(locale, 'invite.intro', { inviterName, companyName, role, appName }))}
           </p>
 
           <!-- Company & Role Card -->
@@ -102,12 +174,12 @@ export async function sendStaffInviteEmail(options: {
               <tr>
                 <td style="width: 44px; vertical-align: top;">
                   <div style="width: 40px; height: 40px; background: #dbeafe; border-radius: 8px; text-align: center; line-height: 40px; font-size: 18px; font-weight: 700; color: #1e40af;">
-                    ${safeCompanyName.charAt(0).toUpperCase()}
+                    ${escapeHtml(companyName.charAt(0).toUpperCase())}
                   </div>
                 </td>
                 <td style="padding-left: 12px; vertical-align: top;">
                   <div style="font-size: 15px; font-weight: 600; color: #1e293b;">${safeCompanyName}</div>
-                  <div style="font-size: 13px; color: #64748b; text-transform: capitalize; margin-top: 2px;">Role: ${safeRole}</div>
+                  <div style="font-size: 13px; color: #64748b; margin-top: 2px;">${escapeHtml(deliveryMessage(locale, 'invite.roleLabel', { role }))}</div>
                 </td>
               </tr>
             </table>
@@ -115,15 +187,15 @@ export async function sendStaffInviteEmail(options: {
 
           <!-- CTA Button -->
           <div style="text-align: center; margin-bottom: 28px;">
-            <a href="${inviteUrl}" style="display: inline-block; background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%); color: #ffffff; font-size: 15px; font-weight: 600; padding: 14px 36px; border-radius: 10px; text-decoration: none;">
-              Accept Invitation
+            <a href="${safeInviteUrl}" style="display: inline-block; background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%); color: #ffffff; font-size: 15px; font-weight: 600; padding: 14px 36px; border-radius: 10px; text-decoration: none;">
+              ${escapeHtml(deliveryMessage(locale, 'invite.cta'))}
             </a>
           </div>
 
           <!-- Timer badge -->
           <div style="text-align: center; margin-bottom: 28px;">
             <span style="display: inline-block; background: #fef3c7; color: #92400e; font-size: 13px; font-weight: 600; padding: 6px 16px; border-radius: 20px;">
-              Expires in 7 days
+              ${escapeHtml(deliveryMessage(locale, 'invite.expires'))}
             </span>
           </div>
 
@@ -131,41 +203,68 @@ export async function sendStaffInviteEmail(options: {
           <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
 
           <p style="color: #94a3b8; font-size: 13px; margin: 0; line-height: 1.5;">
-            If you didn&rsquo;t expect this invitation, no worries &mdash; just ignore this email.
+            ${escapeHtml(deliveryMessage(locale, 'invite.ignore'))}
           </p>
         </div>
 
         <!-- Footer -->
         <div style="text-align: center; padding: 20px 24px;">
           <p style="color: #cbd5e1; font-size: 12px; margin: 0;">
-            &copy; ${new Date().getFullYear()} ${appName}. All rights reserved.
+            ${escapeHtml(footerOf(locale))}
           </p>
         </div>
       </div>
     `,
-  })
+    ),
+  }
 }
 
-export async function sendOtpEmail(email: string, otp: string) {
-  const appName = process.env.NEXT_PUBLIC_APP_NAME || 'PosPay System'
+/** Sends the invitation of a staff member. */
+export async function sendStaffInviteEmail(options: {
+  email: string
+  inviterName: string
+  companyName: string
+  role: string
+  inviteUrl: string
+  locale?: AppLocale
+}) {
+  const composed = composeStaffInviteEmail(options)
+  return sendSystemEmail({ to: options.email, ...composed })
+}
+
+/**
+ * The verification code of a registration.
+ *
+ * The code goes to the address of the flow, so the language of the message is
+ * the language of the flow that asked for it, and Arabic when the flow names
+ * no supported language.
+ */
+export function composeOtpEmail(options: { otp: string; locale?: AppLocale }): ComposedEmail {
+  const locale = options.locale ?? DEFAULT_LOCALE
+  const appName = appNameOf(locale)
+  const otp = options.otp
   const digits = otp.split('')
 
-  return sendSystemEmail({
-    to: email,
-    subject: `${otp} is your verification code - ${appName}`,
-    text: `Your verification code is: ${otp}\n\nThis code expires in 10 minutes.\n\nIf you didn't request this, please ignore this email.\n\n- ${appName}`,
-    html: `
+  const subject = deliveryMessage(locale, 'otp.subject', { code: otp, appName })
+
+  return {
+    subject,
+    text: deliveryMessage(locale, 'otp.text', { code: otp, appName }),
+    html: htmlDocument(
+      locale,
+      subject,
+      `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; background: #ffffff;">
         <!-- Header -->
         <div style="background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%); padding: 32px 24px; text-align: center; border-radius: 12px 12px 0 0;">
-          <h1 style="color: #ffffff; font-size: 24px; font-weight: 700; margin: 0;">${appName}</h1>
+          <h1 style="color: #ffffff; font-size: 24px; font-weight: 700; margin: 0;">${escapeHtml(appName)}</h1>
         </div>
 
         <!-- Body -->
         <div style="padding: 40px 32px; border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 12px 12px;">
-          <p style="color: #334155; font-size: 16px; margin: 0 0 8px 0;">Hi there,</p>
+          <p style="color: #334155; font-size: 16px; margin: 0 0 8px 0;">${escapeHtml(deliveryMessage(locale, 'otp.greeting'))}</p>
           <p style="color: #64748b; font-size: 15px; margin: 0 0 28px 0;">
-            Use this code to verify your email address. It&rsquo;s quick &mdash; just type it in and you&rsquo;re good to go!
+            ${escapeHtml(deliveryMessage(locale, 'otp.intro'))}
           </p>
 
           <!-- OTP Code Boxes -->
@@ -186,7 +285,7 @@ export async function sendOtpEmail(email: string, otp: string) {
           <!-- Timer badge -->
           <div style="text-align: center; margin-bottom: 28px;">
             <span style="display: inline-block; background: #fef3c7; color: #92400e; font-size: 13px; font-weight: 600; padding: 6px 16px; border-radius: 20px;">
-              Expires in 10 minutes
+              ${escapeHtml(deliveryMessage(locale, 'otp.expires'))}
             </span>
           </div>
 
@@ -194,17 +293,222 @@ export async function sendOtpEmail(email: string, otp: string) {
           <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
 
           <p style="color: #94a3b8; font-size: 13px; margin: 0; line-height: 1.5;">
-            If you didn&rsquo;t request this code, no worries &mdash; just ignore this email. Someone may have typed your address by mistake.
+            ${escapeHtml(deliveryMessage(locale, 'otp.ignore'))}
           </p>
         </div>
 
         <!-- Footer -->
         <div style="text-align: center; padding: 20px 24px;">
           <p style="color: #cbd5e1; font-size: 12px; margin: 0;">
-            &copy; ${new Date().getFullYear()} ${appName}. All rights reserved.
+            ${escapeHtml(footerOf(locale))}
           </p>
         </div>
       </div>
     `,
+    ),
+  }
+}
+
+/** Sends the verification code of a registration. */
+export async function sendOtpEmail(email: string, otp: string, locale: AppLocale = DEFAULT_LOCALE) {
+  const composed = composeOtpEmail({ otp, locale })
+  return sendSystemEmail({ to: email, ...composed })
+}
+
+/**
+ * The reset of the password of an account.
+ *
+ * The account carries its own language, so the message is written in it.
+ */
+export function composeAccountResetEmail(options: {
+  fullName: string
+  resetUrl: string
+  locale?: AppLocale
+}): ComposedEmail {
+  const locale = options.locale ?? DEFAULT_LOCALE
+  const appName = appNameOf(locale)
+  const safeResetUrl = escapeHtml(options.resetUrl)
+
+  const subject = deliveryMessage(locale, 'reset.subject', { appName })
+
+  return {
+    subject,
+    text: deliveryMessage(locale, 'reset.text', {
+      appName,
+      name: options.fullName,
+      resetUrl: options.resetUrl,
+    }),
+    html: htmlDocument(
+      locale,
+      subject,
+      `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; background: #ffffff;">
+          <!-- Header -->
+          <div style="background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%); padding: 32px 24px; text-align: center; border-radius: 12px 12px 0 0;">
+            <h1 style="color: #ffffff; font-size: 24px; font-weight: 700; margin: 0;">${escapeHtml(appName)}</h1>
+          </div>
+
+          <!-- Body -->
+          <div style="padding: 40px 32px; border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 12px 12px;">
+            <p style="color: #334155; font-size: 16px; margin: 0 0 8px 0;">${escapeHtml(deliveryMessage(locale, 'reset.greeting', { name: options.fullName }))}</p>
+            <p style="color: #64748b; font-size: 15px; margin: 0 0 28px 0;">
+              ${escapeHtml(deliveryMessage(locale, 'reset.intro'))}
+            </p>
+
+            <!-- CTA Button -->
+            <div style="text-align: center; margin-bottom: 28px;">
+              <a href="${safeResetUrl}" style="display: inline-block; background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%); color: #ffffff; font-size: 15px; font-weight: 600; padding: 14px 36px; border-radius: 10px; text-decoration: none;">
+                ${escapeHtml(deliveryMessage(locale, 'reset.cta'))}
+              </a>
+            </div>
+
+            <!-- Timer badge -->
+            <div style="text-align: center; margin-bottom: 28px;">
+              <span style="display: inline-block; background: #fef3c7; color: #92400e; font-size: 13px; font-weight: 600; padding: 6px 16px; border-radius: 20px;">
+                ${escapeHtml(deliveryMessage(locale, 'reset.expires'))}
+              </span>
+            </div>
+
+            <!-- Divider -->
+            <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
+
+            <p style="color: #94a3b8; font-size: 13px; margin: 0; line-height: 1.5;">
+              ${escapeHtml(deliveryMessage(locale, 'reset.ignore'))}
+            </p>
+
+            <!-- Fallback link -->
+            <p style="color: #94a3b8; font-size: 12px; margin: 16px 0 0 0; line-height: 1.5; word-break: break-all;">
+              ${escapeHtml(deliveryMessage(locale, 'reset.fallback'))}<br />
+              <a href="${safeResetUrl}" style="color: #3b82f6; text-decoration: underline;">${safeResetUrl}</a>
+            </p>
+          </div>
+
+          <!-- Footer -->
+          <div style="text-align: center; padding: 20px 24px;">
+            <p style="color: #cbd5e1; font-size: 12px; margin: 0;">
+              ${escapeHtml(footerOf(locale))}
+            </p>
+          </div>
+        </div>
+      `,
+    ),
+  }
+}
+
+/**
+ * The reset of the password of a staff member.
+ *
+ * The message is written in the language of the recovery flow of that staff
+ * member, or Arabic.
+ */
+export function composeStaffResetEmail(options: {
+  fullName: string
+  companyName: string
+  resetUrl: string
+  locale?: AppLocale
+}): ComposedEmail {
+  const locale = options.locale ?? DEFAULT_LOCALE
+  const appName = appNameOf(locale)
+  const safeCompanyName = escapeHtml(options.companyName)
+  const safeSubjectCompanyName = options.companyName.replace(/[\r\n]+/g, ' ')
+  const safeResetUrl = escapeHtml(options.resetUrl)
+
+  const subject = deliveryMessage(locale, 'staffReset.subject', {
+    companyName: safeSubjectCompanyName,
   })
+
+  return {
+    subject,
+    text: deliveryMessage(locale, 'staffReset.text', {
+      appName,
+      name: options.fullName,
+      companyName: options.companyName,
+      resetUrl: options.resetUrl,
+    }),
+    html: htmlDocument(
+      locale,
+      subject,
+      `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; background: #ffffff;">
+          <div style="background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%); padding: 32px 24px; text-align: center; border-radius: 12px 12px 0 0;">
+            <h1 style="color: #ffffff; font-size: 24px; font-weight: 700; margin: 0;">${safeCompanyName}</h1>
+            <p style="color: rgba(255,255,255,0.7); font-size: 13px; margin: 8px 0 0 0;">${escapeHtml(deliveryMessage(locale, 'staffReset.poweredBy', { appName }))}</p>
+          </div>
+          <div style="padding: 40px 32px; border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 12px 12px;">
+            <p style="color: #334155; font-size: 16px; margin: 0 0 8px 0;">${escapeHtml(deliveryMessage(locale, 'staffReset.greeting', { name: options.fullName }))}</p>
+            <p style="color: #64748b; font-size: 15px; margin: 0 0 28px 0;">
+              ${escapeHtml(deliveryMessage(locale, 'staffReset.intro'))}
+            </p>
+            <div style="text-align: center; margin-bottom: 28px;">
+              <a href="${safeResetUrl}" style="display: inline-block; background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%); color: #ffffff; font-size: 15px; font-weight: 600; padding: 14px 36px; border-radius: 10px; text-decoration: none;">
+                ${escapeHtml(deliveryMessage(locale, 'staffReset.cta'))}
+              </a>
+            </div>
+            <div style="text-align: center; margin-bottom: 28px;">
+              <span style="display: inline-block; background: #fef3c7; color: #92400e; font-size: 13px; font-weight: 600; padding: 6px 16px; border-radius: 20px;">
+                ${escapeHtml(deliveryMessage(locale, 'staffReset.expires'))}
+              </span>
+            </div>
+            <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
+            <p style="color: #94a3b8; font-size: 13px; margin: 0; line-height: 1.5;">
+              ${escapeHtml(deliveryMessage(locale, 'staffReset.ignore'))}
+            </p>
+            <p style="color: #94a3b8; font-size: 12px; margin: 16px 0 0 0; line-height: 1.5; word-break: break-all;">
+              ${escapeHtml(deliveryMessage(locale, 'staffReset.fallback'))}<br />
+              <a href="${safeResetUrl}" style="color: #3b82f6; text-decoration: underline;">${safeResetUrl}</a>
+            </p>
+          </div>
+          <div style="text-align: center; padding: 20px 24px;">
+            <p style="color: #cbd5e1; font-size: 12px; margin: 0;">
+              ${escapeHtml(footerOf(locale))}
+            </p>
+          </div>
+        </div>
+      `,
+    ),
+  }
+}
+
+/**
+ * The notice that the password of a linked login is reset from the account.
+ *
+ * The message carries no staff reset token: the password of a linked login
+ * belongs to the account, and the notice points to the account page.
+ */
+export function composeLinkedAccountEmail(options: {
+  fullName: string
+  companyName: string
+  accountResetUrl: string
+  locale?: AppLocale
+}): ComposedEmail {
+  const locale = options.locale ?? DEFAULT_LOCALE
+  const safeSubjectCompanyName = options.companyName.replace(/[\r\n]+/g, ' ')
+  const safeUrl = escapeHtml(options.accountResetUrl)
+
+  const subject = deliveryMessage(locale, 'linkedAccount.subject', {
+    companyName: safeSubjectCompanyName,
+  })
+
+  return {
+    subject,
+    text: deliveryMessage(locale, 'linkedAccount.text', {
+      name: options.fullName,
+      companyName: options.companyName,
+      resetUrl: options.accountResetUrl,
+    }),
+    html: htmlDocument(
+      locale,
+      subject,
+      `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto;">
+        <p style="color: #334155; font-size: 16px;">${escapeHtml(deliveryMessage(locale, 'linkedAccount.greeting', { name: options.fullName }))}</p>
+        <p style="color: #64748b; font-size: 15px;">
+          ${escapeHtml(deliveryMessage(locale, 'linkedAccount.body', { companyName: options.companyName }))}
+        </p>
+        <p><a href="${safeUrl}" style="color: #3b82f6;">${safeUrl}</a></p>
+        <p style="color: #94a3b8; font-size: 13px;">${escapeHtml(deliveryMessage(locale, 'linkedAccount.ignore'))}</p>
+      </div>
+    `,
+    ),
+  }
 }

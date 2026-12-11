@@ -1,8 +1,20 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import Link from 'next/link'
-import { Home, ChevronRight, Plus, Star, Pencil, Trash2, Loader2, FileText, Sparkles } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { Home, ChevronRight, Plus, Star, Pencil, Trash2, Loader2, FileText, Sparkles, Check, ChevronDown } from 'lucide-react'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
+import { Textarea } from '@ui-sdk/react/textarea'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
@@ -10,7 +22,10 @@ import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { AITemplateDesigner } from '@/components/print/AITemplateDesigner'
-import { PAPER_SIZES, type PaperSize } from '@/lib/print/types'
+import { PAPER_SIZES } from '@/lib/print/types'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 
 interface PrintTemplate {
   id: string
@@ -37,18 +52,25 @@ interface LetterHead {
   isDefault: boolean
 }
 
+/** The document types a print template can be made for. */
 const DOCUMENT_TYPES = [
-  { value: 'receipt', label: 'Receipt' },
-  { value: 'work_order', label: 'Work Order' },
-  { value: 'estimate', label: 'Estimate' },
-  { value: 'invoice', label: 'Invoice' },
-  { value: 'purchase_order', label: 'Purchase Order' },
-  { value: 'purchase_invoice', label: 'Purchase Invoice' },
-  { value: 'stock_transfer', label: 'Stock Transfer' },
-]
+  'receipt',
+  'work_order',
+  'estimate',
+  'invoice',
+  'purchase_order',
+  'purchase_invoice',
+  'stock_transfer',
+] as const
+
+/** The value of the letter head that means "no letter head". */
+const NO_LETTER_HEAD = '__none__'
 
 export default function PrintTemplatesPage() {
   const { tenantSlug, tenantName } = useCompany()
+  const t = useTranslations('print')
+  const tNav = useTranslations('nav')
+  const { describe, describeStatus } = useErrorDisplay()
   const [templates, setTemplates] = useState<PrintTemplate[]>([])
   const [letterHeads, setLetterHeads] = useState<LetterHead[]>([])
   const [loading, setLoading] = useState(true)
@@ -106,26 +128,32 @@ export default function PrintTemplatesPage() {
     setEditingId(null)
   }
 
-  function openEdit(t: PrintTemplate) {
+  function openEdit(tpl: PrintTemplate) {
     setForm({
-      name: t.name,
-      documentType: t.documentType,
-      letterHeadId: t.letterHeadId || '',
-      paperSize: t.paperSize,
-      orientation: t.orientation,
-      margins: t.margins || { top: 10, right: 10, bottom: 10, left: 10 },
-      showLogo: t.showLogo,
-      showHeader: t.showHeader,
-      showFooter: t.showFooter,
-      customCss: t.customCss || '',
-      isDefault: t.isDefault,
+      name: tpl.name,
+      documentType: tpl.documentType,
+      letterHeadId: tpl.letterHeadId || '',
+      paperSize: tpl.paperSize,
+      orientation: tpl.orientation,
+      margins: tpl.margins || { top: 10, right: 10, bottom: 10, left: 10 },
+      showLogo: tpl.showLogo,
+      showHeader: tpl.showHeader,
+      showFooter: tpl.showFooter,
+      customCss: tpl.customCss || '',
+      isDefault: tpl.isDefault,
     })
-    setEditingId(t.id)
+    setEditingId(tpl.id)
     setShowModal(true)
   }
 
+  /** The sentence of a refusal of the server, in the language of the screen. */
+  function messageOf(body: unknown, status: number): string {
+    const descriptor = resolveErrorDescriptor(body)
+    return descriptor ? describe(descriptor) : describeStatus(status)
+  }
+
   async function handleSave() {
-    if (!form.name.trim()) { toast.error('Name is required'); return }
+    if (!form.name.trim()) { toast.error(t('printTemplates.errorNameRequired')); return }
 
     setSaving(true)
     try {
@@ -141,73 +169,119 @@ export default function PrintTemplatesPage() {
       })
 
       if (res.ok) {
-        toast.success(editingId ? 'Template updated' : 'Template created')
+        toast.success(editingId ? t('printTemplates.successUpdated') : t('printTemplates.successCreated'))
         setShowModal(false)
         resetForm()
         fetchData()
       } else {
-        const err = await res.json()
-        toast.error(err.error || 'Failed to save')
+        const err = await res.json().catch(() => ({}))
+        toast.error(messageOf(err, res.status))
       }
     } catch {
-      toast.error('Error saving template')
+      toast.error(t('printTemplates.errorSaveFailed'))
     } finally {
       setSaving(false)
     }
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Delete this template?')) return
+    if (!confirm(t('printTemplates.deleteConfirm'))) return
     try {
       const res = await fetch(`/api/print-templates/${id}`, { method: 'DELETE' })
-      if (res.ok) { toast.success('Deleted'); fetchData() }
-    } catch { toast.error('Error deleting') }
+      if (res.ok) {
+        toast.success(t('printTemplates.successDeleted'))
+        fetchData()
+      } else {
+        const err = await res.json().catch(() => ({}))
+        toast.error(messageOf(err, res.status))
+      }
+    } catch {
+      toast.error(t('printTemplates.errorDelete'))
+    }
   }
 
   async function handleSetDefault(id: string) {
     try {
       const res = await fetch(`/api/print-templates/${id}/set-default`, { method: 'POST' })
-      if (res.ok) { toast.success('Default updated'); fetchData() }
-    } catch { toast.error('Error setting default') }
+      if (res.ok) {
+        toast.success(t('printTemplates.successDefaultUpdated'))
+        fetchData()
+      } else {
+        const err = await res.json().catch(() => ({}))
+        toast.error(messageOf(err, res.status))
+      }
+    } catch {
+      toast.error(t('printTemplates.errorSetDefault'))
+    }
   }
 
-  const filtered = filterDocType ? templates.filter((t) => t.documentType === filterDocType) : templates
+  const filtered = filterDocType ? templates.filter((tpl) => tpl.documentType === filterDocType) : templates
 
-  const inputClass = 'min-h-[44px] xl:min-h-0 w-full border border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent'
+  const documentTypeItems = useMemo(
+    () => DOCUMENT_TYPES.map((value) => ({
+      value,
+      label: t(`documentTypes.${value}` as Parameters<typeof t>[0]),
+    })),
+    [t]
+  )
+
+  const letterHeadItems = useMemo(
+    () => [
+      { value: NO_LETTER_HEAD, label: t('printTemplates.letterHeadNone') },
+      ...letterHeads.map((lh) => ({
+        value: lh.id,
+        label: lh.isDefault
+          ? `${lh.name}${t('printTemplates.letterHeadDefaultSuffix')}`
+          : lh.name,
+      })),
+    ],
+    [letterHeads, t]
+  )
+
+  const paperSizeItems = useMemo(
+    () => Object.entries(PAPER_SIZES).map(([value, { label }]) => ({
+      value,
+      label: t(`paperSizes.${value}` as Parameters<typeof t>[0]) || label,
+    })),
+    [t]
+  )
 
   return (
     <div className="space-y-4 p-4 max-w-5xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-accent" aria-label="Dashboard"><Home size={14} /></Link>
+      <nav aria-label={tNav('breadcrumb')} className="text-sm text-pp-fg-muted flex items-center gap-2">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-accent" aria-label={tNav('labels.dashboard')}>
+          <Home size={14} />
+        </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
-        <Link href={`/c/${tenantSlug}/settings`} className="hover:text-pp-accent">Settings</Link>
+        <Link href={`/c/${tenantSlug}/settings`} className="hover:text-pp-accent">{tNav('settings')}</Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
-        <span className="text-pp-fg font-medium">Print Templates</span>
-      </div>
+        <span className="text-pp-fg font-medium">{t('printTemplates.title')}</span>
+      </nav>
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-pp-fg">Print Templates</h1>
-          <p className="text-sm text-pp-fg-muted mt-1">Configure print layouts for different document types</p>
+          <h1 className="text-xl font-semibold text-pp-fg">{t('printTemplates.title')}</h1>
+          <p className="text-sm text-pp-fg-muted mt-1">{t('printTemplates.subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={() => setShowAIDesigner(true)}
-            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 text-sm font-medium rounded transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm font-medium"
           >
             <Sparkles size={14} className="text-pp-accent" />
-            Design with AI
-          </button>
+            {t('printTemplates.designWithAi')}
+          </Button>
           <Button
             type="button"
             onClick={() => { resetForm(); setShowModal(true) }}
-            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm font-medium"
           >
             <Plus size={14} />
-            New Template
+            {t('printTemplates.newTemplate')}
           </Button>
         </div>
       </div>
@@ -219,16 +293,16 @@ export default function PrintTemplatesPage() {
           onClick={() => setFilterDocType('')}
           className={`min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm rounded-full border transition-colors ${!filterDocType ? 'bg-pp-accent-soft border-pp-accent text-pp-accent-soft-fg' : 'border-pp-border-strong text-pp-fg-soft hover:bg-pp-surface-2'}`}
         >
-          All
+          {t('printTemplates.filterAll')}
         </button>
-        {DOCUMENT_TYPES.map((dt) => (
+        {documentTypeItems.map((item) => (
           <button
             type="button"
-            key={dt.value}
-            onClick={() => setFilterDocType(dt.value)}
-            className={`min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm rounded-full border transition-colors ${filterDocType === dt.value ? 'bg-pp-accent-soft border-pp-accent text-pp-accent-soft-fg' : 'border-pp-border-strong text-pp-fg-soft hover:bg-pp-surface-2'}`}
+            key={item.value}
+            onClick={() => setFilterDocType(item.value)}
+            className={`min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm rounded-full border transition-colors ${filterDocType === item.value ? 'bg-pp-accent-soft border-pp-accent text-pp-accent-soft-fg' : 'border-pp-border-strong text-pp-fg-soft hover:bg-pp-surface-2'}`}
           >
-            {dt.label}
+            {item.label}
           </button>
         ))}
       </div>
@@ -240,58 +314,58 @@ export default function PrintTemplatesPage() {
         </div>
       ) : filtered.length === 0 ? (
         <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
-          <p className="text-pp-fg-muted">No print templates found. Create one to customize your print layouts.</p>
+          <p className="text-pp-fg-muted">{t('printTemplates.empty')}</p>
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((t) => {
-            const docLabel = DOCUMENT_TYPES.find((d) => d.value === t.documentType)?.label || t.documentType
+          {filtered.map((tpl) => {
+            const docLabel = t(`documentTypes.${tpl.documentType}` as Parameters<typeof t>[0]) || tpl.documentType
             return (
-              <div key={t.id} className="bg-pp-surface rounded border border-pp-border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div key={tpl.id} className="bg-pp-surface rounded border border-pp-border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 shrink-0 bg-pp-info-soft rounded flex items-center justify-center">
                     <FileText size={18} className="text-pp-info" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-medium text-pp-fg">{t.name}</span>
+                      <span className="font-medium text-pp-fg">{tpl.name}</span>
                       <span className="px-2 py-0.5 text-xs bg-pp-surface-2 text-pp-fg-soft rounded">{docLabel}</span>
-                      {t.isDefault && (
-                        <span className="px-2 py-0.5 text-xs bg-pp-warning-soft text-pp-warning rounded-full">Default</span>
+                      {tpl.isDefault && (
+                        <span className="px-2 py-0.5 text-xs bg-pp-warning-soft text-pp-warning rounded-full">{t('printTemplates.defaultBadge')}</span>
                       )}
                     </div>
                     <p className="text-sm text-pp-fg-muted">
-                      {PAPER_SIZES[t.paperSize as PaperSize]?.label || t.paperSize} | {t.orientation}
+                      {paperSizeItems.find((size) => size.value === tpl.paperSize)?.label || tpl.paperSize} | {tpl.orientation}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                  {!t.isDefault && (
+                  {!tpl.isDefault && (
                     <button
                       type="button"
-                      onClick={() => handleSetDefault(t.id)}
+                      onClick={() => handleSetDefault(tpl.id)}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:text-pp-warning transition-colors"
-                      title="Set as default"
-                      aria-label="Set as default"
+                      title={t('printTemplates.setDefault')}
+                      aria-label={t('printTemplates.setDefault')}
                     >
                       <Star size={16} />
                     </button>
                   )}
                   <button
                     type="button"
-                    onClick={() => openEdit(t)}
+                    onClick={() => openEdit(tpl)}
                     className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:text-pp-accent transition-colors"
-                    title="Edit"
-                    aria-label="Edit"
+                    title={t('printTemplates.edit')}
+                    aria-label={t('printTemplates.edit')}
                   >
                     <Pencil size={16} />
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDelete(t.id)}
+                    onClick={() => handleDelete(tpl.id)}
                     className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:text-pp-danger transition-colors"
-                    title="Delete"
-                    aria-label="Delete"
+                    title={t('printTemplates.delete')}
+                    aria-label={t('printTemplates.delete')}
                   >
                     <Trash2 size={16} />
                   </button>
@@ -306,7 +380,7 @@ export default function PrintTemplatesPage() {
       <Modal
         isOpen={showModal}
         onClose={() => { if (!saving) { setShowModal(false); resetForm() } }}
-        title={editingId ? 'Edit Print Template' : 'New Print Template'}
+        title={editingId ? t('printTemplates.modalEditTitle') : t('printTemplates.modalNewTitle')}
         size="lg"
         footer={
           <div className="flex items-center justify-end gap-3">
@@ -315,119 +389,203 @@ export default function PrintTemplatesPage() {
               variant="outline"
               onClick={() => { setShowModal(false); resetForm() }}
               disabled={saving}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 text-sm"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm"
             >
-              Cancel
+              {t('preview.cancel')}
             </Button>
             <Button
               type="button"
               onClick={handleSave}
               disabled={saving}
-              className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm font-medium"
             >
               {saving && <Loader2 size={14} className="animate-spin" />}
-              {editingId ? 'Update' : 'Create'}
+              {editingId ? t('printTemplates.update') : t('printTemplates.create')}
             </Button>
           </div>
         }
       >
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Name</label>
+            <Field name="name" className={hierarchyStyles.field}>
+              <FieldLabel className={hierarchyStyles.fieldLabel}>{t('printTemplates.fieldName')}</FieldLabel>
               <Input
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                placeholder="e.g. Standard Invoice"
+                className={hierarchyStyles.input}
+                placeholder={t('printTemplates.fieldNamePlaceholder')}
               />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Document Type</label>
-              <select value={form.documentType} onChange={(e) => setForm({ ...form, documentType: e.target.value })} className={inputClass}>
-                {DOCUMENT_TYPES.map((dt) => (
-                  <option key={dt.value} value={dt.value}>{dt.label}</option>
-                ))}
-              </select>
-            </div>
+            </Field>
+            <Field name="documentType" className={hierarchyStyles.field}>
+              <FieldLabel className={hierarchyStyles.fieldLabel}>{t('printTemplates.fieldDocumentType')}</FieldLabel>
+              <Select
+                items={documentTypeItems}
+                value={form.documentType}
+                onValueChange={(nextValue) => setForm({ ...form, documentType: nextValue ?? 'receipt' })}
+              >
+                <SelectTrigger className={hierarchyStyles.selectTrigger}>
+                  <SelectValue placeholder={t('printTemplates.fieldDocumentType')} />
+                  <ChevronDown size={14} className="shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+                </SelectTrigger>
+                <SelectContent className={hierarchyStyles.selectContent}>
+                  {documentTypeItems.map((item) => (
+                    <SelectItem
+                      key={item.value}
+                      value={item.value}
+                      label={item.label}
+                      className={hierarchyStyles.selectItem}
+                    >
+                      <span className="flex-1 truncate">{item.label}</span>
+                      <SelectItemIndicator className="text-pp-accent">
+                        <Check size={14} aria-hidden="true" />
+                      </SelectItemIndicator>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Letter Head</label>
-            <select value={form.letterHeadId} onChange={(e) => setForm({ ...form, letterHeadId: e.target.value })} className={inputClass}>
-              <option value="">None</option>
-              {letterHeads.map((lh) => (
-                <option key={lh.id} value={lh.id}>{lh.name}{lh.isDefault ? ' (Default)' : ''}</option>
-              ))}
-            </select>
-          </div>
+          <Field name="letterHeadId" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>{t('printTemplates.fieldLetterHead')}</FieldLabel>
+            <Select
+              items={letterHeadItems}
+              value={form.letterHeadId || NO_LETTER_HEAD}
+              onValueChange={(nextValue) => setForm({ ...form, letterHeadId: nextValue === NO_LETTER_HEAD ? '' : (nextValue ?? '') })}
+            >
+              <SelectTrigger className={hierarchyStyles.selectTrigger}>
+                <SelectValue placeholder={t('printTemplates.letterHeadNone')} />
+                <ChevronDown size={14} className="shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className={hierarchyStyles.selectContent}>
+                {letterHeadItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className={hierarchyStyles.selectItem}
+                  >
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check size={14} aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Paper Size</label>
-              <select value={form.paperSize} onChange={(e) => setForm({ ...form, paperSize: e.target.value })} className={inputClass}>
-                {Object.entries(PAPER_SIZES).map(([key, { label }]) => (
-                  <option key={key} value={key}>{label}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Orientation</label>
-              <select value={form.orientation} onChange={(e) => setForm({ ...form, orientation: e.target.value })} className={inputClass}>
-                <option value="portrait">Portrait</option>
-                <option value="landscape">Landscape</option>
-              </select>
-            </div>
+            <Field name="paperSize" className={hierarchyStyles.field}>
+              <FieldLabel className={hierarchyStyles.fieldLabel}>{t('printTemplates.fieldPaperSize')}</FieldLabel>
+              <Select
+                items={paperSizeItems}
+                value={form.paperSize}
+                onValueChange={(nextValue) => setForm({ ...form, paperSize: nextValue ?? 'a4' })}
+              >
+                <SelectTrigger className={hierarchyStyles.selectTrigger}>
+                  <SelectValue placeholder={t('printTemplates.fieldPaperSize')} />
+                  <ChevronDown size={14} className="shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+                </SelectTrigger>
+                <SelectContent className={hierarchyStyles.selectContent}>
+                  {paperSizeItems.map((item) => (
+                    <SelectItem
+                      key={item.value}
+                      value={item.value}
+                      label={item.label}
+                      className={hierarchyStyles.selectItem}
+                    >
+                      <span className="flex-1 truncate">{item.label}</span>
+                      <SelectItemIndicator className="text-pp-accent">
+                        <Check size={14} aria-hidden="true" />
+                      </SelectItemIndicator>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field name="orientation" className={hierarchyStyles.field}>
+              <FieldLabel className={hierarchyStyles.fieldLabel}>{t('printTemplates.fieldOrientation')}</FieldLabel>
+              <Select
+                items={[
+                  { value: 'portrait', label: t('printTemplates.portrait') },
+                  { value: 'landscape', label: t('printTemplates.landscape') },
+                ]}
+                value={form.orientation}
+                onValueChange={(nextValue) => setForm({ ...form, orientation: nextValue ?? 'portrait' })}
+              >
+                <SelectTrigger className={hierarchyStyles.selectTrigger}>
+                  <SelectValue placeholder={t('printTemplates.fieldOrientation')} />
+                  <ChevronDown size={14} className="shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+                </SelectTrigger>
+                <SelectContent className={hierarchyStyles.selectContent}>
+                  <SelectItem value="portrait" label={t('printTemplates.portrait')} className={hierarchyStyles.selectItem}>
+                    <span className="flex-1 truncate">{t('printTemplates.portrait')}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check size={14} aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                  <SelectItem value="landscape" label={t('printTemplates.landscape')} className={hierarchyStyles.selectItem}>
+                    <span className="flex-1 truncate">{t('printTemplates.landscape')}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check size={14} aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-2">Margins (mm)</label>
+          <Field name="margins" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>{t('printTemplates.fieldMargins')}</FieldLabel>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {(['top', 'right', 'bottom', 'left'] as const).map((side) => (
-                <div key={side}>
-                  <label className="block text-xs text-pp-fg-muted mb-1 capitalize">{side}</label>
-                  <Input
-                    type="number"
-                    value={form.margins[side]}
-                    onChange={(e) => setForm({ ...form, margins: { ...form.margins, [side]: parseInt(e.target.value) || 0 } })}
-                    min={0}
-                    className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                  />
-                </div>
+                <Input
+                  key={side}
+                  aria-label={t(`printTemplates.margin${side[0].toUpperCase()}${side.slice(1)}` as Parameters<typeof t>[0])}
+                  type="number"
+                  value={form.margins[side]}
+                  onChange={(e) => setForm({ ...form, margins: { ...form.margins, [side]: parseInt(e.target.value) || 0 } })}
+                  min={0}
+                  className={hierarchyStyles.input}
+                />
               ))}
             </div>
-          </div>
+          </Field>
 
           <div className="space-y-2">
-            <label className="block text-sm font-medium text-pp-fg-soft">Display Options</label>
-            {[
-              { key: 'showLogo', label: 'Show Logo' },
-              { key: 'showHeader', label: 'Show Header' },
-              { key: 'showFooter', label: 'Show Footer' },
-              { key: 'isDefault', label: 'Set as default for this document type' },
-            ].map(({ key, label }) => (
+            <span className="block text-sm font-medium text-pp-fg-soft">{t('printTemplates.displayOptions')}</span>
+            {([
+              { key: 'showLogo', label: t('printTemplates.showLogo') },
+              { key: 'showHeader', label: t('printTemplates.showHeader') },
+              { key: 'showFooter', label: t('printTemplates.showFooter') },
+              { key: 'isDefault', label: t('printTemplates.setDefaultForType') },
+            ] as const).map(({ key, label }) => (
               <label key={key} className="min-h-[44px] xl:min-h-0 flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={form[key as keyof typeof form] as boolean}
-                  onChange={(e) => setForm({ ...form, [key]: e.target.checked })}
-                  className="rounded border-pp-border-strong accent-pp-accent"
-                />
+                <Checkbox
+                  checked={form[key]}
+                  onCheckedChange={(checked) => setForm({ ...form, [key]: checked === true })}
+                  className={hierarchyStyles.checkbox}
+                >
+                  <CheckboxIndicator>
+                    <Check size={12} aria-hidden="true" />
+                  </CheckboxIndicator>
+                </Checkbox>
                 <span className="text-sm text-pp-fg-soft">{label}</span>
               </label>
             ))}
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Custom CSS (Advanced)</label>
-            <textarea
+          <Field name="customCss" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>{t('printTemplates.fieldCustomCss')}</FieldLabel>
+            <Textarea
               value={form.customCss}
-              onChange={(e) => setForm({ ...form, customCss: e.target.value })}
-              className={`${inputClass} font-mono text-xs`}
+              onValueChange={(value) => setForm({ ...form, customCss: value })}
+              className={`${hierarchyStyles.input} font-mono text-xs`}
               rows={3}
-              placeholder=".print-content { font-size: 10px; }"
+              placeholder={t('printTemplates.customCssPlaceholder')}
             />
-          </div>
+          </Field>
         </div>
       </Modal>
 

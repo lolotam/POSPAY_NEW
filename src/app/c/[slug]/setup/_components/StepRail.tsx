@@ -2,6 +2,7 @@
 
 import { motion } from 'framer-motion'
 import { Check } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 
 interface Step {
   id: string
@@ -16,10 +17,12 @@ interface StepRailProps {
 }
 
 export function StepRail({ steps, currentStep, onStepClick }: StepRailProps) {
+  const t = useTranslations('onboarding')
+
   return (
     <>
       {/* Desktop: Vertical Rail */}
-      <nav className="hidden lg:flex flex-col gap-0" aria-label="Setup steps">
+      <nav className="hidden lg:flex flex-col gap-0" aria-label={t('wizard.title')}>
         {steps.map((step, index) => {
           const isCompleted = index < currentStep
           const isCurrent = index === currentStep
@@ -47,7 +50,7 @@ export function StepRail({ steps, currentStep, onStepClick }: StepRailProps) {
                 type="button"
                 onClick={() => isClickable && onStepClick(index)}
                 disabled={!isClickable}
-                aria-label={`Step ${index + 1}: ${step.label}`}
+                aria-label={t('wizard.stepAria', { number: index + 1, label: step.label })}
                 className={`relative z-10 min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0 xl:w-[38px] xl:h-[38px] rounded-xl flex items-center justify-center text-xs font-bold transition-all duration-300 flex-shrink-0 ${
                   isCompleted
                     ? 'bg-pp-success text-pp-primary-fg shadow-pp-sm hover:shadow-pp-md'
@@ -104,7 +107,7 @@ export function StepRail({ steps, currentStep, onStepClick }: StepRailProps) {
         <div className="flex items-center justify-between mb-2.5">
           <div>
             <span className="text-[11px] font-medium text-pp-fg-muted uppercase tracking-wider">
-              Step {currentStep + 1} of {steps.length}
+              {t('wizard.stepOf', { current: currentStep + 1, total: steps.length })}
             </span>
             <h3 className="text-sm font-semibold text-pp-fg mt-0.5">
               {steps[currentStep]?.title}

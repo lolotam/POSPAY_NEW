@@ -9,6 +9,7 @@ import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Input } from '@ui-sdk/react/input'
 import { salonCategories } from '@/lib/setup/seed-data'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
+import { setupButtonClass, setupStyles } from './setupUi'
 
 interface SalonConfigProps {
   data: SetupWizardData
@@ -23,9 +24,9 @@ const DEFAULT_CATEGORY_NAMES = salonCategories
   .filter((category) => category.selected)
   .map((category) => category.name)
 
-type SalonCategoryLabelKey = keyof AppMessages['settings']['salonSetup']['categories']
+type SalonCategoryLabelKey = keyof AppMessages['onboarding']['categories']['salon']['categories']
 
-/** The label key of every default category, in the settings namespace. */
+/** The label key of every default category, in the onboarding namespace. */
 const DEFAULT_CATEGORY_LABEL_KEYS: Partial<Record<string, SalonCategoryLabelKey>> = {
   'Hair Services': 'hairServices',
   'Colour & Treatment': 'colourTreatment',
@@ -44,7 +45,7 @@ function sameName(a: string, b: string): boolean {
 }
 
 export function SalonConfig({ data, onChange }: SalonConfigProps) {
-  const t = useTranslations('settings')
+  const t = useTranslations('onboarding')
   const [customCategory, setCustomCategory] = useState('')
 
   const selected = data.selectedCategories ?? []
@@ -80,9 +81,7 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
     const labelKey = DEFAULT_CATEGORY_LABEL_KEYS[name]
     return {
       name,
-      label: labelKey
-        ? t(`salonSetup.categories.${labelKey}`)
-        : name,
+      label: labelKey ? t(`categories.salon.categories.${labelKey}`) : name,
     }
   })
 
@@ -90,9 +89,9 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
     <div className="space-y-4">
       <fieldset className="border-0 p-0 m-0">
         <legend className="block text-sm font-medium text-pp-fg-soft mb-3">
-          {t('salonSetup.title')}
+          {t('categories.salon.title')}
         </legend>
-        <p className="text-xs text-pp-fg-muted mb-3">{t('salonSetup.description')}</p>
+        <p className="text-xs text-pp-fg-muted mb-3">{t('categories.salon.subtitle')}</p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
           {defaultCategories.map((category) => (
@@ -100,7 +99,7 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
               key={category.name}
               className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-2.5 rounded border border-pp-border bg-pp-surface-2 text-pp-fg-soft"
             >
-              <Checkbox checked disabled>
+              <Checkbox checked disabled className={setupStyles.checkbox}>
                 <CheckboxIndicator>
                   <CheckIcon aria-hidden="true" className="size-[12px]" />
                 </CheckboxIndicator>
@@ -122,19 +121,19 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
               addCustom()
             }
           }}
-          aria-label={t('salonSetup.addPlaceholder')}
-          placeholder={t('salonSetup.addPlaceholder')}
-          className="flex-1"
+          aria-label={t('categories.salon.addPlaceholder')}
+          placeholder={t('categories.salon.addPlaceholder')}
+          className={`${setupStyles.input} flex-1`}
         />
         <Button
           type="button"
-          data-variant="secondary"
+          data-variant="outline"
           onClick={addCustom}
-          aria-label={t('salonSetup.addAriaLabel')}
+          aria-label={t('categories.salon.addAria')}
           disabled={!customCategory.trim()}
-          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
+          className={setupButtonClass('outline', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0')}
         >
-          <Plus size={18} />
+          <Plus size={18} aria-hidden="true" />
         </Button>
       </div>
 
@@ -151,10 +150,10 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
                 type="button"
                 data-variant="ghost"
                 onClick={() => removeCustom(name)}
-                aria-label={t('salonSetup.removeAriaLabel', { name })}
-                className="h-auto w-auto rounded-full min-h-[44px] min-w-[44px] xl:h-5 xl:w-5 xl:min-h-0 xl:min-w-0 xl:p-0"
+                aria-label={t('categories.salon.removeAria', { name })}
+                className={setupButtonClass('ghost', 'icon', 'h-auto w-auto rounded-full min-h-[44px] min-w-[44px] xl:h-5 xl:w-5 xl:min-h-0 xl:min-w-0 xl:p-0')}
               >
-                <X size={14} />
+                <X size={14} aria-hidden="true" />
               </Button>
             </span>
           ))}

@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useLocale } from 'next-intl'
+import { SETUP_LOCALE_HEADER } from './setupUi'
 
 interface StepSuggestionOptions {
   /** Step identifier sent to the API */
@@ -33,6 +35,7 @@ interface StepSuggestions<T> {
  */
 export function useStepSuggestions<T>(options: StepSuggestionOptions): StepSuggestions<T> {
   const { step, context, companySlug, enabled = true } = options
+  const locale = useLocale()
   const [suggestions, setSuggestions] = useState<T | null>(null)
   const [loading, setLoading] = useState(false)
   const [dismissed, setDismissed] = useState<Set<string>>(new Set())
@@ -61,7 +64,10 @@ export function useStepSuggestions<T>(options: StepSuggestionOptions): StepSugge
       try {
         const res = await fetch(`/api/c/${companySlug}/setup/ai-suggest`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            [SETUP_LOCALE_HEADER]: locale,
+          },
           body: JSON.stringify({ step, context }),
           signal: controller.signal,
         })
@@ -85,7 +91,7 @@ export function useStepSuggestions<T>(options: StepSuggestionOptions): StepSugge
     }
     // Only re-fetch when these key values change
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, context.country, context.businessType, companySlug, enabled])
+  }, [step, context.country, context.businessType, companySlug, enabled, locale])
 
   return { suggestions, loading, dismissed, dismiss }
 }

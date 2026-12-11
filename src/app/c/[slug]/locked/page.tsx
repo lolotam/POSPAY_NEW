@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { tenants, subscriptions, tenantUsage, accountTenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import Link from 'next/link'
+import { getTranslations } from 'next-intl/server'
 import { getFileStorageCapBytes } from '@/lib/billing/plan'
 
 interface LockedPageProps {
@@ -22,6 +23,7 @@ function formatBytes(bytes: number): string {
 export default async function LockedPage({ params }: LockedPageProps) {
   const session = await auth()
   const { slug } = await params
+  const t = await getTranslations('auth')
 
   if (!session?.user?.accountId) {
     redirect('/login')
@@ -67,22 +69,22 @@ export default async function LockedPage({ params }: LockedPageProps) {
 
   const reasonMessages: Record<string, { title: string; description: string }> = {
     trial_expired: {
-      title: 'Your free trial has ended',
-      description: 'Your one-month free trial has ended and your company is locked. Your data is kept: subscribe to the yearly plan or contact support to reactivate it.',
+      title: t('locked.trialExpiredTitle'),
+      description: t('locked.trialExpiredBody'),
     },
     storage_full: {
-      title: 'Storage limit exceeded',
-      description: 'Your company has exceeded its file storage limit. Contact support to raise the limit.',
+      title: t('locked.storageFullTitle'),
+      description: t('locked.storageFullBody'),
     },
     subscription_expired: {
-      title: 'Your subscription has expired',
-      description: 'Your subscription payment is overdue. Please renew to continue using your company.',
+      title: t('locked.subscriptionExpiredTitle'),
+      description: t('locked.subscriptionExpiredBody'),
     },
   }
 
   const reason = reasonMessages[tenant.lockedReason || ''] || {
-    title: 'Company access locked',
-    description: 'Your company access has been restricted. Please contact support or subscribe to the yearly plan.',
+    title: t('locked.fallbackTitle'),
+    description: t('locked.fallbackBody'),
   }
 
   return (
@@ -108,11 +110,11 @@ export default async function LockedPage({ params }: LockedPageProps) {
         {/* Storage Usage */}
         {fileLimit > 0 && (
           <div className="bg-pp-surface-2 rounded p-4 mb-6 space-y-3">
-            <h3 className="font-medium text-pp-fg text-sm">Storage Usage</h3>
+            <h3 className="font-medium text-pp-fg text-sm">{t('locked.storageUsage')}</h3>
             {fileLimit > 0 && (
               <div>
                 <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
-                  <span>File Storage</span>
+                  <span>{t('locked.fileStorage')}</span>
                   <span><bdi dir="ltr">{formatBytes(fileUsage)} / {formatBytes(fileLimit)}</bdi></span>
                 </div>
                 <div className="w-full bg-pp-surface-3 rounded-full h-2">
@@ -132,13 +134,13 @@ export default async function LockedPage({ params }: LockedPageProps) {
             href={`/account/subscription/${tenant.id}`}
             className="w-full flex items-center justify-center min-h-[44px] px-4 py-3 bg-pp-primary text-pp-primary-fg rounded font-medium hover:bg-pp-primary-hover transition-colors"
           >
-            Subscribe Now
+            {t('locked.subscribeNow')}
           </Link>
           <Link
             href="/account"
             className="w-full flex items-center justify-center min-h-[44px] px-4 py-3 bg-pp-surface-2 text-pp-fg-soft rounded font-medium hover:bg-pp-surface-3 transition-colors"
           >
-            Go to Account Dashboard
+            {t('locked.goToAccount')}
           </Link>
         </div>
 

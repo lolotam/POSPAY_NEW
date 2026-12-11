@@ -2,6 +2,7 @@
 
 import { motion } from 'framer-motion'
 import { Sparkles, X } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 
 // --- Single-value suggestion chip ---
 
@@ -22,11 +23,13 @@ export function AISuggestionChip({
   onDismiss,
   alreadyApplied,
 }: AISuggestionChipProps) {
+  const t = useTranslations('onboarding')
+
   if (loading) {
     return (
       <p className="text-xs text-pp-fg-muted mt-1.5 flex items-center gap-1">
         <Sparkles size={12} className="animate-pulse text-pp-primary" />
-        Loading suggestions...
+        {t('ai.chipLoading')}
       </p>
     )
   }
@@ -44,7 +47,7 @@ export function AISuggestionChip({
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-pp-info-soft text-pp-primary rounded-full border border-pp-primary">
           <Sparkles size={10} className="animate-sparkle" />
-          AI suggests: {label}
+          {t('ai.chipSuggests', { label })}
         </span>
         <motion.button
           type="button"
@@ -53,13 +56,13 @@ export function AISuggestionChip({
           whileTap={{ scale: 0.95 }}
           className="min-h-[44px] xl:min-h-0 inline-flex items-center text-xs text-pp-primary hover:text-pp-info font-medium underline underline-offset-2 transition-colors"
         >
-          Apply
+          {t('ai.chipApply')}
         </motion.button>
         {onDismiss && (
           <button
             type="button"
             onClick={onDismiss}
-            aria-label="Dismiss suggestion"
+            aria-label={t('ai.chipDismiss')}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
           >
             <X size={14} />
@@ -97,14 +100,16 @@ export function AISuggestionBanner({
   loading,
   onApplyAll,
   onDismiss,
-  itemLabel = 'items',
+  itemLabel = '',
 }: AISuggestionBannerProps) {
+  const t = useTranslations('onboarding')
+
   if (loading) {
     return (
       <div className="mb-4 p-3 rounded border border-pp-primary bg-pp-info-soft/50">
         <p className="text-xs text-pp-fg-muted flex items-center gap-1.5">
           <Sparkles size={12} className="animate-pulse text-pp-primary" />
-          Loading AI suggestions...
+          {t('ai.bannerLoading')}
         </p>
       </div>
     )
@@ -124,7 +129,7 @@ export function AISuggestionBanner({
         <div className="flex-1 min-w-0">
           <p className="text-xs font-medium text-pp-primary flex items-center gap-1.5 mb-1.5">
             <Sparkles size={12} className="animate-sparkle" />
-            AI suggests {items.length} {itemLabel}
+            {t('ai.bannerSuggests', { count: items.length, items: itemLabel })}
           </p>
           <p className="text-xs text-pp-fg-soft leading-relaxed">
             {items.join(', ')}
@@ -141,13 +146,13 @@ export function AISuggestionBanner({
             whileTap={{ scale: 0.95 }}
             className="min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium text-pp-primary bg-pp-info-soft hover:brightness-95 rounded-md transition-colors"
           >
-            Apply All
+            {t('ai.bannerApplyAll')}
           </motion.button>
           {onDismiss && (
             <button
               type="button"
               onClick={onDismiss}
-              aria-label="Dismiss suggestion"
+              aria-label={t('ai.bannerDismiss')}
               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
             >
               <X size={14} />
@@ -167,12 +172,14 @@ interface AISuggestionTipProps {
 }
 
 export function AISuggestionTip({ tip, loading }: AISuggestionTipProps) {
+  const t = useTranslations('onboarding')
+
   if (loading) {
     return (
       <div className="mb-4 p-3 rounded border border-pp-primary bg-pp-info-soft/50">
         <p className="text-xs text-pp-fg-muted flex items-center gap-1.5">
           <Sparkles size={12} className="animate-pulse text-pp-primary" />
-          Loading tips...
+          {t('ai.tipLoading')}
         </p>
       </div>
     )

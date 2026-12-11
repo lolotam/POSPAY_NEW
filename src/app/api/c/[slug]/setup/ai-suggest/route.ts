@@ -11,6 +11,34 @@ import { getTaxSuggestionForCountryCode } from '@/lib/setup/country-wise-tax'
 import { validateBody } from '@/lib/validation/helpers'
 import { setupAiSuggestSchema } from '@/lib/validation/schemas/ai'
 import { systemTenant } from '@/lib/db/system-tenant'
+import { errorResponse } from '@/lib/errors/response'
+import type { AppLocale } from '@/i18n/config'
+import enOnboarding from '../../../../../../../messages/en/onboarding.json'
+import arOnboarding from '../../../../../../../messages/ar/onboarding.json'
+
+/**
+ * The header the setup screen sends with the language of its own screen.
+ *
+ * The product sentences of this route are written in the language of the
+ * person who reads them. An absent or unsupported value selects the product
+ * default, Arabic.
+ */
+const LOCALE_HEADER = 'x-pospay-locale'
+
+function localeOf(request: NextRequest): AppLocale {
+  const raw = request.headers.get(LOCALE_HEADER)?.trim()
+  return raw === 'en' ? 'en' : 'ar'
+}
+
+/** The product sentences of this route, in the language of the screen. */
+function productStrings(locale: AppLocale) {
+  const messages = locale === 'en' ? enOnboarding.ai : arOnboarding.ai
+  return {
+    notConfigured: messages.notConfigured,
+    unableToHelp: messages.unableToHelp,
+    somethingWentWrong: messages.somethingWentWrong,
+  }
+}
 
 /** Check if AI is enabled at both server and tenant level */
 function isTenantAIEnabled(tenant: { aiEnabled: boolean }): boolean {
@@ -30,10 +58,12 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
+  const strings = productStrings(localeOf(request))
+
   try {
     const session = await auth()
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(request, { error: 'Unauthorized' }, { status: 401, issue: { code: 'UNAUTHORIZED' } })
     }
 
     // Verify user has access to this tenant
@@ -43,7 +73,7 @@ export async function POST(
     })
 
     if (!tenant) {
-      return NextResponse.json({ error: 'Company not found' }, { status: 404 })
+      return errorResponse(request, { error: 'Company not found' }, { status: 404, issue: { code: 'SETUP_COMPANY_NOT_FOUND' } })
     }
 
     const userRecord = await withTenant(systemTenant(tenant.id, 'the company setup wizard has no company session'), async (tdb) => {
@@ -57,7 +87,7 @@ export async function POST(
     })
 
     if (!userRecord) {
-      return NextResponse.json({ error: 'Access denied' }, { status: 403 })
+      return errorResponse(request, { error: 'Access denied' }, { status: 403, issue: { code: 'FORBIDDEN' } })
     }
 
     const parsed = await validateBody(request, setupAiSuggestSchema)
@@ -70,7 +100,7 @@ export async function POST(
 
       if (!isTenantAIEnabled(tenant)) {
         return NextResponse.json({
-          response: 'AI features are not configured. Please set up your business manually.',
+          response: strings.notConfigured,
         })
       }
 
@@ -88,7 +118,7 @@ User question: ${trimmedQuestion}`
       })
 
       return NextResponse.json({
-        response: aiResponse?.text || 'I\'m unable to help right now. Please try again.',
+        response: aiResponse?.text || strings.unableToHelp,
       })
     }
 
@@ -280,11 +310,12 @@ Respond with JSON: { "receiptFormat": "80mm", "receiptNote": "string", "paymentM
     }
 
 
-    return NextResponse.json({ error: 'Unknown step' }, { status: 400 })
+    return errorResponse(request, { error: 'Unknown step' }, { status: 400, issue: { code: 'SETUP_UNKNOWN_STEP' } })
   } catch {
-    return NextResponse.json(
-      { response: 'Something went wrong. Please try again.' },
-      { status: 500 }
+    return errorResponse(
+      request,
+      { response: strings.somethingWentWrong },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
     )
   }
 }

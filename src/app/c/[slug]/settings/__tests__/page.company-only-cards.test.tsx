@@ -1,4 +1,5 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
   CompanyContextProvider,
@@ -121,14 +122,10 @@ describe('SettingsPage cards with branch scope', () => {
 
     // The search reads the same filtered list.
     const search = screen.getByPlaceholderText('Search settings...')
-    search.focus()
-    await waitFor(() => {
-      expect(search).toBeInTheDocument()
-    })
-    const { fireEvent } = await import('@testing-library/react')
-    fireEvent.change(search, { target: { value: 'loyalty' } })
+    const user = userEvent.setup({ delay: null })
+    await user.type(search, 'loyalty')
     expect(screen.queryByText('Loyalty Program')).toBeNull()
-    expect(screen.getByText('No settings match "loyalty"')).toBeInTheDocument()
+    expect(await screen.findByText('No settings match "loyalty"')).toBeInTheDocument()
   })
 
   it('offers no company-only card while the scope is being read', async () => {

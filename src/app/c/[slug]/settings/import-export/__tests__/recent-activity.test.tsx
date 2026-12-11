@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 
 jest.setTimeout(20000)
 
@@ -109,7 +110,7 @@ describe('ImportExportSettingsPage recent activity', () => {
       pagination: { page: 1, limit: 20, total: 2, totalPages: 1 },
     })
 
-    render(<ImportExportSettingsPage />)
+    renderWithIntl(<ImportExportSettingsPage />)
 
     await waitFor(() => {
       expect(screen.getByText('Imported 12 items records (3 skipped)')).toBeInTheDocument()
@@ -126,7 +127,7 @@ describe('ImportExportSettingsPage recent activity', () => {
       pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
     })
 
-    render(<ImportExportSettingsPage />)
+    renderWithIntl(<ImportExportSettingsPage />)
 
     await waitFor(() => {
       expect(screen.getByText('No import/export activity yet')).toBeInTheDocument()
@@ -139,7 +140,7 @@ describe('ImportExportSettingsPage recent activity', () => {
   ])('renders empty state without throwing on unexpected body (%s) (A3)', async (_label, body) => {
     mockActivityFetch(body)
 
-    render(<ImportExportSettingsPage />)
+    renderWithIntl(<ImportExportSettingsPage />)
 
     await waitFor(() => {
       expect(screen.getByText('No import/export activity yet')).toBeInTheDocument()
@@ -153,7 +154,7 @@ describe('ImportExportSettingsPage recent activity', () => {
       pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
     })
 
-    render(<ImportExportSettingsPage />)
+    renderWithIntl(<ImportExportSettingsPage />)
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/api/activity-logs?action=import,export&limit=20')

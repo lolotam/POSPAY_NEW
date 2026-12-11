@@ -1,0 +1,93 @@
+/**
+ * @jest-environment jsdom
+ */
+
+import {
+  buildPrintStyles,
+  buildStandaloneDocument,
+  resolvePrintLocale,
+} from '@/lib/print/print-executor'
+import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
+
+describe('the standalone document of a print', () => {
+  it('writes an Arabic document from right to left', () => {
+    const html = buildStandaloneDocument('فاتورة', 'body { color: #000; }', '<p>المحتوى</p>', 'ar')
+
+    expect(html).toContain('<html lang="ar" dir="rtl">')
+    expect(html).toContain('<meta charset="utf-8">')
+    expect(html).toContain('<title>فاتورة</title>')
+    expect(html).toContain('<p>المحتوى</p>')
+  })
+
+  it('writes an English document from left to right', () => {
+    const html = buildStandaloneDocument('Invoice', 'body { color: #000; }', '<p>Content</p>', 'en')
+
+    expect(html).toContain('<html lang="en" dir="ltr">')
+    expect(html).toContain('<meta charset="utf-8">')
+    expect(html).toContain('<title>Invoice</title>')
+  })
+
+  it('keeps a fragment that says its own direction', () => {
+    const html = buildStandaloneDocument(
+      'Labels',
+      '',
+      '<div class="labels-grid" dir="ltr"><div>1</div></div>',
+      'ar'
+    )
+
+    expect(html).toContain('<html lang="ar" dir="rtl">')
+    expect(html).toContain('<div class="labels-grid" dir="ltr">')
+  })
+})
+
+describe('the styles of a print', () => {
+  const styles = buildPrintStyles(DEFAULT_PRINT_SETTINGS.receipt, 80, 297)
+
+  it('aligns the headings and the cells at the start of the writing direction', () => {
+    expect(styles).toContain('th, td {')
+    expect(styles).toMatch(/th, td {[^}]*text-align: start;/)
+    expect(styles).toContain('.text-start { text-align: start; }')
+    expect(styles).toContain('.text-end { text-align: end; }')
+    expect(styles).toContain('.text-center { text-align: center; }')
+  })
+
+  it('does not align the cells physically', () => {
+    expect(styles).not.toContain('.text-right')
+    expect(styles).not.toContain('.text-left')
+    expect(styles).not.toMatch(/th, td {[^}]*text-align: left;/)
+  })
+
+  it('puts the totals at the end of the writing direction', () => {
+    expect(styles).toContain('.justify-end { justify-content: end; }')
+  })
+
+  it('keeps the margins of the paper physical', () => {
+    expect(styles).toContain('margin: 5mm 5mm 5mm 5mm;')
+    expect(styles).toContain('size: 80mm 297mm;')
+  })
+})
+
+describe('the language of a print', () => {
+  afterEach(() => {
+    document.documentElement.removeAttribute('lang')
+  })
+
+  it('takes the language the caller names', () => {
+    document.documentElement.setAttribute('lang', 'en')
+    expect(resolvePrintLocale('ar')).toBe('ar')
+  })
+
+  it('takes the language of the page when the caller names none', () => {
+    document.documentElement.setAttribute('lang', 'ar')
+    expect(resolvePrintLocale()).toBe('ar')
+  })
+
+  it('falls back to Arabic when the page names no language it knows', () => {
+    document.documentElement.setAttribute('lang', 'fr')
+    expect(resolvePrintLocale()).toBe('ar')
+  })
+
+  it('falls back to Arabic when there is no page at all', () => {
+    expect(resolvePrintLocale('de')).toBe('ar')
+  })
+})

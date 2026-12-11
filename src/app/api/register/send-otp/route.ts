@@ -10,6 +10,8 @@ import { validateBody } from '@/lib/validation/helpers'
 import { sendOtpSchema } from '@/lib/validation/schemas/auth'
 import { checkRateLimit, recordRateLimitAttempt, SEND_OTP_RATE_LIMIT } from '@/lib/auth/rate-limit'
 import { getClientIp } from '@/lib/http/client-ip'
+import { errorResponse } from '@/lib/errors/response'
+import { flowLocaleOf, resolveRecipientLocale } from '@/lib/notifications/recipient-locale'
 
 export async function POST(request: NextRequest) {
   try {
@@ -18,14 +20,24 @@ export async function POST(request: NextRequest) {
 
     const ipLimit = await checkRateLimit(ip, SEND_OTP_RATE_LIMIT)
     if (ipLimit.limited) {
-      return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 })
+      return errorResponse(
+        request,
+        { error: 'Too many requests. Please try again later.' },
+        { status: 429, issue: { code: 'RATE_LIMITED' } }
+      )
     }
 
     await recordRateLimitAttempt(ip, SEND_OTP_RATE_LIMIT)
 
     const parsed = await validateBody(request, sendOtpSchema)
     if (!parsed.success) return parsed.response
-    const { email: normalizedEmail, type } = parsed.data
+    const { email: normalizedEmail, type, locale } = parsed.data
+
+    // The language of the message is the language of the flow that asked for
+    // the code, and Arabic when the flow names no supported language. The
+    // request never names an account, and no account is looked up: the answer
+    // of this route says nothing about the accounts of the address.
+    const recipientLocale = resolveRecipientLocale({ flow: flowLocaleOf(locale) })
 
     // Rate limit: max 5 OTPs per hour per email
     const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000)
@@ -41,9 +53,10 @@ export async function POST(request: NextRequest) {
       )
 
     if (recentOtps[0]?.count >= 5) {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'Too many verification attempts. Please try again later.' },
-        { status: 429 }
+        { status: 429, issue: { code: 'RATE_LIMITED' } }
       )
     }
 
@@ -61,14 +74,15 @@ export async function POST(request: NextRequest) {
     })
 
     // Send OTP email
-    await sendOtpEmail(normalizedEmail, otp)
+    await sendOtpEmail(normalizedEmail, otp, recipientLocale)
 
     return NextResponse.json({ success: true, message: 'Verification code sent' })
   } catch (error) {
     logError('api/register/send-otp', error)
-    return NextResponse.json(
+    return errorResponse(
+      request,
       { error: 'Failed to send verification code. Please try again.' },
-      { status: 500 }
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
     )
   }
 }

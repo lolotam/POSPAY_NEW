@@ -8,6 +8,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { verifyOtpSchema } from '@/lib/validation/schemas/auth'
 import { EMAIL_VERIFICATION_AUDIENCE } from '@/lib/auth/token-audience'
+import { errorResponse } from '@/lib/errors/response'
 
 const MAX_OTP_ATTEMPTS = 5
 
@@ -28,17 +29,19 @@ export async function POST(request: NextRequest) {
     })
 
     if (!otpRecord) {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'No verification code found. Please request a new one.' },
-        { status: 400 }
+        { status: 400, issue: { code: 'VERIFICATION_CODE_NOT_FOUND' } }
       )
     }
 
     // Check expiry
     if (new Date() > otpRecord.expiresAt) {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'Verification code has expired. Please request a new one.' },
-        { status: 400 }
+        { status: 400, issue: { code: 'VERIFICATION_CODE_EXPIRED' } }
       )
     }
 
@@ -53,9 +56,10 @@ export async function POST(request: NextRequest) {
       .returning({ attempts: emailVerificationOtps.attempts })
 
     if (!attemptRow) {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'Too many incorrect attempts. Please request a new code.' },
-        { status: 400 }
+        { status: 400, issue: { code: 'VERIFICATION_ATTEMPTS_EXCEEDED' } }
       )
     }
 
@@ -63,9 +67,13 @@ export async function POST(request: NextRequest) {
     const isValid = await bcrypt.compare(otp, otpRecord.otpHash)
     if (!isValid) {
       const remaining = MAX_OTP_ATTEMPTS - attemptRow.attempts
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: `Incorrect code. ${remaining} attempt${remaining !== 1 ? 's' : ''} remaining.` },
-        { status: 400 }
+        {
+          status: 400,
+          issue: { code: 'VERIFICATION_CODE_INCORRECT', params: { remaining } },
+        }
       )
     }
 
@@ -93,9 +101,10 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     logError('api/register/verify-otp', error)
-    return NextResponse.json(
+    return errorResponse(
+      request,
       { error: 'Verification failed. Please try again.' },
-      { status: 500 }
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
     )
   }
 }

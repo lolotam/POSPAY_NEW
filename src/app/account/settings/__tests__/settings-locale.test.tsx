@@ -1,5 +1,9 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
+import enMessages from '../../../../../messages/en/account.json'
+import arMessages from '../../../../../messages/ar/account.json'
+
 import SettingsPage from '../page'
 
 jest.mock('next/navigation', () => ({
@@ -104,5 +108,99 @@ describe('account settings: the language of the account', () => {
 
     const options = Array.from(languageSelect().options).map((option) => option.value)
     expect(options).toEqual(['ar', 'en'])
+  })
+
+  it('names the tabs and the heading in Arabic', async () => {
+    mockApi({ language: 'ar' })
+    renderWithIntl(<SettingsPage />, { locale: 'ar' })
+
+    const tab = await screen.findByRole('tab', { name: 'التفضيلات' })
+    fireEvent.click(tab)
+    await waitFor(() => expect(screen.getByText('تفضيلات العرض')).toBeInTheDocument())
+  })
+})
+
+describe('the account settings page in its language', () => {
+  const originalFetch = global.fetch
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  /** The tab of the page and the section it opens, in the order of the page. */
+  const TABS = [
+    { tab: 'profile', section: 'profile' },
+    { tab: 'security', section: 'security' },
+    { tab: 'sessions', section: 'sessions' },
+    { tab: 'notifications', section: 'notifications' },
+    { tab: 'preferences', section: 'preferences' },
+  ] as const
+
+  /** The heading of every section, in the language of the test. */
+  const SECTION_HEADINGS: Record<'en' | 'ar', Record<string, string>> = {
+    en: {
+      profile: enMessages.common.profileInformation,
+      security: enMessages.settings.security.title,
+      sessions: enMessages.settings.sessions.title,
+      notifications: enMessages.settings.notifications.title,
+      preferences: enMessages.settings.preferences.title,
+    },
+    ar: {
+      profile: arMessages.common.profileInformation,
+      security: arMessages.settings.security.title,
+      sessions: arMessages.settings.sessions.title,
+      notifications: arMessages.settings.notifications.title,
+      preferences: arMessages.settings.preferences.title,
+    },
+  }
+
+  it('names the tabs and the heading in English', async () => {
+    mockApi({ language: 'en' })
+    renderWithIntl(<SettingsPage />, { locale: 'en' })
+
+    expect(await screen.findByRole('tab', { name: enMessages.settings.tabs.profile })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: enMessages.settings.title })).toBeInTheDocument()
+    expect(screen.getByRole('tablist', { name: enMessages.settings.tabsLabel })).toBeInTheDocument()
+    for (const { tab } of TABS) {
+      expect(screen.getByRole('tab', { name: enMessages.settings.tabs[tab] })).toBeInTheDocument()
+    }
+  })
+
+  it('names the tabs and the heading in Arabic', async () => {
+    mockApi({ language: 'ar' })
+    renderWithIntl(<SettingsPage />, { locale: 'ar' })
+
+    expect(await screen.findByRole('tab', { name: arMessages.settings.tabs.profile })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: arMessages.settings.title })).toBeInTheDocument()
+    expect(screen.getByRole('tablist', { name: arMessages.settings.tabsLabel })).toBeInTheDocument()
+    for (const { tab } of TABS) {
+      expect(screen.getByRole('tab', { name: arMessages.settings.tabs[tab] })).toBeInTheDocument()
+    }
+  })
+
+  it('shows the section title of every tab in English', async () => {
+    mockApi({ language: 'en' })
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(<SettingsPage />, { locale: 'en' })
+
+    for (const { tab, section } of TABS) {
+      await user.click(await screen.findByRole('tab', { name: enMessages.settings.tabs[tab] }))
+      expect(
+        await screen.findByRole('heading', { name: SECTION_HEADINGS.en[section] }),
+      ).toBeInTheDocument()
+    }
+  })
+
+  it('shows the section title of every tab in Arabic', async () => {
+    mockApi({ language: 'ar' })
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(<SettingsPage />, { locale: 'ar' })
+
+    for (const { tab, section } of TABS) {
+      await user.click(await screen.findByRole('tab', { name: arMessages.settings.tabs[tab] }))
+      expect(
+        await screen.findByRole('heading', { name: SECTION_HEADINGS.ar[section] }),
+      ).toBeInTheDocument()
+    }
   })
 })

@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import { checkRateLimit, recordRateLimitAttempt, CHECK_EMAIL_RATE_LIMIT } from '@/lib/auth/rate-limit'
 import { getClientIp } from '@/lib/http/client-ip'
 import { validateBody } from '@/lib/validation/helpers'
+import { errorResponse } from '@/lib/errors/response'
 import { checkEmailSchema } from '@/lib/validation/schemas/auth'
 
 export async function POST(request: NextRequest) {
@@ -14,7 +15,11 @@ export async function POST(request: NextRequest) {
 
     const rateLimitResult = await checkRateLimit(ip, CHECK_EMAIL_RATE_LIMIT)
     if (rateLimitResult.limited) {
-      return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 })
+      return errorResponse(
+        request,
+        { error: 'Too many requests. Please try again later.' },
+        { status: 429, issue: { code: 'RATE_LIMITED' } }
+      )
     }
 
     await recordRateLimitAttempt(ip, CHECK_EMAIL_RATE_LIMIT)
@@ -30,6 +35,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ available: !existing })
   } catch {
-    return NextResponse.json({ error: 'Failed to check email' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to check email' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }

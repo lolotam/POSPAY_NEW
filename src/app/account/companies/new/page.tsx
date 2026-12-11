@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef, Suspense } from 'react'
+import { useState, useEffect, useRef, Suspense } from 'react'
 import { useTranslations } from 'next-intl'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -14,16 +14,16 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { AIConsentModal } from '@/components/modals'
-import { PLATFORM_BILLING_CURRENCY, DEFAULT_CURRENCY_CODE, currencyDecimals } from '@/lib/money/currencies'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { gccCountries, dateFormats, timeFormats, getCountryDefaults, DEFAULT_GCC_COUNTRY } from '@/lib/utils/countries'
 import { useGeoCountryPreselect, type GeoCountryTouched } from './useGeoCountryPreselect'
-import { formatCurrencyWithSymbol, getExchangeRate } from '@/lib/utils/currency'
+import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
+import { Label } from '@ui-sdk/react/label'
 import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio'
-import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import {
   Select,
   SelectContent,
@@ -598,7 +598,7 @@ function NewCompanyForm() {
                 {BUSINESS_TYPES.map((type) => {
                   const isSelected = selectedType === type.value
                   return (
-                    <label key={type.value} className={choiceCard(isSelected)}>
+                    <Label key={type.value} className={choiceCard(isSelected)}>
                       <Radio value={type.value} className="absolute top-3 end-3">
                         <RadioIndicator />
                       </Radio>
@@ -618,7 +618,7 @@ function NewCompanyForm() {
                           </span>
                         ))}
                       </div>
-                    </label>
+                    </Label>
                   )
                 })}
               </RadioGroup>

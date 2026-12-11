@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
 import { StepCountry } from '../StepCountry'
 
 // jsdom lacks the Web Animations API and performance.getEntriesByType, both
@@ -16,7 +17,7 @@ describe('register country step', () => {
     const user = userEvent.setup()
     const onCountryChange = jest.fn()
 
-    render(
+    renderWithIntl(
       <StepCountry
         country="KW"
         tosAccepted={false}
@@ -46,7 +47,7 @@ describe('register country step', () => {
   })
 
   it('has Kuwait selected by default when no country was detected', () => {
-    render(
+    renderWithIntl(
       <StepCountry
         country="KW"
         tosAccepted={false}

@@ -1,9 +1,9 @@
 'use client'
 
-import { useFormatter } from 'next-intl'
 import { PrintSettings } from '@/lib/print/types'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { displayMoney } from '@/lib/utils/money-values'
+import { usePrintDocument } from './document-labels'
 
 interface SaleItem {
   id: string
@@ -72,10 +72,9 @@ export function ReceiptTemplate({
   receiptHeader,
   receiptFooter,
 }: ReceiptTemplateProps) {
-  // The date of the sale is written by the app formatter, in the language of the
-  // reader: a receipt printed in Arabic does not carry an English month, and a
-  // receipt printed on an English browser does not carry an Arabic one.
-  const format = useFormatter()
+  // The date of the sale is written in the language of the printed document,
+  // so a receipt printed in Arabic does not carry an English month.
+  const { t, locale, dir, paymentMethodLabel } = usePrintDocument()
   const currency = currencyCode || DEFAULT_CURRENCY_CODE
   const isThermal = settings.paperSize.startsWith('thermal')
 
@@ -85,35 +84,20 @@ export function ReceiptTemplate({
   }
 
   const formatDateTime = (date: string) => {
-    return format.dateTime(new Date(date), { dateStyle: 'medium', timeStyle: 'short' })
-  }
-
-  const getPaymentMethodLabel = (method: string) => {
-    const labels: Record<string, string> = {
-      cash: 'Cash',
-      card: 'Card',
-      bank_transfer: 'Bank Transfer',
-      mobile_payment: 'Mobile Payment',
-      gift_card: 'Gift Card',
-      knet: 'KNET',
-      layaway: 'Layaway',
-      credit: 'Credit',
-      online: 'Online'
-    }
-    return labels[method] || method
+    return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(date))
   }
 
   // Thermal receipt layout (narrow)
   if (isThermal) {
     return (
-      <div className="print-content" style={{ fontSize: '11px' }}>
+      <div className="print-content" dir={dir} lang={locale} style={{ fontSize: '11px' }}>
         {/* Header */}
         {settings.showHeader && (
           <div className="text-center mb-2">
             <p className="font-bold text-sm">{businessName}</p>
             {businessAddress && <p className="text-xs">{businessAddress}</p>}
             {businessPhone && <p className="text-xs">{businessPhone}</p>}
-            {taxId && <p className="text-xs">Tax ID: {taxId}</p>}
+            {taxId && <p className="text-xs">{t('labels.taxId')}: {taxId}</p>}
           </div>
         )}
 
@@ -122,22 +106,22 @@ export function ReceiptTemplate({
         {/* Receipt Info */}
         <div className="text-xs mb-2">
           <div className="flex justify-between">
-            <span>Receipt:</span>
+            <span>{t('labels.receiptNumber')}:</span>
             <span className="font-medium">{sale.saleNo}</span>
           </div>
           <div className="flex justify-between">
-            <span>Date:</span>
+            <span>{t('labels.date')}:</span>
             <span>{formatDateTime(sale.createdAt)}</span>
           </div>
           {sale.cashier && (
             <div className="flex justify-between">
-              <span>Cashier:</span>
+              <span>{t('labels.cashier')}:</span>
               <span>{sale.cashier.name}</span>
             </div>
           )}
           {sale.customer && (
             <div className="flex justify-between">
-              <span>Customer:</span>
+              <span>{t('labels.customer')}:</span>
               <span>{sale.customer.name}</span>
             </div>
           )}
@@ -156,7 +140,7 @@ export function ReceiptTemplate({
               </div>
               {parseFloat(item.discount) > 0 && (
                 <div className="flex justify-between text-xs text-gray-600">
-                  <span>Discount</span>
+                  <span>{t('labels.discount')}</span>
                   <span>-{formatAmount(item.discount)}</span>
                 </div>
               )}
@@ -169,21 +153,21 @@ export function ReceiptTemplate({
         {/* Totals */}
         <div className="text-xs">
           <div className="flex justify-between">
-            <span>Subtotal:</span>
+            <span>{t('labels.subtotal')}:</span>
             <span>{formatAmount(sale.subtotal)}</span>
           </div>
           {parseFloat(sale.discountAmount) > 0 && (
             <div className="flex justify-between">
-              <span>Discount:</span>
+              <span>{t('labels.discount')}:</span>
               <span>-{formatAmount(sale.discountAmount)}</span>
             </div>
           )}
           <div className="flex justify-between">
-            <span>Tax:</span>
+            <span>{t('labels.tax')}:</span>
             <span>{formatAmount(sale.taxAmount)}</span>
           </div>
           <div className="flex justify-between font-bold text-sm mt-1 pt-1 border-t">
-            <span>TOTAL:</span>
+            <span>{t('labels.total')}:</span>
             <span>{formatAmount(sale.total)}</span>
           </div>
         </div>
@@ -192,16 +176,16 @@ export function ReceiptTemplate({
 
         {/* Payments */}
         <div className="text-xs mb-2">
-          <p className="font-medium mb-1">Payment:</p>
+          <p className="font-medium mb-1">{t('labels.payment')}:</p>
           {sale.payments.map((payment) => (
             <div key={payment.id} className="flex justify-between">
-              <span>{getPaymentMethodLabel(payment.method)}</span>
+              <span>{paymentMethodLabel(payment.method)}</span>
               <span>{formatAmount(payment.amount)}</span>
             </div>
           ))}
           {parseFloat(sale.changeAmount) > 0 && (
             <div className="flex justify-between font-medium mt-1">
-              <span>Change:</span>
+              <span>{t('labels.change')}:</span>
               <span>{formatAmount(sale.changeAmount)}</span>
             </div>
           )}
@@ -215,8 +199,8 @@ export function ReceiptTemplate({
         {/* Footer */}
         {settings.showFooter && (
           <div className="text-center mt-4 pt-2 border-t border-dashed border-gray-400">
-            <p className="text-xs">{receiptFooter || 'Thank you for your purchase!'}</p>
-            {!receiptFooter && <p className="text-xs mt-1">Please keep this receipt for your records.</p>}
+            <p className="text-xs">{receiptFooter || t('labels.thankYouPurchase')}</p>
+            {!receiptFooter && <p className="text-xs mt-1">{t('labels.keepReceipt')}</p>}
           </div>
         )}
       </div>
@@ -225,7 +209,7 @@ export function ReceiptTemplate({
 
   // Standard paper layout (A4, Letter, etc.)
   return (
-    <div className="print-content">
+    <div className="print-content" dir={dir} lang={locale}>
       {/* Header */}
       {settings.showHeader && (
         <div className="text-center mb-6 border-b pb-4">
@@ -236,13 +220,13 @@ export function ReceiptTemplate({
             {businessPhone && businessEmail && <span> | </span>}
             {businessEmail && <span>{businessEmail}</span>}
           </div>
-          {taxId && <p className="text-sm text-gray-600">Tax ID: {taxId}</p>}
+          {taxId && <p className="text-sm text-gray-600">{t('labels.taxId')}: {taxId}</p>}
         </div>
       )}
 
       {/* Document Title */}
       <div className="text-center mb-4">
-        <h2 className="text-xl font-bold">SALES RECEIPT</h2>
+        <h2 className="text-xl font-bold">{t('documents.receipt.title')}</h2>
         <p className="text-lg font-semibold">{sale.saleNo}</p>
         <p className="text-sm text-gray-600">{formatDateTime(sale.createdAt)}</p>
       </div>
@@ -252,16 +236,16 @@ export function ReceiptTemplate({
         <div>
           {sale.customer && (
             <>
-              <p className="text-gray-600">Customer:</p>
+              <p className="text-gray-600">{t('labels.customer')}:</p>
               <p className="font-medium">{sale.customer.name}</p>
               {sale.customer.phone && <p>{sale.customer.phone}</p>}
             </>
           )}
         </div>
-        <div className="text-right">
+        <div className="text-end">
           {sale.cashier && (
             <>
-              <p className="text-gray-600">Served by:</p>
+              <p className="text-gray-600">{t('labels.servedBy')}:</p>
               <p className="font-medium">{sale.cashier.name}</p>
             </>
           )}
@@ -272,12 +256,12 @@ export function ReceiptTemplate({
       <table className="w-full text-sm mb-4">
         <thead>
           <tr className="bg-gray-100">
-            <th className="text-left py-2 px-3">Item</th>
-            <th className="text-left py-2 px-3">SKU</th>
-            <th className="text-right py-2 px-3">Qty</th>
-            <th className="text-right py-2 px-3">Price</th>
-            <th className="text-right py-2 px-3">Discount</th>
-            <th className="text-right py-2 px-3">Total</th>
+            <th className="text-start py-2 px-3">{t('labels.item')}</th>
+            <th className="text-start py-2 px-3">{t('labels.sku')}</th>
+            <th className="text-end py-2 px-3">{t('labels.qty')}</th>
+            <th className="text-end py-2 px-3">{t('labels.price')}</th>
+            <th className="text-end py-2 px-3">{t('labels.discount')}</th>
+            <th className="text-end py-2 px-3">{t('labels.total')}</th>
           </tr>
         </thead>
         <tbody>
@@ -285,12 +269,12 @@ export function ReceiptTemplate({
             <tr key={item.id} className="border-b">
               <td className="py-2 px-3">{item.item.name}</td>
               <td className="py-2 px-3">{item.item.sku || '-'}</td>
-              <td className="text-right py-2 px-3">{item.quantity}</td>
-              <td className="text-right py-2 px-3">{formatAmount(item.unitPrice)}</td>
-              <td className="text-right py-2 px-3">
+              <td className="text-end py-2 px-3">{item.quantity}</td>
+              <td className="text-end py-2 px-3">{formatAmount(item.unitPrice)}</td>
+              <td className="text-end py-2 px-3">
                 {parseFloat(item.discount) > 0 ? `-${formatAmount(item.discount)}` : '-'}
               </td>
-              <td className="text-right py-2 px-3">{formatAmount(item.totalPrice)}</td>
+              <td className="text-end py-2 px-3">{formatAmount(item.totalPrice)}</td>
             </tr>
           ))}
         </tbody>
@@ -300,21 +284,21 @@ export function ReceiptTemplate({
       <div className="flex justify-end mb-4">
         <div className="w-64">
           <div className="flex justify-between text-sm mb-1">
-            <span className="text-gray-600">Subtotal:</span>
+            <span className="text-gray-600">{t('labels.subtotal')}:</span>
             <span>{formatAmount(sale.subtotal)}</span>
           </div>
           {parseFloat(sale.discountAmount) > 0 && (
             <div className="flex justify-between text-sm mb-1">
-              <span className="text-gray-600">Discount:</span>
+              <span className="text-gray-600">{t('labels.discount')}:</span>
               <span>-{formatAmount(sale.discountAmount)}</span>
             </div>
           )}
           <div className="flex justify-between text-sm mb-1">
-            <span className="text-gray-600">Tax:</span>
+            <span className="text-gray-600">{t('labels.tax')}:</span>
             <span>{formatAmount(sale.taxAmount)}</span>
           </div>
           <div className="flex justify-between font-bold text-lg border-t pt-2">
-            <span>Total:</span>
+            <span>{t('labels.total')}:</span>
             <span>{formatAmount(sale.total)}</span>
           </div>
         </div>
@@ -322,17 +306,17 @@ export function ReceiptTemplate({
 
       {/* Payments */}
       <div className="border rounded p-3 mb-4">
-        <h3 className="font-semibold text-sm mb-2">Payment Details</h3>
+        <h3 className="font-semibold text-sm mb-2">{t('labels.paymentDetails')}</h3>
         <div className="space-y-1 text-sm">
           {sale.payments.map((payment) => (
             <div key={payment.id} className="flex justify-between">
-              <span>{getPaymentMethodLabel(payment.method)}</span>
+              <span>{paymentMethodLabel(payment.method)}</span>
               <span>{formatAmount(payment.amount)}</span>
             </div>
           ))}
           {parseFloat(sale.changeAmount) > 0 && (
             <div className="flex justify-between font-medium pt-2 border-t mt-2">
-              <span>Change Given:</span>
+              <span>{t('labels.changeGiven')}:</span>
               <span>{formatAmount(sale.changeAmount)}</span>
             </div>
           )}
@@ -342,7 +326,7 @@ export function ReceiptTemplate({
       {/* Notes */}
       {sale.notes && (
         <div className="border rounded p-3 mb-4">
-          <h3 className="font-semibold text-sm mb-1">Notes</h3>
+          <h3 className="font-semibold text-sm mb-1">{t('labels.notes')}</h3>
           <p className="text-sm">{sale.notes}</p>
         </div>
       )}
@@ -350,11 +334,11 @@ export function ReceiptTemplate({
       {/* Footer */}
       {settings.showFooter && (
         <div className="text-center mt-8 pt-4 border-t text-sm text-gray-600">
-          <p>{receiptFooter || 'Thank you for your purchase!'}</p>
+          <p>{receiptFooter || t('labels.thankYouPurchase')}</p>
           {!receiptFooter && (
             <>
-              <p className="text-xs mt-1">Please keep this receipt for your records.</p>
-              <p className="text-xs">Returns accepted within 7 days with receipt.</p>
+              <p className="text-xs mt-1">{t('labels.keepReceipt')}</p>
+              <p className="text-xs">{t('labels.returnsPolicy')}</p>
             </>
           )}
         </div>

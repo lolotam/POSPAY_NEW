@@ -1,10 +1,14 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
+import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card } from '@/components/ui/card'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
 
 interface SmsSettingsFormProps {
   onSave?: () => void
@@ -29,6 +33,8 @@ interface SmsSettings {
 }
 
 export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
+  const t = useTranslations('notificationSettings')
+  const { describe } = useErrorDisplay()
   const [settings, setSettings] = useState<SmsSettings>({
     isEnabled: false,
     genericMethod: 'POST',
@@ -40,7 +46,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
   })
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null)
+  const [testResult, setTestResult] = useState<{ success: boolean; message: ReactNode } | null>(null)
   const [testPhone, setTestPhone] = useState('')
   const [sendingTest, setSendingTest] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -92,12 +98,13 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
         onSave?.()
         setTimeout(() => setSaveSuccess(false), 3000)
       } else {
-        const data = await res.json()
-        setSaveError(data.error || 'Failed to save settings')
+        const data = await res.json().catch(() => null)
+        const descriptor = data ? resolveErrorDescriptor(data) : null
+        setSaveError(descriptor ? describe(descriptor) : t('smsSettings.saveFailed'))
       }
     } catch (error) {
       console.error('Failed to save SMS settings:', error)
-      setSaveError('Failed to save settings. Please try again.')
+      setSaveError(t('smsSettings.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -111,20 +118,35 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
     try {
       const res = await fetch('/api/sms-settings/test', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({ action: 'send_test', testPhone }),
       })
 
-      const result = await res.json()
-      console.log('Test SMS result:', result)
+      const result = await res.json().catch(() => null)
+
+      // A failed test answers 200 with a failed operation, so the result of
+      // the operation decides, not the status of the answer.
+      const descriptor = result?.issue
+        ? resolveErrorDescriptor({ issue: result.issue })
+        : resolveErrorDescriptor(result)
+
       setTestResult({
-        success: result.success,
-        message: result.success
-          ? `Test SMS sent successfully!${result.messageId ? ` (ID: ${result.messageId})` : ''}`
-          : result.errorMessage || result.error || 'Failed to send test SMS',
+        success: Boolean(result?.success),
+        message: result?.success
+          ? result.messageId
+            ? (
+              <>
+                {t('smsSettings.testSent')}{' '}
+                (<bdi dir="ltr">{result.messageId}</bdi>)
+              </>
+            )
+            : t('smsSettings.testSent')
+          : descriptor
+            ? describe(descriptor)
+            : describe({ code: 'DELIVERY_FAILED' }),
       })
     } catch {
-      setTestResult({ success: false, message: 'Failed to send test SMS' })
+      setTestResult({ success: false, message: describe({ code: 'DELIVERY_FAILED' }) })
     } finally {
       setSendingTest(false)
     }
@@ -150,7 +172,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
   }
 
   if (loading) {
-    return <div className="p-4">Loading...</div>
+    return <div className="p-4">{t('common.loading')}</div>
   }
 
   return (
@@ -158,8 +180,8 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
       {/* Enable/Disable Toggle */}
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="font-medium">SMS Notifications</h3>
-          <p className="text-sm text-pp-fg-muted">Send SMS messages to customers</p>
+          <h3 className="font-medium">{t('smsSettings.section')}</h3>
+          <p className="text-sm text-pp-fg-muted">{t('smsSettings.sectionBody')}</p>
         </div>
         <label className="relative inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 cursor-pointer">
           <input
@@ -174,11 +196,11 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
 
       {/* SMS Gateway Settings */}
       <Card className="p-4 space-y-4">
-        <h4 className="font-medium">SMS Gateway Settings</h4>
+        <h4 className="font-medium">{t('smsSettings.gatewayTitle')}</h4>
 
         {/* SMS Gateway URL */}
         <div>
-          <Label>SMS Gateway URL</Label>
+          <Label>{t('smsSettings.gatewayUrl')}</Label>
           <Input
             value={settings.genericApiUrl || ''}
             onChange={(e) => setSettings({ ...settings, genericApiUrl: e.target.value })}
@@ -189,7 +211,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
         {/* Parameter Names */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <Label>Message Parameter</Label>
+            <Label>{t('smsSettings.messageParam')}</Label>
             <Input
               value={settings.genericMessageParam || 'text'}
               onChange={(e) => setSettings({ ...settings, genericMessageParam: e.target.value })}
@@ -197,7 +219,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
             />
           </div>
           <div>
-            <Label>Receiver Parameter</Label>
+            <Label>{t('smsSettings.receiverParam')}</Label>
             <Input
               value={settings.genericRecipientParam || 'to'}
               onChange={(e) => setSettings({ ...settings, genericRecipientParam: e.target.value })}
@@ -209,7 +231,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
         {/* Static Parameters Table */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <Label>Static Parameters</Label>
+            <Label>{t('smsSettings.staticParams')}</Label>
             <Button
               type="button"
               variant="outline"
@@ -217,15 +239,15 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
               onClick={addStaticParam}
               className="h-auto min-h-[44px] xl:min-h-0"
             >
-              Add Row
+              {t('smsSettings.addRow')}
             </Button>
           </div>
           <div className="border border-pp-border rounded-md overflow-x-auto">
             <table className="w-full text-xs md:text-sm">
               <thead className="bg-pp-surface-2">
                 <tr>
-                  <th className="px-3 py-2 text-start font-medium text-pp-fg-muted">Parameter</th>
-                  <th className="px-3 py-2 text-start font-medium text-pp-fg-muted">Value</th>
+                  <th className="px-3 py-2 text-start font-medium text-pp-fg-muted">{t('smsSettings.paramName')}</th>
+                  <th className="px-3 py-2 text-start font-medium text-pp-fg-muted">{t('smsSettings.paramValue')}</th>
                   <th className="px-3 py-2 w-10"></th>
                 </tr>
               </thead>
@@ -233,7 +255,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
                 {(settings.genericStaticParams?.length || 0) === 0 ? (
                   <tr>
                     <td colSpan={3} className="px-3 py-4 text-center text-pp-fg-muted">
-                      No parameters. Click &quot;Add Row&quot; to add API credentials.
+                      {t('smsSettings.noParams')}
                     </td>
                   </tr>
                 ) : (
@@ -259,7 +281,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
                           variant="ghost"
                           size="icon"
                           onClick={() => removeStaticParam(i)}
-                          aria-label="Remove parameter"
+                          aria-label={t('smsSettings.removeParam')}
                           className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-danger hover:text-pp-danger text-lg"
                         >
                           &times;
@@ -282,16 +304,16 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
             onChange={(e) => setSettings({ ...settings, genericMethod: e.target.checked ? 'POST' : 'GET' })}
             className="rounded border-pp-border"
           />
-          <Label htmlFor="usePost" className="mb-0 cursor-pointer">Use POST</Label>
+          <Label htmlFor="usePost" className="mb-0 cursor-pointer">{t('smsSettings.usePost')}</Label>
         </div>
       </Card>
 
       {/* Rate Limits */}
       <Card className="p-4 space-y-4">
-        <h4 className="font-medium">Rate Limits</h4>
+        <h4 className="font-medium">{t('smsSettings.limitsTitle')}</h4>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <Label>Daily Limit</Label>
+            <Label>{t('smsSettings.dailyLimit')}</Label>
             <Input
               type="number"
               value={settings.dailyLimit || 500}
@@ -300,7 +322,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
             />
           </div>
           <div>
-            <Label>Monthly Limit</Label>
+            <Label>{t('smsSettings.monthlyLimit')}</Label>
             <Input
               type="number"
               value={settings.monthlyLimit || 10000}
@@ -313,10 +335,10 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
 
       {/* Test SMS */}
       <Card className="p-4 space-y-4">
-        <h4 className="font-medium">Test SMS</h4>
+        <h4 className="font-medium">{t('smsSettings.testTitle')}</h4>
         <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 sm:items-end">
           <div className="flex-1">
-            <Label>Test Phone Number</Label>
+            <Label>{t('smsSettings.testPhone')}</Label>
             <Input
               value={testPhone}
               onChange={(e) => setTestPhone(e.target.value)}
@@ -329,7 +351,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
             disabled={sendingTest || !testPhone || !settings.genericApiUrl}
             className="h-auto min-h-[44px] xl:min-h-0"
           >
-            {sendingTest ? 'Sending...' : 'Send Test SMS'}
+            {sendingTest ? t('smsSettings.sending') : t('smsSettings.sendTest')}
           </Button>
         </div>
 
@@ -348,14 +370,14 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
       )}
       {saveSuccess && (
         <div className="p-3 rounded-md bg-pp-success-soft text-pp-success">
-          Settings saved successfully!
+          {t('smsSettings.saved')}
         </div>
       )}
 
       {/* Save Button */}
       <div className="flex justify-end">
         <Button type="button" onClick={handleSave} disabled={saving} className="h-auto min-h-[44px] xl:min-h-0">
-          {saving ? 'Saving...' : 'Save Settings'}
+          {saving ? t('smsSettings.saving') : t('smsSettings.save')}
         </Button>
       </div>
     </div>

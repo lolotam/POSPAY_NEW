@@ -11,6 +11,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { updateNotificationTemplateSchema } from '@/lib/validation/schemas/settings'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { errorResponse } from '@/lib/errors/response'
 
 interface RouteParams {
   params: Promise<{ id: string }>
@@ -40,14 +41,22 @@ export async function GET(request: Request, { params }: RouteParams) {
         )
 
       if (!template) {
-        return NextResponse.json({ error: 'Template not found' }, { status: 404 })
+        return errorResponse(
+          request,
+          { error: 'Template not found' },
+          { status: 404, issue: { code: 'NOTIFICATION_TEMPLATE_NOT_FOUND' } }
+        )
       }
 
       return NextResponse.json(template)
     })
   } catch (error) {
     logError('api/notification-templates/[id]', error)
-    return NextResponse.json({ error: 'Failed to fetch template' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to fetch template' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }
 
@@ -96,7 +105,11 @@ export async function PUT(request: Request, { params }: RouteParams) {
         )
 
       if (!existing) {
-        return NextResponse.json({ error: 'Template not found' }, { status: 404 })
+        return errorResponse(
+          request,
+          { error: 'Template not found' },
+          { status: 404, issue: { code: 'NOTIFICATION_TEMPLATE_NOT_FOUND' } }
+        )
       }
 
       // Build update object
@@ -132,7 +145,11 @@ export async function PUT(request: Request, { params }: RouteParams) {
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
     logError('api/notification-templates/[id]', error)
-    return NextResponse.json({ error: 'Failed to update template' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to update template' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }
 
@@ -168,7 +185,11 @@ export async function DELETE(request: Request, { params }: RouteParams) {
         )
 
       if (!existing) {
-        return NextResponse.json({ error: 'Template not found' }, { status: 404 })
+        return errorResponse(
+          request,
+          { error: 'Template not found' },
+          { status: 404, issue: { code: 'NOTIFICATION_TEMPLATE_NOT_FOUND' } }
+        )
       }
 
       await db
@@ -188,6 +209,10 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
     logError('api/notification-templates/[id]', error)
-    return NextResponse.json({ error: 'Failed to delete template' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to delete template' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }

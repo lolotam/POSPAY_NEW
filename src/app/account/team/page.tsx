@@ -12,6 +12,8 @@ import {
   X,
   Loader2,
   Crown,
+  CheckCircle,
+  XCircle,
   Building2
 } from 'lucide-react'
 
@@ -24,6 +26,12 @@ interface TeamMember {
   isOwner: boolean
   sites: { id: string; name: string; role: string }[]
   joinedAt: string
+}
+
+interface InviteResult {
+  tone: 'success' | 'error'
+  kind: 'invite' | 'resend'
+  email?: string
 }
 
 interface Invite {
@@ -46,6 +54,7 @@ export default function TeamPage() {
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviting, setInviting] = useState(false)
   const [resending, setResending] = useState<string | null>(null)
+  const [inviteResult, setInviteResult] = useState<InviteResult | null>(null)
 
   const fetchTeam = useCallback(async () => {
     try {
@@ -77,6 +86,7 @@ export default function TeamPage() {
   const handleInvite = async () => {
     if (!inviteEmail) return
     setInviting(true)
+    setInviteResult(null)
 
     try {
       const res = await fetch('/api/account/invites', {
@@ -89,12 +99,16 @@ export default function TeamPage() {
       })
 
       if (res.ok) {
+        setInviteResult({ tone: 'success', kind: 'invite', email: inviteEmail })
         setInviteEmail('')
         setShowInviteModal(false)
         fetchTeam()
+      } else {
+        setInviteResult({ tone: 'error', kind: 'invite', email: inviteEmail })
       }
     } catch (error) {
       console.error('Failed to send invite:', error)
+      setInviteResult({ tone: 'error', kind: 'invite', email: inviteEmail })
     } finally {
       setInviting(false)
     }
@@ -107,13 +121,35 @@ export default function TeamPage() {
         method: 'POST',
       })
       if (res.ok) {
+        const email = invites.find((invite) => invite.id === inviteId)?.email
+        setInviteResult({ tone: 'success', kind: 'resend', email })
         fetchTeam()
+      } else {
+        setInviteResult({ tone: 'error', kind: 'resend' })
       }
     } catch (error) {
       console.error('Failed to resend invite:', error)
+      setInviteResult({ tone: 'error', kind: 'resend' })
     } finally {
       setResending(null)
     }
+  }
+
+  const inviteResultMessage = (result: InviteResult) => {
+    if (result.kind === 'invite') {
+      return result.tone === 'success'
+        ? t.rich('team.inviteSent', {
+            email: result.email ?? '',
+            emailText: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+          })
+        : t('team.inviteFailed')
+    }
+    return result.tone === 'success'
+      ? t.rich('team.resendSent', {
+          email: result.email ?? '',
+          emailText: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+        })
+      : t('team.resendFailed')
   }
 
   const filteredMembers = members.filter(
@@ -156,6 +192,25 @@ export default function TeamPage() {
           {t('team.inviteMember')}
         </button>
       </div>
+
+      {/* Invite result */}
+      {inviteResult && (
+        <div
+          role={inviteResult.tone === 'error' ? 'alert' : 'status'}
+          className={`flex items-center gap-3 rounded-md border px-4 py-3 text-sm ${
+            inviteResult.tone === 'error'
+              ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-700 dark:bg-red-900/30 dark:text-red-300'
+              : 'border-green-200 bg-green-50 text-green-800 dark:border-green-700 dark:bg-green-900/30 dark:text-green-300'
+          }`}
+        >
+          {inviteResult.tone === 'error' ? (
+            <XCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+          )}
+          <span>{inviteResultMessage(inviteResult)}</span>
+        </div>
+      )}
 
       {/* Search */}
       <div className="relative max-w-md">

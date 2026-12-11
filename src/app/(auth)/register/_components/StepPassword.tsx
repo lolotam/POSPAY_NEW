@@ -1,7 +1,11 @@
 'use client'
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { Lock, Eye, EyeOff, Loader2, ArrowLeft } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Label } from '@ui-sdk/react/label'
+import { Input } from '@ui-sdk/react/input'
 
 interface StepPasswordProps {
   onSubmit: (password: string) => void
@@ -10,7 +14,18 @@ interface StepPasswordProps {
   onBack: () => void
 }
 
-function getPasswordStrength(password: string): { score: number; label: string; color: string } {
+type StrengthKey = 'weak' | 'fair' | 'good' | 'strong'
+type Strength = { score: number; key: StrengthKey; color: string }
+
+/** The key of the message of each strength. */
+const STRENGTH_KEYS: Record<StrengthKey, 'register.password.strengthWeak' | 'register.password.strengthFair' | 'register.password.strengthGood' | 'register.password.strengthStrong'> = {
+  weak: 'register.password.strengthWeak',
+  fair: 'register.password.strengthFair',
+  good: 'register.password.strengthGood',
+  strong: 'register.password.strengthStrong',
+}
+
+function getPasswordStrength(password: string): Strength {
   let score = 0
   if (password.length >= 8) score++
   if (password.length >= 12) score++
@@ -18,14 +33,14 @@ function getPasswordStrength(password: string): { score: number; label: string; 
   if (/\d/.test(password)) score++
   if (/[^a-zA-Z0-9]/.test(password)) score++
 
-  if (score <= 1) return { score: 1, label: 'Weak', color: 'bg-red-500' }
-  if (score === 2) return { score: 2, label: 'Fair', color: 'bg-orange-500' }
-  if (score === 3) return { score: 3, label: 'Good', color: 'bg-amber-500' }
-  if (score >= 4) return { score: 4, label: 'Strong', color: 'bg-emerald-500' }
-  return { score: 0, label: '', color: '' }
+  if (score <= 1) return { score: 1, key: 'weak', color: 'bg-red-500' }
+  if (score === 2) return { score: 2, key: 'fair', color: 'bg-orange-500' }
+  if (score === 3) return { score: 3, key: 'good', color: 'bg-amber-500' }
+  return { score: 4, key: 'strong', color: 'bg-emerald-500' }
 }
 
 export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordProps) {
+  const t = useTranslations('auth')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -42,34 +57,34 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
     }
   }
 
-  const inputClass = 'w-full ps-10 pe-11 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+  const inputClass = 'w-full h-auto ps-10 pe-11 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
 
   return (
     <div>
       <div className="text-center mb-6">
-        <h2 className="text-2xl font-extrabold text-white">Set Your Password</h2>
-        <p className="text-zinc-500 mt-1">Choose a secure password for your account</p>
+        <h2 className="text-2xl font-extrabold text-white">{t('register.password.title')}</h2>
+        <p className="text-zinc-500 mt-1">{t('register.password.subtitle')}</p>
       </div>
 
       {error && (
-        <div className="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-md">
+        <div role="alert" className="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-md">
           <p className="text-red-400 text-sm">{error}</p>
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label htmlFor="password" className="block text-sm font-medium text-zinc-300 mb-1.5">
-            Password
-          </label>
+          <Label htmlFor="password" className="block text-sm font-medium text-zinc-300 mb-1.5">
+            {t('register.password.label')}
+          </Label>
           <div className="relative">
             <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
-            <input
+            <Input
               id="password"
               type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
+              placeholder={t('register.password.placeholder')}
               minLength={8}
               required
               className={inputClass}
@@ -77,6 +92,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
+              aria-label={showPassword ? t('common.hidePassword') : t('common.showPassword')}
               className="absolute end-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
             >
               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -102,64 +118,62 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
                 strength.score === 3 ? 'text-amber-600' :
                 'text-emerald-500'
               }`}>
-                {strength.label}
+                {t(STRENGTH_KEYS[strength.key])}
               </p>
             </div>
           )}
         </div>
 
         <div>
-          <label htmlFor="confirmPassword" className="block text-sm font-medium text-zinc-300 mb-1.5">
-            Confirm Password
-          </label>
+          <Label htmlFor="confirmPassword" className="block text-sm font-medium text-zinc-300 mb-1.5">
+            {t('register.password.confirmLabel')}
+          </Label>
           <div className="relative">
             <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
-            <input
+            <Input
               id="confirmPassword"
               type={showConfirmPassword ? 'text' : 'password'}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Confirm your password"
+              placeholder={t('register.password.confirmPlaceholder')}
               required
               className={inputClass}
             />
             <button
               type="button"
               onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+              aria-label={showConfirmPassword ? t('common.hidePassword') : t('common.showPassword')}
               className="absolute end-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
             >
               {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </div>
-          {confirmPassword && !passwordsMatch && (
-            <p className="text-xs text-red-400 mt-1.5">Passwords do not match</p>
-          )}
         </div>
 
-        <div className="flex gap-3 mt-6">
-          <button
-            type="button"
-            onClick={onBack}
-            className="px-4 py-3 border border-white/10 text-zinc-300 rounded-md hover:bg-white/5 transition-colors"
-          >
-            <ArrowLeft size={20} />
-          </button>
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            className="flex-1 py-3 px-4 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {loading ? (
-              <>
-                <Loader2 size={20} className="animate-spin" />
-                Creating Account...
-              </>
-            ) : (
-              'Create Account'
-            )}
-          </button>
-        </div>
+        <Button
+          type="submit"
+          disabled={!canSubmit}
+          className="w-full h-auto py-3 px-4 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {loading ? (
+            <>
+              <Loader2 size={20} className="animate-spin" />
+              {t('register.password.submitting')}
+            </>
+          ) : (
+            t('register.password.submit')
+          )}
+        </Button>
       </form>
+
+      <Button
+        type="button"
+        onClick={onBack}
+        className="w-full h-auto py-3 px-4 mt-4 border border-white/10 text-zinc-300 rounded-md hover:bg-white/5 transition-colors flex items-center justify-center gap-2"
+      >
+        <ArrowLeft size={18} className="rtl:-scale-x-100" />
+        {t('register.password.back')}
+      </Button>
     </div>
   )
 }

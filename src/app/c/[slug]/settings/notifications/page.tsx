@@ -4,6 +4,7 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { SendMessageModal } from '@/components/notifications'
@@ -24,6 +25,7 @@ interface UsageStats {
 }
 
 function NotificationsPageInner() {
+  const t = useTranslations('notificationSettings')
   const params = useParams()
   const basePath = `/c/${params.slug}`
   const [smsEnabled, setSmsEnabled] = useState(false)
@@ -93,8 +95,8 @@ function NotificationsPageInner() {
   return (
     <div className="p-4 sm:p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-pp-fg">Notification Center</h1>
-        <p className="text-pp-fg-muted mt-1">Configure SMS and email notifications for your business</p>
+        <h1 className="text-2xl font-semibold text-pp-fg">{t('center.title')}</h1>
+        <p className="text-pp-fg-muted mt-1">{t('center.subtitle')}</p>
       </div>
 
       {/* Quick Links */}
@@ -108,12 +110,12 @@ function NotificationsPageInner() {
                 </svg>
               </div>
               <div>
-                <h3 className="font-medium text-pp-fg">SMS Settings</h3>
+                <h3 className="font-medium text-pp-fg">{t('center.smsCard.title')}</h3>
                 <p className="text-sm text-pp-fg-muted">
                   {smsEnabled ? (
-                    <span className="text-pp-success">Enabled</span>
+                    <span className="text-pp-success">{t('center.smsCard.enabled')}</span>
                   ) : (
-                    <span className="text-pp-fg-muted">Not configured</span>
+                    <span className="text-pp-fg-muted">{t('center.smsCard.notConfigured')}</span>
                   )}
                 </p>
               </div>
@@ -130,12 +132,12 @@ function NotificationsPageInner() {
                 </svg>
               </div>
               <div>
-                <h3 className="font-medium text-pp-fg">Email Settings</h3>
+                <h3 className="font-medium text-pp-fg">{t('center.emailCard.title')}</h3>
                 <p className="text-sm text-pp-fg-muted">
                   {emailEnabled ? (
-                    <span className="text-pp-success">Enabled</span>
+                    <span className="text-pp-success">{t('center.emailCard.enabled')}</span>
                   ) : (
-                    <span className="text-pp-fg-muted">Not configured</span>
+                    <span className="text-pp-fg-muted">{t('center.emailCard.notConfigured')}</span>
                   )}
                 </p>
               </div>
@@ -152,8 +154,8 @@ function NotificationsPageInner() {
                 </svg>
               </div>
               <div>
-                <h3 className="font-medium text-pp-fg">Templates</h3>
-                <p className="text-sm text-pp-fg-muted">Manage message templates</p>
+                <h3 className="font-medium text-pp-fg">{t('center.templatesCard.title')}</h3>
+                <p className="text-sm text-pp-fg-muted">{t('center.templatesCard.subtitle')}</p>
               </div>
             </div>
           </Card>
@@ -168,8 +170,8 @@ function NotificationsPageInner() {
                 </svg>
               </div>
               <div>
-                <h3 className="font-medium text-pp-fg">Message Logs</h3>
-                <p className="text-sm text-pp-fg-muted">View sent messages</p>
+                <h3 className="font-medium text-pp-fg">{t('center.logsCard.title')}</h3>
+                <p className="text-sm text-pp-fg-muted">{t('center.logsCard.subtitle')}</p>
               </div>
             </div>
           </Card>
@@ -181,11 +183,11 @@ function NotificationsPageInner() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* SMS Usage */}
           <Card className="p-4 bg-pp-surface border-pp-border">
-            <h3 className="font-medium text-pp-fg mb-4">SMS Usage This Month</h3>
+            <h3 className="font-medium text-pp-fg mb-4">{t('center.usage.smsTitle')}</h3>
             <div className="space-y-4">
               <div>
                 <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
-                  <span>Monthly ({usage.sms.sentThisMonth.toLocaleString()} / {usage.sms.monthlyLimit.toLocaleString()})</span>
+                  <span>{t('center.usage.monthly', { used: usage.sms.sentThisMonth.toLocaleString(), limit: usage.sms.monthlyLimit.toLocaleString() })}</span>
                   <span>{getUsagePercentage(usage.sms.sentThisMonth, usage.sms.monthlyLimit).toFixed(0)}%</span>
                 </div>
                 <div className="w-full bg-pp-surface-3 rounded-full h-2">
@@ -197,7 +199,7 @@ function NotificationsPageInner() {
               </div>
               <div>
                 <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
-                  <span>Daily ({usage.sms.sentToday.toLocaleString()} / {usage.sms.dailyLimit.toLocaleString()})</span>
+                  <span>{t('center.usage.daily', { used: usage.sms.sentToday.toLocaleString(), limit: usage.sms.dailyLimit.toLocaleString() })}</span>
                   <span>{getUsagePercentage(usage.sms.sentToday, usage.sms.dailyLimit).toFixed(0)}%</span>
                 </div>
                 <div className="w-full bg-pp-surface-3 rounded-full h-2">
@@ -212,11 +214,11 @@ function NotificationsPageInner() {
 
           {/* Email Usage */}
           <Card className="p-4 bg-pp-surface border-pp-border">
-            <h3 className="font-medium text-pp-fg mb-4">Email Usage This Month</h3>
+            <h3 className="font-medium text-pp-fg mb-4">{t('center.usage.emailTitle')}</h3>
             <div className="space-y-4">
               <div>
                 <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
-                  <span>Monthly ({usage.email.sentThisMonth.toLocaleString()} / {usage.email.monthlyLimit.toLocaleString()})</span>
+                  <span>{t('center.usage.monthly', { used: usage.email.sentThisMonth.toLocaleString(), limit: usage.email.monthlyLimit.toLocaleString() })}</span>
                   <span>{getUsagePercentage(usage.email.sentThisMonth, usage.email.monthlyLimit).toFixed(0)}%</span>
                 </div>
                 <div className="w-full bg-pp-surface-3 rounded-full h-2">
@@ -228,7 +230,7 @@ function NotificationsPageInner() {
               </div>
               <div>
                 <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
-                  <span>Daily ({usage.email.sentToday.toLocaleString()} / {usage.email.dailyLimit.toLocaleString()})</span>
+                  <span>{t('center.usage.daily', { used: usage.email.sentToday.toLocaleString(), limit: usage.email.dailyLimit.toLocaleString() })}</span>
                   <span>{getUsagePercentage(usage.email.sentToday, usage.email.dailyLimit).toFixed(0)}%</span>
                 </div>
                 <div className="w-full bg-pp-surface-3 rounded-full h-2">
@@ -245,7 +247,7 @@ function NotificationsPageInner() {
 
       {/* Quick Send Actions */}
       <Card className="p-4 bg-pp-surface border-pp-border">
-        <h3 className="font-medium text-pp-fg mb-3">Quick Actions</h3>
+        <h3 className="font-medium text-pp-fg mb-3">{t('center.quickActions')}</h3>
         <div className="flex flex-wrap gap-3">
           <Button
             type="button"
@@ -256,30 +258,30 @@ function NotificationsPageInner() {
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
             </svg>
-            Send SMS
+            {t('center.sendSms')}
           </Button>
           <Button
             type="button"
             onClick={() => handleQuickSend('email')}
             disabled={!emailEnabled}
             variant="outline"
-            className="h-auto min-h-[44px] xl:min-h-0 py-2 flex items-center gap-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 py-2 flex items-center gap-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
             </svg>
-            Send Email
+            {t('center.sendEmail')}
           </Button>
           <Link href={`${basePath}/settings/notifications/sms-center`}>
             <Button
               type="button"
               variant="outline"
-              className="h-auto min-h-[44px] xl:min-h-0 py-2 flex items-center gap-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+              className="h-auto min-h-[44px] xl:min-h-0 py-2 flex items-center gap-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
               </svg>
-              SMS Center
+              {t('center.smsCenter')}
             </Button>
           </Link>
         </div>
@@ -287,12 +289,12 @@ function NotificationsPageInner() {
 
       {/* Quick Info */}
       <Card className="p-4 bg-pp-info-soft border-pp-info/30">
-        <h3 className="font-medium text-pp-info">Getting Started</h3>
+        <h3 className="font-medium text-pp-info">{t('center.gettingStarted')}</h3>
         <ul className="mt-2 text-sm text-pp-info space-y-1 list-disc list-inside">
-          <li>Configure your SMS provider (WebSMS.lk, Twilio, or custom HTTP gateway)</li>
-          <li>Email notifications are sent automatically from your company address</li>
-          <li>Create message templates with variables like {`{{customer_name}}`}</li>
-          <li>Templates can auto-trigger on events like appointment reminders</li>
+          <li>{t('center.steps.provider')}</li>
+          <li>{t('center.steps.email')}</li>
+          <li>{t('center.steps.templates', { variable: '{{customer_name}}' })}</li>
+          <li>{t('center.steps.autoTriggers')}</li>
         </ul>
       </Card>
 

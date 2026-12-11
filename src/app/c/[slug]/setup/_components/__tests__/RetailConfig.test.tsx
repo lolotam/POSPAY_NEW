@@ -1,6 +1,17 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { renderWithIntl as render } from '@/test-utils/intl'
 import { RetailConfig } from '../RetailConfig'
 import React from 'react'
+
+// jsdom has no performance.getEntriesByType, which ui-sdk reads when it
+// places a popup.
+if (typeof performance.getEntriesByType !== 'function') {
+  Object.defineProperty(performance, 'getEntriesByType', {
+    value: () => [],
+    writable: true,
+  })
+}
 
 describe('RetailConfig', () => {
   const mockOnChange = jest.fn()
@@ -47,15 +58,16 @@ describe('RetailConfig', () => {
     })
   })
 
-  it('adds a custom category', () => {
+  it('adds a custom category', async () => {
+    const user = userEvent.setup()
     render(<RetailConfig {...defaultProps} />)
 
     const input = screen.getByPlaceholderText('Add custom category...')
     const addButton = screen.getByRole('button', { name: 'Add category' })
 
     // Type a new category
-    fireEvent.change(input, { target: { value: 'Books' } })
-    fireEvent.click(addButton)
+    await user.type(input, 'Books')
+    await user.click(addButton)
 
     expect(mockOnChange).toHaveBeenCalledWith({
       selectedCategories: ['Electronics', 'Clothing', 'Books']
@@ -63,13 +75,14 @@ describe('RetailConfig', () => {
     expect(input).toHaveValue('') // Input should be cleared
   })
 
-  it('adds a custom category by pressing Enter', () => {
+  it('adds a custom category by pressing Enter', async () => {
+    const user = userEvent.setup()
     render(<RetailConfig {...defaultProps} />)
 
     const input = screen.getByPlaceholderText('Add custom category...')
-    
-    fireEvent.change(input, { target: { value: 'Books' } })
-    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+
+    await user.type(input, 'Books')
+    await user.keyboard('{Enter}')
 
     expect(mockOnChange).toHaveBeenCalledWith({
       selectedCategories: ['Electronics', 'Clothing', 'Books']

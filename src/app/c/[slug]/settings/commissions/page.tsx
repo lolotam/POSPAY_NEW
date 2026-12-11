@@ -1,8 +1,33 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
-import { moneyInputStep } from '@/lib/money'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useSession } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
+import { Textarea } from '@ui-sdk/react/textarea'
+import {
+  Ban,
+  Check,
+  ChevronDown,
+  DollarSign,
+  Edit2,
+  Eye,
+  Loader2,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { moneyInputStep } from '@/lib/money'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { toast } from '@/components/ui/toast'
 import { hasPermission } from '@/lib/auth/roles'
@@ -11,16 +36,13 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { displayMoney } from '@/lib/utils/money-values'
 import { PageTabs, Breadcrumb } from '@/components/ui/page-header'
 import { Modal, ModalFooter } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { FormField, FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { Pagination } from '@/components/ui/pagination'
 import { CancellationReasonModal } from '@/components/modals'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
-import {
-  DollarSign, Plus, Edit2, Trash2, Loader2, Check, X,
-  Eye, Ban,
-} from 'lucide-react'
+import { hierarchyStyles, type SettingsTranslator } from '@/components/settings/hierarchy-shared'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { cn } from '@/lib/utils'
 
 // ==================== TYPES ====================
 
@@ -117,6 +139,85 @@ interface PaginationInfo {
   totalPages: number
 }
 
+// ==================== HELPERS ====================
+
+/**
+ * The value of the option that means "every one of them". The screen keeps an
+ * empty string in its state and sends it as `null`, so the option of the
+ * list carries an id of its own.
+ */
+const ALL_OPTION = '__all__'
+
+/**
+ * The sentence of a failed request. The routes of this screen keep their
+ * legacy bodies, so the adapter reads the outcome of the body and the page
+ * never shows the English sentence of the server.
+ */
+function useApiError() {
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+
+  const messageFor = useCallback(
+    (body: unknown, status: number): string => {
+      const descriptor = resolveErrorDescriptor(body)
+      return descriptor ? describe(descriptor) : describeStatus(status)
+    },
+    [describe, describeStatus],
+  )
+
+  return { messageFor, describeNetwork }
+}
+
+/** The caption of a commission status, without touching the value of the enum. */
+function commissionStatusLabel(status: string, t: SettingsTranslator): string {
+  switch (status) {
+    case 'pending':
+      return t('commissionsEntries.status.pending')
+    case 'approved':
+      return t('commissionsEntries.status.approved')
+    case 'paid':
+      return t('commissionsEntries.status.paid')
+    case 'cancelled':
+      return t('commissionsEntries.status.cancelled')
+    default:
+      return status
+  }
+}
+
+/** The caption of a payout status, without touching the value of the enum. */
+function payoutStatusLabel(status: string, t: SettingsTranslator): string {
+  switch (status) {
+    case 'draft':
+      return t('commissionsPayouts.status.draft')
+    case 'approved':
+      return t('commissionsPayouts.status.approved')
+    case 'paid':
+      return t('commissionsPayouts.status.paid')
+    case 'cancelled':
+      return t('commissionsPayouts.status.cancelled')
+    default:
+      return status
+  }
+}
+
+/**
+ * The caption of a payment method. The id of the method is what the server
+ * stores and what the screen sends back; only the caption is translated.
+ */
+function paymentMethodLabel(method: string, t: SettingsTranslator): string {
+  switch (method) {
+    case 'cash':
+      return t('commissionsPayouts.paymentMethod.cash')
+    case 'bank_transfer':
+      return t('commissionsPayouts.paymentMethod.bank_transfer')
+    case 'cheque':
+      return t('commissionsPayouts.paymentMethod.cheque')
+    case 'other':
+      return t('commissionsPayouts.paymentMethod.other')
+    default:
+      return method
+  }
+}
+
 // ==================== STATUS COLORS ====================
 
 const statusColors: Record<string, string> = {
@@ -132,22 +233,23 @@ const statusColors: Record<string, string> = {
 export default function CommissionsPage() {
   const { data: session } = useSession()
   const { tenantSlug } = useCompany()
+  const t = useTranslations('settings')
   const [activeTab, setActiveTab] = useState('rates')
 
   // Check permission
   if (session && !hasPermission(session.user.role, 'manageCommissions')) {
     return (
       <div className="p-8 text-center">
-        <p className="text-pp-fg-muted">You do not have permission to access this page.</p>
+        <p className="text-pp-fg-muted">{t('commissions.accessDenied')}</p>
       </div>
     )
   }
 
   const tabs = [
-    { id: 'rates', label: 'Commission Rates' },
-    { id: 'matrix', label: 'Rate Matrix' },
-    { id: 'commissions', label: 'Commissions' },
-    { id: 'payouts', label: 'Payouts' },
+    { id: 'rates', label: t('commissions.tabs.rates') },
+    { id: 'matrix', label: t('commissions.tabs.matrix') },
+    { id: 'commissions', label: t('commissions.tabs.entries') },
+    { id: 'payouts', label: t('commissions.tabs.payouts') },
   ]
 
   return (
@@ -156,19 +258,19 @@ export default function CommissionsPage() {
       {/* Breadcrumb */}
       <Breadcrumb
         items={[
-          { label: 'Settings', href: `/c/${tenantSlug}/settings` },
-          { label: 'Commissions' },
+          { label: t('nav.settings'), href: `/c/${tenantSlug}/settings` },
+          { label: t('commissions.title') },
         ]}
       />
 
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2 text-pp-fg">
-          <DollarSign size={24} />
-          Commissions
+          <DollarSign size={24} aria-hidden="true" />
+          {t('commissions.title')}
         </h1>
         <p className="text-sm text-pp-fg-muted mt-1">
-          Manage commission rates, track earned commissions, and process payouts
+          {t('commissions.subtitle')}
         </p>
       </div>
 
@@ -191,6 +293,8 @@ export default function CommissionsPage() {
 
 function CommissionRatesTab() {
   const { currency } = useCompany()
+  const t = useTranslations('settings')
+  const { messageFor, describeNetwork } = useApiError()
   const [rates, setRates] = useState<CommissionRate[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
@@ -217,6 +321,38 @@ function CommissionRatesTab() {
   const [pageSize, setPageSize] = useState(25)
   const [pagination, setPagination] = useState<PaginationInfo>({ page: 1, pageSize: 25, total: 0, totalPages: 0 })
 
+  const userItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('commissions.rates.dialog.fields.allUsers') },
+      ...users.map((user) => ({ value: user.id, label: user.fullName })),
+    ],
+    [users, t],
+  )
+
+  const serviceTypeItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('commissions.rates.dialog.fields.allServiceTypes') },
+      ...serviceTypes.map((serviceType) => ({ value: serviceType.id, label: serviceType.name })),
+    ],
+    [serviceTypes, t],
+  )
+
+  const categoryItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('commissions.rates.dialog.fields.allCategories') },
+      ...categories.map((category) => ({ value: category.id, label: category.name })),
+    ],
+    [categories, t],
+  )
+
+  const rateTypeItems = useMemo(
+    () => [
+      { value: 'percentage', label: t('commissions.rates.dialog.fields.percentage') },
+      { value: 'fixed', label: t('commissions.rates.dialog.fields.fixedAmount', { currency }) },
+    ],
+    [currency, t],
+  )
+
   const fetchRates = useCallback(async () => {
     try {
       const res = await fetch(`/api/commission-rates?page=${page}&pageSize=${pageSize}`)
@@ -229,15 +365,16 @@ function CommissionRatesTab() {
           setRates(result)
         }
       } else {
-        toast.error('Failed to load commission rates')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch (err) {
       console.error('Error fetching rates:', err)
-      toast.error('Failed to load commission rates')
+      toast.error(describeNetwork())
     } finally {
       setLoading(false)
     }
-  }, [page, pageSize])
+  }, [page, pageSize, messageFor, describeNetwork])
 
   const fetchOptions = useCallback(async () => {
     try {
@@ -299,7 +436,7 @@ function CommissionRatesTab() {
     e.preventDefault()
 
     if (!formData.rate || parseFloat(formData.rate) < 0) {
-      toast.error('Please enter a valid rate')
+      toast.error(t('commissions.rates.validation.invalidRate'))
       return
     }
 
@@ -322,12 +459,12 @@ function CommissionRatesTab() {
         })
 
         if (res.ok) {
-          toast.success('Commission rate updated')
+          toast.success(t('commissions.rates.toasts.updated'))
           closeModal()
           fetchRates()
         } else {
-          const data = await res.json()
-          toast.error(data.error || 'Failed to update')
+          const body = await res.json().catch(() => null)
+          toast.error(messageFor(body, res.status))
         }
       } else {
         const res = await fetch('/api/commission-rates', {
@@ -337,36 +474,36 @@ function CommissionRatesTab() {
         })
 
         if (res.ok) {
-          toast.success('Commission rate created')
+          toast.success(t('commissions.rates.toasts.created'))
           closeModal()
           fetchRates()
         } else {
-          const data = await res.json()
-          toast.error(data.error || 'Failed to create')
+          const body = await res.json().catch(() => null)
+          toast.error(messageFor(body, res.status))
         }
       }
     } catch {
-      toast.error('Error saving commission rate')
+      toast.error(describeNetwork())
     } finally {
       setSubmitting(false)
     }
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Are you sure you want to delete this commission rate?')) return
+    if (!confirm(t('commissions.rates.confirmDelete.message'))) return
 
     setDeleting(id)
     try {
       const res = await fetch(`/api/commission-rates/${id}`, { method: 'DELETE' })
       if (res.ok) {
-        toast.success('Commission rate deleted')
+        toast.success(t('commissions.rates.toasts.deleted'))
         fetchRates()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to delete')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error deleting commission rate')
+      toast.error(describeNetwork())
     } finally {
       setDeleting(null)
     }
@@ -381,14 +518,14 @@ function CommissionRatesTab() {
       })
 
       if (res.ok) {
-        toast.success(rate.isActive ? 'Rate deactivated' : 'Rate activated')
+        toast.success(rate.isActive ? t('commissions.rates.toasts.deactivated') : t('commissions.rates.toasts.activated'))
         fetchRates()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to update')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error updating rate status')
+      toast.error(describeNetwork())
     }
   }
 
@@ -397,37 +534,76 @@ function CommissionRatesTab() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <div className="text-sm text-pp-fg-muted">
-          Define commission rates for staff members by service type or category
+          {t('commissions.rates.description')}
         </div>
         <Button
           type="button"
+          data-variant="primary"
+          pendingAnnouncement=""
           onClick={openCreateModal}
-          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover self-start sm:self-auto"
+          className={hierarchyStyles.primaryButton}
         >
-          <Plus size={18} />
-          Add Rate
+          <Plus size={18} aria-hidden="true" />
+          <span>{t('commissions.rates.add')}</span>
         </Button>
       </div>
 
       {/* Table */}
-      <div className="bg-pp-surface rounded-md border border-pp-border shadow-pp-xs overflow-hidden">
-        {loading ? (
-          <div className="p-8 text-center text-pp-fg-muted">Loading...</div>
-        ) : rates.length === 0 ? (
-          <div className="p-8 text-center text-pp-fg-muted">
-            No commission rates found. Click &quot;Add Rate&quot; to create one.
+      {loading ? (
+        <div
+          role="status"
+          aria-label={t('common.loading')}
+          className="flex items-center justify-center gap-2 rounded-[var(--pp-radius-lg)] border border-pp-border bg-pp-surface py-14 text-pp-sm text-pp-fg-muted"
+        >
+          <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+          <span>{t('common.loading')}</span>
+        </div>
+      ) : rates.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-[var(--pp-radius-lg)] border border-dashed border-pp-border-strong bg-pp-surface px-6 py-12 text-center">
+          <div className="flex size-12 items-center justify-center rounded-full bg-pp-surface-2 text-pp-fg-muted">
+            <DollarSign className="size-6" aria-hidden="true" />
           </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs sm:text-sm">
+          <h2 className="m-0 text-pp-md font-semibold text-pp-fg">{t('commissions.rates.emptyTitle')}</h2>
+          <p className="m-0 max-w-md text-pp-sm text-pp-fg-muted">{t('commissions.rates.emptyDescription')}</p>
+          <Button
+            type="button"
+            data-variant="primary"
+            pendingAnnouncement=""
+            onClick={openCreateModal}
+            className={hierarchyStyles.primaryButton}
+          >
+            <Plus size={18} aria-hidden="true" />
+            <span>{t('commissions.rates.add')}</span>
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="overflow-hidden rounded-[var(--pp-radius-lg)] border border-pp-border bg-pp-surface shadow-[var(--pp-shadow-xs)]">
+            <div
+              role="region"
+              aria-label={t('commissions.rates.tableCaption')}
+              tabIndex={0}
+              className={cn(hierarchyStyles.tableContainer, 'rounded-none border-0 shadow-none')}
+            >
+              <table className="w-full min-w-[720px] text-[12px] sm:text-pp-sm">
+                <caption className="sr-only">{t('commissions.rates.tableCaption')}</caption>
                 <thead className="bg-pp-surface-2 border-b border-pp-border">
                   <tr>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">User</th>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Service Type / Category</th>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Rate</th>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
-                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Actions</th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissions.rates.columns.user')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissions.rates.columns.scope')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissions.rates.columns.rate')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissions.rates.columns.status')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-end text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissions.rates.columns.actions')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-pp-border">
@@ -435,11 +611,11 @@ function CommissionRatesTab() {
                     <tr key={rate.id}>
                       <td className="px-4 py-3">
                         <span className="font-medium text-pp-fg">
-                          {rate.userName || 'Default (All Users)'}
+                          {rate.userName || t('commissions.rates.defaultAllUsers')}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-pp-fg-soft">
-                        {rate.serviceTypeName || rate.categoryName || 'All'}
+                      <td className="px-4 py-3 text-pp-fg-soft whitespace-nowrap">
+                        {rate.serviceTypeName || rate.categoryName || t('commissions.rates.all')}
                       </td>
                       <td className="px-4 py-3">
                         <span className="font-medium text-pp-fg tabular-nums">
@@ -453,14 +629,15 @@ function CommissionRatesTab() {
                       <td className="px-4 py-3">
                         <button
                           type="button"
-                          onClick={() => toggleStatus(rate)}
-                          className={`min-h-[44px] xl:min-h-0 px-2 py-1 rounded text-xs font-medium ${
+                          onClick={() => { void toggleStatus(rate) }}
+                          className={cn(
+                            'min-h-[44px] xl:min-h-0 px-2 py-1 rounded text-xs font-medium',
                             rate.isActive
                               ? 'bg-pp-success-soft text-pp-success'
-                              : 'bg-pp-surface-2 text-pp-fg-muted'
-                          }`}
+                              : 'bg-pp-surface-2 text-pp-fg-muted',
+                          )}
                         >
-                          {rate.isActive ? 'Active' : 'Inactive'}
+                          {rate.isActive ? t('common.active') : t('common.inactive')}
                         </button>
                       </td>
                       <td className="px-4 py-3 text-end">
@@ -468,24 +645,24 @@ function CommissionRatesTab() {
                           <button
                             type="button"
                             onClick={() => openEditModal(rate)}
-                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
-                            title="Edit"
-                            aria-label="Edit"
+                            className={cn(hierarchyStyles.rowActionButton, 'px-2 p-1.5')}
+                            title={t('commissions.rates.actions.edit')}
+                            aria-label={t('commissions.rates.actions.edit')}
                           >
-                            <Edit2 size={16} />
+                            <Edit2 size={16} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDelete(rate.id)}
+                            onClick={() => { void handleDelete(rate.id) }}
                             disabled={deleting === rate.id}
-                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded"
-                            title="Delete"
-                            aria-label="Delete"
+                            className={cn(hierarchyStyles.rowDangerButton, 'px-2 p-1.5')}
+                            title={t('commissions.rates.actions.delete')}
+                            aria-label={t('commissions.rates.actions.delete')}
                           >
                             {deleting === rate.id ? (
-                              <Loader2 size={16} className="animate-spin" />
+                              <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                             ) : (
-                              <Trash2 size={16} />
+                              <Trash2 size={16} aria-hidden="true" />
                             )}
                           </button>
                         </div>
@@ -504,99 +681,208 @@ function CommissionRatesTab() {
               onPageSizeChange={setPageSize}
               className="border-t border-pp-border px-4"
             />
-          </>
-        )}
-      </div>
+          </div>
+        </>
+      )}
 
       {/* Create/Edit Modal */}
       <Modal
         isOpen={showModal}
         onClose={closeModal}
-        title={editingRate ? 'Edit Commission Rate' : 'Add Commission Rate'}
+        title={editingRate ? t('commissions.rates.dialog.editTitle') : t('commissions.rates.dialog.addTitle')}
         size="md"
         footer={
           <ModalFooter>
             <Button
               type="button"
-              variant="outline"
+              data-variant="secondary"
+              pendingAnnouncement=""
               onClick={closeModal}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+              className={hierarchyStyles.secondaryButton}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="submit"
               form="rate-form"
+              data-variant="primary"
+              pendingAnnouncement=""
               disabled={submitting}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+              aria-busy={submitting || undefined}
+              className={hierarchyStyles.primaryButton}
             >
-              {submitting && <Loader2 size={16} className="animate-spin" />}
-              {editingRate ? 'Update' : 'Create'}
+              {submitting && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
+              <span>{editingRate ? t('commissions.rates.dialog.update') : t('common.create')}</span>
             </Button>
           </ModalFooter>
         }
       >
         <form id="rate-form" onSubmit={handleSubmit} className="space-y-4">
-          <FormField label="User" hint="Leave empty to apply to all users (default rate)">
-            <FormSelect
-              value={formData.userId}
-              onChange={(e) => setFormData({ ...formData, userId: e.target.value })}
+          <Field name="userId" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('commissions.rates.dialog.fields.user')}
+            </FieldLabel>
+            <Select
+              items={userItems}
+              value={formData.userId || ALL_OPTION}
+              onValueChange={(nextValue) => {
+                setFormData({ ...formData, userId: nextValue === ALL_OPTION ? '' : (nextValue ?? '') })
+              }}
             >
-              <option value="">All Users (Default)</option>
-              {users.map((user) => (
-                <option key={user.id} value={user.id}>{user.fullName}</option>
-              ))}
-            </FormSelect>
-          </FormField>
+              <SelectTrigger className={hierarchyStyles.selectTrigger}>
+                <SelectValue placeholder={t('commissions.rates.dialog.fields.allUsers')} />
+                <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className={hierarchyStyles.selectContent}>
+                {userItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className={hierarchyStyles.selectItem}
+                  >
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check className="size-4" aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription className={hierarchyStyles.fieldDescription}>
+              {t('commissions.rates.dialog.fields.userHint')}
+            </FieldDescription>
+          </Field>
 
-          <FormField label="Service Type" hint="Leave empty to apply to all service types">
-            <FormSelect
-              value={formData.serviceTypeId}
-              onChange={(e) => setFormData({ ...formData, serviceTypeId: e.target.value, categoryId: '' })}
-              disabled={!!formData.categoryId}
+          <Field name="serviceTypeId" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('commissions.rates.dialog.fields.serviceType')}
+            </FieldLabel>
+            <Select
+              items={serviceTypeItems}
+              value={formData.serviceTypeId || ALL_OPTION}
+              onValueChange={(nextValue) => {
+                setFormData({
+                  ...formData,
+                  serviceTypeId: nextValue === ALL_OPTION ? '' : (nextValue ?? ''),
+                  categoryId: '',
+                })
+              }}
             >
-              <option value="">All Service Types</option>
-              {serviceTypes.map((st) => (
-                <option key={st.id} value={st.id}>{st.name}</option>
-              ))}
-            </FormSelect>
-          </FormField>
+              <SelectTrigger className={hierarchyStyles.selectTrigger} disabled={!!formData.categoryId}>
+                <SelectValue placeholder={t('commissions.rates.dialog.fields.allServiceTypes')} />
+                <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className={hierarchyStyles.selectContent}>
+                {serviceTypeItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className={hierarchyStyles.selectItem}
+                  >
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check className="size-4" aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription className={hierarchyStyles.fieldDescription}>
+              {t('commissions.rates.dialog.fields.serviceTypeHint')}
+            </FieldDescription>
+          </Field>
 
-          <FormField label="Category" hint="Leave empty to apply to all categories">
-            <FormSelect
-              value={formData.categoryId}
-              onChange={(e) => setFormData({ ...formData, categoryId: e.target.value, serviceTypeId: '' })}
-              disabled={!!formData.serviceTypeId}
+          <Field name="categoryId" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('commissions.rates.dialog.fields.category')}
+            </FieldLabel>
+            <Select
+              items={categoryItems}
+              value={formData.categoryId || ALL_OPTION}
+              onValueChange={(nextValue) => {
+                setFormData({
+                  ...formData,
+                  categoryId: nextValue === ALL_OPTION ? '' : (nextValue ?? ''),
+                  serviceTypeId: '',
+                })
+              }}
             >
-              <option value="">All Categories</option>
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>{cat.name}</option>
-              ))}
-            </FormSelect>
-          </FormField>
+              <SelectTrigger className={hierarchyStyles.selectTrigger} disabled={!!formData.serviceTypeId}>
+                <SelectValue placeholder={t('commissions.rates.dialog.fields.allCategories')} />
+                <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className={hierarchyStyles.selectContent}>
+                {categoryItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className={hierarchyStyles.selectItem}
+                  >
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check className="size-4" aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription className={hierarchyStyles.fieldDescription}>
+              {t('commissions.rates.dialog.fields.categoryHint')}
+            </FieldDescription>
+          </Field>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <FormField label="Rate Type" required>
-              <FormSelect
+            <Field name="rateType" className={hierarchyStyles.field}>
+              <FieldLabel className={hierarchyStyles.fieldLabel}>
+                {t('commissions.rates.dialog.fields.rateType')} <span className="text-pp-danger" aria-hidden="true">*</span>
+              </FieldLabel>
+              <Select
+                items={rateTypeItems}
                 value={formData.rateType}
-                onChange={(e) => setFormData({ ...formData, rateType: e.target.value as 'percentage' | 'fixed' })}
+                onValueChange={(nextValue) => {
+                  setFormData({ ...formData, rateType: (nextValue ?? 'percentage') as 'percentage' | 'fixed' })
+                }}
               >
-                <option value="percentage">Percentage (%)</option>
-                <option value="fixed">Fixed Amount ({currency})</option>
-              </FormSelect>
-            </FormField>
+                <SelectTrigger className={hierarchyStyles.selectTrigger} aria-required="true">
+                  <SelectValue />
+                  <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+                </SelectTrigger>
+                <SelectContent className={hierarchyStyles.selectContent}>
+                  {rateTypeItems.map((item) => (
+                    <SelectItem
+                      key={item.value}
+                      value={item.value}
+                      label={item.label}
+                      className={hierarchyStyles.selectItem}
+                    >
+                      <span className="flex-1 truncate">{item.label}</span>
+                      <SelectItemIndicator className="text-pp-accent">
+                        <Check className="size-4" aria-hidden="true" />
+                      </SelectItemIndicator>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
 
-            <FormField label="Rate Value" required>
-              <FormInput
+            <Field name="rate" className={hierarchyStyles.field}>
+              <FieldLabel className={hierarchyStyles.fieldLabel}>
+                {t('commissions.rates.dialog.fields.rateValue')} <span className="text-pp-danger" aria-hidden="true">*</span>
+              </FieldLabel>
+              <Input
                 type="number"
                 step={formData.rateType === 'percentage' ? '0.01' : '1'}
                 min="0"
                 max={formData.rateType === 'percentage' ? '100' : undefined}
                 value={formData.rate}
-                onChange={(e) => setFormData({ ...formData, rate: e.target.value })}
+                onValueChange={(value) => setFormData({ ...formData, rate: value })}
                 placeholder={formData.rateType === 'percentage' ? '10' : '500'}
+                className={hierarchyStyles.input}
               />
-            </FormField>
+            </Field>
           </div>
         </form>
       </Modal>
@@ -608,6 +894,8 @@ function CommissionRatesTab() {
 
 function CommissionsTab() {
   const { currency } = useCompany()
+  const t = useTranslations('settings')
+  const { messageFor, describeNetwork } = useApiError()
   const [commissions, setCommissions] = useState<Commission[]>([])
   const [loading, setLoading] = useState(true)
   const [processing, setProcessing] = useState<string | null>(null)
@@ -630,6 +918,25 @@ function CommissionsTab() {
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [cancellingId, setCancellingId] = useState<string | null>(null)
 
+  const userItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('commissionsEntries.filters.allUsers') },
+      ...users.map((user) => ({ value: user.id, label: user.fullName })),
+    ],
+    [users, t],
+  )
+
+  const statusItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('commissionsEntries.filters.allStatuses') },
+      { value: 'pending', label: t('commissionsEntries.status.pending') },
+      { value: 'approved', label: t('commissionsEntries.status.approved') },
+      { value: 'paid', label: t('commissionsEntries.status.paid') },
+      { value: 'cancelled', label: t('commissionsEntries.status.cancelled') },
+    ],
+    [t],
+  )
+
   const fetchCommissions = useCallback(async () => {
     try {
       const params = new URLSearchParams()
@@ -650,15 +957,16 @@ function CommissionsTab() {
           setCommissions(result)
         }
       } else {
-        toast.error('Failed to load commissions')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch (err) {
       console.error('Error fetching commissions:', err)
-      toast.error('Failed to load commissions')
+      toast.error(describeNetwork())
     } finally {
       setLoading(false)
     }
-  }, [page, pageSize, filterUserId, filterStatus, filterDateFrom, filterDateTo])
+  }, [page, pageSize, filterUserId, filterStatus, filterDateFrom, filterDateTo, messageFor, describeNetwork])
 
   const fetchUsers = useCallback(async () => {
     try {
@@ -689,14 +997,14 @@ function CommissionsTab() {
       })
 
       if (res.ok) {
-        toast.success('Commission approved')
+        toast.success(t('commissionsEntries.toasts.approved'))
         fetchCommissions()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to approve')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error approving commission')
+      toast.error(describeNetwork())
     } finally {
       setProcessing(null)
     }
@@ -721,14 +1029,14 @@ function CommissionsTab() {
       })
 
       if (res.ok) {
-        toast.success('Commission cancelled')
+        toast.success(t('commissionsEntries.toasts.cancelled'))
         fetchCommissions()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to cancel')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error cancelling commission')
+      toast.error(describeNetwork())
     } finally {
       setProcessing(null)
       setCancellingId(null)
@@ -752,107 +1060,198 @@ function CommissionsTab() {
       {/* Filters */}
       <div className="bg-pp-surface rounded border border-pp-border p-4 mb-4">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div>
-            <FormLabel>User</FormLabel>
-            <FormSelect
-              value={filterUserId}
-              onChange={(e) => { setFilterUserId(e.target.value); setPage(1) }}
+          <Field name="filterUserId" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('commissionsEntries.filters.user')}
+            </FieldLabel>
+            <Select
+              items={userItems}
+              value={filterUserId || ALL_OPTION}
+              onValueChange={(nextValue) => {
+                setFilterUserId(nextValue === ALL_OPTION ? '' : (nextValue ?? ''))
+                setPage(1)
+              }}
             >
-              <option value="">All Users</option>
-              {users.map((user) => (
-                <option key={user.id} value={user.id}>{user.fullName}</option>
-              ))}
-            </FormSelect>
-          </div>
-          <div>
-            <FormLabel>Status</FormLabel>
-            <FormSelect
-              value={filterStatus}
-              onChange={(e) => { setFilterStatus(e.target.value); setPage(1) }}
+              <SelectTrigger className={hierarchyStyles.selectTrigger}>
+                <SelectValue placeholder={t('commissionsEntries.filters.allUsers')} />
+                <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className={hierarchyStyles.selectContent}>
+                {userItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className={hierarchyStyles.selectItem}
+                  >
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check className="size-4" aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field name="filterStatus" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('commissionsEntries.filters.status')}
+            </FieldLabel>
+            <Select
+              items={statusItems}
+              value={filterStatus || ALL_OPTION}
+              onValueChange={(nextValue) => {
+                setFilterStatus(nextValue === ALL_OPTION ? '' : (nextValue ?? ''))
+                setPage(1)
+              }}
             >
-              <option value="">All Statuses</option>
-              <option value="pending">Pending</option>
-              <option value="approved">Approved</option>
-              <option value="paid">Paid</option>
-              <option value="cancelled">Cancelled</option>
-            </FormSelect>
-          </div>
-          <div>
-            <FormLabel>From Date</FormLabel>
-            <FormInput
+              <SelectTrigger className={hierarchyStyles.selectTrigger}>
+                <SelectValue placeholder={t('commissionsEntries.filters.allStatuses')} />
+                <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className={hierarchyStyles.selectContent}>
+                {statusItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className={hierarchyStyles.selectItem}
+                  >
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check className="size-4" aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field name="filterDateFrom" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('commissionsEntries.filters.fromDate')}
+            </FieldLabel>
+            <Input
               type="date"
               value={filterDateFrom}
-              onChange={(e) => { setFilterDateFrom(e.target.value); setPage(1) }}
+              onValueChange={(value) => {
+                setFilterDateFrom(value)
+                setPage(1)
+              }}
+              className={hierarchyStyles.input}
             />
-          </div>
-          <div>
-            <FormLabel>To Date</FormLabel>
-            <FormInput
+          </Field>
+          <Field name="filterDateTo" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('commissionsEntries.filters.toDate')}
+            </FieldLabel>
+            <Input
               type="date"
               value={filterDateTo}
-              onChange={(e) => { setFilterDateTo(e.target.value); setPage(1) }}
+              onValueChange={(value) => {
+                setFilterDateTo(value)
+                setPage(1)
+              }}
+              className={hierarchyStyles.input}
             />
-          </div>
+          </Field>
         </div>
       </div>
 
       {/* Table */}
-      <div className="bg-pp-surface rounded-md border border-pp-border shadow-pp-xs overflow-hidden">
-        {loading ? (
-          <div className="p-8 text-center text-pp-fg-muted">Loading...</div>
-        ) : commissions.length === 0 ? (
-          <div className="p-8 text-center text-pp-fg-muted">
-            No commissions found matching the filters.
-          </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs sm:text-sm">
+      {loading ? (
+        <div
+          role="status"
+          aria-label={t('common.loading')}
+          className="flex items-center justify-center gap-2 rounded-[var(--pp-radius-lg)] border border-pp-border bg-pp-surface py-14 text-pp-sm text-pp-fg-muted"
+        >
+          <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+          <span>{t('common.loading')}</span>
+        </div>
+      ) : commissions.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-[var(--pp-radius-lg)] border border-dashed border-pp-border-strong bg-pp-surface px-6 py-12 text-center">
+          <h2 className="m-0 text-pp-md font-semibold text-pp-fg">{t('commissionsEntries.emptyTitle')}</h2>
+          <p className="m-0 max-w-md text-pp-sm text-pp-fg-muted">{t('commissionsEntries.emptyDescription')}</p>
+        </div>
+      ) : (
+        <>
+          <div className="overflow-hidden rounded-[var(--pp-radius-lg)] border border-pp-border bg-pp-surface shadow-[var(--pp-shadow-xs)]">
+            <div
+              role="region"
+              aria-label={t('commissionsEntries.tableCaption')}
+              tabIndex={0}
+              className={cn(hierarchyStyles.tableContainer, 'rounded-none border-0 shadow-none')}
+            >
+              <table className="w-full min-w-[720px] text-[12px] sm:text-pp-sm">
+                <caption className="sr-only">{t('commissionsEntries.tableCaption')}</caption>
                 <thead className="bg-pp-surface-2 border-b border-pp-border">
                   <tr>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Date</th>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">User</th>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Reference</th>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Item</th>
-                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Amount</th>
-                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Commission</th>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
-                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Actions</th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsEntries.columns.date')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsEntries.columns.user')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsEntries.columns.reference')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsEntries.columns.item')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-end text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsEntries.columns.amount')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-end text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsEntries.columns.commission')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsEntries.columns.status')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-end text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsEntries.columns.actions')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-pp-border">
                   {commissions.map((commission) => (
                     <tr key={commission.id}>
-                      <td className="px-4 py-3 text-pp-fg-soft">
-                        {formatDate(commission.createdAt)}
+                      <td className="px-4 py-3 text-pp-fg-soft whitespace-nowrap">
+                        <bdi dir="ltr">{formatDate(commission.createdAt)}</bdi>
                       </td>
                       <td className="px-4 py-3">
                         <span className="font-medium text-pp-fg">{commission.userName || '-'}</span>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 whitespace-nowrap">
                         {commission.saleInvoiceNo ? (
-                          <span className="text-pp-accent">Sale <bdi dir="ltr">#{commission.saleInvoiceNo}</bdi></span>
+                          <span className="text-pp-accent">
+                            {t('commissionsEntries.reference.sale')}{' '}
+                            <bdi dir="ltr">#{commission.saleInvoiceNo}</bdi>
+                          </span>
                         ) : commission.workOrderNo ? (
-                          <span className="text-pp-info">WO <bdi dir="ltr">#{commission.workOrderNo}</bdi></span>
+                          <span className="text-pp-info">
+                            {t('commissionsEntries.reference.workOrder')}{' '}
+                            <bdi dir="ltr">#{commission.workOrderNo}</bdi>
+                          </span>
                         ) : '-'}
                       </td>
-                      <td className="px-4 py-3 text-pp-fg-soft">
-                        {commission.itemName || '-'}
-                      </td>
+                      <td className="px-4 py-3 text-pp-fg-soft">{commission.itemName || '-'}</td>
                       <td className="px-4 py-3 text-end text-pp-fg-soft tabular-nums">
                         <bdi>{formatAmount(commission.amount)}</bdi>
                       </td>
-                      <td className="px-4 py-3 text-end tabular-nums">
+                      <td className="px-4 py-3 text-end tabular-nums whitespace-nowrap">
                         <span className="font-medium text-pp-fg">
                           <bdi>{formatAmount(commission.commissionAmount)}</bdi>
                         </span>
                         <span className="text-xs text-pp-fg-muted ms-1">
-                          ({commission.rateType === 'percentage' ? <bdi dir="ltr">{commission.rate}%</bdi> : 'fixed'})
+                          ({commission.rateType === 'percentage' ? (
+                            <bdi dir="ltr">{commission.rate}%</bdi>
+                          ) : (
+                            t('commissionsEntries.rateType.fixed')
+                          )})
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`px-2 py-1 rounded text-xs font-medium capitalize ${statusColors[commission.status]}`}>
-                          {commission.status}
+                        <span className={cn('px-2 py-1 rounded text-xs font-medium capitalize', statusColors[commission.status])}>
+                          {commissionStatusLabel(commission.status, t)}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-end">
@@ -860,27 +1259,27 @@ function CommissionsTab() {
                           <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
-                              onClick={() => handleApprove(commission.id)}
+                              onClick={() => { void handleApprove(commission.id) }}
                               disabled={processing === commission.id}
-                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-success hover:bg-pp-success-soft rounded"
-                              title="Approve"
-                              aria-label="Approve"
+                              className={cn(hierarchyStyles.rowActionButton, 'px-2 p-1.5 text-pp-success hover:bg-pp-success-soft')}
+                              title={t('commissionsEntries.actions.approve')}
+                              aria-label={t('commissionsEntries.actions.approve')}
                             >
                               {processing === commission.id ? (
-                                <Loader2 size={16} className="animate-spin" />
+                                <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                               ) : (
-                                <Check size={16} />
+                                <Check size={16} aria-hidden="true" />
                               )}
                             </button>
                             <button
                               type="button"
                               onClick={() => handleCancelClick(commission.id)}
                               disabled={processing === commission.id}
-                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded"
-                              title="Cancel"
-                              aria-label="Cancel"
+                              className={cn(hierarchyStyles.rowDangerButton, 'px-2 p-1.5')}
+                              title={t('commissionsEntries.actions.cancel')}
+                              aria-label={t('commissionsEntries.actions.cancel')}
                             >
-                              <X size={16} />
+                              <X size={16} aria-hidden="true" />
                             </button>
                           </div>
                         )}
@@ -899,9 +1298,9 @@ function CommissionsTab() {
               onPageSizeChange={setPageSize}
               className="border-t border-pp-border px-4"
             />
-          </>
-        )}
-      </div>
+          </div>
+        </>
+      )}
 
       {/* Cancellation Modal */}
       <CancellationReasonModal
@@ -911,8 +1310,8 @@ function CommissionsTab() {
           setCancellingId(null)
         }}
         onConfirm={handleCancel}
-        title="Cancel Commission"
-        itemName="this commission"
+        title={t('commissionsEntries.cancelDialog.title')}
+        itemName={t('commissionsEntries.cancelDialog.itemName')}
         processing={processing === cancellingId}
         documentType="sales_invoice"
       />
@@ -924,6 +1323,8 @@ function CommissionsTab() {
 
 function PayoutsTab() {
   const { currency } = useCompany()
+  const t = useTranslations('settings')
+  const { messageFor, describeNetwork } = useApiError()
   const [payouts, setPayouts] = useState<CommissionPayout[]>([])
   const [loading, setLoading] = useState(true)
   const [processing, setProcessing] = useState<string | null>(null)
@@ -959,6 +1360,25 @@ function PayoutsTab() {
   const [pageSize, setPageSize] = useState(25)
   const [pagination, setPagination] = useState<PaginationInfo>({ page: 1, pageSize: 25, total: 0, totalPages: 0 })
 
+  const userItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('commissionsPayouts.createDialog.selectUser') },
+      ...users.map((user) => ({ value: user.id, label: user.fullName })),
+    ],
+    [users, t],
+  )
+
+  const paymentMethodItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('commissionsPayouts.payDialog.selectMethod') },
+      { value: 'cash', label: t('commissionsPayouts.paymentMethod.cash') },
+      { value: 'bank_transfer', label: t('commissionsPayouts.paymentMethod.bank_transfer') },
+      { value: 'cheque', label: t('commissionsPayouts.paymentMethod.cheque') },
+      { value: 'other', label: t('commissionsPayouts.paymentMethod.other') },
+    ],
+    [t],
+  )
+
   const fetchPayouts = useCallback(async () => {
     try {
       const res = await fetch(`/api/commission-payouts?page=${page}&pageSize=${pageSize}`)
@@ -971,15 +1391,16 @@ function PayoutsTab() {
           setPayouts(result)
         }
       } else {
-        toast.error('Failed to load payouts')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch (err) {
       console.error('Error fetching payouts:', err)
-      toast.error('Failed to load payouts')
+      toast.error(describeNetwork())
     } finally {
       setLoading(false)
     }
-  }, [page, pageSize])
+  }, [page, pageSize, messageFor, describeNetwork])
 
   // The people a payout may be created for: the users of the company who hold
   // approved commissions that no payout has taken yet, active or not. The
@@ -1052,12 +1473,12 @@ function PayoutsTab() {
     e.preventDefault()
 
     if (!createFormData.userId || !createFormData.periodStart || !createFormData.periodEnd) {
-      toast.error('Please fill in all required fields')
+      toast.error(t('commissionsPayouts.validation.requiredFields'))
       return
     }
 
     if (eligibleAmount === null || eligibleAmount <= 0) {
-      toast.error('No eligible commissions found for the selected period')
+      toast.error(t('commissionsPayouts.validation.noEligible'))
       return
     }
 
@@ -1070,15 +1491,15 @@ function PayoutsTab() {
       })
 
       if (res.ok) {
-        toast.success('Payout created successfully')
+        toast.success(t('commissionsPayouts.toasts.created'))
         closeCreateModal()
         fetchPayouts()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to create payout')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error creating payout')
+      toast.error(describeNetwork())
     } finally {
       setCreatingPayout(false)
     }
@@ -1094,11 +1515,12 @@ function PayoutsTab() {
         const data = await res.json()
         setSelectedPayout(data)
       } else {
-        toast.error('Failed to load payout details')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
         setShowDetailModal(false)
       }
     } catch {
-      toast.error('Error loading payout details')
+      toast.error(describeNetwork())
       setShowDetailModal(false)
     } finally {
       setLoadingDetail(false)
@@ -1120,14 +1542,14 @@ function PayoutsTab() {
       })
 
       if (res.ok) {
-        toast.success('Payout approved')
+        toast.success(t('commissionsPayouts.toasts.approved'))
         fetchPayouts()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to approve')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error approving payout')
+      toast.error(describeNetwork())
     } finally {
       setProcessing(null)
     }
@@ -1151,7 +1573,7 @@ function PayoutsTab() {
     e.preventDefault()
 
     if (!payingPayoutId || !paymentMethod) {
-      toast.error('Payment method is required')
+      toast.error(t('commissionsPayouts.validation.paymentMethodRequired'))
       return
     }
 
@@ -1168,22 +1590,22 @@ function PayoutsTab() {
       })
 
       if (res.ok) {
-        toast.success('Payout marked as paid')
+        toast.success(t('commissionsPayouts.toasts.markedPaid'))
         closePayModal()
         fetchPayouts()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to update payout')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error updating payout')
+      toast.error(describeNetwork())
     } finally {
       setProcessing(null)
     }
   }
 
   async function handleCancel(id: string) {
-    if (!confirm('Are you sure you want to cancel this payout? The linked commissions will be unlinked.')) return
+    if (!confirm(t('commissionsPayouts.confirmCancel.message'))) return
 
     setProcessing(id)
     try {
@@ -1194,14 +1616,14 @@ function PayoutsTab() {
       })
 
       if (res.ok) {
-        toast.success('Payout cancelled')
+        toast.success(t('commissionsPayouts.toasts.cancelled'))
         fetchPayouts()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to cancel')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error cancelling payout')
+      toast.error(describeNetwork())
     } finally {
       setProcessing(null)
     }
@@ -1225,40 +1647,85 @@ function PayoutsTab() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <div className="text-sm text-pp-fg-muted">
-          Create and manage commission payouts for staff members
+          {t('commissionsPayouts.description')}
         </div>
         <Button
           type="button"
+          data-variant="primary"
+          pendingAnnouncement=""
           onClick={openCreateModal}
-          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover self-start sm:self-auto"
+          className={hierarchyStyles.primaryButton}
         >
-          <Plus size={18} />
-          Create Payout
+          <Plus size={18} aria-hidden="true" />
+          <span>{t('commissionsPayouts.create')}</span>
         </Button>
       </div>
 
       {/* Table */}
-      <div className="bg-pp-surface rounded-md border border-pp-border shadow-pp-xs overflow-hidden">
-        {loading ? (
-          <div className="p-8 text-center text-pp-fg-muted">Loading...</div>
-        ) : payouts.length === 0 ? (
-          <div className="p-8 text-center text-pp-fg-muted">
-            No payouts found. Click &quot;Create Payout&quot; to create one.
+      {loading ? (
+        <div
+          role="status"
+          aria-label={t('common.loading')}
+          className="flex items-center justify-center gap-2 rounded-[var(--pp-radius-lg)] border border-pp-border bg-pp-surface py-14 text-pp-sm text-pp-fg-muted"
+        >
+          <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+          <span>{t('common.loading')}</span>
+        </div>
+      ) : payouts.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-[var(--pp-radius-lg)] border border-dashed border-pp-border-strong bg-pp-surface px-6 py-12 text-center">
+          <div className="flex size-12 items-center justify-center rounded-full bg-pp-surface-2 text-pp-fg-muted">
+            <DollarSign className="size-6" aria-hidden="true" />
           </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs sm:text-sm">
+          <h2 className="m-0 text-pp-md font-semibold text-pp-fg">{t('commissionsPayouts.emptyTitle')}</h2>
+          <p className="m-0 max-w-md text-pp-sm text-pp-fg-muted">{t('commissionsPayouts.emptyDescription')}</p>
+          <Button
+            type="button"
+            data-variant="primary"
+            pendingAnnouncement=""
+            onClick={openCreateModal}
+            className={hierarchyStyles.primaryButton}
+          >
+            <Plus size={18} aria-hidden="true" />
+            <span>{t('commissionsPayouts.create')}</span>
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="overflow-hidden rounded-[var(--pp-radius-lg)] border border-pp-border bg-pp-surface shadow-[var(--pp-shadow-xs)]">
+            <div
+              role="region"
+              aria-label={t('commissionsPayouts.tableCaption')}
+              tabIndex={0}
+              className={cn(hierarchyStyles.tableContainer, 'rounded-none border-0 shadow-none')}
+            >
+              <table className="w-full min-w-[720px] text-[12px] sm:text-pp-sm">
+                <caption className="sr-only">{t('commissionsPayouts.tableCaption')}</caption>
                 <thead className="bg-pp-surface-2 border-b border-pp-border">
                   <tr>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Payout #</th>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">User</th>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Period</th>
-                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Amount</th>
-                    <th className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">Items</th>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
-                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Payment</th>
-                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Actions</th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsPayouts.columns.payoutNo')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsPayouts.columns.user')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsPayouts.columns.period')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-end text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsPayouts.columns.amount')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-center text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsPayouts.columns.items')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsPayouts.columns.status')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsPayouts.columns.payment')}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-end text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                      {t('commissionsPayouts.columns.actions')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-pp-border">
@@ -1270,26 +1737,30 @@ function PayoutsTab() {
                       <td className="px-4 py-3 text-pp-fg-soft">
                         {payout.userName || '-'}
                       </td>
-                      <td className="px-4 py-3 text-pp-fg-soft">
-                        {formatDate(payout.periodStart)} - {formatDate(payout.periodEnd)}
+                      <td className="px-4 py-3 text-pp-fg-soft whitespace-nowrap">
+                        <bdi dir="ltr">
+                          {formatDate(payout.periodStart)} - {formatDate(payout.periodEnd)}
+                        </bdi>
                       </td>
                       <td className="px-4 py-3 text-end tabular-nums">
                         <span className="font-medium text-pp-fg"><bdi>{formatAmount(payout.totalAmount)}</bdi></span>
                       </td>
                       <td className="px-4 py-3 text-center text-pp-fg-soft tabular-nums">
-                        {payout.commissionsCount}
+                        <bdi dir="ltr">{payout.commissionsCount}</bdi>
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`px-2 py-1 rounded text-xs font-medium capitalize ${statusColors[payout.status]}`}>
-                          {payout.status}
+                        <span className={cn('px-2 py-1 rounded text-xs font-medium capitalize', statusColors[payout.status])}>
+                          {payoutStatusLabel(payout.status, t)}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-pp-fg-soft">
                         {payout.paymentMethod ? (
                           <div>
-                            <div className="capitalize">{payout.paymentMethod}</div>
+                            <div className="capitalize">{paymentMethodLabel(payout.paymentMethod, t)}</div>
                             {payout.paidAt && (
-                              <div className="text-xs text-pp-fg-muted">{formatDate(payout.paidAt)}</div>
+                              <div className="text-xs text-pp-fg-muted">
+                                <bdi dir="ltr">{formatDate(payout.paidAt)}</bdi>
+                              </div>
                             )}
                           </div>
                         ) : '-'}
@@ -1298,39 +1769,39 @@ function PayoutsTab() {
                         <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"
-                            onClick={() => handleViewDetail(payout.id)}
-                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
-                            title="View Details"
-                            aria-label="View Details"
+                            onClick={() => { void handleViewDetail(payout.id) }}
+                            className={cn(hierarchyStyles.rowActionButton, 'px-2 p-1.5')}
+                            title={t('commissionsPayouts.actions.viewDetails')}
+                            aria-label={t('commissionsPayouts.actions.viewDetails')}
                           >
-                            <Eye size={16} />
+                            <Eye size={16} aria-hidden="true" />
                           </button>
 
                           {payout.status === 'draft' && (
                             <>
                               <button
                                 type="button"
-                                onClick={() => handleApprove(payout.id)}
+                                onClick={() => { void handleApprove(payout.id) }}
                                 disabled={processing === payout.id}
-                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-success hover:bg-pp-success-soft rounded"
-                                title="Approve"
-                                aria-label="Approve"
+                                className={cn(hierarchyStyles.rowActionButton, 'px-2 p-1.5 text-pp-success hover:bg-pp-success-soft')}
+                                title={t('commissionsPayouts.actions.approve')}
+                                aria-label={t('commissionsPayouts.actions.approve')}
                               >
                                 {processing === payout.id ? (
-                                  <Loader2 size={16} className="animate-spin" />
+                                  <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                                 ) : (
-                                  <Check size={16} />
+                                  <Check size={16} aria-hidden="true" />
                                 )}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleCancel(payout.id)}
+                                onClick={() => { void handleCancel(payout.id) }}
                                 disabled={processing === payout.id}
-                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded"
-                                title="Cancel"
-                                aria-label="Cancel"
+                                className={cn(hierarchyStyles.rowDangerButton, 'px-2 p-1.5')}
+                                title={t('commissionsPayouts.actions.cancel')}
+                                aria-label={t('commissionsPayouts.actions.cancel')}
                               >
-                                <Ban size={16} />
+                                <Ban size={16} aria-hidden="true" />
                               </button>
                             </>
                           )}
@@ -1341,21 +1812,21 @@ function PayoutsTab() {
                                 type="button"
                                 onClick={() => openPayModal(payout.id)}
                                 disabled={processing === payout.id}
-                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-accent hover:bg-pp-accent-soft rounded"
-                                title="Mark as Paid"
-                                aria-label="Mark as Paid"
+                                className={cn(hierarchyStyles.rowActionButton, 'px-2 p-1.5 text-pp-accent hover:bg-pp-accent-soft')}
+                                title={t('commissionsPayouts.actions.markAsPaid')}
+                                aria-label={t('commissionsPayouts.actions.markAsPaid')}
                               >
-                                <DollarSign size={16} />
+                                <DollarSign size={16} aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleCancel(payout.id)}
+                                onClick={() => { void handleCancel(payout.id) }}
                                 disabled={processing === payout.id}
-                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded"
-                                title="Cancel"
-                                aria-label="Cancel"
+                                className={cn(hierarchyStyles.rowDangerButton, 'px-2 p-1.5')}
+                                title={t('commissionsPayouts.actions.cancel')}
+                                aria-label={t('commissionsPayouts.actions.cancel')}
                               >
-                                <Ban size={16} />
+                                <Ban size={16} aria-hidden="true" />
                               </button>
                             </>
                           )}
@@ -1375,103 +1846,139 @@ function PayoutsTab() {
               onPageSizeChange={setPageSize}
               className="border-t border-pp-border px-4"
             />
-          </>
-        )}
-      </div>
+          </div>
+        </>
+      )}
 
       {/* Create Payout Modal */}
       <Modal
         isOpen={showCreateModal}
         onClose={closeCreateModal}
-        title="Create Payout"
+        title={t('commissionsPayouts.createDialog.title')}
         size="md"
         footer={
           <ModalFooter>
             <Button
               type="button"
-              variant="outline"
+              data-variant="secondary"
+              pendingAnnouncement=""
               onClick={closeCreateModal}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+              className={hierarchyStyles.secondaryButton}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="submit"
               form="create-payout-form"
+              data-variant="primary"
+              pendingAnnouncement=""
               disabled={creatingPayout || eligibleAmount === null || eligibleAmount <= 0}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+              aria-busy={creatingPayout || undefined}
+              className={hierarchyStyles.primaryButton}
             >
-              {creatingPayout && <Loader2 size={16} className="animate-spin" />}
-              Create Payout
+              {creatingPayout && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
+              <span>{t('commissionsPayouts.create')}</span>
             </Button>
           </ModalFooter>
         }
       >
         <form id="create-payout-form" onSubmit={handleCreatePayout} className="space-y-4">
-          <FormField label="User" required>
-            <FormSelect
-              value={createFormData.userId}
-              onChange={(e) => setCreateFormData({ ...createFormData, userId: e.target.value })}
-              required
+          <Field name="userId" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('commissionsPayouts.createDialog.user')} <span className="text-pp-danger" aria-hidden="true">*</span>
+            </FieldLabel>
+            <Select
+              items={userItems}
+              value={createFormData.userId || ALL_OPTION}
+              onValueChange={(nextValue) => {
+                setCreateFormData({ ...createFormData, userId: nextValue === ALL_OPTION ? '' : (nextValue ?? '') })
+              }}
             >
-              <option value="">Select User</option>
-              {users.map((user) => (
-                <option key={user.id} value={user.id}>{user.fullName}</option>
-              ))}
-            </FormSelect>
-          </FormField>
+              <SelectTrigger className={hierarchyStyles.selectTrigger} aria-required="true">
+                <SelectValue placeholder={t('commissionsPayouts.createDialog.selectUser')} />
+                <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className={hierarchyStyles.selectContent}>
+                {userItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className={hierarchyStyles.selectItem}
+                  >
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check className="size-4" aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <FormField label="Period Start" required>
-              <FormInput
+            <Field name="periodStart" className={hierarchyStyles.field}>
+              <FieldLabel className={hierarchyStyles.fieldLabel}>
+                {t('commissionsPayouts.createDialog.periodStart')} <span className="text-pp-danger" aria-hidden="true">*</span>
+              </FieldLabel>
+              <Input
                 type="date"
                 value={createFormData.periodStart}
-                onChange={(e) => setCreateFormData({ ...createFormData, periodStart: e.target.value })}
-                required
+                onValueChange={(value) => setCreateFormData({ ...createFormData, periodStart: value })}
+                className={hierarchyStyles.input}
               />
-            </FormField>
+            </Field>
 
-            <FormField label="Period End" required>
-              <FormInput
+            <Field name="periodEnd" className={hierarchyStyles.field}>
+              <FieldLabel className={hierarchyStyles.fieldLabel}>
+                {t('commissionsPayouts.createDialog.periodEnd')} <span className="text-pp-danger" aria-hidden="true">*</span>
+              </FieldLabel>
+              <Input
                 type="date"
                 value={createFormData.periodEnd}
-                onChange={(e) => setCreateFormData({ ...createFormData, periodEnd: e.target.value })}
-                required
+                onValueChange={(value) => setCreateFormData({ ...createFormData, periodEnd: value })}
+                className={hierarchyStyles.input}
               />
-            </FormField>
+            </Field>
           </div>
 
           {/* Eligible Amount Display */}
           {createFormData.userId && createFormData.periodStart && createFormData.periodEnd && (
-            <div className={`p-4 rounded ${eligibleAmount && eligibleAmount > 0 ? 'bg-pp-success-soft' : 'bg-pp-surface-2'}`}>
-              <div className="text-sm text-pp-fg-soft">Eligible Commission Amount</div>
+            <div className={cn('p-4 rounded', eligibleAmount && eligibleAmount > 0 ? 'bg-pp-success-soft' : 'bg-pp-surface-2')}>
+              <div className="text-sm text-pp-fg-soft">{t('commissionsPayouts.createDialog.eligibleAmount')}</div>
               {loadingEligible ? (
                 <div className="flex items-center gap-2 text-pp-fg-muted mt-1">
-                  <Loader2 size={16} className="animate-spin" />
-                  Calculating...
+                  <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                  {t('commissionsPayouts.createDialog.calculating')}
                 </div>
               ) : (
-                <div className={`text-2xl font-bold tabular-nums ${eligibleAmount && eligibleAmount > 0 ? 'text-pp-success' : 'text-pp-fg-muted'}`}>
+                <div className={cn('text-2xl font-bold tabular-nums', eligibleAmount && eligibleAmount > 0 ? 'text-pp-success' : 'text-pp-fg-muted')}>
                   <bdi>{formatAmount(eligibleAmount || 0)}</bdi>
                 </div>
               )}
               {eligibleAmount === 0 && (
                 <div className="text-sm text-pp-warning mt-1">
-                  No approved commissions found for this period
+                  {t('commissionsPayouts.createDialog.noApproved')}
                 </div>
               )}
             </div>
           )}
 
-          <FormField label="Notes" hint="Optional notes for this payout">
-            <textarea
+          <Field name="notes" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('commissionsPayouts.createDialog.notes')}
+            </FieldLabel>
+            <Textarea
               value={createFormData.notes}
-              onChange={(e) => setCreateFormData({ ...createFormData, notes: e.target.value })}
-              className="w-full px-3 py-2 border border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+              onValueChange={(value) => setCreateFormData({ ...createFormData, notes: value })}
+              className={cn(hierarchyStyles.input, 'min-h-[80px] resize-y')}
               rows={3}
-              placeholder="Add any notes about this payout..."
+              placeholder={t('commissionsPayouts.createDialog.notesPlaceholder')}
             />
-          </FormField>
+            <FieldDescription className={hierarchyStyles.fieldDescription}>
+              {t('commissionsPayouts.createDialog.notesHint')}
+            </FieldDescription>
+          </Field>
         </form>
       </Modal>
 
@@ -1479,43 +1986,54 @@ function PayoutsTab() {
       <Modal
         isOpen={showDetailModal}
         onClose={closeDetailModal}
-        title={`Payout ${selectedPayout?.payoutNo || ''}`}
+        title={
+          selectedPayout
+            ? t.rich('commissionsPayouts.detail.title', {
+                number: selectedPayout.payoutNo,
+                bdi: (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>,
+              })
+            : t('commissionsPayouts.detail.titleEmpty')
+        }
         size="lg"
       >
         {loadingDetail ? (
           <div className="flex items-center justify-center py-8">
-            <Loader2 size={24} className="animate-spin text-pp-fg-muted" />
+            <Loader2 size={24} className="animate-spin text-pp-fg-muted" aria-hidden="true" />
           </div>
         ) : selectedPayout ? (
           <div className="space-y-4">
             {/* Payout Info */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div>
-                <span className="text-pp-fg-muted">User:</span>
+                <span className="text-pp-fg-muted">{t('commissionsPayouts.detail.fields.user')}</span>
                 <span className="ms-2 font-medium text-pp-fg">{selectedPayout.userName}</span>
               </div>
               <div>
-                <span className="text-pp-fg-muted">Status:</span>
-                <span className={`ms-2 px-2 py-0.5 rounded text-xs font-medium capitalize ${statusColors[selectedPayout.status]}`}>
-                  {selectedPayout.status}
+                <span className="text-pp-fg-muted">{t('commissionsPayouts.detail.fields.status')}</span>
+                <span className={cn('ms-2 px-2 py-0.5 rounded text-xs font-medium capitalize', statusColors[selectedPayout.status])}>
+                  {payoutStatusLabel(selectedPayout.status, t)}
                 </span>
               </div>
               <div>
-                <span className="text-pp-fg-muted">Period:</span>
-                <span className="ms-2 text-pp-fg">{formatDate(selectedPayout.periodStart)} - {formatDate(selectedPayout.periodEnd)}</span>
+                <span className="text-pp-fg-muted">{t('commissionsPayouts.detail.fields.period')}</span>
+                <span className="ms-2 text-pp-fg">
+                  <bdi dir="ltr">
+                    {formatDate(selectedPayout.periodStart)} - {formatDate(selectedPayout.periodEnd)}
+                  </bdi>
+                </span>
               </div>
               <div>
-                <span className="text-pp-fg-muted">Total:</span>
+                <span className="text-pp-fg-muted">{t('commissionsPayouts.detail.fields.total')}</span>
                 <span className="ms-2 font-bold text-pp-fg tabular-nums"><bdi>{formatAmount(selectedPayout.totalAmount)}</bdi></span>
               </div>
               {selectedPayout.paymentMethod && (
                 <>
                   <div>
-                    <span className="text-pp-fg-muted">Payment Method:</span>
-                    <span className="ms-2 capitalize text-pp-fg">{selectedPayout.paymentMethod}</span>
+                    <span className="text-pp-fg-muted">{t('commissionsPayouts.detail.fields.paymentMethod')}</span>
+                    <span className="ms-2 capitalize text-pp-fg">{paymentMethodLabel(selectedPayout.paymentMethod, t)}</span>
                   </div>
                   <div>
-                    <span className="text-pp-fg-muted">Reference:</span>
+                    <span className="text-pp-fg-muted">{t('commissionsPayouts.detail.fields.reference')}</span>
                     <span className="ms-2 text-pp-fg">
                       {selectedPayout.paymentReference ? <bdi dir="ltr">{selectedPayout.paymentReference}</bdi> : '-'}
                     </span>
@@ -1526,30 +2044,59 @@ function PayoutsTab() {
 
             {/* Linked Commissions */}
             <div className="border-t border-pp-border pt-4">
-              <h4 className="font-medium mb-3 text-pp-fg">Included Commissions ({selectedPayout.commissionsCount})</h4>
-              <div className="max-h-64 overflow-y-auto overflow-x-auto border border-pp-border rounded">
-                <table className="w-full text-xs sm:text-sm">
+              <h4 className="font-medium mb-3 text-pp-fg">
+                {t.rich('commissionsPayouts.detail.includedCommissions', {
+                  count: String(selectedPayout.commissionsCount),
+                  bdi: (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>,
+                })}
+              </h4>
+              <div
+                role="region"
+                aria-label={t('commissionsPayouts.detail.tableCaption')}
+                tabIndex={0}
+                className={cn(hierarchyStyles.tableContainer, 'max-h-64 overflow-y-auto')}
+              >
+                <table className="w-full min-w-[560px] text-[12px] sm:text-pp-sm">
+                  <caption className="sr-only">{t('commissionsPayouts.detail.tableCaption')}</caption>
                   <thead className="bg-pp-surface-2 sticky top-0">
                     <tr>
-                      <th className="px-3 py-2 text-start text-pp-fg-soft">Date</th>
-                      <th className="px-3 py-2 text-start text-pp-fg-soft">Reference</th>
-                      <th className="px-3 py-2 text-start text-pp-fg-soft">Item</th>
-                      <th className="px-3 py-2 text-end text-pp-fg-soft">Amount</th>
+                      <th scope="col" className="px-3 py-2 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                        {t('commissionsPayouts.detail.columns.date')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                        {t('commissionsPayouts.detail.columns.reference')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                        {t('commissionsPayouts.detail.columns.item')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-end text-[11px] sm:text-pp-sm font-medium text-pp-fg-soft whitespace-nowrap">
+                        {t('commissionsPayouts.detail.columns.amount')}
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-pp-border">
                     {selectedPayout.commissions?.map((commission) => (
                       <tr key={commission.id}>
-                        <td className="px-3 py-2 text-pp-fg-soft">{formatDate(commission.createdAt)}</td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 text-pp-fg-soft whitespace-nowrap">
+                          <bdi dir="ltr">{formatDate(commission.createdAt)}</bdi>
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
                           {commission.saleInvoiceNo ? (
-                            <span className="text-pp-accent">Sale <bdi dir="ltr">#{commission.saleInvoiceNo}</bdi></span>
+                            <span className="text-pp-accent">
+                              {t('commissionsEntries.reference.sale')}{' '}
+                              <bdi dir="ltr">#{commission.saleInvoiceNo}</bdi>
+                            </span>
                           ) : commission.workOrderNo ? (
-                            <span className="text-pp-info">WO <bdi dir="ltr">#{commission.workOrderNo}</bdi></span>
+                            <span className="text-pp-info">
+                              {t('commissionsEntries.reference.workOrder')}{' '}
+                              <bdi dir="ltr">#{commission.workOrderNo}</bdi>
+                            </span>
                           ) : '-'}
                         </td>
                         <td className="px-3 py-2 text-pp-fg-soft">{commission.itemName || '-'}</td>
-                        <td className="px-3 py-2 text-end font-medium text-pp-fg tabular-nums"><bdi>{formatAmount(commission.commissionAmount)}</bdi></td>
+                        <td className="px-3 py-2 text-end font-medium text-pp-fg tabular-nums">
+                          <bdi>{formatAmount(commission.commissionAmount)}</bdi>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1560,7 +2107,7 @@ function PayoutsTab() {
             {/* Notes */}
             {selectedPayout.notes && (
               <div className="border-t border-pp-border pt-4">
-                <h4 className="font-medium mb-2 text-pp-fg">Notes</h4>
+                <h4 className="font-medium mb-2 text-pp-fg">{t('commissionsPayouts.detail.notes')}</h4>
                 <p className="text-sm text-pp-fg-soft">{selectedPayout.notes}</p>
               </div>
             )}
@@ -1572,52 +2119,82 @@ function PayoutsTab() {
       <Modal
         isOpen={showPayModal}
         onClose={closePayModal}
-        title="Mark Payout as Paid"
+        title={t('commissionsPayouts.payDialog.title')}
         size="sm"
         footer={
           <ModalFooter>
             <Button
               type="button"
-              variant="outline"
+              data-variant="secondary"
+              pendingAnnouncement=""
               onClick={closePayModal}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+              className={hierarchyStyles.secondaryButton}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="submit"
               form="pay-form"
+              data-variant="success"
+              pendingAnnouncement=""
               disabled={processing === payingPayoutId}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success/90 active:bg-pp-success/90 disabled:opacity-50 flex items-center gap-2"
+              aria-busy={processing === payingPayoutId || undefined}
+              className={cn(hierarchyStyles.primaryButton, 'bg-pp-success border-pp-success text-pp-primary-fg hover:bg-pp-success/90')}
             >
-              {processing === payingPayoutId && <Loader2 size={16} className="animate-spin" />}
-              Confirm Payment
+              {processing === payingPayoutId && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
+              <span>{t('commissionsPayouts.payDialog.confirm')}</span>
             </Button>
           </ModalFooter>
         }
       >
         <form id="pay-form" onSubmit={handleMarkAsPaid} className="space-y-4">
-          <FormField label="Payment Method" required>
-            <FormSelect
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value)}
-              required
+          <Field name="paymentMethod" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('commissionsPayouts.payDialog.paymentMethod')} <span className="text-pp-danger" aria-hidden="true">*</span>
+            </FieldLabel>
+            <Select
+              items={paymentMethodItems}
+              value={paymentMethod || ALL_OPTION}
+              onValueChange={(nextValue) => {
+                setPaymentMethod(nextValue === ALL_OPTION ? '' : (nextValue ?? ''))
+              }}
             >
-              <option value="">Select Method</option>
-              <option value="cash">Cash</option>
-              <option value="bank_transfer">Bank Transfer</option>
-              <option value="cheque">Cheque</option>
-              <option value="other">Other</option>
-            </FormSelect>
-          </FormField>
+              <SelectTrigger className={hierarchyStyles.selectTrigger} aria-required="true">
+                <SelectValue placeholder={t('commissionsPayouts.payDialog.selectMethod')} />
+                <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className={hierarchyStyles.selectContent}>
+                {paymentMethodItems.map((item) => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className={hierarchyStyles.selectItem}
+                  >
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check className="size-4" aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
 
-          <FormField label="Reference Number" hint="Optional transaction reference">
-            <FormInput
+          <Field name="paymentReference" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('commissionsPayouts.payDialog.reference')}
+            </FieldLabel>
+            <Input
               value={paymentReference}
-              onChange={(e) => setPaymentReference(e.target.value)}
-              placeholder="e.g., Transaction ID, Cheque #"
+              onValueChange={(value) => setPaymentReference(value)}
+              placeholder={t('commissionsPayouts.payDialog.referencePlaceholder')}
+              className={hierarchyStyles.input}
             />
-          </FormField>
+            <FieldDescription className={hierarchyStyles.fieldDescription}>
+              {t('commissionsPayouts.payDialog.referenceHint')}
+            </FieldDescription>
+          </Field>
         </form>
       </Modal>
     </>
@@ -1628,38 +2205,71 @@ function PayoutsTab() {
 
 function ApplyAllControl({ onApply }: { onApply: (rate: string, rateType: 'percentage' | 'fixed') => void }) {
   const { currency } = useCurrency()
+  const t = useTranslations('settings')
   const [rate, setRate] = useState('')
   const [rateType, setRateType] = useState<'percentage' | 'fixed'>('percentage')
 
+  const rateTypeItems = useMemo(
+    () => [
+      { value: 'percentage', label: '%' },
+      { value: 'fixed', label: t('commissions.matrix.fixed') },
+    ],
+    [t],
+  )
+
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-xs text-pp-fg-muted">Apply to all:</span>
+      <span className="text-xs text-pp-fg-muted">{t('commissions.matrix.applyToAll')}</span>
       <Input
         type="number"
         step={rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
         value={rate}
-        onChange={(e) => setRate(e.target.value)}
-        className="w-20 h-auto min-h-[44px] xl:min-h-0 px-2 py-1 border-pp-border-strong rounded text-sm bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+        onValueChange={(value) => setRate(value)}
+        className="w-20 h-auto min-h-[44px] xl:min-h-0 px-2 py-1 border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
         placeholder="0"
       />
-      <select
+      <Select
+        items={rateTypeItems}
         value={rateType}
-        onChange={(e) => setRateType(e.target.value as 'percentage' | 'fixed')}
-        className="min-h-[44px] xl:min-h-0 px-2 py-1 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+        onValueChange={(nextValue) => {
+          setRateType((nextValue ?? 'percentage') as 'percentage' | 'fixed')
+        }}
       >
-        <option value="percentage">%</option>
-        <option value="fixed">Fixed</option>
-      </select>
+        <SelectTrigger
+          className="w-auto min-h-[44px] xl:min-h-0 px-2 py-1 border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg"
+          aria-label={t('commissions.matrix.rateType')}
+        >
+          <SelectValue />
+          <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+        </SelectTrigger>
+        <SelectContent className={hierarchyStyles.selectContent}>
+          {rateTypeItems.map((item) => (
+            <SelectItem
+              key={item.value}
+              value={item.value}
+              label={item.label}
+              className={hierarchyStyles.selectItem}
+            >
+              <span className="flex-1 truncate">{item.label}</span>
+              <SelectItemIndicator className="text-pp-accent">
+                <Check className="size-4" aria-hidden="true" />
+              </SelectItemIndicator>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <Button
         type="button"
+        data-variant="primary"
+        pendingAnnouncement=""
         onClick={() => {
           if (!rate) return
           onApply(rate, rateType)
         }}
         disabled={!rate}
-        className="h-auto min-h-[44px] xl:min-h-0 px-2.5 py-1 bg-pp-primary text-pp-primary-fg rounded text-xs font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+        className={cn(hierarchyStyles.primaryButton, 'px-2.5 py-1 text-xs')}
       >
-        Apply
+        <span>{t('commissions.matrix.apply')}</span>
       </Button>
     </div>
   )
@@ -1674,6 +2284,9 @@ interface MatrixCell {
 
 function RateMatrixTab() {
   const { currency } = useCurrency()
+  const t = useTranslations('settings')
+  const { messageFor, describeNetwork } = useApiError()
+  const employeeLabelId = useId()
   const [users, setUsers] = useState<UserOption[]>([])
   const [categories, setCategories] = useState<CategoryOption[]>([])
   const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([])
@@ -1684,6 +2297,22 @@ function RateMatrixTab() {
 
   // Matrix data: key is `cat-${categoryId}` or `svc-${serviceTypeId}`, value is cell
   const [matrixData, setMatrixData] = useState<Record<string, MatrixCell>>({})
+
+  const employeeItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('commissions.matrix.selectEmployee') },
+      ...users.map((user) => ({ value: user.id, label: user.fullName })),
+    ],
+    [users, t],
+  )
+
+  const rateTypeItems = useMemo(
+    () => [
+      { value: 'percentage', label: '%' },
+      { value: 'fixed', label: t('commissions.matrix.fixed') },
+    ],
+    [t],
+  )
 
   // Load users, categories, service types
   useEffect(() => {
@@ -1707,13 +2336,13 @@ function RateMatrixTab() {
           setServiceTypes(Array.isArray(data) ? data : data.data || [])
         }
       } catch {
-        toast.error('Failed to load options')
+        toast.error(describeNetwork())
       } finally {
         setLoading(false)
       }
     }
     loadOptions()
-  }, [])
+  }, [describeNetwork])
 
   // Load matrix data for selected user
   useEffect(() => {
@@ -1742,13 +2371,13 @@ function RateMatrixTab() {
           setDirty(false)
         }
       } catch {
-        toast.error('Failed to load rates')
+        toast.error(describeNetwork())
       } finally {
         setLoading(false)
       }
     }
     loadMatrix()
-  }, [selectedUserId])
+  }, [selectedUserId, describeNetwork])
 
   function updateCell(key: string, rate: string) {
     setDirty(true)
@@ -1803,14 +2432,14 @@ function RateMatrixTab() {
         body: JSON.stringify({ userId: selectedUserId, entries }),
       })
       if (res.ok) {
-        toast.success('Rates saved')
+        toast.success(t('commissions.matrix.toasts.saved'))
         setDirty(false)
       } else {
-        const err = await res.json()
-        toast.error(err.error || 'Failed to save')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Failed to save rates')
+      toast.error(describeNetwork())
     } finally {
       setSaving(false)
     }
@@ -1820,47 +2449,76 @@ function RateMatrixTab() {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <label className="text-sm font-medium text-pp-fg-soft">Employee:</label>
-          <select
-            value={selectedUserId}
-            onChange={(e) => setSelectedUserId(e.target.value)}
-            className="w-full sm:w-auto sm:min-w-[200px] min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+          <label id={employeeLabelId} className="text-sm font-medium text-pp-fg-soft">
+            {t('commissions.matrix.employee')}
+          </label>
+          <Select
+            items={employeeItems}
+            value={selectedUserId || ALL_OPTION}
+            onValueChange={(nextValue) => {
+              setSelectedUserId(nextValue === ALL_OPTION ? '' : (nextValue ?? ''))
+            }}
           >
-            <option value="">Select employee...</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>{u.fullName}</option>
-            ))}
-          </select>
+            <SelectTrigger
+              className={cn(hierarchyStyles.selectTrigger, 'w-full sm:w-auto sm:min-w-[200px]')}
+              aria-labelledby={employeeLabelId}
+            >
+              <SelectValue placeholder={t('commissions.matrix.selectEmployee')} />
+              <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+            </SelectTrigger>
+            <SelectContent className={hierarchyStyles.selectContent}>
+              {employeeItems.map((item) => (
+                <SelectItem
+                  key={item.value}
+                  value={item.value}
+                  label={item.label}
+                  className={hierarchyStyles.selectItem}
+                >
+                  <span className="flex-1 truncate">{item.label}</span>
+                  <SelectItemIndicator className="text-pp-accent">
+                    <Check className="size-4" aria-hidden="true" />
+                  </SelectItemIndicator>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         {selectedUserId && (
           <Button
             type="button"
-            onClick={handleSave}
+            data-variant="primary"
+            pendingAnnouncement=""
+            onClick={() => { void handleSave() }}
             disabled={saving || !dirty}
-            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 self-start sm:self-auto"
+            aria-busy={saving || undefined}
+            className={hierarchyStyles.primaryButton}
           >
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-            Save All
+            {saving ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Check className="size-4" aria-hidden="true" />
+            )}
+            <span>{t('commissions.matrix.saveAll')}</span>
           </Button>
         )}
       </div>
 
       {!selectedUserId ? (
         <div className="text-center py-12 text-pp-fg-muted">
-          <DollarSign className="w-12 h-12 mx-auto mb-3 text-pp-border-strong" />
-          <p>Select an employee to view and edit their commission rates</p>
+          <DollarSign className="w-12 h-12 mx-auto mb-3 text-pp-border-strong" aria-hidden="true" />
+          <p>{t('commissions.matrix.empty')}</p>
         </div>
       ) : loading ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-6 h-6 animate-spin text-pp-fg-muted" />
+          <Loader2 className="w-6 h-6 animate-spin text-pp-fg-muted" aria-hidden="true" />
         </div>
       ) : (
         <div className="space-y-6">
           {/* Category Rates Grid */}
           {categories.length > 0 && (
-            <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
+            <div className="overflow-hidden rounded-[var(--pp-radius-lg)] border border-pp-border bg-pp-surface shadow-[var(--pp-shadow-xs)]">
               <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between gap-4 flex-wrap">
-                <h3 className="text-sm font-semibold text-pp-fg">Category Commission Rates</h3>
+                <h3 className="text-sm font-semibold text-pp-fg">{t('commissions.matrix.categoryRates')}</h3>
                 <ApplyAllControl
                   onApply={(rate, rateType) => {
                     setDirty(true)
@@ -1874,13 +2532,25 @@ function RateMatrixTab() {
                   }}
                 />
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs sm:text-sm">
+              <div
+                role="region"
+                aria-label={t('commissions.matrix.categoryTableCaption')}
+                tabIndex={0}
+                className={cn(hierarchyStyles.tableContainer, 'rounded-none border-0 shadow-none')}
+              >
+                <table className="w-full min-w-[720px] text-[12px] sm:text-pp-sm">
+                  <caption className="sr-only">{t('commissions.matrix.categoryTableCaption')}</caption>
                   <thead className="bg-pp-surface-2 table-sticky-header">
-                    <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
-                      <th className="px-4 py-2">Category</th>
-                      <th className="px-4 py-2 w-32">Rate</th>
-                      <th className="px-4 py-2 w-32">Type</th>
+                    <tr className="border-b border-pp-border text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-muted uppercase">
+                      <th scope="col" className="px-4 py-2 whitespace-nowrap">
+                        {t('commissions.matrix.columns.category')}
+                      </th>
+                      <th scope="col" className="px-4 py-2 w-32 whitespace-nowrap">
+                        {t('commissions.matrix.columns.rate')}
+                      </th>
+                      <th scope="col" className="px-4 py-2 w-32 whitespace-nowrap">
+                        {t('commissions.matrix.columns.type')}
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-pp-border">
@@ -1895,20 +2565,39 @@ function RateMatrixTab() {
                               type="number"
                               step={cell?.rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
                               value={cell?.rate || ''}
-                              onChange={(e) => updateCell(key, e.target.value)}
-                              className="h-auto min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent text-sm"
+                              onValueChange={(value) => updateCell(key, value)}
+                              className="h-auto min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent text-sm"
                               placeholder="0"
                             />
                           </td>
                           <td className="px-4 py-2">
-                            <select
+                            <Select
+                              items={rateTypeItems}
                               value={cell?.rateType || 'percentage'}
-                              onChange={(e) => updateCellType(key, e.target.value as 'percentage' | 'fixed')}
-                              className="min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+                              onValueChange={(nextValue) => {
+                                updateCellType(key, (nextValue ?? 'percentage') as 'percentage' | 'fixed')
+                              }}
                             >
-                              <option value="percentage">%</option>
-                              <option value="fixed">Fixed</option>
-                            </select>
+                              <SelectTrigger className={cn(hierarchyStyles.selectTrigger, 'w-full min-w-[80px]')}>
+                                <SelectValue />
+                                <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+                              </SelectTrigger>
+                              <SelectContent className={hierarchyStyles.selectContent}>
+                                {rateTypeItems.map((item) => (
+                                  <SelectItem
+                                    key={item.value}
+                                    value={item.value}
+                                    label={item.label}
+                                    className={hierarchyStyles.selectItem}
+                                  >
+                                    <span className="flex-1 truncate">{item.label}</span>
+                                    <SelectItemIndicator className="text-pp-accent">
+                                      <Check className="size-4" aria-hidden="true" />
+                                    </SelectItemIndicator>
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                           </td>
                         </tr>
                       )
@@ -1921,9 +2610,9 @@ function RateMatrixTab() {
 
           {/* Service Type Rates Grid */}
           {serviceTypes.length > 0 && (
-            <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
+            <div className="overflow-hidden rounded-[var(--pp-radius-lg)] border border-pp-border bg-pp-surface shadow-[var(--pp-shadow-xs)]">
               <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between gap-4 flex-wrap">
-                <h3 className="text-sm font-semibold text-pp-fg">Service Type Commission Rates</h3>
+                <h3 className="text-sm font-semibold text-pp-fg">{t('commissions.matrix.serviceTypeRates')}</h3>
                 <ApplyAllControl
                   onApply={(rate, rateType) => {
                     setDirty(true)
@@ -1937,13 +2626,25 @@ function RateMatrixTab() {
                   }}
                 />
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs sm:text-sm">
+              <div
+                role="region"
+                aria-label={t('commissions.matrix.serviceTypeTableCaption')}
+                tabIndex={0}
+                className={cn(hierarchyStyles.tableContainer, 'rounded-none border-0 shadow-none')}
+              >
+                <table className="w-full min-w-[720px] text-[12px] sm:text-pp-sm">
+                  <caption className="sr-only">{t('commissions.matrix.serviceTypeTableCaption')}</caption>
                   <thead className="bg-pp-surface-2 table-sticky-header">
-                    <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
-                      <th className="px-4 py-2">Service Type</th>
-                      <th className="px-4 py-2 w-32">Rate</th>
-                      <th className="px-4 py-2 w-32">Type</th>
+                    <tr className="border-b border-pp-border text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-muted uppercase">
+                      <th scope="col" className="px-4 py-2 whitespace-nowrap">
+                        {t('commissions.matrix.columns.serviceType')}
+                      </th>
+                      <th scope="col" className="px-4 py-2 w-32 whitespace-nowrap">
+                        {t('commissions.matrix.columns.rate')}
+                      </th>
+                      <th scope="col" className="px-4 py-2 w-32 whitespace-nowrap">
+                        {t('commissions.matrix.columns.type')}
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-pp-border">
@@ -1958,20 +2659,39 @@ function RateMatrixTab() {
                               type="number"
                               step={cell?.rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
                               value={cell?.rate || ''}
-                              onChange={(e) => updateCell(key, e.target.value)}
-                              className="h-auto min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent text-sm"
+                              onValueChange={(value) => updateCell(key, value)}
+                              className="h-auto min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent text-sm"
                               placeholder="0"
                             />
                           </td>
                           <td className="px-4 py-2">
-                            <select
+                            <Select
+                              items={rateTypeItems}
                               value={cell?.rateType || 'percentage'}
-                              onChange={(e) => updateCellType(key, e.target.value as 'percentage' | 'fixed')}
-                              className="min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+                              onValueChange={(nextValue) => {
+                                updateCellType(key, (nextValue ?? 'percentage') as 'percentage' | 'fixed')
+                              }}
                             >
-                              <option value="percentage">%</option>
-                              <option value="fixed">Fixed</option>
-                            </select>
+                              <SelectTrigger className={cn(hierarchyStyles.selectTrigger, 'w-full min-w-[80px]')}>
+                                <SelectValue />
+                                <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+                              </SelectTrigger>
+                              <SelectContent className={hierarchyStyles.selectContent}>
+                                {rateTypeItems.map((item) => (
+                                  <SelectItem
+                                    key={item.value}
+                                    value={item.value}
+                                    label={item.label}
+                                    className={hierarchyStyles.selectItem}
+                                  >
+                                    <span className="flex-1 truncate">{item.label}</span>
+                                    <SelectItemIndicator className="text-pp-accent">
+                                      <Check className="size-4" aria-hidden="true" />
+                                    </SelectItemIndicator>
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                           </td>
                         </tr>
                       )

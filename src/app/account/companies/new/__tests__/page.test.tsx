@@ -126,6 +126,7 @@ describe('new company page', () => {
   it('sends the chosen type and details when a first business is created', async () => {
     mockApi([], { trialUsed: false, hasUsableCredit: false })
     const user = setupUser()
+
     renderWithIntl(<NewCompanyPage />)
 
     await user.click(await screen.findByRole('radio', { name: /Retail Store/ }))
@@ -152,6 +153,7 @@ describe('new company page', () => {
   it('sends no tier or billing cycle for an additional business', async () => {
     mockApi([{ id: 'existing' }], {})
     const user = setupUser()
+
     renderWithIntl(<NewCompanyPage />)
 
     await user.click(await screen.findByRole('button', { name: 'Continue' }))

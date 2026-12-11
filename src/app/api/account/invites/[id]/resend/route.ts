@@ -5,6 +5,7 @@ import { staffInvites, tenants } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { sendStaffInviteEmail } from '@/lib/email/system-email'
 import { logError } from '@/lib/ai/error-logger'
+import { resolveRecipientLocale, savedLocaleOfAccountEmail } from '@/lib/notifications/recipient-locale'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 
@@ -65,6 +66,11 @@ export async function POST(
           companyName: tenant?.name || 'the company',
           role: assignment.role,
           inviteUrl,
+          // The language is resolved against the destination of the
+          // invitation, not against the account that sends it.
+          locale: resolveRecipientLocale({
+            saved: await savedLocaleOfAccountEmail(invite.email),
+          }),
         })
       } catch (emailError) {
         logError('api/account/invites/[id]/resend', emailError)

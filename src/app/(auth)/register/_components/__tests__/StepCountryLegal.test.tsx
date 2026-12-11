@@ -7,8 +7,9 @@
  * the dialog was opened with instead.
  */
 
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
 import { StepCountry } from '../StepCountry'
 
 // jsdom lacks the Web Animations API and performance.getEntriesByType, both
@@ -42,7 +43,7 @@ describe('the legal dialog of the register country step', () => {
   it('keeps the type it was opened with while it closes', async () => {
     const user = userEvent.setup()
 
-    render(
+    renderWithIntl(
       <StepCountry
         country="KW"
         tosAccepted={false}
@@ -68,7 +69,7 @@ describe('the legal dialog of the register country step', () => {
   it('shows the terms when the terms are opened', async () => {
     const user = userEvent.setup()
 
-    render(
+    renderWithIntl(
       <StepCountry
         country="KW"
         tosAccepted={false}

@@ -8,6 +8,7 @@ import { validateBody } from '@/lib/validation/helpers'
 import { setupStepSchema } from '@/lib/validation/schemas/settings'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { systemTenant } from '@/lib/db/system-tenant'
+import { errorResponse } from '@/lib/errors/response'
 
 export async function POST(
   request: NextRequest,
@@ -16,14 +17,14 @@ export async function POST(
   try {
     const session = await auth()
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(request, { error: 'Unauthorized' }, { status: 401, issue: { code: 'UNAUTHORIZED' } })
     }
 
     const { slug, stepIndex } = await params
     const stepIndexNum = parseInt(stepIndex, 10)
 
     if (isNaN(stepIndexNum) || stepIndexNum < 0 || stepIndexNum > 7) {
-      return NextResponse.json({ error: 'Invalid step index' }, { status: 400 })
+      return errorResponse(request, { error: 'Invalid step index' }, { status: 400, issue: { code: 'SETUP_STEP_INVALID' } })
     }
 
     const parsed = await validateBody(request, setupStepSchema)
@@ -36,7 +37,7 @@ export async function POST(
     })
 
     if (!tenant) {
-      return NextResponse.json({ error: 'Company not found' }, { status: 404 })
+      return errorResponse(request, { error: 'Company not found' }, { status: 404, issue: { code: 'SETUP_COMPANY_NOT_FOUND' } })
     }
 
     // Verify user has access to this tenant
@@ -51,22 +52,39 @@ export async function POST(
     })
 
     if (!userRecord) {
-      return NextResponse.json({ error: 'No access to this company' }, { status: 403 })
+      return errorResponse(request, { error: 'No access to this company' }, { status: 403, issue: { code: 'SETUP_ACCESS_DENIED' } })
     }
 
     // Only allow owners to save setup progress
     if (userRecord.role !== 'owner') {
-      return NextResponse.json({ error: 'Only the business owner can save setup progress' }, { status: 403 })
+      return errorResponse(
+        request,
+        { error: 'Only the business owner can save setup progress' },
+        { status: 403, issue: { code: 'SETUP_OWNER_REQUIRED' } }
+      )
     }
 
     // Check if setup is already completed
     if (tenant.setupCompletedAt) {
-      return NextResponse.json({ error: 'Setup already completed' }, { status: 400 })
+      return errorResponse(request, { error: 'Setup already completed' }, { status: 400, issue: { code: 'SETUP_ALREADY_COMPLETED' } })
     }
 
-    // Check storage quota
+    // Check storage quota. The quota response keeps its own body (the reason,
+    // the code and the kind of quota) and gains the descriptor of the
+    // contract, so a client of the new representation reads the code instead
+    // of the sentence of the server.
     const quotaError = await requireQuota(tenant.id, 'standard')
-    if (quotaError) return quotaError
+    if (quotaError) {
+      const quotaBody = await quotaError.json().catch(() => ({
+        error: 'Storage quota exceeded. Please upgrade your plan.',
+        code: 'STORAGE_LIMIT',
+        quotaType: 'standard',
+      }))
+      return errorResponse(request, quotaBody as Record<string, unknown>, {
+        status: quotaError.status,
+        issue: { code: 'STORAGE_LIMIT' },
+      })
+    }
 
     const data = body.data && typeof body.data === 'object' ? body.data : {}
     const markAsCompleted = body.completed
@@ -102,9 +120,10 @@ export async function POST(
     })
   } catch (error) {
     console.error('Failed to save setup step:', error)
-    return NextResponse.json(
+    return errorResponse(
+      request,
       { error: 'Failed to save setup step' },
-      { status: 500 }
+      { status: 500, issue: { code: 'SETUP_SAVE_FAILED' } }
     )
   }
 }

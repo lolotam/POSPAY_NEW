@@ -5,10 +5,14 @@ import { moneyInputStep } from '@/lib/money'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import type { ServiceGroupSeed } from '@/lib/setup/seed-data'
 import { useState, useEffect } from 'react'
-import { ChevronDown, ChevronUp, Plus, X } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { ChevronDown, ChevronUp, Plus, X, Check } from 'lucide-react'
 import { AISuggestionBanner, AISuggestionChip } from './AISuggestionChip'
-import { FormInput, FormField } from '@/components/ui/form-elements'
-import { Button } from '@/components/ui/button'
+import { Input } from '@ui-sdk/react/input'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Button } from '@ui-sdk/react/button'
+import { setupButtonClass, setupStyles } from './setupUi'
 
 interface AutoServiceConfigProps {
   data: SetupWizardData
@@ -25,6 +29,7 @@ interface AutoServiceConfigProps {
 }
 
 export function AutoServiceConfig({ data, onChange, currency, suggestions, suggestionsLoading, dismissed, onDismiss }: AutoServiceConfigProps) {
+  const t = useTranslations('onboarding')
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null)
   const [customCategory, setCustomCategory] = useState('')
 
@@ -67,7 +72,7 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
 
   // Don't render until service groups are initialized
   if (!data.selectedServiceGroups || data.selectedServiceGroups.length === 0) {
-    return <div className="text-center py-8 text-pp-fg-muted">Loading service configuration...</div>
+    return <div className="text-center py-8 text-pp-fg-muted">{t('categories.autoService.loading')}</div>
   }
 
   return (
@@ -75,7 +80,7 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
       {/* Service Groups */}
       <div>
         <label className="block text-sm font-medium text-pp-fg-soft mb-3">
-          Service Groups
+          {t('categories.autoService.groups')}
         </label>
         <div className="space-y-2">
           {autoServiceGroups.map((group) => (
@@ -89,16 +94,20 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
                 onClick={() => setExpandedGroup(expandedGroup === group.name ? null : group.name)}
               >
                 <label className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer" onClick={(e) => e.stopPropagation()}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={isGroupSelected(group.name)}
-                    onChange={() => toggleGroup(group)}
-                    className="rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-                  />
+                    onCheckedChange={() => toggleGroup(group)}
+                    aria-label={group.name}
+                    className={setupStyles.checkbox}
+                  >
+                    <CheckboxIndicator>
+                      <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
+                    </CheckboxIndicator>
+                  </Checkbox>
                   <div>
                     <span className="text-sm font-medium text-pp-fg">{group.name}</span>
                     <span className="text-xs text-pp-fg-muted ms-2">
-                      ({group.services.length} services)
+                      {t('categories.autoService.services', { count: group.services.length })}
                     </span>
                   </div>
                 </label>
@@ -111,7 +120,9 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
                       <div key={service.name} className="text-xs text-pp-fg-soft py-1">
                         {service.name}
                         {service.defaultHours && (
-                          <span className="text-pp-fg-muted ms-1">({service.defaultHours}h)</span>
+                          <span className="text-pp-fg-muted ms-1">
+                            <bdi dir="ltr">({service.defaultHours}h)</bdi>
+                          </span>
                         )}
                       </div>
                     ))}
@@ -125,16 +136,17 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
 
       {/* Default Labor Rate */}
       <div>
-        <FormField label="Default Labor Rate (per hour)">
-          <FormInput
+        <Field name="defaultLaborRate" className={setupStyles.field}>
+          <FieldLabel className={setupStyles.fieldLabel}>{t('categories.autoService.laborRate')}</FieldLabel>
+          <Input
             type="number"
             min="0"
             step={currency ? moneyInputStep(currency) : '0.01'}
-            value={data.defaultLaborRate || 50}
-            onChange={(e) => onChange({ defaultLaborRate: parseFloat(e.target.value) || 0 })}
-            className="w-full sm:w-40"
+            value={String(data.defaultLaborRate || 50)}
+            onValueChange={(value) => onChange({ defaultLaborRate: parseFloat(value) || 0 })}
+            className={`${setupStyles.input} w-full sm:w-40`}
           />
-        </FormField>
+        </Field>
         {/* AI suggestion for labor rate */}
         {!dismissed?.has('laborRate') && (
           <AISuggestionChip
@@ -152,7 +164,7 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
         )}
         {!suggestions?.laborRateNote && (
           <p className="text-xs text-pp-fg-muted mt-1">
-            Applied to all service types. Override individually later.
+            {t('categories.autoService.laborRateHint')}
           </p>
         )}
       </div>
@@ -160,7 +172,7 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
       {/* Parts Categories */}
       <div>
         <label className="block text-sm font-medium text-pp-fg-soft mb-3">
-          Parts Categories
+          {t('categories.autoService.parts')}
         </label>
 
         {/* AI suggestion banner */}
@@ -168,7 +180,7 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
           <AISuggestionBanner
             items={suggestions?.suggestedCategories || []}
             loading={suggestionsLoading}
-            itemLabel="parts categories"
+            itemLabel={t('categories.autoService.itemLabel')}
             onApplyAll={() => {
               if (suggestions?.suggestedCategories) {
                 onChange({ selectedCategories: suggestions.suggestedCategories })
@@ -188,21 +200,25 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
                   : 'border-pp-border hover:border-pp-border-strong'
               }`}
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={data.selectedCategories.includes(cat.name)}
-                onChange={() => toggleCategory(cat.name)}
-                className="rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-              />
+                onCheckedChange={() => toggleCategory(cat.name)}
+                aria-label={cat.name}
+                className={setupStyles.checkbox}
+              >
+                <CheckboxIndicator>
+                  <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
+                </CheckboxIndicator>
+              </Checkbox>
               <span className="text-sm">{cat.name}</span>
             </label>
           ))}
         </div>
 
         <div className="flex gap-2 max-w-sm mt-3">
-          <FormInput
+          <Input
             value={customCategory}
-            onChange={(e) => setCustomCategory(e.target.value)}
+            onValueChange={(value) => setCustomCategory(value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 const trimmed = customCategory.trim()
@@ -212,13 +228,14 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
                 }
               }
             }}
-            placeholder="Add custom category..."
-            className="flex-1"
+            placeholder={t('categories.autoService.addPlaceholder')}
+            aria-label={t('categories.autoService.addPlaceholder')}
+            className={`${setupStyles.input} flex-1`}
           />
           <Button
             type="button"
-            variant="outline"
-            size="icon"
+            data-variant="outline"
+            pendingAnnouncement=""
             onClick={() => {
               const trimmed = customCategory.trim()
               if (trimmed && !data.selectedCategories.includes(trimmed)) {
@@ -227,8 +244,8 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
               }
             }}
             disabled={!customCategory.trim()}
-            aria-label="Add custom category"
-            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
+            aria-label={t('categories.autoService.addAria')}
+            className={setupButtonClass('outline', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0')}
           >
             <Plus size={18} />
           </Button>
@@ -244,7 +261,7 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
                   <button
                     type="button"
                     onClick={() => toggleCategory(name)}
-                    aria-label={`Remove ${name}`}
+                    aria-label={t('categories.autoService.removeAria', { name })}
                     className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-info"
                   >
                     <X size={14} />

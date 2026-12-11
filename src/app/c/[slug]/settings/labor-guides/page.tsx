@@ -1,16 +1,30 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
-import { Plus, Pencil, Trash2, Clock, Car, X } from 'lucide-react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
+import { Car, Check, ChevronDown, Clock, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { ConfirmDialog } from '@/components/ui/dialog'
+import { PageLoading } from '@/components/ui/loading-spinner'
+import { Modal, ModalFooter } from '@/components/ui/modal'
+import { Pagination } from '@/components/ui/pagination'
 import { toast } from '@/components/ui/toast'
 import { usePaginatedData } from '@/hooks'
-import { Pagination } from '@/components/ui/pagination'
-import { ConfirmModal } from '@/components/ui/confirm-modal'
-import { PageLoading } from '@/components/ui/loading-spinner'
-import { Modal } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor, type ErrorDescriptor } from '@/lib/errors/resolve'
+import { cn } from '@/lib/utils'
 
 interface ServiceType {
   id: string
@@ -51,7 +65,25 @@ const emptyFormData = {
   hours: '',
 }
 
+/**
+ * The value of the option that means "every one of them". The screen keeps an
+ * empty string in its state and sends it as `null`, so the option of the list
+ * carries an id of its own.
+ */
+const ALL_OPTION = '__all__'
+
+/**
+ * The failure of a save. The descriptor is kept instead of the sentence, so a
+ * language switch renders the same outcome in the new language.
+ */
+type FormFailure =
+  | { kind: 'network' }
+  | { kind: 'outcome'; descriptor: ErrorDescriptor | null; status: number }
+
 export default function LaborGuidesPage() {
+  const t = useTranslations('settings')
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+
   // Reference data
   const [serviceTypes, setServiceTypes] = useState<ServiceType[]>([])
   const [makes, setMakes] = useState<VehicleMake[]>([])
@@ -64,6 +96,7 @@ export default function LaborGuidesPage() {
   const [formData, setFormData] = useState(emptyFormData)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+  const [formFailure, setFormFailure] = useState<FormFailure | null>(null)
 
   // Delete confirm modal
   const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: string | null; name: string }>({
@@ -92,6 +125,19 @@ export default function LaborGuidesPage() {
     entityType: 'labor-guide',
     storageKey: 'labor-guides-page-size',
   })
+
+  /**
+   * The sentence of a failed request. The routes of this screen keep their
+   * legacy bodies, so the adapter reads the outcome of the body and the page
+   * never shows the English sentence of the server.
+   */
+  const messageFor = useCallback(
+    (body: unknown, status: number): string => {
+      const descriptor = resolveErrorDescriptor(body)
+      return descriptor ? describe(descriptor) : describeStatus(status)
+    },
+    [describe, describeStatus],
+  )
 
   // Fetch reference data
   const fetchServiceTypes = useCallback(async () => {
@@ -153,10 +199,48 @@ export default function LaborGuidesPage() {
     setAdditionalParams(params)
   }, [filterServiceTypeId, filterMakeId, setAdditionalParams])
 
+  const filterServiceTypeItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('laborGuides.filters.allServiceTypes') },
+      ...serviceTypes.map((serviceType) => ({ value: serviceType.id, label: serviceType.name })),
+    ],
+    [serviceTypes, t],
+  )
+
+  const filterMakeItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('laborGuides.filters.allMakes') },
+      ...makes.map((make) => ({ value: make.id, label: make.name })),
+    ],
+    [makes, t],
+  )
+
+  const serviceTypeItems = useMemo(
+    () => serviceTypes.map((serviceType) => ({ value: serviceType.id, label: serviceType.name })),
+    [serviceTypes],
+  )
+
+  const makeItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('laborGuides.filters.allMakes') },
+      ...makes.map((make) => ({ value: make.id, label: make.name })),
+    ],
+    [makes, t],
+  )
+
+  const modelItems = useMemo(
+    () => [
+      { value: ALL_OPTION, label: t('laborGuides.filters.allModels') },
+      ...filteredModels.map((model) => ({ value: model.id, label: model.name })),
+    ],
+    [filteredModels, t],
+  )
+
   function handleAdd() {
     setEditingGuide(null)
     setFormData(emptyFormData)
     setFormError('')
+    setFormFailure(null)
     setShowFormModal(true)
   }
 
@@ -171,6 +255,7 @@ export default function LaborGuidesPage() {
       hours: guide.hours,
     })
     setFormError('')
+    setFormFailure(null)
     setShowFormModal(true)
   }
 
@@ -179,22 +264,24 @@ export default function LaborGuidesPage() {
     setEditingGuide(null)
     setFormData(emptyFormData)
     setFormError('')
+    setFormFailure(null)
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setFormError('')
+    setFormFailure(null)
 
     if (!formData.serviceTypeId) {
-      setFormError('Service type is required')
+      setFormError(t('laborGuides.validation.serviceTypeRequired'))
       return
     }
     if (!formData.hours || parseFloat(formData.hours) <= 0) {
-      setFormError('Hours must be a positive number')
+      setFormError(t('laborGuides.validation.hoursInvalid'))
       return
     }
     if (formData.yearFrom && formData.yearTo && parseInt(formData.yearFrom) > parseInt(formData.yearTo)) {
-      setFormError('Year From cannot be greater than Year To')
+      setFormError(t('laborGuides.validation.yearRangeInvalid'))
       return
     }
 
@@ -218,15 +305,19 @@ export default function LaborGuidesPage() {
       })
 
       if (res.ok) {
-        toast.success(editingGuide ? 'Labor guide updated' : 'Labor guide created')
+        toast.success(editingGuide ? t('laborGuides.toasts.updated') : t('laborGuides.toasts.created'))
         closeFormModal()
         refresh()
       } else {
-        const data = await res.json()
-        setFormError(data.error || 'Failed to save labor guide')
+        const body = await res.json().catch(() => null)
+        setFormFailure({
+          kind: 'outcome',
+          descriptor: resolveErrorDescriptor(body),
+          status: res.status,
+        })
       }
     } catch {
-      setFormError('Failed to save labor guide')
+      setFormFailure({ kind: 'network' })
     } finally {
       setSaving(false)
     }
@@ -238,15 +329,15 @@ export default function LaborGuidesPage() {
     try {
       const res = await fetch(`/api/labor-guides/${deleteConfirm.id}`, { method: 'DELETE' })
       if (res.ok) {
-        toast.success('Labor guide deleted')
+        toast.success(t('laborGuides.toasts.deleted'))
         refresh()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to delete labor guide')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch (error) {
       console.error('Error deleting labor guide:', error)
-      toast.error('Failed to delete labor guide')
+      toast.error(describeNetwork())
     } finally {
       setDeleteConfirm({ open: false, id: null, name: '' })
     }
@@ -263,94 +354,157 @@ export default function LaborGuidesPage() {
     return parts.join(' - ')
   }
 
-  function formatYearRange(yearFrom: number | null, yearTo: number | null): string {
-    if (yearFrom && yearTo) return `${yearFrom} - ${yearTo}`
-    if (yearFrom) return `${yearFrom}+`
-    if (yearTo) return `Up to ${yearTo}`
-    return 'All Years'
+  function formatYearRange(yearFrom: number | null, yearTo: number | null): React.ReactNode {
+    if (yearFrom && yearTo) return <bdi dir="ltr">{`${yearFrom} - ${yearTo}`}</bdi>
+    if (yearFrom) return <bdi dir="ltr">{`${yearFrom}+`}</bdi>
+    if (yearTo) {
+      return t.rich('laborGuides.yearRange.upTo', {
+        year: String(yearTo),
+        bdi: (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>,
+      })
+    }
+    return t('laborGuides.yearRange.allYears')
   }
 
+  const failureMessage =
+    formFailure === null
+      ? null
+      : formFailure.kind === 'network'
+        ? describeNetwork()
+        : formFailure.descriptor
+          ? describe(formFailure.descriptor)
+          : describeStatus(formFailure.status)
+
   if (loading && laborGuides.length === 0) {
-    return <PageLoading text="Loading labor guides..." />
+    return <PageLoading text={t('laborGuides.loading')} />
   }
 
   return (
     <ListPageLayout
-      module="Settings"
+      module={t('nav.settings')}
       moduleHref="/settings"
-      title="Labor Guides"
+      title={t('laborGuides.title')}
       actionContent={
         <Button
           type="button"
+          data-variant="primary"
+          pendingAnnouncement=""
           onClick={handleAdd}
-          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
+          className={hierarchyStyles.primaryButton}
         >
-          <Plus size={16} />
-          Add Labor Guide
+          <Plus size={16} aria-hidden="true" />
+          <span>{t('laborGuides.add')}</span>
         </Button>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search by service type, make, model..."
+      searchPlaceholder={t('laborGuides.searchPlaceholder')}
       filterContent={
         <>
-          <select
-            value={filterServiceTypeId}
-            onChange={(e) => setFilterServiceTypeId(e.target.value)}
-            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-accent"
+          <Select
+            items={filterServiceTypeItems}
+            value={filterServiceTypeId || ALL_OPTION}
+            onValueChange={(nextValue) => {
+              setFilterServiceTypeId(nextValue === ALL_OPTION ? '' : (nextValue ?? ''))
+            }}
           >
-            <option value="">All Service Types</option>
-            {serviceTypes.map(st => (
-              <option key={st.id} value={st.id}>{st.name}</option>
-            ))}
-          </select>
-          <select
-            value={filterMakeId}
-            onChange={(e) => setFilterMakeId(e.target.value)}
-            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-accent"
-          >
-            <option value="">All Makes</option>
-            {makes.map(m => (
-              <option key={m.id} value={m.id}>{m.name}</option>
-            ))}
-          </select>
-          {(filterServiceTypeId || filterMakeId) && (
-            <button
-              type="button"
-              onClick={() => { setFilterServiceTypeId(''); setFilterMakeId('') }}
-              aria-label="Clear filters"
-              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
+            <SelectTrigger
+              className={cn(hierarchyStyles.selectTrigger, 'w-full sm:w-[200px]')}
+              aria-label={t('laborGuides.columns.serviceType')}
             >
-              <X size={14} />
-            </button>
+              <SelectValue />
+              <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+            </SelectTrigger>
+            <SelectContent className={hierarchyStyles.selectContent}>
+              {filterServiceTypeItems.map((item) => (
+                <SelectItem
+                  key={item.value}
+                  value={item.value}
+                  label={item.label}
+                  className={hierarchyStyles.selectItem}
+                >
+                  <span className="flex-1 truncate">{item.label}</span>
+                  <SelectItemIndicator className="text-pp-accent">
+                    <Check className="size-4" aria-hidden="true" />
+                  </SelectItemIndicator>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            items={filterMakeItems}
+            value={filterMakeId || ALL_OPTION}
+            onValueChange={(nextValue) => {
+              setFilterMakeId(nextValue === ALL_OPTION ? '' : (nextValue ?? ''))
+            }}
+          >
+            <SelectTrigger
+              className={cn(hierarchyStyles.selectTrigger, 'w-full sm:w-[200px]')}
+              aria-label={t('laborGuides.columns.vehicleMake')}
+            >
+              <SelectValue />
+              <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+            </SelectTrigger>
+            <SelectContent className={hierarchyStyles.selectContent}>
+              {filterMakeItems.map((item) => (
+                <SelectItem
+                  key={item.value}
+                  value={item.value}
+                  label={item.label}
+                  className={hierarchyStyles.selectItem}
+                >
+                  <span className="flex-1 truncate">{item.label}</span>
+                  <SelectItemIndicator className="text-pp-accent">
+                    <Check className="size-4" aria-hidden="true" />
+                  </SelectItemIndicator>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {(filterServiceTypeId || filterMakeId) && (
+            <Button
+              type="button"
+              data-variant="ghost"
+              pendingAnnouncement=""
+              onClick={() => { setFilterServiceTypeId(''); setFilterMakeId('') }}
+              aria-label={t('laborGuides.filters.clear')}
+              className="inline-flex min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 items-center justify-center rounded-[var(--pp-radius-md)] px-2 py-1.5 text-xs text-pp-fg-muted transition-colors hover:bg-pp-danger-soft hover:text-pp-danger"
+            >
+              <X size={14} aria-hidden="true" />
+            </Button>
           )}
         </>
       }
     >
       <div className="bg-pp-surface rounded border border-pp-border m-4 flex flex-col overflow-hidden">
-        <div className="overflow-x-auto">
-        <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">Labor guides list</caption>
+        <div
+          role="region"
+          aria-label={t('laborGuides.tableCaption')}
+          tabIndex={0}
+          className={hierarchyStyles.tableContainer}
+        >
+        <table className="w-full min-w-[720px] text-[12px] sm:text-pp-sm">
+          <caption className="sr-only">{t('laborGuides.tableCaption')}</caption>
           <thead className="table-sticky-header bg-pp-surface-2 border-b border-pp-border">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                Service Type
+              <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-muted uppercase whitespace-nowrap">
+                {t('laborGuides.columns.serviceType')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                Vehicle Make
+              <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-muted uppercase whitespace-nowrap">
+                {t('laborGuides.columns.vehicleMake')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                Model
+              <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-muted uppercase whitespace-nowrap">
+                {t('laborGuides.columns.model')}
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                Year Range
+              <th scope="col" className="px-4 py-3 text-start text-[11px] sm:text-pp-sm font-medium text-pp-fg-muted uppercase whitespace-nowrap">
+                {t('laborGuides.columns.yearRange')}
               </th>
-              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                Hours
+              <th scope="col" className="px-4 py-3 text-end text-[11px] sm:text-pp-sm font-medium text-pp-fg-muted uppercase whitespace-nowrap">
+                {t('laborGuides.columns.hours')}
               </th>
-              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                Actions
+              <th scope="col" className="px-4 py-3 text-end text-[11px] sm:text-pp-sm font-medium text-pp-fg-muted uppercase whitespace-nowrap">
+                {t('common.actions')}
               </th>
             </tr>
           </thead>
@@ -359,9 +513,9 @@ export default function LaborGuidesPage() {
               <tr>
                 <td colSpan={6} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
-                    <Clock size={32} className="text-pp-fg-muted" />
-                    <p>No labor guides yet</p>
-                    <p className="text-sm">Add labor guides to define standard hours for services by vehicle.</p>
+                    <Clock size={32} className="text-pp-fg-muted" aria-hidden="true" />
+                    <p>{t('laborGuides.emptyTitle')}</p>
+                    <p className="text-sm">{t('laborGuides.emptyDescription')}</p>
                   </div>
                 </td>
               </tr>
@@ -370,59 +524,70 @@ export default function LaborGuidesPage() {
                 <tr key={guide.id} className="hover:bg-pp-surface-2">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <Clock size={16} className="text-pp-accent flex-shrink-0" />
+                      <Clock size={16} className="text-pp-accent flex-shrink-0" aria-hidden="true" />
                       <span className="font-medium text-pp-fg">
-                        {guide.serviceType?.name || 'Unknown'}
+                        {guide.serviceType?.name || t('laborGuides.unknownServiceType')}
                       </span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-pp-fg-soft">
+                  <td className="px-4 py-3 text-pp-fg-soft whitespace-nowrap">
                     {guide.make ? (
                       <div className="flex items-center gap-1.5">
-                        <Car size={14} className="text-pp-fg-muted" />
+                        <Car size={14} className="text-pp-fg-muted" aria-hidden="true" />
                         {guide.make.name}
                       </div>
                     ) : (
-                      <span className="text-pp-fg-muted">All Makes</span>
+                      <span className="text-pp-fg-muted">{t('laborGuides.filters.allMakes')}</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-pp-fg-soft">
+                  <td className="px-4 py-3 text-pp-fg-soft whitespace-nowrap">
                     {guide.model?.name || (
-                      <span className="text-pp-fg-muted">All Models</span>
+                      <span className="text-pp-fg-muted">{t('laborGuides.filters.allModels')}</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-pp-fg-soft">
+                  <td className="px-4 py-3 text-pp-fg-soft whitespace-nowrap">
                     {formatYearRange(guide.yearFrom, guide.yearTo)}
                   </td>
                   <td className="px-4 py-3 text-end">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-pp-info-soft text-pp-info rounded-full text-sm font-medium">
-                      <Clock size={12} />
-                      {parseFloat(guide.hours).toFixed(2)} hrs
+                      <Clock size={12} aria-hidden="true" />
+                      <bdi dir="ltr">{parseFloat(guide.hours).toFixed(2)}</bdi>
+                      <span>{t('laborGuides.hoursUnit')}</span>
                     </span>
                   </td>
                   <td className="px-4 py-3 text-end">
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(guide)}
-                      aria-label={`Edit labor guide for ${guide.serviceType?.name || 'Unknown'}`}
-                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-accent hover:bg-pp-accent-soft rounded"
-                    >
-                      <Pencil size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDeleteConfirm({
-                          open: true,
-                          id: guide.id,
-                          name: getGuideDescription(guide),
-                        })
-                      }
-                      aria-label={`Delete labor guide for ${guide.serviceType?.name || 'Unknown'}`}
-                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded ms-1"
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                    <div className="flex items-center justify-end gap-2">
+                      <Button
+                        type="button"
+                        data-variant="secondary"
+                        pendingAnnouncement=""
+                        onClick={() => handleEdit(guide)}
+                        aria-label={t('laborGuides.actions.editFor', {
+                          name: guide.serviceType?.name || t('laborGuides.unknownServiceType'),
+                        })}
+                        className={cn(hierarchyStyles.rowActionButton, 'px-2 p-1.5')}
+                      >
+                        <Pencil size={16} aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        data-variant="secondary"
+                        pendingAnnouncement=""
+                        onClick={() =>
+                          setDeleteConfirm({
+                            open: true,
+                            id: guide.id,
+                            name: getGuideDescription(guide),
+                          })
+                        }
+                        aria-label={t('laborGuides.actions.deleteFor', {
+                          name: guide.serviceType?.name || t('laborGuides.unknownServiceType'),
+                        })}
+                        className={cn(hierarchyStyles.rowDangerButton, 'px-2 p-1.5')}
+                      >
+                        <Trash2 size={16} aria-hidden="true" />
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))
@@ -445,153 +610,246 @@ export default function LaborGuidesPage() {
       <Modal
         isOpen={showFormModal}
         onClose={closeFormModal}
-        title={editingGuide ? 'Edit Labor Guide' : 'New Labor Guide'}
+        title={editingGuide ? t('laborGuides.form.editTitle') : t('laborGuides.form.newTitle')}
         size="xl"
         footer={
-          <div className="flex justify-end gap-2">
+          <ModalFooter>
             <Button
               type="button"
-              variant="outline"
+              data-variant="secondary"
+              pendingAnnouncement=""
               onClick={closeFormModal}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+              className={hierarchyStyles.secondaryButton}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="submit"
               form="labor-guide-form"
+              data-variant="primary"
+              pendingAnnouncement=""
               disabled={saving}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+              aria-busy={saving || undefined}
+              className={hierarchyStyles.primaryButton}
             >
-              {saving ? 'Saving...' : editingGuide ? 'Update Guide' : 'Create Guide'}
+              {saving && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+              <span>
+                {saving
+                  ? t('common.saving')
+                  : editingGuide
+                    ? t('laborGuides.form.update')
+                    : t('laborGuides.form.create')}
+              </span>
             </Button>
-          </div>
+          </ModalFooter>
         }
       >
         <form id="labor-guide-form" onSubmit={handleSubmit} className="space-y-6">
-          {formError && (
-            <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
-              {formError}
+          {(formError || failureMessage) && (
+            <div role="alert" className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
+              {formError || failureMessage}
             </div>
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Service Type */}
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Service Type *</label>
-              <select
-                value={formData.serviceTypeId}
-                onChange={(e) => setFormData({ ...formData, serviceTypeId: e.target.value })}
-                className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
-                required
-              >
-                <option value="">Select a service type</option>
-                {serviceTypes.map(st => (
-                  <option key={st.id} value={st.id}>{st.name}</option>
-                ))}
-              </select>
+              <Field name="serviceTypeId" className={hierarchyStyles.field}>
+                <FieldLabel className={hierarchyStyles.fieldLabel}>
+                  {t('laborGuides.form.serviceType')} <span className="text-pp-danger" aria-hidden="true">*</span>
+                </FieldLabel>
+                <Select
+                  items={serviceTypeItems}
+                  value={formData.serviceTypeId || null}
+                  onValueChange={(nextValue) => {
+                    setFormData({ ...formData, serviceTypeId: nextValue ?? '' })
+                  }}
+                >
+                  <SelectTrigger className={hierarchyStyles.selectTrigger} aria-required="true">
+                    <SelectValue placeholder={t('laborGuides.form.serviceTypePlaceholder')} />
+                    <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+                  </SelectTrigger>
+                  <SelectContent className={hierarchyStyles.selectContent}>
+                    {serviceTypeItems.map((item) => (
+                      <SelectItem
+                        key={item.value}
+                        value={item.value}
+                        label={item.label}
+                        className={hierarchyStyles.selectItem}
+                      >
+                        <span className="flex-1 truncate">{item.label}</span>
+                        <SelectItemIndicator className="text-pp-accent">
+                          <Check className="size-4" aria-hidden="true" />
+                        </SelectItemIndicator>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
             </div>
 
             {/* Vehicle Make */}
             <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Vehicle Make</label>
-              <select
-                value={formData.makeId}
-                onChange={(e) => {
-                  setFormData({
-                    ...formData,
-                    makeId: e.target.value,
-                    modelId: '', // Reset model when make changes
-                  })
-                }}
-                className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
-              >
-                <option value="">All Makes</option>
-                {makes.map(m => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
-                ))}
-              </select>
-              <p className="mt-1 text-xs text-pp-fg-muted">
-                Leave empty to apply to all makes
-              </p>
+              <Field name="makeId" className={hierarchyStyles.field}>
+                <FieldLabel className={hierarchyStyles.fieldLabel}>
+                  {t('laborGuides.form.vehicleMake')}
+                </FieldLabel>
+                <Select
+                  items={makeItems}
+                  value={formData.makeId || ALL_OPTION}
+                  onValueChange={(nextValue) => {
+                    setFormData({
+                      ...formData,
+                      makeId: nextValue === ALL_OPTION ? '' : (nextValue ?? ''),
+                      modelId: '', // Reset model when make changes
+                    })
+                  }}
+                >
+                  <SelectTrigger className={hierarchyStyles.selectTrigger}>
+                    <SelectValue />
+                    <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+                  </SelectTrigger>
+                  <SelectContent className={hierarchyStyles.selectContent}>
+                    {makeItems.map((item) => (
+                      <SelectItem
+                        key={item.value}
+                        value={item.value}
+                        label={item.label}
+                        className={hierarchyStyles.selectItem}
+                      >
+                        <span className="flex-1 truncate">{item.label}</span>
+                        <SelectItemIndicator className="text-pp-accent">
+                          <Check className="size-4" aria-hidden="true" />
+                        </SelectItemIndicator>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldDescription className={hierarchyStyles.fieldDescription}>
+                  {t('laborGuides.form.vehicleMakeHint')}
+                </FieldDescription>
+              </Field>
             </div>
 
             {/* Vehicle Model */}
             <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Vehicle Model</label>
-              <select
-                value={formData.modelId}
-                onChange={(e) => setFormData({ ...formData, modelId: e.target.value })}
-                className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent disabled:opacity-50 disabled:bg-pp-surface-2"
-                disabled={!formData.makeId}
-              >
-                <option value="">All Models</option>
-                {filteredModels.map(m => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
-                ))}
-              </select>
-              <p className="mt-1 text-xs text-pp-fg-muted">
-                {formData.makeId ? 'Leave empty to apply to all models' : 'Select a make first'}
-              </p>
+              <Field name="modelId" className={hierarchyStyles.field}>
+                <FieldLabel className={hierarchyStyles.fieldLabel}>
+                  {t('laborGuides.form.vehicleModel')}
+                </FieldLabel>
+                <Select
+                  items={modelItems}
+                  value={formData.modelId || ALL_OPTION}
+                  onValueChange={(nextValue) => {
+                    setFormData({
+                      ...formData,
+                      modelId: nextValue === ALL_OPTION ? '' : (nextValue ?? ''),
+                    })
+                  }}
+                >
+                  <SelectTrigger
+                    className={hierarchyStyles.selectTrigger}
+                    disabled={!formData.makeId}
+                  >
+                    <SelectValue />
+                    <ChevronDown className="size-4 shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+                  </SelectTrigger>
+                  <SelectContent className={hierarchyStyles.selectContent}>
+                    {modelItems.map((item) => (
+                      <SelectItem
+                        key={item.value}
+                        value={item.value}
+                        label={item.label}
+                        className={hierarchyStyles.selectItem}
+                      >
+                        <span className="flex-1 truncate">{item.label}</span>
+                        <SelectItemIndicator className="text-pp-accent">
+                          <Check className="size-4" aria-hidden="true" />
+                        </SelectItemIndicator>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldDescription className={hierarchyStyles.fieldDescription}>
+                  {formData.makeId
+                    ? t('laborGuides.form.vehicleModelHintAll')
+                    : t('laborGuides.form.vehicleModelHintSelectMake')}
+                </FieldDescription>
+              </Field>
             </div>
 
             {/* Year From */}
             <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Year From</label>
-              <Input
-                type="number"
-                min="1900"
-                max="2100"
-                value={formData.yearFrom}
-                onChange={(e) => setFormData({ ...formData, yearFrom: e.target.value })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                placeholder="e.g., 2018"
-              />
+              <Field name="yearFrom" className={hierarchyStyles.field}>
+                <FieldLabel className={hierarchyStyles.fieldLabel}>
+                  {t('laborGuides.form.yearFrom')}
+                </FieldLabel>
+                <Input
+                  type="number"
+                  min="1900"
+                  max="2100"
+                  dir="ltr"
+                  value={formData.yearFrom}
+                  onValueChange={(value) => setFormData({ ...formData, yearFrom: value })}
+                  className={hierarchyStyles.input}
+                  placeholder={t('laborGuides.form.yearFromPlaceholder')}
+                />
+              </Field>
             </div>
 
             {/* Year To */}
             <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Year To</label>
-              <Input
-                type="number"
-                min="1900"
-                max="2100"
-                value={formData.yearTo}
-                onChange={(e) => setFormData({ ...formData, yearTo: e.target.value })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                placeholder="e.g., 2024"
-              />
+              <Field name="yearTo" className={hierarchyStyles.field}>
+                <FieldLabel className={hierarchyStyles.fieldLabel}>
+                  {t('laborGuides.form.yearTo')}
+                </FieldLabel>
+                <Input
+                  type="number"
+                  min="1900"
+                  max="2100"
+                  dir="ltr"
+                  value={formData.yearTo}
+                  onValueChange={(value) => setFormData({ ...formData, yearTo: value })}
+                  className={hierarchyStyles.input}
+                  placeholder={t('laborGuides.form.yearToPlaceholder')}
+                />
+              </Field>
             </div>
 
             {/* Hours */}
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Labor Hours *</label>
-              <Input
-                type="number"
-                step="0.25"
-                min="0.25"
-                value={formData.hours}
-                onChange={(e) => setFormData({ ...formData, hours: e.target.value })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                placeholder="e.g., 2.5"
-                required
-              />
-              <p className="mt-1 text-xs text-pp-fg-muted">
-                Standard labor hours for this service on the specified vehicle
-              </p>
+              <Field name="hours" className={hierarchyStyles.field}>
+                <FieldLabel className={hierarchyStyles.fieldLabel}>
+                  {t('laborGuides.form.laborHours')} <span className="text-pp-danger" aria-hidden="true">*</span>
+                </FieldLabel>
+                <Input
+                  type="number"
+                  step="0.25"
+                  min="0.25"
+                  dir="ltr"
+                  value={formData.hours}
+                  onValueChange={(value) => setFormData({ ...formData, hours: value })}
+                  className={hierarchyStyles.input}
+                  placeholder={t('laborGuides.form.laborHoursPlaceholder')}
+                  required
+                />
+                <FieldDescription className={hierarchyStyles.fieldDescription}>
+                  {t('laborGuides.form.laborHoursHint')}
+                </FieldDescription>
+              </Field>
             </div>
           </div>
         </form>
       </Modal>
 
       {/* Delete Confirmation */}
-      <ConfirmModal
+      <ConfirmDialog
         isOpen={deleteConfirm.open}
         onClose={() => setDeleteConfirm({ open: false, id: null, name: '' })}
         onConfirm={handleDelete}
-        title="Delete Labor Guide"
-        message={`Are you sure you want to delete the labor guide for "${deleteConfirm.name}"? This action cannot be undone.`}
-        confirmText="Delete"
+        title={t('laborGuides.confirmDelete.title')}
+        message={t('laborGuides.confirmDelete.message', { name: deleteConfirm.name })}
+        confirmText={t('laborGuides.confirmDelete.confirm')}
         variant="danger"
       />
     </ListPageLayout>

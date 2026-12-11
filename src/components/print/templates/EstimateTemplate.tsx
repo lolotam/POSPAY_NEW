@@ -3,6 +3,7 @@
 import { PrintSettings } from '@/lib/print/types'
 import { displayMoney } from '@/lib/utils/money-values'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { usePrintDocument } from './document-labels'
 
 interface EstimateItem {
   id: string
@@ -75,6 +76,7 @@ export function EstimateTemplate({
   businessEmail,
   currencyCode = DEFAULT_CURRENCY_CODE
 }: EstimateTemplateProps) {
+  const { t, locale, dir, statusLabel } = usePrintDocument()
   const isInsurance = estimate.estimateType === 'insurance'
   const showApproved = ['approved', 'partially_approved', 'work_order_created'].includes(estimate.status)
   const services = estimate.items.filter(i => i.itemType === 'service')
@@ -94,19 +96,8 @@ export function EstimateTemplate({
     })
   }
 
-  const getStatusLabel = (status: string) => {
-    const labels: Record<string, string> = {
-      pending: 'Pending',
-      approved: 'Approved',
-      price_adjusted: 'Price Adjusted',
-      rejected: 'Rejected',
-      requires_reinspection: 'Requires Re-inspection'
-    }
-    return labels[status] || status
-  }
-
   return (
-    <div className="print-content">
+    <div className="print-content" dir={dir} lang={locale}>
       {/* Header */}
       {settings.showHeader && (
         <div className="text-center mb-4 border-b pb-4">
@@ -123,16 +114,16 @@ export function EstimateTemplate({
       {/* Document Title */}
       <div className="text-center mb-4">
         <h2 className="text-xl font-bold">
-          {isInsurance ? 'INSURANCE ESTIMATE' : 'ESTIMATE'}
+          {isInsurance ? t('documents.estimate.insuranceTitle') : t('documents.estimate.title')}
         </h2>
         <p className="text-lg font-semibold">{estimate.estimateNo}</p>
-        <p className="text-sm text-gray-600">Date: {formatDate(estimate.createdAt)}</p>
+        <p className="text-sm text-gray-600">{t('labels.date')}: {formatDate(estimate.createdAt)}</p>
       </div>
 
       {/* Customer & Vehicle Info */}
       <div className="grid grid-cols-2 gap-4 mb-4">
         <div className="border rounded p-3">
-          <h3 className="font-semibold text-sm mb-2 border-b pb-1">Customer</h3>
+          <h3 className="font-semibold text-sm mb-2 border-b pb-1">{t('labels.customer')}</h3>
           {estimate.customer ? (
             <>
               <p className="font-medium">{estimate.customer.name}</p>
@@ -141,21 +132,21 @@ export function EstimateTemplate({
               {estimate.customer.address && <p className="text-sm">{estimate.customer.address}</p>}
             </>
           ) : (
-            <p className="text-gray-500 text-sm">No customer assigned</p>
+            <p className="text-gray-500 text-sm">{t('labels.noCustomer')}</p>
           )}
         </div>
         <div className="border rounded p-3">
-          <h3 className="font-semibold text-sm mb-2 border-b pb-1">Vehicle</h3>
+          <h3 className="font-semibold text-sm mb-2 border-b pb-1">{t('labels.vehicle')}</h3>
           {estimate.vehicle ? (
             <>
               <p className="font-medium">{estimate.vehicle.make} {estimate.vehicle.model}</p>
-              <p className="text-sm">Plate: {estimate.vehicle.plateNumber}</p>
-              {estimate.vehicle.year && <p className="text-sm">Year: {estimate.vehicle.year}</p>}
-              {estimate.vehicle.color && <p className="text-sm">Color: {estimate.vehicle.color}</p>}
-              {estimate.vehicle.vin && <p className="text-sm">VIN: {estimate.vehicle.vin}</p>}
+              <p className="text-sm">{t('labels.plate')}: {estimate.vehicle.plateNumber}</p>
+              {estimate.vehicle.year && <p className="text-sm">{t('labels.year')}: {estimate.vehicle.year}</p>}
+              {estimate.vehicle.color && <p className="text-sm">{t('labels.color')}: {estimate.vehicle.color}</p>}
+              {estimate.vehicle.vin && <p className="text-sm">{t('labels.vin')}: {estimate.vehicle.vin}</p>}
             </>
           ) : (
-            <p className="text-gray-500 text-sm">No vehicle assigned</p>
+            <p className="text-gray-500 text-sm">{t('labels.noVehicle')}</p>
           )}
         </div>
       </div>
@@ -163,27 +154,27 @@ export function EstimateTemplate({
       {/* Insurance Info (only for insurance estimates) */}
       {isInsurance && estimate.insuranceCompany && (
         <div className="border rounded p-3 mb-4">
-          <h3 className="font-semibold text-sm mb-2 border-b pb-1">Insurance Details</h3>
+          <h3 className="font-semibold text-sm mb-2 border-b pb-1">{t('labels.insuranceDetails')}</h3>
           <div className="grid grid-cols-2 gap-2 text-sm">
             <div>
-              <span className="text-gray-600">Company:</span>{' '}
+              <span className="text-gray-600">{t('labels.company')}:</span>{' '}
               <span className="font-medium">{estimate.insuranceCompany.name}</span>
             </div>
             {estimate.policyNumber && (
               <div>
-                <span className="text-gray-600">Policy No:</span>{' '}
+                <span className="text-gray-600">{t('labels.policyNo')}:</span>{' '}
                 <span className="font-medium">{estimate.policyNumber}</span>
               </div>
             )}
             {estimate.claimNumber && (
               <div>
-                <span className="text-gray-600">Claim No:</span>{' '}
+                <span className="text-gray-600">{t('labels.claimNo')}:</span>{' '}
                 <span className="font-medium">{estimate.claimNumber}</span>
               </div>
             )}
             {estimate.assessorName && (
               <div>
-                <span className="text-gray-600">Assessor:</span>{' '}
+                <span className="text-gray-600">{t('labels.assessor')}:</span>{' '}
                 <span className="font-medium">{estimate.assessorName}</span>
               </div>
             )}
@@ -194,10 +185,10 @@ export function EstimateTemplate({
       {/* Incident Info */}
       {(estimate.incidentDate || estimate.incidentDescription) && (
         <div className="border rounded p-3 mb-4">
-          <h3 className="font-semibold text-sm mb-2 border-b pb-1">Incident Details</h3>
+          <h3 className="font-semibold text-sm mb-2 border-b pb-1">{t('labels.incidentDetails')}</h3>
           {estimate.incidentDate && (
             <p className="text-sm">
-              <span className="text-gray-600">Date:</span> {formatDate(estimate.incidentDate)}
+              <span className="text-gray-600">{t('labels.date')}:</span> {formatDate(estimate.incidentDate)}
             </p>
           )}
           {estimate.incidentDescription && (
@@ -209,18 +200,18 @@ export function EstimateTemplate({
       {/* Services */}
       {services.length > 0 && (
         <div className="mb-4">
-          <h3 className="font-semibold text-sm mb-2">Services</h3>
+          <h3 className="font-semibold text-sm mb-2">{t('labels.services')}</h3>
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gray-100">
-                <th className="text-left py-2 px-2">Description</th>
-                <th className="text-right py-2 px-2">Hours</th>
-                <th className="text-right py-2 px-2">Rate</th>
-                <th className="text-right py-2 px-2">Amount</th>
+                <th className="text-start py-2 px-2">{t('labels.description')}</th>
+                <th className="text-end py-2 px-2">{t('labels.hours')}</th>
+                <th className="text-end py-2 px-2">{t('labels.rate')}</th>
+                <th className="text-end py-2 px-2">{t('labels.amount')}</th>
                 {showApproved && (
                   <>
-                    <th className="text-center py-2 px-2">Status</th>
-                    <th className="text-right py-2 px-2">Approved</th>
+                    <th className="text-center py-2 px-2">{t('labels.status')}</th>
+                    <th className="text-end py-2 px-2">{t('labels.approved')}</th>
                   </>
                 )}
               </tr>
@@ -229,13 +220,13 @@ export function EstimateTemplate({
               {services.map((item) => (
                 <tr key={item.id} className="border-b">
                   <td className="py-2 px-2">{item.description || '-'}</td>
-                  <td className="text-right py-2 px-2">{item.hours || '-'}</td>
-                  <td className="text-right py-2 px-2">{formatAmount(item.rate)}</td>
-                  <td className="text-right py-2 px-2">{formatAmount(item.originalAmount)}</td>
+                  <td className="text-end py-2 px-2">{item.hours || '-'}</td>
+                  <td className="text-end py-2 px-2">{formatAmount(item.rate)}</td>
+                  <td className="text-end py-2 px-2">{formatAmount(item.originalAmount)}</td>
                   {showApproved && (
                     <>
-                      <td className="text-center py-2 px-2">{getStatusLabel(item.status)}</td>
-                      <td className="text-right py-2 px-2">
+                      <td className="text-center py-2 px-2">{statusLabel(item.status)}</td>
+                      <td className="text-end py-2 px-2">
                         {item.status === 'rejected' ? '-' : formatAmount(item.approvedAmount)}
                       </td>
                     </>
@@ -250,18 +241,18 @@ export function EstimateTemplate({
       {/* Parts */}
       {parts.length > 0 && (
         <div className="mb-4">
-          <h3 className="font-semibold text-sm mb-2">Parts</h3>
+          <h3 className="font-semibold text-sm mb-2">{t('labels.parts')}</h3>
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gray-100">
-                <th className="text-left py-2 px-2">Part Name</th>
-                <th className="text-right py-2 px-2">Qty</th>
-                <th className="text-right py-2 px-2">Unit Price</th>
-                <th className="text-right py-2 px-2">Amount</th>
+                <th className="text-start py-2 px-2">{t('labels.part')}</th>
+                <th className="text-end py-2 px-2">{t('labels.qty')}</th>
+                <th className="text-end py-2 px-2">{t('labels.unitPrice')}</th>
+                <th className="text-end py-2 px-2">{t('labels.amount')}</th>
                 {showApproved && (
                   <>
-                    <th className="text-center py-2 px-2">Status</th>
-                    <th className="text-right py-2 px-2">Approved</th>
+                    <th className="text-center py-2 px-2">{t('labels.status')}</th>
+                    <th className="text-end py-2 px-2">{t('labels.approved')}</th>
                   </>
                 )}
               </tr>
@@ -270,13 +261,13 @@ export function EstimateTemplate({
               {parts.map((item) => (
                 <tr key={item.id} className="border-b">
                   <td className="py-2 px-2">{item.partName || '-'}</td>
-                  <td className="text-right py-2 px-2">{item.quantity || '-'}</td>
-                  <td className="text-right py-2 px-2">{formatAmount(item.unitPrice)}</td>
-                  <td className="text-right py-2 px-2">{formatAmount(item.originalAmount)}</td>
+                  <td className="text-end py-2 px-2">{item.quantity || '-'}</td>
+                  <td className="text-end py-2 px-2">{formatAmount(item.unitPrice)}</td>
+                  <td className="text-end py-2 px-2">{formatAmount(item.originalAmount)}</td>
                   {showApproved && (
                     <>
-                      <td className="text-center py-2 px-2">{getStatusLabel(item.status)}</td>
-                      <td className="text-right py-2 px-2">
+                      <td className="text-center py-2 px-2">{statusLabel(item.status)}</td>
+                      <td className="text-end py-2 px-2">
                         {item.status === 'rejected' ? '-' : formatAmount(item.approvedAmount)}
                       </td>
                     </>
@@ -295,42 +286,42 @@ export function EstimateTemplate({
             {showApproved ? (
               <>
                 <div className="flex justify-between text-sm mb-1">
-                  <span className="text-gray-600">Original Subtotal:</span>
+                  <span className="text-gray-600">{t('labels.originalSubtotal')}:</span>
                   <span>{formatAmount(estimate.originalSubtotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm mb-1">
-                  <span className="text-gray-600">Original Tax:</span>
+                  <span className="text-gray-600">{t('labels.originalTax')}:</span>
                   <span>{formatAmount(estimate.originalTaxAmount)}</span>
                 </div>
                 <div className="flex justify-between text-sm mb-2 pb-2 border-b">
-                  <span className="text-gray-600">Original Total:</span>
+                  <span className="text-gray-600">{t('labels.originalTotal')}:</span>
                   <span>{formatAmount(estimate.originalTotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm mb-1">
-                  <span className="text-gray-600">Approved Subtotal:</span>
+                  <span className="text-gray-600">{t('labels.approvedSubtotal')}:</span>
                   <span className="font-medium">{formatAmount(estimate.approvedSubtotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm mb-1">
-                  <span className="text-gray-600">Approved Tax:</span>
+                  <span className="text-gray-600">{t('labels.approvedTax')}:</span>
                   <span className="font-medium">{formatAmount(estimate.approvedTaxAmount)}</span>
                 </div>
                 <div className="flex justify-between font-bold text-lg border-t pt-2">
-                  <span>Approved Total:</span>
+                  <span>{t('labels.approvedTotal')}:</span>
                   <span>{formatAmount(estimate.approvedTotal)}</span>
                 </div>
               </>
             ) : (
               <>
                 <div className="flex justify-between text-sm mb-1">
-                  <span className="text-gray-600">Subtotal:</span>
+                  <span className="text-gray-600">{t('labels.subtotal')}:</span>
                   <span>{formatAmount(estimate.originalSubtotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm mb-1">
-                  <span className="text-gray-600">Tax:</span>
+                  <span className="text-gray-600">{t('labels.tax')}:</span>
                   <span>{formatAmount(estimate.originalTaxAmount)}</span>
                 </div>
                 <div className="flex justify-between font-bold text-lg border-t pt-2">
-                  <span>Total:</span>
+                  <span>{t('labels.total')}:</span>
                   <span>{formatAmount(estimate.originalTotal)}</span>
                 </div>
               </>
@@ -342,7 +333,7 @@ export function EstimateTemplate({
       {/* Insurance Remarks */}
       {isInsurance && estimate.insuranceRemarks && (
         <div className="border rounded p-3 mt-4">
-          <h3 className="font-semibold text-sm mb-2">Insurance Remarks</h3>
+          <h3 className="font-semibold text-sm mb-2">{t('labels.insuranceRemarks')}</h3>
           <p className="text-sm">{estimate.insuranceRemarks}</p>
         </div>
       )}
@@ -350,8 +341,8 @@ export function EstimateTemplate({
       {/* Footer */}
       {settings.showFooter && (
         <div className="text-center mt-8 pt-4 border-t text-sm text-gray-600">
-          <p>Thank you for your business!</p>
-          <p className="text-xs mt-1">This estimate is valid for 30 days from the date of issue.</p>
+          <p>{t('labels.thankYouBusiness')}</p>
+          <p className="text-xs mt-1">{t('labels.estimateValidity')}</p>
         </div>
       )}
     </div>

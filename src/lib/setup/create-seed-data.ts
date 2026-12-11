@@ -29,6 +29,9 @@ import {
   salaryComponents,
 } from '@/lib/db/schema'
 import { getChartOfAccountsForBusinessType, SYSTEM_ACCOUNT_DEFAULTS, type AccountTemplate } from '@/lib/accounting/default-coa'
+import type { AppLocale } from '@/i18n/config'
+import enOnboarding from '../../../messages/en/onboarding.json'
+import arOnboarding from '../../../messages/ar/onboarding.json'
 import {
   getCancellationReasonsForBusinessType,
   defaultVehicleTypes,
@@ -62,6 +65,44 @@ export interface BankAccountInput {
   accountNumber?: string
   branchCode?: string
   isDefault: boolean
+}
+
+/**
+ * The product-supplied initial values of a new company, in the language of
+ * the setup screen that provisioned it.
+ *
+ * The letter head, the print templates and the footer are written once, when
+ * the company is created, and they are tenant content afterwards: an edited
+ * default keeps the text the company gave it.
+ */
+export interface SetupSeedDefaults {
+  /** The name of the letter head a new company starts with. */
+  letterHeadName: string
+  /** The prefix of the name of every print template a new company starts with. */
+  templatePrefix: string
+  /** The sentence the footer of the letter head a new company starts with carries. */
+  footerThankYou: string
+  /** The name of a document type, in the language of the setup screen. */
+  documentTypeName: (documentType: string, fallback: string) => string
+}
+
+/**
+ * The initial values of a new company, in the given language.
+ *
+ * The language is the validated locale of the setup screen that provisioned
+ * the company. Arabic is the product default, so a company provisioned
+ * without a language starts in Arabic.
+ */
+export function setupSeedDefaults(locale: AppLocale = 'ar'): SetupSeedDefaults {
+  const messages = locale === 'en' ? enOnboarding.seed : arOnboarding.seed
+  const documentTypes = messages.documentTypes as Record<string, string>
+
+  return {
+    letterHeadName: messages.letterHeadName,
+    templatePrefix: messages.templatePrefix,
+    footerThankYou: messages.footerThankYou,
+    documentTypeName: (documentType, fallback) => documentTypes[documentType] ?? fallback,
+  }
 }
 
 export interface SetupWizardData {
@@ -161,7 +202,11 @@ export async function createSeedData(
   businessType: string,
   data: SetupWizardData,
   tenantCurrency?: string,
-  ownerUserId?: string
+  ownerUserId?: string,
+  // The language of the setup screen that provisioned the company. It decides
+  // the language of the product-supplied initial values (the letter head, the
+  // print templates and the footer) written below.
+  locale?: AppLocale
 ) {
   // 1. Update tenant settings
   const tenantUpdate: Record<string, unknown> = {
@@ -420,7 +465,7 @@ export async function createSeedData(
 
   // 10. Letter head & print templates
   const tenantInfo = await tx.query.tenants.findFirst({ where: eq(tenants.id, tenantId) })
-  await seedLetterHeadAndTemplates(tx, tenantId, tenantInfo, defaultWarehouse)
+  await seedLetterHeadAndTemplates(tx, tenantId, tenantInfo, defaultWarehouse, locale)
 
   // 11. Cancellation reasons
   await seedCancellationReasons(tx, tenantId, businessType)
@@ -749,8 +794,12 @@ async function seedLetterHeadAndTemplates(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tenantInfo: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  defaultWarehouse: any
+  defaultWarehouse: any,
+  // The language of the setup screen. The product-supplied initial values are
+  // written once, in that language, and they are tenant content afterwards.
+  locale: AppLocale = 'ar'
 ) {
+  const defaults = setupSeedDefaults(locale)
   // Escape HTML entities to prevent stored XSS
   const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
@@ -771,13 +820,13 @@ async function seedLetterHeadAndTemplates(
 </div>`
 
   const footerHtml = `<div style="text-align:center;padding:8px 0;border-top:1px solid #eee;">
-  <p style="margin:0;font-size:10px;color:#999;">Thank you for your business</p>
+  <p style="margin:0;font-size:10px;color:#999;">${escHtml(defaults.footerThankYou)}</p>
 </div>`
 
   // Create default letter head
   const [letterHead] = await tx.insert(letterHeads).values({
     tenantId,
-    name: 'Default',
+    name: defaults.letterHeadName,
     isDefault: true,
     headerHtml,
     footerHtml,
@@ -791,7 +840,7 @@ async function seedLetterHeadAndTemplates(
   for (const doc of printTemplateDocumentTypes) {
     await tx.insert(printTemplates).values({
       tenantId,
-      name: `Default ${doc.name}`,
+      name: `${defaults.templatePrefix} ${defaults.documentTypeName(doc.type, doc.name)}`,
       documentType: doc.type,
       letterHeadId: letterHead.id,
       paperSize: doc.type === 'receipt' ? '80mm' : 'a4',
@@ -917,7 +966,9 @@ export async function createMinimalDefaults(
   tenantId: string,
   businessType?: string,
   tenantCurrency?: string,
-  ownerUserId?: string
+  ownerUserId?: string,
+  // The language of the setup screen that provisioned the company.
+  locale?: AppLocale
 ) {
   const tenantInfo = await tx.query.tenants.findFirst({ where: eq(tenants.id, tenantId) })
   const bType = businessType || tenantInfo?.businessType || 'retail'
@@ -1008,7 +1059,7 @@ export async function createMinimalDefaults(
   }
 
   // Seed letter head and print templates
-  await seedLetterHeadAndTemplates(tx, tenantId, tenantInfo, warehouse)
+  await seedLetterHeadAndTemplates(tx, tenantId, tenantInfo, warehouse, locale)
 
   // Seed cancellation reasons for the correct business type
   await seedCancellationReasons(tx, tenantId, bType)
