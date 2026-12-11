@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
+import { toast } from '@/components/ui/toast'
 import POSPage from '../page'
 
 jest.mock('next/navigation', () => ({
@@ -30,6 +31,7 @@ jest.mock('@/components/modals', () => ({
 
 jest.mock('@/components/pos', () => {
   const { CartPanel } = jest.requireActual('@/components/pos/CartPanel')
+  const { POSPaymentModal } = jest.requireActual('@/components/pos/POSPaymentModal')
   return {
     ShiftOpenModal: () => null,
     ShiftCloseModal: () => null,
@@ -95,7 +97,7 @@ jest.mock('@/components/pos', () => {
       </button>
     ),
     CartPanel,
-    POSPaymentModal: () => null,
+    POSPaymentModal,
     SaleSuccessModal: () => null,
   }
 })
@@ -151,6 +153,7 @@ describe('POSPage cart merging and return read-only performers (station 4.3)', (
   })
 
   beforeEach(() => {
+    localStorage.clear()
     fetchMock.mockReset()
     global.fetch = fetchMock as unknown as typeof fetch
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
@@ -246,5 +249,54 @@ describe('POSPage cart merging and return read-only performers (station 4.3)', (
     expect(shareInput).toBeDisabled()
     expect(within(shareInput.closest('ul')!.parentElement!).queryByRole('combobox', { name: 'Add performer' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Remove performer' })).toBeNull()
+  }, 20000)
+
+  it('shows the Arabic percent message when POST /api/sales returns 400 PERFORMERS_INVALID', async () => {
+    const errorSpy = jest.spyOn(toast, 'error').mockImplementation(() => '')
+    const baseImpl = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input)
+      const method = (init?.method || 'GET').toUpperCase()
+      if (url === '/api/sales' && method === 'POST') {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({
+            code: 'PERFORMERS_INVALID',
+            reason: 'SUM',
+            line: 1,
+            error: 'The shares of the line add up to 5000, not to 10000.',
+          }),
+        }
+      }
+      return baseImpl(input, init)
+    })
+
+    try {
+      const user = userEvent.setup({ delay: null })
+      renderWithIntl(
+        <CompanyContextProvider value={SALON_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>,
+        { locale: 'ar' },
+      )
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'add-haircut' })).toBeInTheDocument()
+      })
+      await user.click(screen.getByRole('button', { name: 'add-haircut' }))
+      await user.click(screen.getByRole('button', { name: 'ادفع الآن' }))
+      await user.click(await screen.findByRole('button', { name: 'إتمام البيع' }))
+
+      await waitFor(() => {
+        expect(errorSpy).toHaveBeenCalled()
+      })
+      const shownMessage = errorSpy.mock.calls[0]?.[0] as string
+      expect(shownMessage).toBe('مجموع النسب لازم يكون 100% (السطر 1)')
+      expect(shownMessage.toLowerCase()).not.toContain('bps')
+      expect(shownMessage).not.toContain('5000')
+    } finally {
+      errorSpy.mockRestore()
+    }
   }, 20000)
 })

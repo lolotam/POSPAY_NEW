@@ -278,3 +278,66 @@ export function allocatePerformerShares(
     amountMinor: amounts[index] * sign,
   }))
 }
+
+/**
+ * One performer of a line, in the shape the screens show.
+ *
+ * The screens know the name of the person in two ways: the name they carry
+ * themselves (the cart of the POS) or the name of the join of the answer of
+ * the API (the receipt and the invoice).
+ */
+export interface DisplayPerformer {
+  userId: string
+  /** The share of the line that belongs to them, in basis points. */
+  shareBps: number
+  /** The name of the person, when the screen knows it. */
+  fullName?: string | null
+  /** The person of the answer of the API. */
+  user?: { id?: string; fullName?: string | null } | null
+}
+
+/**
+ * The name a screen shows for a performer.
+ *
+ * A performer whose name the screen does not know (a person who left the
+ * branch) is shown with their id, so the line never shows an empty name.
+ *
+ * @param performer - The performer of the line
+ */
+export function performerDisplayName(performer: DisplayPerformer): string {
+  return performer.fullName ?? performer.user?.fullName ?? performer.userId
+}
+
+/**
+ * The performers of a line in the order the screens show them.
+ *
+ * The biggest share comes first, and two people with the same share are shown
+ * by their name.
+ *
+ * This is the order of the screen only: the order the performers are stored
+ * in, and the split of the amount of the line, are not touched.
+ *
+ * @param performers - The performers of the line
+ */
+export function sortPerformersForDisplay<T extends DisplayPerformer>(performers: readonly T[]): T[] {
+  return [...performers].sort((left, right) => {
+    if (right.shareBps !== left.shareBps) return right.shareBps - left.shareBps
+    const byName = compareNames(performerDisplayName(left), performerDisplayName(right))
+    if (byName !== 0) return byName
+    return left.userId < right.userId ? -1 : left.userId > right.userId ? 1 : 0
+  })
+}
+
+/**
+ * The order of two names.
+ *
+ * The names are compared without their case, so "amina" and "Amina" are the
+ * same name for the order of the screen.
+ */
+function compareNames(left: string, right: string): number {
+  const lowerLeft = left.toLocaleLowerCase()
+  const lowerRight = right.toLocaleLowerCase()
+  if (lowerLeft !== lowerRight) return lowerLeft < lowerRight ? -1 : 1
+  if (left === right) return 0
+  return left < right ? -1 : 1
+}

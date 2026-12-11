@@ -42,22 +42,23 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
     const rawMin = Math.min(...allValues)
     // Round up to a nice number
     const magnitude = Math.pow(10, Math.floor(Math.log10(Math.max(Math.abs(rawMax), Math.abs(rawMin)) || 1)))
-    const niceMax = Math.ceil(rawMax / magnitude) * magnitude || 1
+    // The domain of the values always holds the zero: the bars stand on the
+    // zero line of the chart, up for a positive value and down for a negative
+    // one. When every value is negative the zero line stands at the top of
+    // the chart and the bars grow down from it; without the zero the line
+    // would leave the chart and the bars would be clipped.
+    const maxValue = rawMax > 0 ? Math.ceil(rawMax / magnitude) * magnitude : 0
+    const minValue = rawMin < 0 ? Math.floor(rawMin / magnitude) * magnitude : 0
     const tickCount = 5
     const ticks: number[] = []
-    if (rawMin < 0) {
-      // A negative value: the zero line stands inside the chart, and the
-      // ticks go from the lowest value to the highest one.
-      const niceMin = Math.floor(rawMin / magnitude) * magnitude
-      for (let i = 0; i <= tickCount; i++) {
-        ticks.push(Math.round(niceMin + ((niceMax - niceMin) / tickCount) * i))
-      }
-      return { maxValue: niceMax, minValue: niceMin, yTicks: ticks, hasData: true }
-    }
     for (let i = 0; i <= tickCount; i++) {
-      ticks.push(Math.round((niceMax / tickCount) * i))
+      // The coordinate of a tick keeps its precision. A rounded tick can
+      // leave the range of the values: with a single value of -0.8 the
+      // range reaches -1, and the line of the tick is drawn outside of the
+      // chart.
+      ticks.push(minValue + ((maxValue - minValue) / tickCount) * i)
     }
-    return { maxValue: niceMax, minValue: 0, yTicks: ticks, hasData: true }
+    return { maxValue, minValue, yTicks: ticks, hasData: true }
   }, [datasets])
 
   if (!labels.length || !datasets.length || !hasData) {
@@ -109,6 +110,10 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
     return n.toLocaleString()
   }
 
+  // The label of a tick is rounded for the reader; the line of the tick
+  // keeps the exact coordinate of the value.
+  const roundTick = (value: number) => Math.round(value * 100) / 100
+
   return (
     <div style={{ width: '100%', height }}>
       <svg
@@ -119,10 +124,12 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
         style={{ overflow: 'visible' }}
       >
         {/* Gridlines */}
-        {yTicks.map((tick) => {
+        {yTicks.map((tick, index) => {
           const y = zeroY - (tick / scaleHeight) * chartHeight
           return (
-            <g key={`grid-${tick}`}>
+            // The key is the place of the tick: two ticks of the same value
+            // would be the same key, and the chart would lose one of them.
+            <g key={`grid-${index}`}>
               <line
                 x1={paddingLeft}
                 y1={y}
@@ -139,7 +146,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
                 fill="var(--pp-fg-muted)"
                 fontSize={11}
               >
-                {formatValue(tick)}
+                {formatValue(roundTick(tick))}
               </text>
             </g>
           )

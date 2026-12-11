@@ -93,7 +93,7 @@
     "clear": "تفريغ",
     "hold": "تعليق",
     "processRefund": "تنفيذ الاسترداد",
-    "servedBy": "مُنفِّذ الخدمة",
+    "servedBy": "المنفّذ:",
     "shareTotal": "المجموع: <bdi>{percent}%</bdi>",
     "addPerformer": "إضافة مُنفِّذ",
     "removePerformer": "إزالة مُنفِّذ",

@@ -267,10 +267,10 @@ async function setUsageTriggers(enabled: boolean) {
  * the step that deletes the rows of the gateway before the sales they name
  * is really tested.
  */
-async function deleteCompany() {
+async function deleteCompany(tenantId: string = TENANT_ID) {
   await setUsageTriggers(false)
   try {
-    await cascadeDeleteTenant(TENANT_ID)
+    await cascadeDeleteTenant(tenantId)
   } finally {
     await setUsageTriggers(true)
   }
@@ -339,5 +339,193 @@ describe('the deletion of a company that took money online (PGlite)', () => {
     expect(payments).toHaveLength(0)
     const sales = await testDb.select().from(schema.sales)
     expect(sales).toHaveLength(0)
+  })
+
+  it('removes 4.4 commission plans, versions, and overrides for the deleted tenant without touching other tenants', async () => {
+    // The tables of the station are created by migration 0153, which the
+    // journaled migrations of the replay above apply like any other
+    // migration.
+    const targetTenantId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const survivorTenantId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    const targetUserId = 'aaaa1111-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const survivorUserId = 'bbbb1111-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    const targetServiceId = 'aaaa2222-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const survivorServiceId = 'bbbb2222-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    const targetPlanId = 'aaaa3333-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const survivorPlanId = 'bbbb3333-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+
+    const samplePlan = {
+      base: { enabled: true, calc: { kind: 'PCT' as const, bps: 1500 } },
+      tiers: { enabled: false },
+      package_sale: { enabled: false },
+    }
+
+    await testDb.insert(schema.tenants).values([
+      {
+        id: targetTenantId,
+        name: 'Commission Gone Co',
+        slug: 'commission-gone-co',
+        email: 'comm-gone@example.com',
+        businessType: 'salon',
+        currency: 'KWD',
+      },
+      {
+        id: survivorTenantId,
+        name: 'Commission Survivor Co',
+        slug: 'commission-survivor-co',
+        email: 'comm-surv@example.com',
+        businessType: 'salon',
+        currency: 'KWD',
+      },
+    ])
+
+    await testDb.insert(schema.users).values([
+      {
+        id: targetUserId,
+        tenantId: targetTenantId,
+        email: 'target-staff@example.com',
+        passwordHash: 'hash',
+        fullName: 'Target Staff',
+        role: 'owner',
+      },
+      {
+        id: survivorUserId,
+        tenantId: survivorTenantId,
+        email: 'survivor-staff@example.com',
+        passwordHash: 'hash',
+        fullName: 'Survivor Staff',
+        role: 'owner',
+      },
+    ])
+
+    await testDb.insert(schema.items).values([
+      {
+        id: targetServiceId,
+        tenantId: targetTenantId,
+        name: 'Target Service',
+        sellingPrice: '15.000',
+        costPrice: '0',
+        kind: 'service',
+        durationMinutes: 30,
+        trackStock: false,
+        trackBatches: false,
+        trackSerialNumbers: false,
+      },
+      {
+        id: survivorServiceId,
+        tenantId: survivorTenantId,
+        name: 'Survivor Service',
+        sellingPrice: '20.000',
+        costPrice: '0',
+        kind: 'service',
+        durationMinutes: 45,
+        trackStock: false,
+        trackBatches: false,
+        trackSerialNumbers: false,
+      },
+    ])
+
+    await testDb.insert(schema.commissionPlans).values([
+      {
+        id: targetPlanId,
+        tenantId: targetTenantId,
+        name: 'Target Plan',
+        plan: samplePlan,
+        createdBy: targetUserId,
+      },
+      {
+        id: survivorPlanId,
+        tenantId: survivorTenantId,
+        name: 'Survivor Plan',
+        plan: samplePlan,
+        createdBy: survivorUserId,
+      },
+    ])
+
+    await testDb.insert(schema.commissionPlanVersions).values([
+      {
+        tenantId: targetTenantId,
+        planId: targetPlanId,
+        userId: targetUserId,
+        version: 1,
+        effectiveFrom: '2026-12-01',
+        wholePeriod: false,
+        plan: samplePlan,
+        createdBy: targetUserId,
+      },
+      {
+        tenantId: survivorTenantId,
+        planId: survivorPlanId,
+        userId: survivorUserId,
+        version: 1,
+        effectiveFrom: '2026-12-01',
+        wholePeriod: false,
+        plan: samplePlan,
+        createdBy: survivorUserId,
+      },
+    ])
+
+    await testDb.insert(schema.commissionServiceOverrides).values([
+      {
+        tenantId: targetTenantId,
+        userId: targetUserId,
+        serviceId: targetServiceId,
+        ruleKind: 'PCT',
+        rulePctBps: 2000,
+        effectiveFrom: '2026-12-01',
+        createdBy: targetUserId,
+      },
+      {
+        tenantId: survivorTenantId,
+        userId: survivorUserId,
+        serviceId: survivorServiceId,
+        ruleKind: 'ZERO',
+        effectiveFrom: '2026-12-01',
+        createdBy: survivorUserId,
+      },
+    ])
+
+    await deleteCompany(targetTenantId)
+
+    expect(
+      await testDb.select().from(schema.tenants).where(eq(schema.tenants.id, targetTenantId)),
+    ).toHaveLength(0)
+    expect(
+      await testDb
+        .select()
+        .from(schema.commissionServiceOverrides)
+        .where(eq(schema.commissionServiceOverrides.tenantId, targetTenantId)),
+    ).toHaveLength(0)
+    expect(
+      await testDb
+        .select()
+        .from(schema.commissionPlanVersions)
+        .where(eq(schema.commissionPlanVersions.tenantId, targetTenantId)),
+    ).toHaveLength(0)
+    expect(
+      await testDb
+        .select()
+        .from(schema.commissionPlans)
+        .where(eq(schema.commissionPlans.tenantId, targetTenantId)),
+    ).toHaveLength(0)
+
+    expect(
+      await testDb
+        .select()
+        .from(schema.commissionServiceOverrides)
+        .where(eq(schema.commissionServiceOverrides.tenantId, survivorTenantId)),
+    ).toHaveLength(1)
+    expect(
+      await testDb
+        .select()
+        .from(schema.commissionPlanVersions)
+        .where(eq(schema.commissionPlanVersions.tenantId, survivorTenantId)),
+    ).toHaveLength(1)
+    expect(
+      await testDb
+        .select()
+        .from(schema.commissionPlans)
+        .where(eq(schema.commissionPlans.tenantId, survivorTenantId)),
+    ).toHaveLength(1)
   })
 })

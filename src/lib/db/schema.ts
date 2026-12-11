@@ -1,5 +1,9 @@
 import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, check, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { relations, sql, type SQL } from 'drizzle-orm'
+// The body of a commission plan is the shape the engine validates
+// (src/lib/commissions/engine/plan-wire.ts). The import is type only: the
+// schema never pulls the engine into the runtime of the database layer.
+import type { CommissionPlanWire } from '@/lib/commissions/engine/plan-wire'
 
 // ==================== ENUMS ====================
 
@@ -1983,6 +1987,10 @@ export const items = pgTable('items', {
   index('idx_items_tenant_active').on(table.tenantId, table.isActive),
   index('idx_items_tenant_id').on(table.tenantId),
   index('idx_items_track_serial_numbers').on(table.tenantId).where(sql`${table.trackSerialNumbers} = true`),
+  // Station 4.4: the target of the composite foreign key of
+  // commission_service_overrides. A service of one company can never be named
+  // by an override of another company.
+  unique('items_tenant_id_id_key').on(table.tenantId, table.id),
   uniqueIndex('items_tenant_barcode_unique').on(table.tenantId, table.barcode).where(sql`${table.barcode} IS NOT NULL AND ${table.barcode} != ''`),
   uniqueIndex('items_tenant_sku_unique').on(table.tenantId, table.sku).where(sql`${table.sku} IS NOT NULL AND ${table.sku} != ''`),
   // A service always states how long it takes and is never stock-tracked; a
@@ -3226,6 +3234,384 @@ export const commissionPayouts = pgTable('commission_payouts', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   salarySlipId: uuid('salary_slip_id'),
 })
+
+// ==================== COMMISSION PLANS (station 4.4) ====================
+
+// The commission rules of the staff (station 4.4).
+//
+// Three tables, one decision of the owner (2026-12-10, choice S4, option 2):
+// the old commission_rates stays untouched for the auto service, and the salon
+// gets its own rules.
+//
+// - commission_plans: the named rule set a manager writes. It carries the
+//   editable body of the plan.
+// - commission_plan_versions: the assignment of a plan to a staff member from
+//   a date, with the body frozen at the moment of the assignment. The engine
+//   never reads the plan head: it reads the versions.
+// - commission_service_overrides: the exception of one service for one staff
+//   member. It beats the plan of the staff member (owner decision, 2026-12-10,
+//   choice P1).
+//
+// The body of a plan is the shape the engine validates
+// (src/lib/commissions/engine/plan-wire.ts): a base component, the tiers and
+// the package sale. The thresholds and the fixed amounts are text, so a
+// thousandth of a currency unit is never lost in the jsonb. The API writes the
+// body only after validateWireCommissionPlan has accepted it.
+
+export const commissionPlans = pgTable('commission_plans', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  name: varchar('name', { length: 255 }).notNull(),
+  description: text('description'),
+  // The body of the plan as it is written in the builder screen. A version
+  // freezes its own copy, so an edit here never touches a period that is
+  // already computed.
+  plan: jsonb('plan').$type<CommissionPlanWire>().notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_commission_plans_tenant_id').on(table.tenantId),
+  index('idx_commission_plans_tenant_active').on(table.tenantId, table.isActive),
+  // The target of the composite foreign key of commission_plan_versions.
+  unique('commission_plans_tenant_id_id_key').on(table.tenantId, table.id),
+  // The name of a plan is unique inside the company, so the list of the plans
+  // never shows two plans a reader cannot tell apart.
+  unique('commission_plans_tenant_id_name_key').on(table.tenantId, table.name),
+  check('commission_plans_plan_object_check', sql`jsonb_typeof(${table.plan}) = 'object'`),
+  // The body carries the three parts of the plan, and every part is an
+  // object: a part that is a JSON null is not a part, and the engine would
+  // read it as a body it cannot understand.
+  check(
+    'commission_plans_plan_parts_check',
+    sql`${table.plan} ? 'base' AND ${table.plan} ? 'tiers' AND ${table.plan} ? 'package_sale' AND jsonb_typeof(${table.plan}->'base') = 'object' AND jsonb_typeof(${table.plan}->'tiers') = 'object' AND jsonb_typeof(${table.plan}->'package_sale') = 'object'`,
+  ),
+  // The tiers are either off, or a mode and an accumulator and a list of
+  // steps. The check is total: a NULL never passes it, so a body that
+  // enables the tiers without them is refused and not stored.
+  check(
+    'commission_plans_tiers_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'tiers'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        (${table.plan}->'tiers'->>'mode') IN ('MARGINAL','WHOLE')
+        AND (${table.plan}->'tiers'->>'accumulator') IN ('AMOUNT','SESSIONS')
+        AND jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+        AND jsonb_array_length(
+          CASE
+            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+              THEN ${table.plan}->'tiers'->'steps'
+            ELSE '[]'::jsonb
+          END
+        ) > 0
+      ),
+      false
+    )`,
+  ),
+  // The whole mode of 4.4 is the single percentage of the revenue: one band,
+  // from zero, measured by the amount, and the rate is a percentage.
+  //
+  // The shape belongs to the tiers that are ON: a plan whose tiers are off
+  // carries no bands, so there is nothing to shape. The API reads the same
+  // way (wholeTiersAreSingleBand in src/lib/commissions/rules.ts).
+  check(
+    'commission_plans_whole_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'tiers'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        (${table.plan}->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+        OR (
+          (${table.plan}->'tiers'->>'accumulator') = 'AMOUNT'
+          AND jsonb_array_length(
+            CASE
+              WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+                THEN ${table.plan}->'tiers'->'steps'
+              ELSE '[]'::jsonb
+            END
+          ) = 1
+          AND (${table.plan}->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
+          AND (${table.plan}->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
+          AND CASE
+            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps'->0->'from'->'value') = 'number'
+              THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+            WHEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\\.[0-9]+)?$'
+              THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+            ELSE false
+          END
+        )
+      ),
+      false
+    )`,
+  ),
+  // A component that is enabled carries a calculation of a known kind.
+  check(
+    'commission_plans_base_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'base'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        jsonb_typeof(${table.plan}->'base'->'calc') = 'object'
+        AND (${table.plan}->'base'->'calc'->>'kind') IN ('PCT','FIXED')
+      ),
+      false
+    )`,
+  ),
+  check(
+    'commission_plans_package_sale_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'package_sale'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        jsonb_typeof(${table.plan}->'package_sale'->'calc') = 'object'
+        AND (${table.plan}->'package_sale'->'calc'->>'kind') IN ('PCT','FIXED')
+      ),
+      false
+    )`,
+  ),
+  // Every percentage of the body is between 0 and 10000 basis points.
+  check(
+    'commission_plans_pct_bounds_check',
+    sql`NOT jsonb_path_exists(${table.plan}, '$.**.calc ? (@.kind == "PCT" && (!exists(@.bps) || @.bps < 0 || @.bps > 10000))')`,
+  ),
+  // Every threshold of the body is an amount, a number of sessions or a
+  // salary multiplier.
+  check(
+    'commission_plans_threshold_kind_check',
+    sql`NOT jsonb_path_exists(${table.plan}, '$.**.from ? (!(@.kind == "AMOUNT" || @.kind == "SESSIONS" || @.kind == "SALARY_MULTIPLE"))')`,
+  ),
+])
+
+// The versions of a plan: the assignment of a plan to a staff member from a
+// date (station 4.4).
+//
+// A version is a snapshot: the body of the plan at the moment of the
+// assignment, the date it starts at, and the sequence number of the staff
+// member. The engine picks the version of a staff member by the business date
+// of the line, then by the newest creation, then by the greatest version; it
+// never sorts by the effective date to choose the winner.
+//
+// A version that is in effect is never edited: a change is a new version with
+// a later date. The database refuses the update of a version whose date has
+// arrived (see drizzle/0153_salon_commission_plans.sql).
+
+export const commissionPlanVersions = pgTable('commission_plan_versions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  planId: uuid('plan_id').notNull(),
+  // The staff member the version belongs to.
+  userId: uuid('user_id').notNull(),
+  // The sequence of the versions of one staff member: the greatest number is
+  // the newest when two versions carry the same creation time.
+  version: integer('version').notNull(),
+  // The business date the version starts at. The engine decides the date of
+  // every line before it reads the versions.
+  effectiveFrom: date('effective_from').notNull(),
+  // A whole period version applies to the whole month of its effective date,
+  // not only to the days after it.
+  wholePeriod: boolean('whole_period').notNull().default(false),
+  // The frozen body of the plan, in the shape of the engine.
+  plan: jsonb('plan').$type<CommissionPlanWire>().notNull(),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_commission_plan_versions_tenant_user').on(table.tenantId, table.userId),
+  index('idx_commission_plan_versions_tenant_plan').on(table.tenantId, table.planId),
+  // The target of the composite foreign keys that point at a version.
+  unique('commission_plan_versions_tenant_id_id_key').on(table.tenantId, table.id),
+  // The sequence of the versions of one staff member never repeats.
+  unique('commission_plan_versions_tenant_id_user_id_version_key')
+    .on(table.tenantId, table.userId, table.version),
+  // The plan and the version belong to the same company.
+  foreignKey({
+    name: 'commission_plan_versions_plan_fk',
+    columns: [table.tenantId, table.planId],
+    foreignColumns: [commissionPlans.tenantId, commissionPlans.id],
+  }).onDelete('cascade'),
+  // The staff member is deactivated, never deleted, so the reference refuses
+  // the delete.
+  foreignKey({
+    name: 'commission_plan_versions_user_fk',
+    columns: [table.tenantId, table.userId],
+    foreignColumns: [users.tenantId, users.id],
+  }),
+  check('commission_plan_versions_version_check', sql`${table.version} >= 1`),
+  check('commission_plan_versions_effective_from_check', sql`${table.effectiveFrom} >= DATE '2000-01-01'`),
+  check('commission_plan_versions_plan_object_check', sql`jsonb_typeof(${table.plan}) = 'object'`),
+  // The body carries the three parts of the plan, and every part is an
+  // object: a part that is a JSON null is not a part, and the engine would
+  // read it as a body it cannot understand.
+  check(
+    'commission_plan_versions_plan_parts_check',
+    sql`${table.plan} ? 'base' AND ${table.plan} ? 'tiers' AND ${table.plan} ? 'package_sale' AND jsonb_typeof(${table.plan}->'base') = 'object' AND jsonb_typeof(${table.plan}->'tiers') = 'object' AND jsonb_typeof(${table.plan}->'package_sale') = 'object'`,
+  ),
+  // The tiers are either off, or a mode and an accumulator and a list of
+  // steps. The check is total: a NULL never passes it, so a body that
+  // enables the tiers without them is refused and not stored.
+  check(
+    'commission_plan_versions_tiers_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'tiers'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        (${table.plan}->'tiers'->>'mode') IN ('MARGINAL','WHOLE')
+        AND (${table.plan}->'tiers'->>'accumulator') IN ('AMOUNT','SESSIONS')
+        AND jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+        AND jsonb_array_length(
+          CASE
+            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+              THEN ${table.plan}->'tiers'->'steps'
+            ELSE '[]'::jsonb
+          END
+        ) > 0
+      ),
+      false
+    )`,
+  ),
+  // The whole mode of 4.4 is the single percentage of the revenue: one band,
+  // from zero, measured by the amount, and the rate is a percentage.
+  //
+  // The shape belongs to the tiers that are ON: a plan whose tiers are off
+  // carries no bands, so there is nothing to shape. The API reads the same
+  // way (wholeTiersAreSingleBand in src/lib/commissions/rules.ts).
+  check(
+    'commission_plan_versions_whole_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'tiers'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        (${table.plan}->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+        OR (
+          (${table.plan}->'tiers'->>'accumulator') = 'AMOUNT'
+          AND jsonb_array_length(
+            CASE
+              WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+                THEN ${table.plan}->'tiers'->'steps'
+              ELSE '[]'::jsonb
+            END
+          ) = 1
+          AND (${table.plan}->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
+          AND (${table.plan}->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
+          AND CASE
+            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps'->0->'from'->'value') = 'number'
+              THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+            WHEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\\.[0-9]+)?$'
+              THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+            ELSE false
+          END
+        )
+      ),
+      false
+    )`,
+  ),
+  // A component that is enabled carries a calculation of a known kind.
+  check(
+    'commission_plan_versions_base_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'base'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        jsonb_typeof(${table.plan}->'base'->'calc') = 'object'
+        AND (${table.plan}->'base'->'calc'->>'kind') IN ('PCT','FIXED')
+      ),
+      false
+    )`,
+  ),
+  check(
+    'commission_plan_versions_package_sale_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'package_sale'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        jsonb_typeof(${table.plan}->'package_sale'->'calc') = 'object'
+        AND (${table.plan}->'package_sale'->'calc'->>'kind') IN ('PCT','FIXED')
+      ),
+      false
+    )`,
+  ),
+  // Every percentage of the body is between 0 and 10000 basis points.
+  check(
+    'commission_plan_versions_pct_bounds_check',
+    sql`NOT jsonb_path_exists(${table.plan}, '$.**.calc ? (@.kind == "PCT" && (!exists(@.bps) || @.bps < 0 || @.bps > 10000))')`,
+  ),
+  // Every threshold of the body is an amount, a number of sessions or a
+  // salary multiplier.
+  check(
+    'commission_plan_versions_threshold_kind_check',
+    sql`NOT jsonb_path_exists(${table.plan}, '$.**.from ? (!(@.kind == "AMOUNT" || @.kind == "SESSIONS" || @.kind == "SALARY_MULTIPLE"))')`,
+  ),
+])
+
+// The override of one service for one staff member (station 4.4).
+//
+// The override beats the plan of the staff member (owner decision, 2026-12-10,
+// choice P1). It is a history of inputs: a new row cancels the older row by
+// the order of the engine, and an old row is never edited.
+//
+// The rule is one of four:
+// - FOLLOW_PLAN: the plan of the staff member prices the line.
+// - ZERO: the line earns nothing.
+// - PCT: a percentage in basis points, with the percentage in rule_pct_bps.
+// - FIXED: a fixed amount, with the amount in rule_fixed_amount.
+export const commissionServiceOverrides = pgTable('commission_service_overrides', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  // The staff member the override belongs to.
+  userId: uuid('user_id').notNull(),
+  // The service of the override. A service of the salon is an item (station
+  // 4.2), so the reference points at the catalog of the company.
+  serviceId: uuid('service_id').notNull(),
+  ruleKind: varchar('rule_kind', { length: 20 }).notNull(),
+  // The percentage in basis points: 10000 is the whole line.
+  rulePctBps: integer('rule_pct_bps'),
+  // The fixed amount at the scale of three decimals of the company.
+  ruleFixedAmount: decimal('rule_fixed_amount', { precision: 14, scale: 3 }),
+  // The business date the override starts at.
+  effectiveFrom: date('effective_from').notNull(),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_commission_service_overrides_tenant_user_service')
+    .on(table.tenantId, table.userId, table.serviceId),
+  index('idx_commission_service_overrides_tenant_service').on(table.tenantId, table.serviceId),
+  // The target of the composite foreign keys that point at an override.
+  unique('commission_service_overrides_tenant_id_id_key').on(table.tenantId, table.id),
+  // One override per staff member, per service, per date: two rows with the
+  // same date would leave the reader guessing which one is the current rule.
+  unique('commission_service_overrides_user_service_date_key')
+    .on(table.tenantId, table.userId, table.serviceId, table.effectiveFrom),
+  // The staff member is deactivated, never deleted, so the reference refuses
+  // the delete.
+  foreignKey({
+    name: 'commission_service_overrides_user_fk',
+    columns: [table.tenantId, table.userId],
+    foreignColumns: [users.tenantId, users.id],
+  }),
+  // The service and the override belong to the same company.
+  foreignKey({
+    name: 'commission_service_overrides_service_fk',
+    columns: [table.tenantId, table.serviceId],
+    foreignColumns: [items.tenantId, items.id],
+  }),
+  check(
+    'commission_service_overrides_rule_kind_check',
+    sql`${table.ruleKind} IN ('FOLLOW_PLAN','ZERO','PCT','FIXED')`,
+  ),
+  check(
+    'commission_service_overrides_rule_pct_present_check',
+    sql`(${table.ruleKind} = 'PCT') = (${table.rulePctBps} IS NOT NULL)`,
+  ),
+  check(
+    'commission_service_overrides_rule_pct_bounds_check',
+    sql`${table.rulePctBps} IS NULL OR ${table.rulePctBps} BETWEEN 0 AND 10000`,
+  ),
+  check(
+    'commission_service_overrides_rule_fixed_present_check',
+    sql`(${table.ruleKind} = 'FIXED') = (${table.ruleFixedAmount} IS NOT NULL)`,
+  ),
+  check(
+    'commission_service_overrides_rule_fixed_nonnegative_check',
+    sql`${table.ruleFixedAmount} IS NULL OR ${table.ruleFixedAmount} >= 0`,
+  ),
+  check(
+    'commission_service_overrides_effective_from_check',
+    sql`${table.effectiveFrom} >= DATE '2000-01-01'`,
+  ),
+])
 
 // ==================== HR & PAYROLL ====================
 
@@ -4523,6 +4909,10 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   scopes: many(userScopes),
   // Station 4.3: the lines this person served.
   saleItemPerformances: many(saleItemPerformers),
+  // Station 4.4: the plan versions of this person and the overrides of
+  // their services.
+  commissionPlanVersions: many(commissionPlanVersions),
+  commissionServiceOverrides: many(commissionServiceOverrides),
 }))
 
 // Customer relations
@@ -4751,6 +5141,8 @@ export const itemsRelations = relations(items, ({ one, many }) => ({
   warehouseStock: many(warehouseStock),
   supplierCosts: many(itemSupplierCosts),
   costHistory: many(itemCostHistory),
+  // Station 4.4: the commission overrides that name this item as a service.
+  commissionServiceOverrides: many(commissionServiceOverrides),
 }))
 
 // Vehicle Make relations
@@ -7059,6 +7451,38 @@ export const customRolesRelations = relations(customRoles, ({ one, many }) => ({
 export const rolePermissionOverridesRelations = relations(rolePermissionOverrides, ({ one }) => ({
   tenant: one(tenants, { fields: [rolePermissionOverrides.tenantId], references: [tenants.id] }),
   customRole: one(customRoles, { fields: [rolePermissionOverrides.customRoleId], references: [customRoles.id] }),
+}))
+
+// Commission plan relations (station 4.4)
+export const commissionPlansRelations = relations(commissionPlans, ({ one, many }) => ({
+  tenant: one(tenants, { fields: [commissionPlans.tenantId], references: [tenants.id] }),
+  versions: many(commissionPlanVersions),
+}))
+
+export const commissionPlanVersionsRelations = relations(commissionPlanVersions, ({ one }) => ({
+  tenant: one(tenants, { fields: [commissionPlanVersions.tenantId], references: [tenants.id] }),
+  plan: one(commissionPlans, {
+    fields: [commissionPlanVersions.tenantId, commissionPlanVersions.planId],
+    references: [commissionPlans.tenantId, commissionPlans.id],
+  }),
+  // The name of the staff member comes from the join to the user, so a renamed
+  // person shows the new name on the plan screen.
+  user: one(users, {
+    fields: [commissionPlanVersions.tenantId, commissionPlanVersions.userId],
+    references: [users.tenantId, users.id],
+  }),
+}))
+
+export const commissionServiceOverridesRelations = relations(commissionServiceOverrides, ({ one }) => ({
+  tenant: one(tenants, { fields: [commissionServiceOverrides.tenantId], references: [tenants.id] }),
+  user: one(users, {
+    fields: [commissionServiceOverrides.tenantId, commissionServiceOverrides.userId],
+    references: [users.tenantId, users.id],
+  }),
+  service: one(items, {
+    fields: [commissionServiceOverrides.tenantId, commissionServiceOverrides.serviceId],
+    references: [items.tenantId, items.id],
+  }),
 }))
 
 // ==================== RATE LIMITING ====================

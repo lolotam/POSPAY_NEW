@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory, warehouses, itemBatches, itemSerialNumbers, suppliers } from '@/lib/db/schema'
+import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory, warehouses, itemBatches, itemSerialNumbers, suppliers, commissionServiceOverrides } from '@/lib/db/schema'
 import { eq, and, sql, ne } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { checkPriceChangeAnomalies } from '@/lib/ai/anomaly-detector'
@@ -531,6 +531,23 @@ export async function DELETE(
         .where(eq(stockMovements.itemId, id))
       if (itemStockMoves?.count > 0) {
         dependencies.push(`${itemStockMoves.count} stock movement(s)`)
+      }
+
+      // Check for commission service overrides (station 4.4): a service
+      // that carries an override of a staff member cannot be deleted, and
+      // the reader is told to deactivate it instead of the delete failing
+      // with the foreign key.
+      const [itemOverrides] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(commissionServiceOverrides)
+        .where(
+          and(
+            eq(commissionServiceOverrides.tenantId, tenantId),
+            eq(commissionServiceOverrides.serviceId, id),
+          ),
+        )
+      if (itemOverrides?.count > 0) {
+        dependencies.push(`${itemOverrides.count} commission override(s)`)
       }
 
       // If there are dependencies, prevent deletion but suggest deactivation

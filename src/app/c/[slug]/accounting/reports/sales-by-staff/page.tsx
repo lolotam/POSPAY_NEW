@@ -47,19 +47,26 @@ export default function SalesByStaffPage() {
   // that is not the last one is dropped: the branch or the dates changed
   // while it was on its way, so its numbers belong to another report.
   const requestIdRef = useRef(0)
+  // The report on the screen belongs to the filters of the header. When they
+  // change, the numbers of the old report are dropped: the screen must never
+  // show - nor export - the figures of another branch or another period.
+  function dropCurrentReport() {
+    // The answer of a request that is on its way belongs to the old filters,
+    // so it is dropped.
+    requestIdRef.current += 1
+    setData(null)
+    setLoading(false)
+  }
   useEffect(() => {
     if (branchIdRef.current === branchId) return
     branchIdRef.current = branchId
+    // The report of the previous branch is dropped: the figures of another
+    // branch must never stay on the screen, nor in the export.
+    dropCurrentReport()
     // The report is generated again, even when the first answer is still on
     // its way: the screen must never show the numbers of another branch than
     // the one in the header.
-    if (!fromDate || !toDate) {
-      // There is no report to generate: the answer of a request that is on
-      // its way belongs to another branch, so it is dropped.
-      requestIdRef.current += 1
-      setLoading(false)
-      return
-    }
+    if (!fromDate || !toDate) return
     void handleGenerate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId])
@@ -67,6 +74,9 @@ export default function SalesByStaffPage() {
   async function handleGenerate() {
     if (!fromDate || !toDate) { toast.error(t('pickDates')); return }
     const requestId = ++requestIdRef.current
+    // The report of the previous filters is dropped: the screen shows the
+    // report of the filters in the header, never a mixture of two reports.
+    setData(null)
     setLoading(true)
     try {
       const params = new URLSearchParams({ fromDate, toDate })
@@ -77,6 +87,8 @@ export default function SalesByStaffPage() {
       if (requestId !== requestIdRef.current) return
       if (res.ok) {
         const body = await res.json()
+        // The filters may have changed while the answer was read.
+        if (requestId !== requestIdRef.current) return
         setData(body?.data ?? [])
       } else {
         toast.error(t('failed'))
@@ -117,11 +129,11 @@ export default function SalesByStaffPage() {
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('fromDate')}</label>
-            <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
+            <input type="date" value={fromDate} onChange={(e) => { dropCurrentReport(); setFromDate(e.target.value) }} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('toDate')}</label>
-            <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
+            <input type="date" value={toDate} onChange={(e) => { dropCurrentReport(); setToDate(e.target.value) }} className={inputClass} />
           </div>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />}

@@ -37,6 +37,12 @@ export interface ModuleTab {
   restaurantOnly?: boolean
   dealershipOnly?: boolean
   permission?: Permission
+  /**
+   * Other permissions that open the module on their own. The user who holds
+   * one of them but not `permission` opens a restricted module: only the
+   * entries that carry a permission of their own show up there.
+   */
+  alternativePermissions?: Permission[]
 }
 
 export const MODULE_TABS: ModuleTab[] = [
@@ -52,7 +58,16 @@ export const MODULE_TABS: ModuleTab[] = [
   { key: 'accounting', label: 'Accounting', href: '/accounting', icon: 'BookOpen', permission: 'manageAccounting' },
   { key: 'reports', label: 'Reports', href: '/reports', icon: 'BarChart3', permission: 'viewReports' },
   { key: 'my', label: 'My Portal', href: '/my', icon: 'User', permission: 'viewOwnPaySlips' },
-  { key: 'settings', label: 'Settings', href: '/settings', icon: 'Settings', permission: 'manageSettings' },
+  {
+    key: 'settings',
+    label: 'Settings',
+    href: '/settings',
+    icon: 'Settings',
+    permission: 'manageSettings',
+    // A manager of the commissions opens the settings module too, and sees
+    // the entries their own permissions open (owner decision, 2026-12-11).
+    alternativePermissions: ['manageCommissions'],
+  },
 ]
 
 // Route-to-module mapping: which module does each route belong to?
@@ -220,6 +235,7 @@ const DETAIL_PAGE_ROUTES = [
   '/stock-takes/',
   '/work-orders/',
   '/settings/warehouses/',
+  '/settings/commission-plans/',
   '/layaways/',
   '/accounting/journal-entries/',
   '/accounting/recurring-entries/',
@@ -756,6 +772,8 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
       items: [
         { href: '/settings/staff', label: 'Staff', icon: 'Users', permission: 'manageUsers' },
         { href: '/settings/commissions', label: 'Commissions', icon: 'DollarSign', permission: 'manageCommissions' },
+        { href: '/settings/commission-plans', label: 'Commission Plans', icon: 'Layers', permission: 'manageCommissions' },
+        { href: '/settings/commission-service-overrides', label: 'Service Overrides', icon: 'SlidersHorizontal', permission: 'manageCommissions' },
         { href: '/settings/notifications', label: 'Notifications', icon: 'Bell' },
         { href: '/files', label: 'File Manager', icon: 'FolderTree', permission: 'manageFiles' },
         { href: '/settings/ai-logs', label: 'AI Intelligence', icon: 'Sparkles', permission: 'manageUsers' },
@@ -818,9 +836,34 @@ export function isModuleTabVisible(
   if (tab.autoServiceOnly && businessType !== 'auto_service') return false
   if (tab.dealershipOnly && businessType !== 'dealership') return false
   if (tab.restaurantOnly && businessType !== 'restaurant') return false
-  if (tab.permission && role && !hasPermission(role, tab.permission)) return false
+  if (tab.permission && role && !hasModulePermission(role, tab)) return false
   if (isModuleEnabled && role && !isModuleEnabled(tab.key, role)) return false
   return true
+}
+
+/**
+ * Whether the role opens the module: it holds the module's own permission, or
+ * one of the alternatives that open it in a restricted view.
+ */
+function hasModulePermission(role: string, tab: ModuleTab): boolean {
+  if (tab.permission && hasPermission(role, tab.permission)) return true
+  return (tab.alternativePermissions ?? []).some((permission) => hasPermission(role, permission))
+}
+
+/**
+ * The permissions that open the module for a role that does not hold the
+ * module's own permission, or null when the role sees the whole module.
+ *
+ * Such a role sees a restricted view of the module: the entries the opening
+ * permission governs, and nothing else (owner decision, 2026-12-11).
+ */
+function restrictedEntryPermissions(moduleKey: string, role?: string): Permission[] | null {
+  if (!role) return null
+  const tab = MODULE_TABS.find((candidate) => candidate.key === moduleKey)
+  if (!tab?.permission || !tab.alternativePermissions?.length) return null
+  if (hasPermission(role, tab.permission)) return null
+  const held = tab.alternativePermissions.filter((permission) => hasPermission(role, permission))
+  return held.length > 0 ? held : null
 }
 
 /**
@@ -840,6 +883,10 @@ export function getModuleSidebar(
   const sections = MODULE_SIDEBARS[moduleKey]
   if (!sections) return []
 
+  // A role that opens the module without its own permission sees a restricted
+  // view of it: the entries the opening permission governs, and nothing else.
+  const restrictedPermissions = restrictedEntryPermissions(moduleKey, role)
+
   const isAutoServiceCapable = isServiceCapable(businessType)
   const isSupermarket = businessType === 'supermarket'
   const isRestaurant = businessType === 'restaurant'
@@ -856,6 +903,9 @@ export function getModuleSidebar(
           if (item.restaurantOnly && !isRestaurant) return false
           if (item.dealershipOnly && !isDealership) return false
           if (item.permission && role && !hasPermission(role, item.permission)) return false
+          // The restricted view keeps only the entries the opening permission
+          // governs.
+          if (restrictedPermissions && (!item.permission || !restrictedPermissions.includes(item.permission))) return false
           return true
         })
         .map((item) => {

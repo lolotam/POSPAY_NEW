@@ -59,4 +59,120 @@ describe('BarChart', () => {
       expect(y + height).toBeCloseTo(posZeroY, 5)
     }
   })
+
+  it('renders a non-zero height bar inside the svg when given a single negative value [-10]', () => {
+    const { container } = render(
+      <BarChart
+        labels={['Loss']}
+        datasets={[{ label: 'Net', data: [-10] }]}
+      />,
+    )
+
+    const svg = container.querySelector('svg')
+    expect(svg).not.toBeNull()
+    const [, , svgWidth, svgHeight] = svg!.getAttribute('viewBox')!.split(' ').map(Number)
+
+    const baseline = container.querySelector('line[stroke="var(--pp-border-strong)"]')
+    expect(baseline).not.toBeNull()
+    const zeroY = Number(baseline!.getAttribute('y1'))
+    expect(zeroY).toBeGreaterThanOrEqual(0)
+    expect(zeroY).toBeLessThan(svgHeight)
+
+    const bars = Array.from(container.querySelectorAll('g[style*="cursor: pointer"] rect'))
+    expect(bars).toHaveLength(1)
+
+    const x = Number(bars[0].getAttribute('x'))
+    const y = Number(bars[0].getAttribute('y'))
+    const width = Number(bars[0].getAttribute('width'))
+    const height = Number(bars[0].getAttribute('height'))
+
+    expect(width).toBeGreaterThan(0)
+    expect(height).toBeGreaterThan(0)
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(x + width).toBeLessThanOrEqual(svgWidth)
+    expect(y).toBeCloseTo(zeroY, 5)
+    expect(y).toBeGreaterThanOrEqual(0)
+    expect(y + height).toBeLessThanOrEqual(svgHeight)
+  })
+
+  it('draws all bars and the zero line within the plot area for all-negative values [-20, -10]', () => {
+    const { container } = render(
+      <BarChart
+        labels={['Jan', 'Feb']}
+        datasets={[{ label: 'Net', data: [-20, -10] }]}
+      />,
+    )
+
+    const baseline = container.querySelector('line[stroke="var(--pp-border-strong)"]')
+    expect(baseline).not.toBeNull()
+
+    // Plot area bounds from BarChart layout: left=60, right=580, top=20, bottom=240
+    const plotLeft = 60
+    const plotRight = 580
+    const plotTop = 20
+    const plotBottom = 240
+
+    const zeroX1 = Number(baseline!.getAttribute('x1'))
+    const zeroX2 = Number(baseline!.getAttribute('x2'))
+    const zeroY1 = Number(baseline!.getAttribute('y1'))
+    const zeroY2 = Number(baseline!.getAttribute('y2'))
+    expect(zeroX1).toBe(plotLeft)
+    expect(zeroX2).toBe(plotRight)
+    expect(zeroY1).toBe(zeroY2)
+    expect(zeroY1).toBeGreaterThanOrEqual(plotTop)
+    expect(zeroY1).toBeLessThan(plotBottom)
+
+    const bars = Array.from(container.querySelectorAll('g[style*="cursor: pointer"] rect'))
+    expect(bars).toHaveLength(2)
+
+    for (const bar of bars) {
+      const x = Number(bar.getAttribute('x'))
+      const y = Number(bar.getAttribute('y'))
+      const width = Number(bar.getAttribute('width'))
+      const height = Number(bar.getAttribute('height'))
+
+      expect(width).toBeGreaterThan(0)
+      expect(height).toBeGreaterThan(0)
+      expect(x).toBeGreaterThanOrEqual(plotLeft)
+      expect(x + width).toBeLessThanOrEqual(plotRight)
+      expect(y).toBeCloseTo(zeroY1, 5)
+      expect(y).toBeGreaterThanOrEqual(plotTop)
+      expect(y + height).toBeLessThanOrEqual(plotBottom)
+    }
+
+    expect(Number(bars[0].getAttribute('height'))).toBeGreaterThan(Number(bars[1].getAttribute('height')))
+  })
+
+  it('keeps all tick y-coordinates inside the plot and renders unique keys without React key warnings for [-0.8]', () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { container } = render(
+        <BarChart
+          labels={['Loss']}
+          datasets={[{ label: 'Net', data: [-0.8] }]}
+        />,
+      )
+
+      const keyWarnings = errorSpy.mock.calls.filter((args) =>
+        args.some((arg) => String(arg).toLowerCase().includes('same key')),
+      )
+      expect(keyWarnings).toHaveLength(0)
+
+      // Plot vertical bounds: paddingTop = 20, svgHeight - paddingBottom = 240
+      const plotTop = 20
+      const plotBottom = 240
+      const gridLines = Array.from(container.querySelectorAll('line[stroke="var(--pp-border)"]'))
+      expect(gridLines).toHaveLength(6)
+
+      for (const line of gridLines) {
+        const y1 = Number(line.getAttribute('y1'))
+        const y2 = Number(line.getAttribute('y2'))
+        expect(y1).toBeCloseTo(y2, 5)
+        expect(y1).toBeGreaterThanOrEqual(plotTop - 1e-6)
+        expect(y1).toBeLessThanOrEqual(plotBottom + 1e-6)
+      }
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
 })

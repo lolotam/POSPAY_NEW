@@ -6,9 +6,11 @@ import {
   allocatePerformerShares,
   normalizePerformers,
   performersSignature,
+  sortPerformersForDisplay,
   splitPerformersEvenly,
   toLinePerformerShares,
   validatePerformerShares,
+  type DisplayPerformer,
   type PerformerShare,
 } from '@/lib/sales/performers'
 
@@ -214,6 +216,46 @@ describe('src/lib/sales/performers', () => {
         { employeeId: 'u1', shareBps: 6000 },
         { employeeId: 'u2', shareBps: 4000 },
       ])
+    })
+  })
+
+  describe('sortPerformersForDisplay', () => {
+    it('returns an empty array for empty input', () => {
+      expect(sortPerformersForDisplay([])).toEqual([])
+    })
+
+    it('sorts by share descending and breaks ties by display name case-insensitively', () => {
+      const input: DisplayPerformer[] = [
+        { userId: 'u3', shareBps: 2500, fullName: 'Zara' },
+        { userId: 'u2', shareBps: 5000, fullName: 'Basma' },
+        { userId: 'u1', shareBps: 2500, fullName: 'amina' },
+      ]
+
+      const sorted = sortPerformersForDisplay(input)
+      expect(sorted.map((p) => p.userId)).toEqual(['u2', 'u1', 'u3'])
+    })
+
+    it('reads user.fullName when fullName is absent and falls back to userId when both are null', () => {
+      const input: DisplayPerformer[] = [
+        { userId: 'u-b', shareBps: 3333, user: { id: 'u-b', fullName: 'Sara' } },
+        { userId: 'u-a', shareBps: 3333, fullName: null, user: null },
+        { userId: 'u-c', shareBps: 3334, user: { id: 'u-c', fullName: 'Mona' } },
+      ]
+
+      const sorted = sortPerformersForDisplay(input)
+      // 3334 first ('Mona'), then 3333 tied: 'Sara' < 'u-a'
+      expect(sorted.map((p) => p.userId)).toEqual(['u-c', 'u-b', 'u-a'])
+    })
+
+    it('does not mutate the input array', () => {
+      const input = Object.freeze([
+        Object.freeze({ userId: 'u1', shareBps: 2000, fullName: 'Zara' }),
+        Object.freeze({ userId: 'u2', shareBps: 8000, fullName: 'Amina' }),
+      ])
+
+      const sorted = sortPerformersForDisplay(input)
+      expect(sorted.map((p) => p.userId)).toEqual(['u2', 'u1'])
+      expect(input.map((p) => p.userId)).toEqual(['u1', 'u2'])
     })
   })
 })
