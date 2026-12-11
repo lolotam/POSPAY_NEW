@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, itemSerialNumbers, refunds } from '@/lib/db/schema'
+import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds } from '@/lib/db/schema'
 import { eq, and, asc, isNull, ne, sql } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
@@ -27,6 +27,13 @@ import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { publicPerformers } from '@/lib/sales/performers'
 import { isLegacyHeaderPinRow } from '@/lib/utils/pos-calculations'
+import {
+  assertNoActiveReturn,
+  postSalonReversals,
+  prepareSalonVoidReversals,
+  SalonReversalError,
+} from '@/lib/commissions/reversals'
+import { sampleOperationClock } from '@/lib/commissions/posting-rules'
 
 // GET single sale
 export async function GET(
@@ -521,38 +528,22 @@ export async function PUT(
           }
         }
 
-        // Issue #2: Check for existing returns against this sale to avoid double-restoring stock
-        //
-        // Station 1.9, K7 and station 3.4, D4: the returns that were already
-        // posted against this invoice may live in ANOTHER branch (a
-        // cross-branch return), and the money tables hide the rows of the
-        // other branches from a scoped person. The read therefore runs with
-        // the branch scope of the transaction lifted, so the quantity that is
-        // already returned is always the real one and the stock is never
-        // restored twice.
-        const existingReturns = await withScopeElevated(tx as unknown as ScopeElevationClient, () =>
-          tx.query.sales.findMany({
-            where: and(
-              eq(sales.returnAgainst, id),
-              eq(sales.isReturn, true),
-              sql`${sales.status} != 'void'`
-            ),
-            with: {
-              items: true,
-            },
-          })
-        )
+        // Station 3.4 (decision D4) and station 4.5 (section 1.6, item 3): an
+        // invoice that has an active return cannot be voided. The return has
+        // already paid the money back and has already given the store credit
+        // of the customer back; the void would take the store credit of the
+        // original sale a second time and the customer would end up with twice
+        // the credit. Both void routes call the same guard: it runs under the
+        // lock of the verified original, before prepareSaleVoid and before any
+        // mutation, so no return can slip in between the check and the void.
+        await assertNoActiveReturn(tx as unknown as TenantDb, {
+          tenantId: session.user.tenantId,
+          originalSaleId: id,
+        })
 
-        // Station 3.4 (decision D4): an invoice that has an active return
-        // cannot be voided. The return has already paid the money back and
-        // has already given the store credit of the customer back; the void
-        // would take the store credit of the original sale a second time and
-        // the customer would end up with twice the credit. The check runs
-        // under the lock of the invoice, so no return can slip in between the
-        // check and the void.
-        if (existingReturns.length > 0) {
-          throw new Error('SALE_HAS_ACTIVE_RETURN')
-        }
+        const instant = await sampleOperationClock(tx)
+        const eventTime = new Date(instant)
+        const preparedVoid = await prepareSalonVoidReversals(tx, sale, instant)
 
         const { customer, creditReversal } = await prepareSaleVoid(scopeOf(session), tx, sale, currency)
 
@@ -564,33 +555,12 @@ export async function PUT(
           },
         })
 
-        // Issue #2: the returns that are already posted against this invoice
-        // decide how much stock the void puts back, so the stock is never
-        // restored twice. The map is empty while the void above is refused for
-        // an invoice that has an active return: it stays here for the rule
-        // that computes the stock of a void.
-
-        // Build map of already-returned quantities per itemId
-        const returnedQtyMap = new Map<string, number>()
-        for (const returnSale of existingReturns) {
-          for (const returnItem of returnSale.items) {
-            if (returnItem.itemId) {
-              const prev = returnedQtyMap.get(returnItem.itemId) || 0
-              returnedQtyMap.set(returnItem.itemId, prev + Math.abs(parseFloat(returnItem.quantity)))
-            }
-          }
-        }
-
-        // Restore stock for each item (minus already-returned quantities)
+        // The active-return guard ran under the invoice lock, so the void restores the entire quantity.
         for (const saleItem of saleItemsList) {
           const item = Array.isArray(saleItem.item) ? saleItem.item[0] : saleItem.item
           if (item?.trackStock && sale.warehouseId) {
-            const originalQty = parseFloat(saleItem.quantity)
-            const alreadyReturned = returnedQtyMap.get(saleItem.itemId!) || 0
-            // Only restore the quantity that hasn't already been returned
-            const qty = Math.max(0, originalQty - alreadyReturned)
-
-            if (qty <= 0) continue // Fully returned, skip stock restoration
+            const qty = parseFloat(saleItem.quantity)
+            if (qty <= 0) continue
 
             // Lock and get warehouse stock (RLS scopes the query)
             const [existingStock] = await tx
@@ -733,7 +703,7 @@ export async function PUT(
         // voided: it is voided once, and its voucher is not reversed twice.
         const voidedPayments = await tx.update(payments)
           .set({
-            voidedAt: new Date(),
+            voidedAt: eventTime,
             voidedBy: userId,
             voidReason: voidReason || 'Parent sale voided',
           })
@@ -765,9 +735,7 @@ export async function PUT(
             for (const saleItem of saleItemsList) {
               if (!saleItem.itemId) continue
 
-              const originalQty = parseFloat(saleItem.quantity)
-              const alreadyReturned = returnedQtyMap.get(saleItem.itemId) || 0
-              const restoreQty = Math.max(0, originalQty - alreadyReturned)
+              const restoreQty = parseFloat(saleItem.quantity)
 
               if (restoreQty <= 0) continue
 
@@ -856,10 +824,17 @@ export async function PUT(
           .set({
             status: 'void',
             voidReason: voidReason || 'Sale voided',
-            voidedAt: new Date(),
+            voidedAt: eventTime,
           })
           .where(eq(sales.id, id))
           .returning()
+
+        // Station 4.5 (section 1.6, item 4): the earnings of the invoice are
+        // reversed in the same transaction as the status change. An invoice the
+        // salon commission does not own writes nothing at all.
+        if (preparedVoid) {
+          await postSalonReversals(tx, preparedVoid, { saleId: sale.id, branchId: sale.branchId })
+        }
 
         // WS-2/WS-3: Return affected itemIds and warehouseId for specific broadcasts
         const affectedItemIds = [...new Set(saleItemsList.map(i => i.itemId).filter(Boolean))] as string[]
@@ -902,6 +877,11 @@ export async function PUT(
     }
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+    }
+    // Station 4.5: the reversal of the earnings refused the void. Nothing was
+    // written: the transaction of the void rolled back with it.
+    if (error instanceof SalonReversalError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
     }
     logError('api/sales/[id]', error)
 

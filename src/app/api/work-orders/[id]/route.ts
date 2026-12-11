@@ -21,6 +21,17 @@ import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
+import {
+  resolveWorkOrderCancellationTarget,
+  WorkOrderCancellationError,
+} from '@/lib/commissions/cancellation'
+import {
+  assertNoActiveReturn,
+  postSalonReversals,
+  prepareSalonVoidReversals,
+  SalonReversalError,
+} from '@/lib/commissions/reversals'
+import { sampleOperationClock } from '@/lib/commissions/posting-rules'
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -375,18 +386,18 @@ export async function PUT(
       }
 
       let sale: typeof sales.$inferSelect | undefined
+      let eventTime: Date | undefined
+      let preparedVoid: Awaited<ReturnType<typeof prepareSalonVoidReversals>> = null
       if (status === 'cancelled' && currentWorkOrder.status === 'invoiced') {
-        // Find the associated sale and lock it, so a concurrent payment (which locks the
-        // same row) cannot be added between collecting the payments and reversing them.
-        const [linkedSale] = await tx
-          .select()
-          .from(sales)
-          .where(and(
-            eq(sales.workOrderId, id),
-            eq(sales.tenantId, session.user.tenantId)
-          ))
-          .for('update')
-        sale = linkedSale
+        // Station 4.5: a return can share the work order ID. Resolve the original
+        // from the locked work order before checking for active returns.
+        sale = await resolveWorkOrderCancellationTarget(tx, currentWorkOrder, scopeOf(session))
+        if (sale.status !== 'void') {
+          await assertNoActiveReturn(tx, { tenantId: session.user.tenantId, originalSaleId: sale.id })
+          const instant = await sampleOperationClock(tx)
+          eventTime = new Date(instant)
+          preparedVoid = await prepareSalonVoidReversals(tx, sale, instant)
+        }
       }
       const saleAlreadyVoided = sale?.status === 'void'
       const { creditReversal } = sale && !saleAlreadyVoided ? await prepareSaleVoid(scopeOf(session), tx, sale, currency) : { creditReversal: null }
@@ -412,7 +423,7 @@ export async function PUT(
       // Add cancellation data if status is cancelled
       if (status === 'cancelled') {
         updateData.cancellationReason = cancellationReason || null
-        updateData.cancelledAt = new Date()
+        updateData.cancelledAt = eventTime ?? new Date()
       }
 
       const [updated] = await tx.update(workOrders)
@@ -488,7 +499,7 @@ export async function PUT(
             // carry the branch of the work order, which was checked above, so
             // they are inside the scope of the person as well.
             const voidedPayments = await tx.update(payments)
-              .set({ voidedAt: new Date() })
+              .set({ voidedAt: eventTime })
               .where(eq(payments.saleId, sale.id))
               .returning({ id: payments.id })
 
@@ -506,7 +517,7 @@ export async function PUT(
               .set({
                 status: 'void',
                 voidReason: cancellationReason || 'Work order cancelled',
-                voidedAt: new Date(),
+                voidedAt: eventTime,
               })
               .where(eq(sales.id, sale.id))
 
@@ -740,6 +751,11 @@ export async function PUT(
         }
       }
 
+        // Acquire commission period locks after the operational writes.
+        if (preparedVoid && sale) {
+          await postSalonReversals(tx, preparedVoid, { saleId: sale.id, branchId: sale.branchId })
+        }
+
         return {
           workOrder: updated,
           previousWorkOrder: currentWorkOrder,
@@ -846,6 +862,21 @@ export async function PUT(
     }
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+    }
+    // Station 4.5: the invoice this cancellation may void could not be
+    // resolved, or it carries an active return. Nothing was written: the
+    // transaction of the cancellation rolled back with the refusal.
+    if (message === 'SALE_HAS_ACTIVE_RETURN') {
+      return NextResponse.json(
+        { error: 'This sale has returns and cannot be voided', code: 'SALE_HAS_ACTIVE_RETURN' },
+        { status: 409 },
+      )
+    }
+    if (error instanceof WorkOrderCancellationError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
+    }
+    if (error instanceof SalonReversalError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
     }
     logError('api/work-orders/[id]', error)
 

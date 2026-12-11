@@ -168,6 +168,8 @@ export function computeReturnAmount(input: {
   originalDiscount: string
   /** The lines of the original sale. */
   originalLines: readonly ReturnSourceLine[]
+  /** Covered salon invoices require exact source links on current and prior returns. */
+  exactSourceLinks?: boolean
   /** The returns that were already posted against the original sale. */
   existingReturns: readonly { total: string; discountAmount: string | null }[]
   /** The lines of the returns that were already posted. */
@@ -312,8 +314,10 @@ export function computeReturnAmount(input: {
 
   for (const existingLine of input.existingReturnLines) {
     const matchesItem = (state: SaleLineRefundState) =>
-      (existingLine.itemId && state.item.itemId === existingLine.itemId) ||
-      state.item.itemName === existingLine.itemName
+      input.exactSourceLinks
+        ? (state.item.itemId || null) === (existingLine.itemId || null)
+        : ((existingLine.itemId && state.item.itemId === existingLine.itemId) ||
+          state.item.itemName === existingLine.itemName)
     const exactPrice = lineStates.filter(
       (state) =>
         matchesItem(state) &&
@@ -332,7 +336,7 @@ export function computeReturnAmount(input: {
           (state) => state.item.id === existingLine.originalSaleItemId && matchesItem(state),
         )
       : []
-    const candidates = byOriginalLine.length > 0
+    const candidates = input.exactSourceLinks || byOriginalLine.length > 0
       ? byOriginalLine
       : (exactPrice.length > 0 ? exactPrice : fallback)
     attributeExistingReturnItem(existingLine, candidates)
@@ -351,8 +355,10 @@ export function computeReturnAmount(input: {
   for (const [cartIndex, cartItem] of input.cartLines.entries()) {
     const returnQty = Math.abs(parseQuantityMills(cartItem.quantity))
     const matchesItem = (state: SaleLineRefundState) =>
-      (cartItem.itemId && state.item.itemId === cartItem.itemId) ||
-      state.item.itemName === cartItem.name
+      input.exactSourceLinks
+        ? (state.item.itemId || null) === (cartItem.itemId || null)
+        : ((cartItem.itemId && state.item.itemId === cartItem.itemId) ||
+          state.item.itemName === cartItem.name)
 
     // Station 4.3: the request names the line of the original sale this
     // return line comes from. That exact line is the one the performers are
@@ -364,7 +370,7 @@ export function computeReturnAmount(input: {
         )
       : undefined
 
-    if (cartItem.originalSaleItemId && !candidateById) {
+    if ((input.exactSourceLinks || cartItem.originalSaleItemId) && !candidateById) {
       return {
         ok: false,
         error: {

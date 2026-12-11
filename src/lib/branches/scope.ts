@@ -415,8 +415,7 @@ export interface ScopeElevationClient {
  * every write that follows the elevation runs under the scope of the person
  * again.
  *
- * This is the only elevation of the codebase: it exists for the return path
- * and the ratchet keeps it there.
+ * The branch-writer ratchet inventories the bounded reads that may use this helper.
  */
 export async function withScopeElevated<T>(
   client: ScopeElevationClient,
@@ -430,17 +429,21 @@ export async function withScopeElevated<T>(
 
   await client.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
 
+  let readFailed = false
   try {
     return await fn()
+  } catch (error) {
+    readFailed = true
+    throw error
   } finally {
     // The restore may fail: when the transaction is already aborted, every
     // statement fails with 25P02. That failure must not replace the error
     // that caused it, so it is swallowed and the original error travels on.
     try {
       await client.execute(sql`SELECT set_config('app.branch_ids', ${restore}, true)`)
-    } catch {
-      // The transaction is rolled back anyway: the scope of the transaction
-      // dies with it.
+    } catch (error) {
+      // A successful read cannot continue if the scope could not be restored.
+      if (!readFailed) throw error
     }
   }
 }

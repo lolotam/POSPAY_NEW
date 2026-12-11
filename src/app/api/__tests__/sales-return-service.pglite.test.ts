@@ -339,6 +339,8 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
     )
     expect(saleRes.status).toBe(200)
     const originalSale = await saleRes.json()
+    const [originalLine] = await withoutTenant((tx) => tx.select({ id: schema.saleItems.id })
+      .from(schema.saleItems).where(eq(schema.saleItems.saleId, originalSale.id)))
 
     const returnRes = await createSale(
       makeSaleRequest({
@@ -350,6 +352,7 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
             name: 'Haircut',
             quantity: -1,
             unitPrice: 20,
+            originalSaleItemId: originalLine.id,
           },
         ],
         subtotal: 20,
@@ -400,7 +403,7 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
         .returning()
     )
 
-    await withoutTenant((tx) =>
+    const [originalLine] = await withoutTenant((tx) =>
       tx.insert(schema.saleItems).values({
         tenantId: TENANT_ID,
         saleId: originalSale.id,
@@ -416,7 +419,7 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
         // checked expected count of zero.
         salonCommissionExpectedCount: 0,
         salonCommissionExpectedStaff: [],
-      })
+      }).returning({ id: schema.saleItems.id })
     )
 
     const returnRes = await createSale(
@@ -429,6 +432,7 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
             name: 'Shampoo',
             quantity: -1,
             unitPrice: 10,
+            originalSaleItemId: originalLine.id,
           },
         ],
         subtotal: 10,

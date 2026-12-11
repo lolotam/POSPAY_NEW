@@ -503,9 +503,8 @@ $func$;
 -- branch zone falling back to the zone of the company; a company without a
 -- salon branch uses the date of the company.
 --
--- The function is SECURITY DEFINER because the decision has to see every salon
--- branch of the company, whatever the branch scope of the caller is. Its owner
--- is the role that applies this file, which must bypass RLS.
+-- Branch and activity configuration uses tenant scope. The caller can read it
+-- without bypassing RLS. Bind the tenant-role call to its current tenant.
 CREATE OR REPLACE FUNCTION public.pospay_salon_rule_in_effect(
   rule_tenant_id uuid,
   rule_effective_from date,
@@ -514,10 +513,14 @@ CREATE OR REPLACE FUNCTION public.pospay_salon_rule_in_effect(
 RETURNS boolean
 LANGUAGE sql
 STABLE
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = public, pg_temp
 AS $func$
-  SELECT COALESCE(
+  SELECT CASE
+    WHEN current_user IN ('app_user', 'pospay_tenant')
+      AND rule_tenant_id IS DISTINCT FROM nullif(current_setting('app.tenant_id', true), '')::uuid
+    THEN NULL
+    ELSE COALESCE(
     (SELECT bool_or(rule_effective_from
               <= (guard_instant AT TIME ZONE COALESCE(NULLIF(b.timezone, ''), t.timezone))::date)
        FROM public.branches b
@@ -527,15 +530,16 @@ AS $func$
       WHERE b.tenant_id = rule_tenant_id AND a.business_type = 'salon'),
     rule_effective_from
       <= (guard_instant AT TIME ZONE (SELECT timezone FROM public.tenants WHERE id = rule_tenant_id))::date
-  );
+    )
+  END;
 $func$;
 --> statement-breakpoint
 -- Whether a posted earning was priced with a rule. A posted reference protects
 -- its rule through later calendar changes: the ledger names the version and the
 -- override that priced an earn, and neither may be edited afterwards.
 --
--- SECURITY DEFINER for the same reason as the decision above: the reference has
--- to be visible whatever the branch scope of the caller is.
+-- The posted reference can be in another branch. This decision bypasses branch
+-- RLS and keeps the tenant boundary of the calling transaction.
 CREATE OR REPLACE FUNCTION public.pospay_salon_rule_posted(
   rule_tenant_id uuid,
   rule_id uuid
@@ -549,6 +553,13 @@ AS $func$
   SELECT EXISTS (
     SELECT 1 FROM public.salon_commission_entries e
      WHERE e.tenant_id = rule_tenant_id
+       AND e.tenant_id = COALESCE(
+         nullif(current_setting('app.tenant_id', true), '')::uuid,
+         CASE WHEN current_setting('role', true) = 'none' AND EXISTS (
+           SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = session_user AND (rolsuper OR rolbypassrls)
+         )
+           THEN rule_tenant_id END
+       )
        AND (e.version_id = rule_id OR e.override_id = rule_id)
   );
 $func$;
@@ -586,9 +597,9 @@ $func$;
 --> statement-breakpoint
 REVOKE EXECUTE ON FUNCTION public.pospay_commission_rules_immutable() FROM PUBLIC, app_user;
 --> statement-breakpoint
--- The two decisions are read by the trigger (as the caller) and by the guarded
--- delete of the route, so the tenant role needs to execute them; they only read
--- the zones of the branches and the references of the ledger.
+-- The invoker trigger needs all three helpers. The guarded delete also calls
+-- the invoker calendar decision. Only the posted-reference check needs to
+-- bypass branch RLS.
 REVOKE EXECUTE ON FUNCTION public.pospay_salon_rule_guard_instant() FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.pospay_salon_rule_guard_instant() TO app_user;

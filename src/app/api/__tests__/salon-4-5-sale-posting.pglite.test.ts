@@ -175,6 +175,9 @@ async function cleanState() {
     await tx.delete(schema.saleItemPerformers)
     await tx.delete(schema.saleItems)
     await tx.delete(schema.payments)
+    await tx.delete(schema.refunds)
+    await tx.delete(schema.customerCreditTransactions)
+    await tx.update(schema.customers).set({ balance: '0.000' }).where(eq(schema.customers.id, CUSTOMER_ID))
     await tx.delete(schema.sales)
     await tx.delete(schema.documentCounters)
     await tx.delete(schema.stockMovements)
@@ -325,6 +328,73 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
     actAsOwner()
     await cleanState()
     await setActivation(true)
+  })
+
+  it('posts repeated return lines against the exact source after the original stylist leaves', async () => {
+    const sold = await createSale(makeRequest('http://localhost/api/sales', salePayload({
+      cartItems: [
+        { itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: 0.300, unitPrice: 1, performers: [{ userId: USER_STYLIST_A, shareBps: 10000 }] },
+        { itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: 0.300, unitPrice: 2, performers: [{ userId: USER_STYLIST_B, shareBps: 10000 }] },
+      ],
+      subtotal: 0.9, total: 0.9, amountPaid: 0.25,
+    })))
+    expect(sold.status).toBe(200)
+    const { id: original } = await sold.json()
+    const source = await withoutTenant(async (tx) => {
+      const lines = await tx.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, original))
+      await tx.update(schema.users).set({ isActive: false }).where(eq(schema.users.id, USER_STYLIST_A))
+      return lines.find((line) => line.unitPrice === '1.000')!
+    })
+
+    try {
+      const returnLine = { itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: -0.100, unitPrice: 2 }
+      const payload = salePayload({
+        isReturn: true, returnAgainst: original, refundAmount: 0.2, refundMethod: 'cash',
+        subtotal: -0.2, total: -0.2, amountPaid: 0,
+      })
+      const foreign = await createSale(makeRequest('http://localhost/api/sales', {
+        ...payload, cartItems: [{ ...returnLine, originalSaleItemId: USER_STYLIST_A }],
+      }))
+      expect(await foreign.json()).toMatchObject({ code: 'SALON_SOURCE_LINK_INVALID' })
+      const missing = await createSale(makeRequest('http://localhost/api/sales', {
+        ...payload, cartItems: [returnLine],
+      }))
+      expect(await missing.json()).toMatchObject({ code: 'SALON_SOURCE_LINK_REQUIRED' })
+
+      const line = { ...returnLine, originalSaleItemId: source.id }
+      const ret = await createSale(makeRequest('http://localhost/api/sales', {
+        ...payload, cartItems: [line, line],
+      }))
+      const cashReturn = await ret.json()
+      expect(cashReturn).toMatchObject({ total: '0.200' })
+      expect(ret.status).toBe(200)
+
+      const final = await createSale(makeRequest('http://localhost/api/sales', {
+        ...payload, cartItems: [line], total: -0.1, subtotal: -0.1,
+        refundAmount: 0.1, refundMethod: 'credit',
+      }))
+      const creditReturn = await final.json()
+      expect(creditReturn).toMatchObject({ total: '0.100' })
+      expect(final.status).toBe(200)
+
+      const refunds = await withoutTenant((tx) => tx.select().from(schema.refunds)
+        .where(eq(schema.refunds.originalSaleId, original)))
+      expect(refunds).toEqual(expect.arrayContaining([
+        expect.objectContaining({ saleId: cashReturn.id, method: 'cash', amount: '0.200' }),
+        expect.objectContaining({ saleId: creditReturn.id, method: 'credit', amount: '0.050' }),
+      ]))
+      expect(refunds).toHaveLength(2)
+      const entries = await withoutTenant((tx) => tx.select().from(schema.salonCommissionEntries)
+        .where(eq(schema.salonCommissionEntries.kind, 'return')).orderBy(schema.salonCommissionEntries.seq))
+      expect(entries.map(({ userId, sourceLineId, commissionAmount, sessionDelta }) =>
+        ({ userId, sourceLineId, commissionAmount, sessionDelta }))).toEqual([
+        { userId: USER_STYLIST_A, sourceLineId: source.id, commissionAmount: '-0.010', sessionDelta: 0 },
+        { userId: USER_STYLIST_A, sourceLineId: source.id, commissionAmount: '-0.010', sessionDelta: 0 },
+        { userId: USER_STYLIST_A, sourceLineId: source.id, commissionAmount: '-0.010', sessionDelta: -1 },
+      ])
+    } finally {
+      await withoutTenant((tx) => tx.update(schema.users).set({ isActive: true }).where(eq(schema.users.id, USER_STYLIST_A)))
+    }
   })
 
   it('stamps the invoice, marks the expected staff and posts the earning of a salon line', async () => {

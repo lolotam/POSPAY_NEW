@@ -595,6 +595,60 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       expect(overReturnRes.status).toBe(400)
     })
 
+    it('reauthorizes both branches and the origin register before replaying a completed return', async () => {
+      const original = await seedSaleInBranchB()
+      const scope = schema.userScopes
+      const assignments = schema.posProfileUsers
+      const actorBranch = (branchId: string) => and(
+        eq(scope.tenantId, TENANT_ID), eq(scope.userId, USER_SCOPED_MGR), eq(scope.branchId, branchId),
+      )
+      const originAssignment = and(
+        eq(assignments.tenantId, TENANT_ID), eq(assignments.userId, USER_SCOPED_MGR), eq(assignments.posProfileId, PROFILE_B),
+      )
+      const grantBranch = (branchId: string) => withoutTenant((tx) => tx.insert(scope).values({
+        tenantId: TENANT_ID, userId: USER_SCOPED_MGR, branchId, activityId: null,
+      }))
+
+      await grantBranch(BRANCH_B)
+      actAs(USER_SCOPED_MGR, 'manager')
+      const opening = await openShiftViaApi(PROFILE_A)
+      const key = crypto.randomUUID()
+      const submit = () => createSale(makeRequest('http://localhost/api/sales', 'POST', {
+        customerId: CUSTOMER_ID,
+        isReturn: true,
+        returnAgainst: original.id,
+        posOpeningEntryId: opening.id,
+        warehouseId: WH_A,
+        cartItems: [{ itemId: ITEM_ID, name: 'Brake Pad', quantity: 1, unitPrice: 10, discount: 0 }],
+        subtotal: 10, total: 10, refundAmount: 10, refundMethod: 'cash',
+      }, { 'Idempotency-Key': key }))
+
+      const first = await submit()
+      expect(first.status).toBe(200)
+      const cached = await first.json()
+      const replay = await submit()
+      expect(replay.headers.get('Idempotent-Replay')).toBe('true')
+      expect(await replay.json()).toEqual(cached)
+
+      const expectDenied = async () => {
+        const denied = await submit()
+        expect(denied.status).toBe(403)
+        expect(denied.headers.get('Idempotent-Replay')).toBeNull()
+        expect(await denied.json()).not.toHaveProperty('id')
+      }
+      for (const branchId of [BRANCH_B, BRANCH_A]) {
+        await withoutTenant((tx) => tx.delete(scope).where(actorBranch(branchId)))
+        await expectDenied()
+        await grantBranch(branchId)
+      }
+      await withoutTenant((tx) => tx.delete(assignments).where(originAssignment))
+      await expectDenied()
+
+      const refunds = await withoutTenant((tx) => tx.select().from(schema.refunds)
+        .where(eq(schema.refunds.originalSaleId, original.id)))
+      expect(refunds).toHaveLength(1)
+    })
+
     it('allows a company user assigned to an origin register to return across branches without user_scopes grants', async () => {
       const originalSale = await seedSaleInBranchB()
 

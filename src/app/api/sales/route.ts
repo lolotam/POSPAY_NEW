@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, saleItemPerformers, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posProfileUsers, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders, activities, branches, type PaymentMethod } from '@/lib/db/schema'
+import { sales, saleItems, saleItemPerformers, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders, activities, branches, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, isNull, ne, notInArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -34,7 +34,7 @@ import { branchFilter, COMPANY_SCOPE, isRowInScope, requireBranchAccess, scopeOf
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { BranchScopeError } from '@/lib/branches/errors'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
-import { paymentInsert, refundInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { paymentInsert, refundInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, computeTenderChannels, planTenders, saleRefundRows, splitRefundByTender, validateRefundSplit, type RefundableTender, type ReturnRefundPlan, type TenderPlan } from '@/lib/sales/tenders'
 import {
   readSalePaymentAllocations,
@@ -51,6 +51,9 @@ import { normalizePerformers, publicPerformers, validatePerformerShares, type Pe
 import { cashOfTenders, checkOpenShiftForCash } from '@/lib/pos/open-shift'
 import { checkPosProfileRules, resolveCartLinePrices, resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
 import { postSalonCommission, SalonPostingError } from '@/lib/commissions/posting'
+import { isSalonReversalSource, postSalonReversals, prepareSalonReturnReversals, SalonReversalError, validateSalonReturnLinks } from '@/lib/commissions/reversals'
+import { sampleOperationClock } from '@/lib/commissions/posting-rules'
+import { authorizeReturnReplay, hasOriginRegisterAssignment, ReturnReplayRefusal } from '@/lib/sales/return-replay'
 import { CommissionBasisError, type ClientTaxEvidence } from '@/lib/commissions/engine'
 import { lineTaxFacts, resolveLineTaxFacts } from '@/lib/commissions/posting-tax'
 import { readSalonActivation, SalonActivationError } from '@/lib/commissions/activation'
@@ -2149,6 +2152,9 @@ export async function POST(request: NextRequest) {
             // paid in money or put on the account of the customer.
             let returnSaleTotalText = roundMoney('0', currency)
 
+            let returnInstant: string | undefined
+            let preparedReturn: Awaited<ReturnType<typeof prepareSalonReturnReversals>> | undefined
+
             if (isReturn && returnAgainst) {
               // Station 1.9, K7: the origin of the return and the returns that are
               // already posted against it are read with the branch scope of the
@@ -2169,21 +2175,10 @@ export async function POST(request: NextRequest) {
                   ))
                   .for('update')
 
-                const postedReturns = await tx
-                  .select()
-                  .from(sales)
-                  .where(and(
-                    eq(sales.tenantId, session.user.tenantId),
-                    eq(sales.returnAgainst, returnAgainst),
-                    eq(sales.isReturn, true),
-                    ne(sales.status, 'void'),
-                  ))
-
-                return { originalSale: lockedSale ?? null, existingReturns: postedReturns }
+                return lockedSale
               })
 
-              const originalSale = origin.originalSale
-              const existingReturns = origin.existingReturns
+              const originalSale = origin
 
               // Station 1.9, K7: a return may be posted in another branch. The
               // scope of the person has to contain the branch of the original
@@ -2217,32 +2212,26 @@ export async function POST(request: NextRequest) {
 
               originalSaleBranchId = originalSale.branchId
 
-              if (originalSaleBranchId !== operationBranchId) {
-                const originAssignments = await tx
-                  .select({ id: posProfileUsers.id })
-                  .from(posProfileUsers)
-                  .innerJoin(
-                    posProfiles,
-                    and(
-                      eq(posProfiles.id, posProfileUsers.posProfileId),
-                      eq(posProfiles.tenantId, session.user.tenantId),
-                    )
-                  )
-                  .where(and(
-                    eq(posProfileUsers.tenantId, session.user.tenantId),
-                    eq(posProfileUsers.userId, userId),
-                    eq(posProfiles.status, 'active'),
-                    eq(posProfiles.branchId, originalSaleBranchId),
-                  ))
-                  .limit(1)
-
-                if (originAssignments.length === 0) {
-                  throw new BranchScopeError(
-                    'RETURN_ORIGIN_NOT_ASSIGNED',
-                    'This return leaves the branch of the original sale, and you are not assigned to an active register of that branch.'
-                  )
-                }
+              if (originalSaleBranchId !== operationBranchId &&
+                  !(await hasOriginRegisterAssignment(tx, session.user.tenantId, userId, originalSaleBranchId))) {
+                throw new BranchScopeError(
+                  'RETURN_ORIGIN_NOT_ASSIGNED',
+                  'This return leaves the branch of the original sale, and you are not assigned to an active register of that branch.'
+                )
               }
+              // Station 4.5: the original is locked and both branches are authorized.
+              returnInstant = await sampleOperationClock(tx)
+
+              const existingReturns = await withScopeElevated(tx, () => tx
+                .select({ id: sales.id, total: sales.total, discountAmount: sales.discountAmount })
+                .from(sales)
+                .where(and(
+                  eq(sales.tenantId, session.user.tenantId),
+                  eq(sales.returnAgainst, originalSale.id),
+                  eq(sales.isReturn, true),
+                  ne(sales.status, 'void'),
+                )))
+
               // Prevent crediting or reversing loyalty on a different or missing customer than the original sale.
               if (originalSale.customerId && originalSale.customerId !== customerId) {
                 return { errorResponse: NextResponse.json({ error: 'The return must use the customer of the original sale' }, { status: 400 }) }
@@ -2274,6 +2263,9 @@ export async function POST(request: NextRequest) {
                   eq(saleItems.saleId, returnAgainst),
                   eq(saleItems.tenantId, session.user.tenantId),
                 ))
+
+              const coveredSource = isSalonReversalSource(originalSale)
+              if (coveredSource) validateSalonReturnLinks(originalSaleItems, cartItems)
 
               // Station 4.3: the gift cards of the original sale. The block on
               // a gift card applies to the line the return comes from, not only
@@ -2320,14 +2312,18 @@ export async function POST(request: NextRequest) {
 
               const existingReturnIds = existingReturns.map((r) => r.id)
               const existingReturnItems = existingReturnIds.length > 0
-                ? await tx
-                    .select()
-                    .from(saleItems)
-                    .where(and(
-                      eq(saleItems.tenantId, session.user.tenantId),
-                      inArray(saleItems.saleId, existingReturnIds),
-                    ))
+                ? await tx.select().from(saleItems).where(and(
+                    eq(saleItems.tenantId, session.user.tenantId),
+                    inArray(saleItems.saleId, existingReturnIds),
+                  ))
                 : []
+              if (coveredSource) {
+                try {
+                  validateSalonReturnLinks(originalSaleItems, existingReturnItems)
+                } catch {
+                  throw new SalonReversalError('SALON_HISTORY_INCONSISTENT', 'A prior return does not identify its original invoice line')
+                }
+              }
 
               // Station 3.4 (decision D3): the payment rows of the original
               // sale, read under its lock and with the scope of the branch
@@ -2343,6 +2339,7 @@ export async function POST(request: NextRequest) {
               // all run with the scope of the transaction lifted: the scope
               // is restored right after the read, also when the read fails.
               const { originalRows, refundBasis } = await withScopeElevated(tx, async () => {
+              const { refundRows, refundBasis } = await withScopeElevated(tx, async () => {
                 // The payment rows of the original sale, read under its lock:
                 // the money tables hide the rows of another branch.
                 const originalPaymentRows = await tx.select({
@@ -2566,6 +2563,7 @@ export async function POST(request: NextRequest) {
                 originalSubtotal: moneyText(originalSale.subtotal, currency),
                 originalDiscount: moneyText(originalSale.discountAmount || '0', currency),
                 originalLines: originalSaleItems,
+                exactSourceLinks: coveredSource,
                 existingReturns: existingReturns.map((returned) => ({
                   total: moneyText(returned.total, currency),
                   discountAmount: returned.discountAmount
@@ -2630,6 +2628,14 @@ export async function POST(request: NextRequest) {
               returnPlan = planned.plan
               txCartItems = computedReturn.amount.lines.map((line) => line.expanded)
               txOriginalSaleTotal = moneyNumber(computedReturn.amount.originalTotal, currency)
+
+              if (coveredSource) {
+                preparedReturn = await prepareSalonReturnReversals(
+                  tx, originalSale, originalSaleItems,
+                  txCartItems.map((line) => ({ ...line, quantity: String(line.quantity) })),
+                  currency, returnInstant,
+                )
+              }
             }
 
             // Gift card redemption: the card is locked and checked before the
@@ -2826,7 +2832,7 @@ export async function POST(request: NextRequest) {
             const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
 
             // Create sale
-            const saleResult = await tx.insert(sales).values(salesInsert({
+            const saleResult = await tx.insert(sales).values({
               tenantId: session.user.tenantId,
               createdBy: userId,
               customerId: customerId || null,
@@ -2879,7 +2885,8 @@ export async function POST(request: NextRequest) {
               salonPostingEpoch: salonActivation === null ? 0 : 1,
               salonPostingWriter: salonActivation === null ? null : 'pos',
               salonCommissionOwner: salonOwner,
-            })).returning()
+              createdAt: returnInstant ? sql`${returnInstant}::timestamptz AT TIME ZONE 'UTC'` : undefined,
+            }).returning()
             const newSale = (saleResult as typeof sales.$inferSelect[])[0]
 
             // K4 / F5: the hold this sale consumes is deleted here, after the invoice
@@ -3177,6 +3184,8 @@ export async function POST(request: NextRequest) {
             // subtracted a second time (station 1.10, F5).
             // Station 4.5: the facts of every finalized line, in the persisted
             // checkout order, as the commission basis reads them.
+            const returnLineIds: string[] = []
+
             const salonPostingLines: {
               lineId: string
               ordinal: number
@@ -3257,6 +3266,8 @@ export async function POST(request: NextRequest) {
                 })),
               )
             }
+
+            if (preparedReturn) returnLineIds.push(insertedSaleItem.id)
 
             // Station 4.5: the line the basis prices. The ordinal is the
             // persisted checkout order of the line and the gross is its total
@@ -4045,6 +4056,17 @@ export async function POST(request: NextRequest) {
               }
             }
 
+            // Station 4.5 (section 1.6): the reversals of a return are posted
+            // inside this transaction, once the return and its lines exist and
+            // before the transaction can succeed. A refusal rolls the return,
+            // its refund, its stock, its GL, its counter, its idempotency key
+            // and the ledger back together.
+            if (preparedReturn) {
+              await postSalonReversals(tx, preparedReturn, {
+                saleId: newSale.id, branchId: newSale.branchId, lineIds: returnLineIds,
+              })
+            }
+
             // Station 4.5 (sections 1.2, 1.4 and 1.5): the earnings of a salon
             // invoice are posted inside this transaction, once the invoice, its
             // lines and its performers exist and before the transaction can
@@ -4216,7 +4238,38 @@ export async function POST(request: NextRequest) {
 
           }
           return NextResponse.json(result)
-        }, { operationBranch: () => operationBranchId, scope: scopeOf(session) })
+        }, {
+          operationBranch: () => operationBranchId,
+          scope: scopeOf(session),
+          // Station 4.5, section 1.7: a replay of a return re-authorizes the
+          // write it repeats before the stored answer is released. The key, the
+          // actor, the membership and the fingerprint were already checked; what
+          // is checked here is what may have changed since: the branch of the
+          // return, the branch of the original and the register of the origin.
+          authorizeReplay: isReturn
+            ? async (key) => {
+                try {
+                  await authorizeReturnReplay(db as unknown as TenantDb, {
+                    tenantId: session.user.tenantId,
+                    userId,
+                    scope: scopeOf(session),
+                    resourceId: key.resourceId,
+                    branchId: key.branchId,
+                    routeResources: key.routeResources,
+                  })
+                  return null
+                } catch (error) {
+                  if (error instanceof ReturnReplayRefusal) {
+                    return NextResponse.json(
+                      { error: error.message, code: error.code },
+                      { status: error.status },
+                    )
+                  }
+                  throw error
+                }
+              }
+            : undefined,
+        })
       })
     )
 
@@ -4240,6 +4293,13 @@ export async function POST(request: NextRequest) {
 
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+    }
+
+    // Station 4.5: the reversals of the return refused the write. Nothing was
+    // written: the transaction of the return rolled back with the refusal.
+    if (error instanceof SalonReversalError) {
+      const invalidLink = error.code === 'SALON_SOURCE_LINK_REQUIRED' || error.code === 'SALON_SOURCE_LINK_INVALID'
+      return NextResponse.json({ error: error.message, code: error.code }, { status: invalidLink ? 400 : 409 })
     }
 
     // Handle insufficient stock error from inside transaction
