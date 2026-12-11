@@ -623,6 +623,17 @@ function anySaleId(column: Column, saleIds: readonly string[]): SQL {
  * The reading of one sale runs five queries. A report that walks thousands
  * of sales would run five queries per sale, so the money of all the sales of
  * the report is read in five queries and computed in memory instead.
+ *
+ * Station 1.9c.ii (payments lead): the scope is the scope of the PAYMENTS
+ * that are read. A caller that needs the money of the sale itself (the
+ * balance that is still due) reads it from every branch: it passes
+ * COMPANY_SCOPE and lifts the branch scope of its transaction for the time of
+ * the read. The balance counts every row of the sale: the rows that pin the
+ * money of the header (LEGACY_HEADER, LEGACY_HEADER_PRIOR_ROWS) and the
+ * payments that were taken in another branch as well. It is never worked out
+ * from the rows of the branches of the person: a balance that leaves one row
+ * out is a balance that is too big, and a cashier that works with it collects
+ * the same money twice.
  */
 export async function readSalePaymentAllocationsBatch(
   scope: BranchScope,

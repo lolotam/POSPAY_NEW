@@ -112,6 +112,18 @@ export async function GET(
       // customer still owes on the sale and the tenders that can still be
       // refunded are the real ones. The three reads run in one block: the
       // scope of the transaction is restored right after them.
+      //
+      // Station 1.9c.ii (payments lead): the balance that is still due counts
+      // EVERY row of the sale: the payments of every branch (the rows that
+      // pin the money of the header, LEGACY_HEADER and
+      // LEGACY_HEADER_PRIOR_ROWS, as well), the payment entries, the journal
+      // entries, the money of the header and the returns that took the
+      // receivable down. It is never worked out from the rows of the branches
+      // of the person: a balance that leaves one row out is a balance that is
+      // too big, and a cashier that works with it collects the same money
+      // twice. The money of the branches of the person is a figure of its own
+      // (paidAmountInScope, read below with the scope of the person), and it
+      // never feeds the balance.
       const { allocations, earlierRefunds, saleOverpayments, earlierReturns } = await withScopeElevated(
         db as unknown as ScopeElevationClient,
         async () => ({

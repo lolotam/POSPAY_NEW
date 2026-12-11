@@ -259,13 +259,33 @@ export async function GET(request: NextRequest) {
         // the money of the header and the returns that took the receivable
         // down), in one aggregate read. The returns were read with the branch
         // scope lifted above: a return may live in another branch.
-        const allocationsBySaleId = await readSalePaymentAllocationsBatch(
-          scope,
-          db,
-          session.user.tenantId,
-          result,
-          currency,
-          { returns: pageReturnRows },
+        //
+        // Station 1.9c.ii (payments lead): the money of the sale is read from
+        // EVERY branch. The rows that pin the money of the header
+        // (LEGACY_HEADER, LEGACY_HEADER_PRIOR_ROWS) and the payments that were
+        // taken in another branch are money of the sale, so the balance counts
+        // every row of the sale and never the rows of the branches of the
+        // person. The read therefore runs with the branch scope of the
+        // transaction lifted and with the company scope: a balance that
+        // leaves one row out is a balance that is too big, and a cashier that
+        // works with it collects the same money twice. The money of the
+        // branches of the person is a figure of its own (paidAmountInScope,
+        // read above with the scope of the person), and it never feeds the
+        // balance.
+        // Scope lift (ratchet 3 -> 4, payments lead): balanceDue must count legacy pin rows and other-branch payments; only the balance number leaves this block.
+        const allocationsBySaleId = await withScopeElevated(
+          db as unknown as ScopeElevationClient,
+          async () =>
+            readSalePaymentAllocationsBatch(
+              // The scope of the company: the money of the sale is read from
+              // every branch, whatever the scope of the person is.
+              COMPANY_SCOPE,
+              db,
+              session.user.tenantId,
+              result,
+              currency,
+              { returns: pageReturnRows },
+            ),
         )
         for (const sale of result) {
           const allocations = allocationsBySaleId.get(sale.id)
