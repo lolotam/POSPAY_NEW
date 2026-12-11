@@ -11,6 +11,7 @@ import {
   insuranceAssessors, insuranceCompanies,
   activityLogs, estimateTemplates,
   commissions, commissionRates, commissionPayouts,
+  commissionServiceOverrides, commissionPlanVersions, commissionPlans,
   loyaltyTransactions, loyaltyTiers, giftCardTransactions, giftCards,
   layawayPayments, layawayItems, layaways,
   reservations, kitchenOrderItems, kitchenOrders, restaurantOrderItems, restaurantOrders,
@@ -93,6 +94,35 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     await tx.delete(commissions).where(eq(commissions.tenantId, tenantId))
     await tx.delete(commissionRates).where(eq(commissionRates.tenantId, tenantId))
     await tx.delete(commissionPayouts).where(eq(commissionPayouts.tenantId, tenantId))
+
+    // The commission rules of the salon (station 4.4): the overrides name
+    // the services and the staff members, the versions name the plans and
+    // the staff members, and the plans name the company. They are deleted
+    // in that order, and before the services and the staff members they
+    // point at.
+    //
+    // The three tables are created by the migration of the station: a
+    // database that has not run it yet has no such table, and there is
+    // nothing of the company to delete there.
+    const commissionTables = await tx.execute(sql`
+      SELECT count(*)::int AS "count"
+      FROM information_schema.tables
+      WHERE table_schema = 'public'
+        AND table_name IN (
+          'commission_plans',
+          'commission_plan_versions',
+          'commission_service_overrides'
+        )
+    `)
+    const commissionRows = (commissionTables as unknown as {
+      rows?: Array<{ count?: unknown }>
+    }).rows
+    const commissionTableCount = Number(commissionRows?.[0]?.count ?? 0)
+    if (commissionTableCount === 3) {
+      await tx.delete(commissionServiceOverrides).where(eq(commissionServiceOverrides.tenantId, tenantId))
+      await tx.delete(commissionPlanVersions).where(eq(commissionPlanVersions.tenantId, tenantId))
+      await tx.delete(commissionPlans).where(eq(commissionPlans.tenantId, tenantId))
+    }
 
     // 5. Loyalty & Gift cards
     await tx.delete(loyaltyTransactions).where(eq(loyaltyTransactions.tenantId, tenantId))

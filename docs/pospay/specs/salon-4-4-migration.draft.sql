@@ -52,7 +52,53 @@ CREATE TABLE IF NOT EXISTS "commission_plans" (
   "created_by" uuid,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-  CONSTRAINT "commission_plans_plan_object_check" CHECK (jsonb_typeof("commission_plans"."plan") = 'object')
+  CONSTRAINT "commission_plans_plan_object_check" CHECK (jsonb_typeof("commission_plans"."plan") = 'object'),
+  CONSTRAINT "commission_plans_plan_parts_check" CHECK ("commission_plans"."plan" ? 'base' AND "commission_plans"."plan" ? 'tiers' AND "commission_plans"."plan" ? 'package_sale'),
+  CONSTRAINT "commission_plans_tiers_shape_check" CHECK (COALESCE(
+    ("commission_plans"."plan"->'tiers'->>'enabled') IS DISTINCT FROM 'true'
+    OR (
+      ("commission_plans"."plan"->'tiers'->>'mode') IN ('MARGINAL','WHOLE')
+      AND ("commission_plans"."plan"->'tiers'->>'accumulator') IN ('AMOUNT','SESSIONS')
+      AND jsonb_typeof("commission_plans"."plan"->'tiers'->'steps') = 'array'
+      AND jsonb_array_length(CASE WHEN jsonb_typeof("commission_plans"."plan"->'tiers'->'steps') = 'array' THEN "commission_plans"."plan"->'tiers'->'steps' ELSE '[]'::jsonb END) > 0
+    ),
+    false
+  )),
+  CONSTRAINT "commission_plans_whole_shape_check" CHECK (COALESCE(
+    ("commission_plans"."plan"->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+    OR (
+      ("commission_plans"."plan"->'tiers'->>'accumulator') = 'AMOUNT'
+      AND jsonb_array_length(CASE WHEN jsonb_typeof("commission_plans"."plan"->'tiers'->'steps') = 'array' THEN "commission_plans"."plan"->'tiers'->'steps' ELSE '[]'::jsonb END) = 1
+      AND ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
+      AND ("commission_plans"."plan"->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
+      AND CASE
+        WHEN jsonb_typeof("commission_plans"."plan"->'tiers'->'steps'->0->'from'->'value') = 'number'
+          THEN ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+        WHEN ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\.[0-9]+)?$'
+          THEN ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+        ELSE false
+      END
+    ),
+    false
+  )),
+  CONSTRAINT "commission_plans_base_shape_check" CHECK (COALESCE(
+    ("commission_plans"."plan"->'base'->>'enabled') IS DISTINCT FROM 'true'
+    OR (
+      jsonb_typeof("commission_plans"."plan"->'base'->'calc') = 'object'
+      AND ("commission_plans"."plan"->'base'->'calc'->>'kind') IN ('PCT','FIXED')
+    ),
+    false
+  )),
+  CONSTRAINT "commission_plans_package_sale_shape_check" CHECK (COALESCE(
+    ("commission_plans"."plan"->'package_sale'->>'enabled') IS DISTINCT FROM 'true'
+    OR (
+      jsonb_typeof("commission_plans"."plan"->'package_sale'->'calc') = 'object'
+      AND ("commission_plans"."plan"->'package_sale'->'calc'->>'kind') IN ('PCT','FIXED')
+    ),
+    false
+  )),
+  CONSTRAINT "commission_plans_pct_bounds_check" CHECK (NOT jsonb_path_exists("commission_plans"."plan", '$.**.calc ? (@.kind == "PCT" && (!exists(@.bps) || @.bps < 0 || @.bps > 10000))')),
+  CONSTRAINT "commission_plans_threshold_kind_check" CHECK (NOT jsonb_path_exists("commission_plans"."plan", '$.**.from ? (!(@.kind == "AMOUNT" || @.kind == "SESSIONS" || @.kind == "SALARY_MULTIPLE"))'))
 );
 --> statement-breakpoint
 DO $$
@@ -70,10 +116,10 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conname = 'commission_plans_created_by_users_id_fkey'
+    WHERE conname = 'commission_plans_created_by_users_id_fk'
       AND conrelid = 'public.commission_plans'::regclass
   ) THEN
-    ALTER TABLE "commission_plans" ADD CONSTRAINT "commission_plans_created_by_users_id_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+    ALTER TABLE "commission_plans" ADD CONSTRAINT "commission_plans_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
   END IF;
 END $$;
 --> statement-breakpoint
@@ -125,7 +171,49 @@ CREATE TABLE IF NOT EXISTS "commission_plan_versions" (
   CONSTRAINT "commission_plan_versions_effective_from_check" CHECK ("commission_plan_versions"."effective_from" >= DATE '2000-01-01'),
   CONSTRAINT "commission_plan_versions_plan_object_check" CHECK (jsonb_typeof("commission_plan_versions"."plan") = 'object'),
   CONSTRAINT "commission_plan_versions_plan_parts_check" CHECK ("commission_plan_versions"."plan" ? 'base' AND "commission_plan_versions"."plan" ? 'tiers' AND "commission_plan_versions"."plan" ? 'package_sale'),
-  CONSTRAINT "commission_plan_versions_tiers_shape_check" CHECK (("commission_plan_versions"."plan"->'tiers'->>'enabled') IS DISTINCT FROM 'true' OR ("commission_plan_versions"."plan"->'tiers'->>'mode' IN ('MARGINAL','WHOLE') AND "commission_plan_versions"."plan"->'tiers'->>'accumulator' IN ('AMOUNT','SESSIONS') AND jsonb_typeof("commission_plan_versions"."plan"->'tiers'->'steps') = 'array')),
+  CONSTRAINT "commission_plan_versions_tiers_shape_check" CHECK (COALESCE(
+    ("commission_plan_versions"."plan"->'tiers'->>'enabled') IS DISTINCT FROM 'true'
+    OR (
+      ("commission_plan_versions"."plan"->'tiers'->>'mode') IN ('MARGINAL','WHOLE')
+      AND ("commission_plan_versions"."plan"->'tiers'->>'accumulator') IN ('AMOUNT','SESSIONS')
+      AND jsonb_typeof("commission_plan_versions"."plan"->'tiers'->'steps') = 'array'
+      AND jsonb_array_length(CASE WHEN jsonb_typeof("commission_plan_versions"."plan"->'tiers'->'steps') = 'array' THEN "commission_plan_versions"."plan"->'tiers'->'steps' ELSE '[]'::jsonb END) > 0
+    ),
+    false
+  )),
+  CONSTRAINT "commission_plan_versions_whole_shape_check" CHECK (COALESCE(
+    ("commission_plan_versions"."plan"->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+    OR (
+      ("commission_plan_versions"."plan"->'tiers'->>'accumulator') = 'AMOUNT'
+      AND jsonb_array_length(CASE WHEN jsonb_typeof("commission_plan_versions"."plan"->'tiers'->'steps') = 'array' THEN "commission_plan_versions"."plan"->'tiers'->'steps' ELSE '[]'::jsonb END) = 1
+      AND ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
+      AND ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
+      AND CASE
+        WHEN jsonb_typeof("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->'value') = 'number'
+          THEN ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+        WHEN ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\.[0-9]+)?$'
+          THEN ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+        ELSE false
+      END
+    ),
+    false
+  )),
+  CONSTRAINT "commission_plan_versions_base_shape_check" CHECK (COALESCE(
+    ("commission_plan_versions"."plan"->'base'->>'enabled') IS DISTINCT FROM 'true'
+    OR (
+      jsonb_typeof("commission_plan_versions"."plan"->'base'->'calc') = 'object'
+      AND ("commission_plan_versions"."plan"->'base'->'calc'->>'kind') IN ('PCT','FIXED')
+    ),
+    false
+  )),
+  CONSTRAINT "commission_plan_versions_package_sale_shape_check" CHECK (COALESCE(
+    ("commission_plan_versions"."plan"->'package_sale'->>'enabled') IS DISTINCT FROM 'true'
+    OR (
+      jsonb_typeof("commission_plan_versions"."plan"->'package_sale'->'calc') = 'object'
+      AND ("commission_plan_versions"."plan"->'package_sale'->'calc'->>'kind') IN ('PCT','FIXED')
+    ),
+    false
+  )),
   CONSTRAINT "commission_plan_versions_pct_bounds_check" CHECK (NOT jsonb_path_exists("commission_plan_versions"."plan", '$.**.calc ? (@.kind == "PCT" && (!exists(@.bps) || @.bps < 0 || @.bps > 10000))')),
   CONSTRAINT "commission_plan_versions_threshold_kind_check" CHECK (NOT jsonb_path_exists("commission_plan_versions"."plan", '$.**.from ? (!(@.kind == "AMOUNT" || @.kind == "SESSIONS" || @.kind == "SALARY_MULTIPLE"))'))
 );
@@ -171,10 +259,10 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conname = 'commission_plan_versions_created_by_users_id_fkey'
+    WHERE conname = 'commission_plan_versions_created_by_users_id_fk'
       AND conrelid = 'public.commission_plan_versions'::regclass
   ) THEN
-    ALTER TABLE "commission_plan_versions" ADD CONSTRAINT "commission_plan_versions_created_by_users_id_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+    ALTER TABLE "commission_plan_versions" ADD CONSTRAINT "commission_plan_versions_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
   END IF;
 END $$;
 --> statement-breakpoint
@@ -270,10 +358,10 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
-    WHERE conname = 'commission_service_overrides_created_by_users_id_fkey'
+    WHERE conname = 'commission_service_overrides_created_by_users_id_fk'
       AND conrelid = 'public.commission_service_overrides'::regclass
   ) THEN
-    ALTER TABLE "commission_service_overrides" ADD CONSTRAINT "commission_service_overrides_created_by_users_id_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+    ALTER TABLE "commission_service_overrides" ADD CONSTRAINT "commission_service_overrides_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
   END IF;
 END $$;
 --> statement-breakpoint

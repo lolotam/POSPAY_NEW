@@ -12,6 +12,11 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { commissionErrorResponse } from '@/lib/commissions/rules'
 import { isActiveTenantStaff } from '@/lib/commissions/staff'
+import {
+  loadLatestVersionOwners,
+  lockStaffRows,
+  staffOfPlan,
+} from '@/lib/commissions/versions'
 
 // The explicit bulk action of the versions (station 4.4, decision Q4).
 //
@@ -51,8 +56,13 @@ export async function POST(
       if (!parsed.success) return parsed.response
       const { effectiveFrom, wholePeriod } = parsed.data
 
+      // The company of the plan is named in the read, and not only in the
+      // RLS: a plan of another company must never be read.
       const plan = await db.query.commissionPlans.findFirst({
-        where: eq(commissionPlans.id, id),
+        where: and(
+          eq(commissionPlans.tenantId, session.user.tenantId),
+          eq(commissionPlans.id, id),
+        ),
       })
       if (!plan) {
         return commissionErrorResponse(
@@ -75,33 +85,54 @@ export async function POST(
       const tenantId = session.user.tenantId
 
       const result = await db.transaction(async (tx) => {
-        // The staff that already has a version of this plan.
-        const current = await tx
-          .select({
-            userId: commissionPlanVersions.userId,
-            version: commissionPlanVersions.version,
-          })
-          .from(commissionPlanVersions)
+        // The row of the plan is locked first. The delete of the plan and
+        // the assignment of a version wait for this lock, so the action
+        // never writes a version into a plan that is being deleted.
+        const lockedPlan = await tx
+          .select({ id: commissionPlans.id, plan: commissionPlans.plan })
+          .from(commissionPlans)
           .where(
             and(
-              eq(commissionPlanVersions.tenantId, tenantId),
-              eq(commissionPlanVersions.planId, id),
+              eq(commissionPlans.tenantId, tenantId),
+              eq(commissionPlans.id, id),
             ),
           )
-          .orderBy(desc(commissionPlanVersions.version))
           .for('update')
+        if (lockedPlan.length === 0) return { gone: true as const }
 
-        const staffOfPlan = Array.from(new Set(current.map((row) => row.userId)))
+        // Every staff member of the company that carries a version: the rows
+        // of the staff members are locked, by id, before the plan of any one
+        // of them is read. The lock is what makes the owners of the plan and
+        // the numbers of the versions stable while the action runs.
+        const carriers = await tx
+          .selectDistinctOn([commissionPlanVersions.userId], {
+            userId: commissionPlanVersions.userId,
+          })
+          .from(commissionPlanVersions)
+          .where(eq(commissionPlanVersions.tenantId, tenantId))
+          .orderBy(commissionPlanVersions.userId)
+        await lockStaffRows(
+          tx,
+          tenantId,
+          carriers.map((row) => row.userId),
+        )
 
-        // The staff that already has a version from this very date: the
-        // action is idempotent per (staff member, date).
+        // The staff of the plan is the staff whose newest version is this
+        // plan: a person that moved to another plan is not touched by this
+        // action any more.
+        const owners = await loadLatestVersionOwners(tx, tenantId)
+        const targets = staffOfPlan(owners, id)
+
+        // The staff that already has a version from this very date, over
+        // every plan: the key of the spec is the staff member and the date,
+        // and a version of another plan from that date would leave the
+        // reader guessing which rule is the current one.
         const sameDate = await tx
           .select({ userId: commissionPlanVersions.userId })
           .from(commissionPlanVersions)
           .where(
             and(
               eq(commissionPlanVersions.tenantId, tenantId),
-              eq(commissionPlanVersions.planId, id),
               eq(commissionPlanVersions.effectiveFrom, effectiveFrom),
             ),
           )
@@ -109,7 +140,7 @@ export async function POST(
 
         // The sequence of every staff member, over every plan: the numbers
         // of a staff member never repeat.
-        const sequences = staffOfPlan.length
+        const sequences = targets.length
           ? await tx
               .select({
                 userId: commissionPlanVersions.userId,
@@ -119,7 +150,7 @@ export async function POST(
               .where(
                 and(
                   eq(commissionPlanVersions.tenantId, tenantId),
-                  inArray(commissionPlanVersions.userId, staffOfPlan),
+                  inArray(commissionPlanVersions.userId, targets),
                 ),
               )
               .orderBy(desc(commissionPlanVersions.version))
@@ -136,7 +167,7 @@ export async function POST(
         const created: Array<{ userId: string; versionId: string; version: number }> = []
         const skipped: Array<{ userId: string; reason: string }> = []
 
-        for (const userId of staffOfPlan) {
+        for (const userId of targets) {
           if (alreadyApplied.has(userId)) {
             skipped.push({ userId, reason: 'VERSION_EXISTS' })
             continue
@@ -161,7 +192,7 @@ export async function POST(
               effectiveFrom,
               wholePeriod,
               // The body of the plan at the moment of the action.
-              plan: plan.plan,
+              plan: lockedPlan[0].plan,
               createdBy: currentUserId,
             })
             .returning()
@@ -172,6 +203,14 @@ export async function POST(
 
         return { created, skipped }
       })
+
+      if ('gone' in result) {
+        return commissionErrorResponse(
+          'COMMISSION_PLAN_NOT_FOUND',
+          'The commission plan does not exist',
+          404,
+        )
+      }
 
       return NextResponse.json(result)
     })

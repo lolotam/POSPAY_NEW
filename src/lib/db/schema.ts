@@ -3280,6 +3280,95 @@ export const commissionPlans = pgTable('commission_plans', {
   // never shows two plans a reader cannot tell apart.
   unique('commission_plans_tenant_id_name_key').on(table.tenantId, table.name),
   check('commission_plans_plan_object_check', sql`jsonb_typeof(${table.plan}) = 'object'`),
+  // The body carries the three parts of the plan.
+  check(
+    'commission_plans_plan_parts_check',
+    sql`${table.plan} ? 'base' AND ${table.plan} ? 'tiers' AND ${table.plan} ? 'package_sale'`,
+  ),
+  // The tiers are either off, or a mode and an accumulator and a list of
+  // steps. The check is total: a NULL never passes it, so a body that
+  // enables the tiers without them is refused and not stored.
+  check(
+    'commission_plans_tiers_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'tiers'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        (${table.plan}->'tiers'->>'mode') IN ('MARGINAL','WHOLE')
+        AND (${table.plan}->'tiers'->>'accumulator') IN ('AMOUNT','SESSIONS')
+        AND jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+        AND jsonb_array_length(
+          CASE
+            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+              THEN ${table.plan}->'tiers'->'steps'
+            ELSE '[]'::jsonb
+          END
+        ) > 0
+      ),
+      false
+    )`,
+  ),
+  // The whole mode of 4.4 is the single percentage of the revenue: one band,
+  // from zero, measured by the amount, and the rate is a percentage.
+  check(
+    'commission_plans_whole_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+      OR (
+        (${table.plan}->'tiers'->>'accumulator') = 'AMOUNT'
+        AND jsonb_array_length(
+          CASE
+            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+              THEN ${table.plan}->'tiers'->'steps'
+            ELSE '[]'::jsonb
+          END
+        ) = 1
+        AND (${table.plan}->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
+        AND (${table.plan}->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
+        AND CASE
+          WHEN jsonb_typeof(${table.plan}->'tiers'->'steps'->0->'from'->'value') = 'number'
+            THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+          WHEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\\.[0-9]+)?$'
+            THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+          ELSE false
+        END
+      ),
+      false
+    )`,
+  ),
+  // A component that is enabled carries a calculation of a known kind.
+  check(
+    'commission_plans_base_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'base'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        jsonb_typeof(${table.plan}->'base'->'calc') = 'object'
+        AND (${table.plan}->'base'->'calc'->>'kind') IN ('PCT','FIXED')
+      ),
+      false
+    )`,
+  ),
+  check(
+    'commission_plans_package_sale_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'package_sale'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        jsonb_typeof(${table.plan}->'package_sale'->'calc') = 'object'
+        AND (${table.plan}->'package_sale'->'calc'->>'kind') IN ('PCT','FIXED')
+      ),
+      false
+    )`,
+  ),
+  // Every percentage of the body is between 0 and 10000 basis points.
+  check(
+    'commission_plans_pct_bounds_check',
+    sql`NOT jsonb_path_exists(${table.plan}, '$.**.calc ? (@.kind == "PCT" && (!exists(@.bps) || @.bps < 0 || @.bps > 10000))')`,
+  ),
+  // Every threshold of the body is an amount, a number of sessions or a
+  // salary multiplier.
+  check(
+    'commission_plans_threshold_kind_check',
+    sql`NOT jsonb_path_exists(${table.plan}, '$.**.from ? (!(@.kind == "AMOUNT" || @.kind == "SESSIONS" || @.kind == "SALARY_MULTIPLE"))')`,
+  ),
 ])
 
 // The versions of a plan: the assignment of a plan to a staff member from a
@@ -3343,10 +3432,78 @@ export const commissionPlanVersions = pgTable('commission_plan_versions', {
     'commission_plan_versions_plan_parts_check',
     sql`${table.plan} ? 'base' AND ${table.plan} ? 'tiers' AND ${table.plan} ? 'package_sale'`,
   ),
-  // The tiers are either off, or a mode and an accumulator and a list of steps.
+  // The tiers are either off, or a mode and an accumulator and a list of
+  // steps. The check is total: a NULL never passes it, so a body that
+  // enables the tiers without them is refused and not stored.
   check(
     'commission_plan_versions_tiers_shape_check',
-    sql`(${table.plan}->'tiers'->>'enabled') IS DISTINCT FROM 'true' OR (${table.plan}->'tiers'->>'mode' IN ('MARGINAL','WHOLE') AND ${table.plan}->'tiers'->>'accumulator' IN ('AMOUNT','SESSIONS') AND jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array')`,
+    sql`COALESCE(
+      (${table.plan}->'tiers'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        (${table.plan}->'tiers'->>'mode') IN ('MARGINAL','WHOLE')
+        AND (${table.plan}->'tiers'->>'accumulator') IN ('AMOUNT','SESSIONS')
+        AND jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+        AND jsonb_array_length(
+          CASE
+            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+              THEN ${table.plan}->'tiers'->'steps'
+            ELSE '[]'::jsonb
+          END
+        ) > 0
+      ),
+      false
+    )`,
+  ),
+  // The whole mode of 4.4 is the single percentage of the revenue: one band,
+  // from zero, measured by the amount, and the rate is a percentage.
+  check(
+    'commission_plan_versions_whole_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+      OR (
+        (${table.plan}->'tiers'->>'accumulator') = 'AMOUNT'
+        AND jsonb_array_length(
+          CASE
+            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+              THEN ${table.plan}->'tiers'->'steps'
+            ELSE '[]'::jsonb
+          END
+        ) = 1
+        AND (${table.plan}->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
+        AND (${table.plan}->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
+        AND CASE
+          WHEN jsonb_typeof(${table.plan}->'tiers'->'steps'->0->'from'->'value') = 'number'
+            THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+          WHEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\\.[0-9]+)?$'
+            THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+          ELSE false
+        END
+      ),
+      false
+    )`,
+  ),
+  // A component that is enabled carries a calculation of a known kind.
+  check(
+    'commission_plan_versions_base_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'base'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        jsonb_typeof(${table.plan}->'base'->'calc') = 'object'
+        AND (${table.plan}->'base'->'calc'->>'kind') IN ('PCT','FIXED')
+      ),
+      false
+    )`,
+  ),
+  check(
+    'commission_plan_versions_package_sale_shape_check',
+    sql`COALESCE(
+      (${table.plan}->'package_sale'->>'enabled') IS DISTINCT FROM 'true'
+      OR (
+        jsonb_typeof(${table.plan}->'package_sale'->'calc') = 'object'
+        AND (${table.plan}->'package_sale'->'calc'->>'kind') IN ('PCT','FIXED')
+      ),
+      false
+    )`,
   ),
   // Every percentage of the body is between 0 and 10000 basis points.
   check(

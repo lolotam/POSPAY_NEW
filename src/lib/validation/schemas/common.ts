@@ -56,6 +56,19 @@ export const dateStringSchema = z.string()
   )
   .refine(isRealCalendarDate, 'Date must be a real calendar date')
 
+/**
+ * The day a rule starts at.
+ *
+ * The rules of the commission are dated from the year 2000: the column of the
+ * date refuses an earlier day (the check of the table), so the request
+ * refuses it too and the answer is a 400 of the request instead of a failure
+ * of the database.
+ */
+export const effectiveFromDateSchema = dateStringSchema.refine(
+  (value) => value >= '2000-01-01',
+  'Date must be on or after 2000-01-01',
+)
+
 /** Optional date string */
 export const optionalDateString = dateStringSchema.nullish()
 

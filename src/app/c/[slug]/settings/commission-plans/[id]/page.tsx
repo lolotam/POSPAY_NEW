@@ -1,6 +1,6 @@
 'use client'
 
-import { use, useCallback, useEffect, useMemo, useState } from 'react'
+import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
@@ -158,6 +158,14 @@ export default function CommissionPlanDetailPage({
 
   const messageOf = useCallback((key: string) => t(key as Parameters<typeof t>[0]), [t])
 
+  // The number of the last request of the plan and of the last request
+  // of the versions: a late answer of an old request never replaces the
+  // rows of a newer one, so the reader always sees the plan and the
+  // versions he asked for. The two reads have their own number, so the
+  // plan and the versions never cancel each other.
+  const planRequestSeq = useRef(0)
+  const versionsRequestSeq = useRef(0)
+
   const staffName = useCallback(
     (userId: string) => {
       const person = staff.find((row) => row.id === userId)
@@ -179,45 +187,55 @@ export default function CommissionPlanDetailPage({
 
   const loadPlan = useCallback(async () => {
     if (!canManage) return
+    const requestId = ++planRequestSeq.current
     setRefreshing(true)
     try {
       const res = await fetch(`/api/commission-plans/${id}`)
       if (!res.ok) {
         const payload = await res.json().catch(() => null)
+        if (requestId !== planRequestSeq.current) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setPageError(message)
         toast.error(message)
         return
       }
       const body = await res.json()
+      if (requestId !== planRequestSeq.current) return
       setPlan(body as PlanDetail)
       setPageError(null)
     } catch {
+      if (requestId !== planRequestSeq.current) return
       const message = messageOf('errors.networkError')
       setPageError(message)
       toast.error(message)
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      if (requestId === planRequestSeq.current) {
+        setLoading(false)
+        setRefreshing(false)
+      }
     }
   }, [canManage, id, messageOf])
 
   const loadVersions = useCallback(async () => {
     if (!canManage) return
+    const requestId = ++versionsRequestSeq.current
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: '25' })
       const res = await fetch(`/api/commission-plans/${id}/versions?${params.toString()}`)
       if (!res.ok) {
         const payload = await res.json().catch(() => null)
+        if (requestId !== versionsRequestSeq.current) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setPageError(message)
         toast.error(message)
         return
       }
       const body = await res.json()
+      if (requestId !== versionsRequestSeq.current) return
       setVersions(body?.data ?? [])
       setPagination(body?.pagination ?? { page, pageSize: 25, total: 0, totalPages: 0 })
     } catch {
+      if (requestId !== versionsRequestSeq.current) return
       const message = messageOf('errors.networkError')
       setPageError(message)
       toast.error(message)

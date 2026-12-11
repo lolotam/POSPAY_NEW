@@ -196,6 +196,8 @@
       "servicePlaceholder": "Choose a service",
       "ruleKind": "Rule",
       "ruleKindOptions": {
+        "followPlan": "The rule of the plan of the staff member",
+        "zero": "Nothing",
         "percent": "A percentage",
         "fixed": "A fixed amount"
       },

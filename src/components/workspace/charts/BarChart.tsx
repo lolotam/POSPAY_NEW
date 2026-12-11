@@ -52,7 +52,11 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
     const tickCount = 5
     const ticks: number[] = []
     for (let i = 0; i <= tickCount; i++) {
-      ticks.push(Math.round(minValue + ((maxValue - minValue) / tickCount) * i))
+      // The coordinate of a tick keeps its precision. A rounded tick can
+      // leave the range of the values: with a single value of -0.8 the
+      // range reaches -1, and the line of the tick is drawn outside of the
+      // chart.
+      ticks.push(minValue + ((maxValue - minValue) / tickCount) * i)
     }
     return { maxValue, minValue, yTicks: ticks, hasData: true }
   }, [datasets])
@@ -106,6 +110,10 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
     return n.toLocaleString()
   }
 
+  // The label of a tick is rounded for the reader; the line of the tick
+  // keeps the exact coordinate of the value.
+  const roundTick = (value: number) => Math.round(value * 100) / 100
+
   return (
     <div style={{ width: '100%', height }}>
       <svg
@@ -116,10 +124,12 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
         style={{ overflow: 'visible' }}
       >
         {/* Gridlines */}
-        {yTicks.map((tick) => {
+        {yTicks.map((tick, index) => {
           const y = zeroY - (tick / scaleHeight) * chartHeight
           return (
-            <g key={`grid-${tick}`}>
+            // The key is the place of the tick: two ticks of the same value
+            // would be the same key, and the chart would lose one of them.
+            <g key={`grid-${index}`}>
               <line
                 x1={paddingLeft}
                 y1={y}
@@ -136,7 +146,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
                 fill="var(--pp-fg-muted)"
                 fontSize={11}
               >
-                {formatValue(tick)}
+                {formatValue(roundTick(tick))}
               </text>
             </g>
           )

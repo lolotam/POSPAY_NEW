@@ -20,6 +20,7 @@ import {
   draftFromBody,
   emptyDraft,
   firstDraftError,
+  planDraftEquals,
   validatePlanDraft,
   type PlanBodyDraft,
   type WirePlanBody,
@@ -76,9 +77,13 @@ export function PlanFormDialog({
   const [name, setName] = useState(() => plan?.name ?? '')
   const [description, setDescription] = useState(() => plan?.description ?? '')
   const [isActive, setIsActive] = useState(() => plan?.isActive ?? true)
-  const [draft, setDraft] = useState<PlanBodyDraft>(() =>
+  // The draft the dialog opened with: the rule is sent only when it was
+  // edited, so an edit of the name or of the description writes the head of
+  // the plan as it is and never rebuilds its rules.
+  const [initialDraft] = useState<PlanBodyDraft>(() =>
     plan ? draftFromBody(plan.plan) : emptyDraft(),
   )
+  const [draft, setDraft] = useState<PlanBodyDraft>(initialDraft)
   const [nameInvalid, setNameInvalid] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
 
@@ -101,11 +106,19 @@ export function PlanFormDialog({
     }
 
     setLocalError(null)
+
+    // The body of the plan: the one that is stored when the rule was not
+    // edited, and the one the builder writes when it was.
+    const ruleEdited = !plan || !planDraftEquals(draft, initialDraft)
+    const body = ruleEdited
+      ? buildPlanBody(draft)
+      : (plan?.plan as WirePlanBody)
+
     onSubmit({
       name: trimmedName,
       description: description.trim() || null,
       isActive,
-      plan: buildPlanBody(draft),
+      plan: body,
     })
   }
 

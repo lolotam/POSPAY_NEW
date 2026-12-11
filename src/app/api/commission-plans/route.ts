@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { commissionPlans, commissionPlanVersions } from '@/lib/db/schema'
-import { and, desc, eq, ilike, inArray, sql } from 'drizzle-orm'
+import { commissionPlans } from '@/lib/db/schema'
+import { and, desc, eq, ilike, sql } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
@@ -19,6 +19,7 @@ import {
   planInvalidResponse,
   validatePlanBody,
 } from '@/lib/commissions/rules'
+import { loadLatestVersionOwners, staffOfPlan } from '@/lib/commissions/versions'
 
 // The commission plans of the company (station 4.4).
 //
@@ -50,7 +51,9 @@ export async function GET(request: NextRequest) {
       // Station 1.9b: a screen with no branch dimension is a company screen.
       requireCompanyScreen(scopeOf(session))
 
-      const conditions = []
+      // The company of the rows is named in every read, and not only in the
+      // RLS: a reader of another company must never see a plan.
+      const conditions = [eq(commissionPlans.tenantId, session.user.tenantId)]
       if (search) {
         conditions.push(ilike(commissionPlans.name, `%${escapeLikePattern(search)}%`))
       }
@@ -85,28 +88,17 @@ export async function GET(request: NextRequest) {
         .limit(all ? 1000 : pageSize)
         .offset(all ? 0 : offset)
 
-      // The number of the staff on every plan of the page: one grouped read of
-      // the versions, so the list does not ask the versions of every plan one
-      // by one. The tenant is named in the read as well as in the RLS.
+      // The number of the staff on every plan of the page: one read of the
+      // newest version of every staff member, so the list does not ask the
+      // versions of every plan one by one. A staff member belongs to the plan
+      // of its newest version: a person that moved to another plan is not
+      // counted on the plan it left.
       const planIds = rows.map((row) => row.id)
       const staffCounts = new Map<string, number>()
       if (planIds.length > 0) {
-        const counts = await db
-          .select({
-            planId: commissionPlanVersions.planId,
-            staffCount: sql<number>`count(distinct ${commissionPlanVersions.userId})::int`,
-          })
-          .from(commissionPlanVersions)
-          .where(
-            and(
-              eq(commissionPlanVersions.tenantId, session.user.tenantId),
-              inArray(commissionPlanVersions.planId, planIds),
-            ),
-          )
-          .groupBy(commissionPlanVersions.planId)
-
-        for (const row of counts) {
-          staffCounts.set(row.planId, Number(row.staffCount))
+        const owners = await loadLatestVersionOwners(db, session.user.tenantId)
+        for (const planId of planIds) {
+          staffCounts.set(planId, staffOfPlan(owners, planId).length)
         }
       }
 

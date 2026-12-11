@@ -29,6 +29,33 @@ function thresholdKinds(plan: CommissionPlanWire): string[] {
 }
 
 /**
+ * The shape of the whole mode: one band of the revenue, from zero, in percent.
+ *
+ * The decision T1 keeps the tiers marginal: a band prices only the slice of
+ * the sales inside it. The whole mode is the single percentage of the revenue
+ * of the period that the salon offers, so it carries exactly one band, from
+ * zero, measured by the amount, and its rate is a percentage. A body that
+ * asks for anything else is refused before it reaches a column.
+ *
+ * @param plan The body of the plan
+ * @returns True when the whole mode of the plan is the shape above
+ */
+function wholeTiersAreSingleBand(plan: CommissionPlanWire): boolean {
+  const tiers = plan.tiers
+  if (!tiers || tiers.enabled !== true || tiers.mode !== 'WHOLE') return true
+  if (tiers.accumulator !== 'AMOUNT') return false
+
+  const steps = tiers.steps ?? []
+  if (steps.length !== 1) return false
+
+  const step = steps[0]
+  if (!step) return false
+  if (step.from?.kind !== 'AMOUNT') return false
+  if (Number(step.from.value) !== 0) return false
+  return step.calc?.kind === 'PCT'
+}
+
+/**
  * Validates the body of a plan in the shape of the contract.
  *
  * The rules of the owner come first: a threshold of salary multiples is
@@ -49,6 +76,13 @@ export function validatePlanBody(body: unknown): PlanBodyResult {
 
   if (plan.package_sale?.enabled) {
     return { ok: false, reason: 'PACKAGE_SALE_DISABLED' }
+  }
+
+  // The whole mode of 4.4 is the single percentage of the revenue: a body
+  // that asks for several bands in it is refused here, before the engine is
+  // asked, so the stored body is always the shape the salon reads.
+  if (!wholeTiersAreSingleBand(plan)) {
+    return { ok: false, reason: 'INVALID_COMBINATION' }
   }
 
   try {

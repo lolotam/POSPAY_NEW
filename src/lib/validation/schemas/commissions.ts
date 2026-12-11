@@ -2,7 +2,7 @@ import { z } from 'zod'
 import {
   uuidSchema, optionalUuid, paginatedSearchSchema, paginationSchema,
   commissionStatusSchema, payoutStatusSchema,
-  dateStringSchema,
+  dateStringSchema, effectiveFromDateSchema,
 } from './common'
 
 // ==================== COMMISSIONS ====================
@@ -277,13 +277,13 @@ export const commissionPlanVersionsListSchema = paginationSchema.extend({
 // POST /api/commission-plans/[id]/versions
 export const createCommissionPlanVersionSchema = z.object({
   userId: uuidSchema,
-  effectiveFrom: dateStringSchema,
+  effectiveFrom: effectiveFromDateSchema,
   wholePeriod: z.boolean(),
 })
 
 // POST /api/commission-plans/[id]/versions/apply-all
 export const applyCommissionPlanVersionSchema = z.object({
-  effectiveFrom: dateStringSchema,
+  effectiveFrom: effectiveFromDateSchema,
   wholePeriod: z.boolean(),
 })
 
@@ -300,5 +300,5 @@ export const createCommissionServiceOverrideSchema = z.object({
   ruleKind: z.enum(['FOLLOW_PLAN', 'ZERO', 'PCT', 'FIXED']),
   rulePctBps: z.coerce.number().int().min(0).max(10000).optional(),
   ruleFixedAmount: planMoneyTextSchema.optional(),
-  effectiveFrom: dateStringSchema,
+  effectiveFrom: effectiveFromDateSchema,
 })

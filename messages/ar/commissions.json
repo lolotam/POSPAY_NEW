@@ -196,6 +196,8 @@
       "servicePlaceholder": "اختر خدمة",
       "ruleKind": "القاعدة",
       "ruleKindOptions": {
+        "followPlan": "قاعدة خطة الموظف",
+        "zero": "لا شيء",
         "percent": "نسبة مئوية",
         "fixed": "مبلغ ثابت"
       },

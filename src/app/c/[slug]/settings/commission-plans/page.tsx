@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
@@ -104,8 +104,14 @@ export default function CommissionPlansPage() {
 
   const messageOf = useCallback((key: string) => t(key as Parameters<typeof t>[0]), [t])
 
+  // The number of the last request: a late answer of an old request never
+  // replaces the rows of a newer one, so the reader always sees the search
+  // he wrote.
+  const requestSeq = useRef(0)
+
   const loadPlans = useCallback(async () => {
     if (!canManage) return
+    const requestId = ++requestSeq.current
     setRefreshing(true)
     try {
       const params = new URLSearchParams({
@@ -116,23 +122,28 @@ export default function CommissionPlansPage() {
       const res = await fetch(`/api/commission-plans?${params.toString()}`)
       if (!res.ok) {
         const payload = await res.json().catch(() => null)
+        if (requestId !== requestSeq.current) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setPageError(message)
         toast.error(message)
         return
       }
       const body = await res.json()
+      if (requestId !== requestSeq.current) return
       const rows: PlanRow[] = body?.data ?? []
       setPlans(rows)
       setPagination(body?.pagination ?? { page, pageSize, total: 0, totalPages: 0 })
       setPageError(null)
     } catch {
+      if (requestId !== requestSeq.current) return
       const message = messageOf('errors.networkError')
       setPageError(message)
       toast.error(message)
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      if (requestId === requestSeq.current) {
+        setLoading(false)
+        setRefreshing(false)
+      }
     }
   }, [canManage, messageOf, page, pageSize, search])
 

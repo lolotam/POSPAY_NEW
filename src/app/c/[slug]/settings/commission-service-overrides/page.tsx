@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
@@ -112,7 +112,9 @@ export default function CommissionServiceOverridesPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [staffIdInput, setStaffIdInput] = useState('')
   const [serviceIdInput, setServiceIdInput] = useState('')
-  const [ruleKindInput, setRuleKindInput] = useState<'PCT' | 'FIXED'>('PCT')
+  const [ruleKindInput, setRuleKindInput] = useState<
+    'FOLLOW_PLAN' | 'ZERO' | 'PCT' | 'FIXED'
+  >('PCT')
   const [percentInput, setPercentInput] = useState('')
   const [amountInput, setAmountInput] = useState('')
   const [effectiveFromInput, setEffectiveFromInput] = useState(todayIso())
@@ -121,6 +123,11 @@ export default function CommissionServiceOverridesPage() {
 
   const messageOf = useCallback((key: string) => t(key as Parameters<typeof t>[0]), [t])
   const today = todayIso()
+
+  // The number of the last request: a late answer of an old request never
+  // replaces the rows of a newer one, so the reader always sees the filter
+  // he chose.
+  const requestSeq = useRef(0)
 
   const activeStaff = useMemo(() => staff.filter((row) => row.isActive), [staff])
 
@@ -135,6 +142,7 @@ export default function CommissionServiceOverridesPage() {
 
   const loadOverrides = useCallback(async () => {
     if (!canManage) return
+    const requestId = ++requestSeq.current
     setRefreshing(true)
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: '25' })
@@ -143,22 +151,27 @@ export default function CommissionServiceOverridesPage() {
       const res = await fetch(`/api/commission-service-overrides?${params.toString()}`)
       if (!res.ok) {
         const payload = await res.json().catch(() => null)
+        if (requestId !== requestSeq.current) return
         const message = messageOf(commissionErrorKey(res.status, payload))
         setPageError(message)
         toast.error(message)
         return
       }
       const body = await res.json()
+      if (requestId !== requestSeq.current) return
       setOverrides(body?.data ?? [])
       setPagination(body?.pagination ?? { page, pageSize: 25, total: 0, totalPages: 0 })
       setPageError(null)
     } catch {
+      if (requestId !== requestSeq.current) return
       const message = messageOf('errors.networkError')
       setPageError(message)
       toast.error(message)
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      if (requestId === requestSeq.current) {
+        setLoading(false)
+        setRefreshing(false)
+      }
     }
   }, [canManage, messageOf, page, serviceFilter, staffFilter])
 
@@ -221,6 +234,9 @@ export default function CommissionServiceOverridesPage() {
       return
     }
 
+    // The rule of the plan of the staff member, and the rule that earns
+    // nothing, carry no value: the field of the value is not shown for
+    // them, and the request carries none.
     let rulePctBps: number | undefined
     let ruleFixedAmount: string | undefined
     if (ruleKindInput === 'PCT') {
@@ -240,7 +256,7 @@ export default function CommissionServiceOverridesPage() {
         return
       }
       rulePctBps = Math.round(value * 100)
-    } else {
+    } else if (ruleKindInput === 'FIXED') {
       const trimmed = amountInput.trim()
       if (!trimmed) {
         setFormError(t('overrides.validation.amountRequired'))
@@ -736,13 +752,20 @@ export default function CommissionServiceOverridesPage() {
               </FieldLabel>
               <Select
                 items={[
+                  {
+                    value: 'FOLLOW_PLAN',
+                    label: t('overrides.fields.ruleKindOptions.followPlan'),
+                  },
+                  { value: 'ZERO', label: t('overrides.fields.ruleKindOptions.zero') },
                   { value: 'PCT', label: t('overrides.fields.ruleKindOptions.percent') },
                   { value: 'FIXED', label: t('overrides.fields.ruleKindOptions.fixed') },
                 ]}
                 value={ruleKindInput}
                 onValueChange={(value) => {
                   if (!value) return
-                  setRuleKindInput(value as 'PCT' | 'FIXED')
+                  setRuleKindInput(
+                    value as 'FOLLOW_PLAN' | 'ZERO' | 'PCT' | 'FIXED',
+                  )
                 }}
               >
                 <SelectTrigger className={hierarchyStyles.selectTrigger}>
@@ -751,6 +774,11 @@ export default function CommissionServiceOverridesPage() {
                 </SelectTrigger>
                 <SelectContent className={hierarchyStyles.selectContent}>
                   {[
+                    {
+                      value: 'FOLLOW_PLAN',
+                      label: t('overrides.fields.ruleKindOptions.followPlan'),
+                    },
+                    { value: 'ZERO', label: t('overrides.fields.ruleKindOptions.zero') },
                     { value: 'PCT', label: t('overrides.fields.ruleKindOptions.percent') },
                     { value: 'FIXED', label: t('overrides.fields.ruleKindOptions.fixed') },
                   ].map((item) => (
@@ -770,7 +798,7 @@ export default function CommissionServiceOverridesPage() {
               </Select>
             </Field>
 
-            {ruleKindInput === 'PCT' ? (
+            {ruleKindInput === 'PCT' && (
               <Field name="percent" className={hierarchyStyles.field}>
                 <FieldLabel className={hierarchyStyles.fieldLabel}>
                   {t('overrides.fields.percent')}
@@ -788,7 +816,9 @@ export default function CommissionServiceOverridesPage() {
                   className={hierarchyStyles.input}
                 />
               </Field>
-            ) : (
+            )}
+
+            {ruleKindInput === 'FIXED' && (
               <Field name="amount" className={hierarchyStyles.field}>
                 <FieldLabel className={hierarchyStyles.fieldLabel}>
                   {t('overrides.fields.amount')}

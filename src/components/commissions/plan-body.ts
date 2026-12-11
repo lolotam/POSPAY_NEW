@@ -303,6 +303,54 @@ export function buildPlanBody(draft: PlanBodyDraft): WirePlanBody {
   }
 }
 
+/**
+ * Are the two drafts of a rule the same rule?
+ *
+ * The dialog of a plan compares the draft the editor holds with the draft it
+ * opened with: when the two are the same, the rule was not edited, and the
+ * body of the plan is sent as it was stored. The edit of a name or of a
+ * description never rebuilds the rules of a plan.
+ *
+ * @param left The first draft
+ * @param right The second draft
+ * @returns True when the two drafts carry the same rule
+ */
+export function planDraftEquals(left: PlanBodyDraft, right: PlanBodyDraft): boolean {
+  if (left.kind !== right.kind) return false
+  if (left.percent !== right.percent) return false
+  if (left.amount !== right.amount) return false
+  if (left.accumulator !== right.accumulator) return false
+  if (left.bands.length !== right.bands.length) return false
+
+  for (let index = 0; index < left.bands.length; index += 1) {
+    const one = left.bands[index]
+    const other = right.bands[index]
+    if (
+      one.from !== other.from ||
+      one.calcKind !== other.calcKind ||
+      one.value !== other.value
+    ) {
+      return false
+    }
+  }
+
+  return keptBaseEquals(left.keptBase, right.keptBase)
+}
+
+/**
+ * Are the two base rules the same rule? A base rule that is kept is compared
+ * by its calculation, and a missing calculation is not the same as a
+ * calculation that is there.
+ */
+function keptBaseEquals(left?: WireComponent, right?: WireComponent): boolean {
+  if (!left || !right) return left === right
+  if (left.enabled !== right.enabled) return false
+  if (!left.calc || !right.calc) return left.calc === right.calc
+  if (left.calc.kind !== right.calc.kind) return false
+  if (left.calc.bps !== right.calc.bps) return false
+  return left.calc.amount === right.calc.amount
+}
+
 /** The reasons a draft can be refused, named after the keys of the namespace. */
 export type PlanDraftError =
   | 'percentRequired'

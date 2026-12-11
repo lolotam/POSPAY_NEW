@@ -16,6 +16,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { commissionErrorResponse } from '@/lib/commissions/rules'
 import { isUniqueViolation } from '@/lib/branches/errors'
 import { isActiveTenantStaff } from '@/lib/commissions/staff'
+import { lockStaffRows } from '@/lib/commissions/versions'
 
 // The versions of a plan (station 4.4).
 //
@@ -53,8 +54,13 @@ export async function GET(
     return await withTenant(session, async (db) => {
       requireCompanyScreen(scopeOf(session))
 
+      // The company of the plan is named in the read, and not only in the
+      // RLS: a plan of another company must never be read.
       const plan = await db.query.commissionPlans.findFirst({
-        where: eq(commissionPlans.id, id),
+        where: and(
+          eq(commissionPlans.tenantId, session.user.tenantId),
+          eq(commissionPlans.id, id),
+        ),
       })
       if (!plan) {
         return commissionErrorResponse(
@@ -143,8 +149,13 @@ export async function POST(
       if (!parsed.success) return parsed.response
       const { userId, effectiveFrom, wholePeriod } = parsed.data
 
+      // The company of the plan is named in the read, and not only in the
+      // RLS: a plan of another company must never be read.
       const plan = await db.query.commissionPlans.findFirst({
-        where: eq(commissionPlans.id, id),
+        where: and(
+          eq(commissionPlans.tenantId, session.user.tenantId),
+          eq(commissionPlans.id, id),
+        ),
       })
       if (!plan) {
         return commissionErrorResponse(
@@ -175,18 +186,43 @@ export async function POST(
         )
       }
 
-      let result: { created?: { id: string; version: number } } | { conflict: true }
+      let result:
+        | { created?: { id: string; version: number } }
+        | { conflict: true }
+        | { gone: true }
       try {
         result = await db.transaction(async (tx) => {
-          // One version per staff member, per plan and per date: a second one
-          // would leave the reader guessing which rule is the current one.
+          // The row of the plan is locked first. The delete of the plan waits
+          // for this lock, so a version is never written into a plan that is
+          // being deleted, and the delete never wipes a version that is being
+          // written.
+          const lockedPlan = await tx
+            .select({ id: commissionPlans.id, plan: commissionPlans.plan })
+            .from(commissionPlans)
+            .where(
+              and(
+                eq(commissionPlans.tenantId, session.user.tenantId),
+                eq(commissionPlans.id, id),
+              ),
+            )
+            .for('update')
+          if (lockedPlan.length === 0) return { gone: true as const }
+
+          // The row of the staff member is locked before the date is checked
+          // and before the number is read: two writers of the same staff
+          // member never pass both checks, and never take the same number.
+          await lockStaffRows(tx, session.user.tenantId, [userId])
+
+          // One version per staff member and per date, over every plan: the
+          // key of the spec is the staff member and the date, and a second
+          // version from that date would leave the reader guessing which
+          // rule is the current one.
           const duplicate = await tx
             .select({ id: commissionPlanVersions.id })
             .from(commissionPlanVersions)
             .where(
               and(
                 eq(commissionPlanVersions.tenantId, session.user.tenantId),
-                eq(commissionPlanVersions.planId, id),
                 eq(commissionPlanVersions.userId, userId),
                 eq(commissionPlanVersions.effectiveFrom, effectiveFrom),
               ),
@@ -221,7 +257,7 @@ export async function POST(
               wholePeriod,
               // The body of the plan at the moment of the assignment: the
               // version keeps its own copy and never reads the head again.
-              plan: plan.plan,
+              plan: lockedPlan[0].plan,
               createdBy: currentUserId,
             })
             .returning()
@@ -241,10 +277,18 @@ export async function POST(
         throw error
       }
 
+      if ('gone' in result) {
+        return commissionErrorResponse(
+          'COMMISSION_PLAN_NOT_FOUND',
+          'The commission plan does not exist',
+          404,
+        )
+      }
+
       if ('conflict' in result) {
         return commissionErrorResponse(
           'COMMISSION_VERSION_EXISTS',
-          'This staff member already has a version of this plan from that date',
+          'This staff member already has a version from that date',
           409,
         )
       }

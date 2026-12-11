@@ -49,8 +49,13 @@ export async function GET(
     return await withTenant(session, async (db) => {
       requireCompanyScreen(scopeOf(session))
 
+      // The company of the plan is named in the read, and not only in the
+      // RLS: a plan of another company must never be read.
       const plan = await db.query.commissionPlans.findFirst({
-        where: eq(commissionPlans.id, id),
+        where: and(
+          eq(commissionPlans.tenantId, session.user.tenantId),
+          eq(commissionPlans.id, id),
+        ),
       })
       if (!plan) {
         return commissionErrorResponse(
@@ -117,7 +122,10 @@ export async function PUT(
       }
 
       const current = await db.query.commissionPlans.findFirst({
-        where: eq(commissionPlans.id, id),
+        where: and(
+          eq(commissionPlans.tenantId, session.user.tenantId),
+          eq(commissionPlans.id, id),
+        ),
       })
       if (!current) {
         return commissionErrorResponse(
@@ -205,10 +213,23 @@ export async function DELETE(
     return await withTenant(session, async (db) => {
       requireCompanyScreen(scopeOf(session))
 
-      const plan = await db.query.commissionPlans.findFirst({
-        where: eq(commissionPlans.id, id),
-      })
-      if (!plan) {
+      // The row of the plan is locked before the versions are counted. An
+      // assignment that runs at the same time waits for this lock, so the
+      // delete either sees the version it wrote and refuses, or the
+      // assignment finds no plan and answers 404. Without the lock the
+      // delete could wipe a version that was written between the count and
+      // the delete.
+      const locked = await db
+        .select({ id: commissionPlans.id })
+        .from(commissionPlans)
+        .where(
+          and(
+            eq(commissionPlans.tenantId, session.user.tenantId),
+            eq(commissionPlans.id, id),
+          ),
+        )
+        .for('update')
+      if (locked.length === 0) {
         return commissionErrorResponse(
           'COMMISSION_PLAN_NOT_FOUND',
           'The commission plan does not exist',
