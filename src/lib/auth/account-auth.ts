@@ -4,13 +4,14 @@ import Google from 'next-auth/providers/google'
 import bcrypt from 'bcryptjs'
 import crypto from 'crypto'
 import { db } from '@/lib/db'
-import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { accounts } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
-import { linkGoogleAndClearPassword } from '@/lib/auth/sync-account-password'
-import { createSession, validateSession, revokeAllSessions } from '@/lib/auth/session-manager'
+import { createSession, validateSession } from '@/lib/auth/session-manager'
 import { checkRateLimit, recordRateLimitAttempt, clearRateLimit, LOGIN_RATE_LIMIT } from '@/lib/auth/rate-limit'
 import { getClientIp } from '@/lib/http/client-ip'
+import { signInWithGoogle } from '@/lib/auth/google-sign-in'
+import { LOCALE_COOKIE } from '@/i18n/config'
+import { cookies } from 'next/headers'
 
 // Determine cookie domain based on environment
 const getCookieDomain = () => {
@@ -18,6 +19,22 @@ const getCookieDomain = () => {
     return '.pospay.systems'
   }
   return undefined
+}
+
+/**
+ * The language the visitor was using on the sign-in page, if any.
+ *
+ * Only a Google account created here saves it; an existing account keeps the
+ * language it already has.
+ */
+async function readLocaleCookie(): Promise<string | null> {
+  try {
+    const store = await cookies()
+    return store.get(LOCALE_COOKIE)?.value ?? null
+  } catch {
+    // Without a request scope to read the cookies from, the account falls back to Arabic.
+    return null
+  }
 }
 
 export const {
@@ -170,60 +187,19 @@ export const {
       // Handle Google OAuth sign-in
       if (authAccount?.provider === 'google' && user.email) {
         try {
-          let existingAccount = await db.query.accounts.findFirst({
-            where: eq(accounts.email, user.email.toLowerCase()),
+          const result = await signInWithGoogle({
+            email: user.email,
+            name: user.name,
+            providerAccountId: authAccount.providerAccountId,
+            localeCookieValue: await readLocaleCookie(),
           })
 
-          // Deactivated accounts cannot sign in; refuse before linking, clearing the password or revoking sessions
-          if (existingAccount && !existingAccount.isActive) {
+          // A deactivated account cannot sign in
+          if (!result.ok) {
             return false
           }
 
-          if (existingAccount) {
-            if (!existingAccount.googleId) {
-              // Pre-hijack defence: an unverified account may have been registered by someone who
-              // does not own the mailbox. Linking Google proves ownership, so drop the password
-              // set at registration (authorize() rejects empty hashes) and revoke any sessions
-              // that were opened with it. Verified accounts are left untouched.
-              const wasUnverified = !existingAccount.emailVerified
-              if (wasUnverified) {
-                // Company user rows hold their own copy of the hash: clear them in the same transaction
-                await linkGoogleAndClearPassword(
-                  existingAccount.id,
-                  authAccount.providerAccountId,
-                  new Date()
-                )
-                // The new Google session record is created later in the jwt callback, so it is not revoked here.
-                await revokeAllSessions(existingAccount.id, undefined, 'google_link_unverified')
-              } else {
-                await db.update(accounts)
-                  .set({
-                    googleId: authAccount.providerAccountId,
-                    emailVerified: true,
-                    lastLoginAt: new Date(),
-                    lastActiveAt: new Date(),
-                  })
-                  .where(eq(accounts.id, existingAccount.id))
-              }
-            } else {
-              await db.update(accounts)
-                .set({ lastLoginAt: new Date(), lastActiveAt: new Date() })
-                .where(eq(accounts.id, existingAccount.id))
-            }
-          } else {
-            const [newAccount] = await db.insert(accounts).values({
-              email: user.email.toLowerCase(),
-              passwordHash: '',
-              fullName: user.name || user.email.split('@')[0],
-              phone: '',
-              googleId: authAccount.providerAccountId,
-              emailVerified: true,
-              isActive: true,
-              country: 'KW',
-              currency: DEFAULT_CURRENCY_CODE,
-            }).returning()
-            existingAccount = newAccount
-          }
+          const existingAccount = result.account
 
           user.id = existingAccount.id
           user.accountId = existingAccount.id

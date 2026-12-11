@@ -401,6 +401,9 @@ describe('the card checkout of the platform with UPayments (PGlite)', () => {
       fullName: 'Billing Owner',
       phone: '+96550000001',
       walletBalance: '100.000',
+      // The account saved English: an account created without a language of
+      // its own is Arabic now.
+      language: 'en',
     })
 
     await testDb.insert(schema.tenants).values({
