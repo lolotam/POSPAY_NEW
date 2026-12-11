@@ -92,7 +92,22 @@
     "cardPaymentUnavailable": "الدفع بالبطاقة غير متاح حالياً.",
     "startingPayment": "جارٍ بدء عملية الدفع",
     "payByCard": "الدفع بالبطاقة",
-    "openingPaymentPage": "جارٍ فتح صفحة الدفع"
+    "openingPaymentPage": "جارٍ فتح صفحة الدفع",
+    "saved": "تم الحفظ",
+    "emailAddress": "عنوان البريد الإلكتروني",
+    "fullName": "الاسم الكامل",
+    "phoneNumber": "رقم الهاتف",
+    "emailCannotBeChanged": "لا يمكن تغيير البريد الإلكتروني",
+    "currentPassword": "كلمة المرور الحالية",
+    "newPassword": "كلمة المرور الجديدة",
+    "confirmNewPassword": "تأكيد كلمة المرور الجديدة",
+    "updatePassword": "تحديث كلمة المرور",
+    "showPassword": "إظهار كلمة المرور",
+    "hidePassword": "إخفاء كلمة المرور",
+    "passwordMinLength": "يجب أن تتكون كلمة المرور من 8 أحرف على الأقل",
+    "failedToSaveProfile": "تعذّر حفظ الملف الشخصي",
+    "failedToChangePassword": "تعذّر تغيير كلمة المرور",
+    "profileInformation": "معلومات الملف الشخصي"
   },
   "overview": {
     "welcomeNew": "مرحباً، {name}!",
@@ -526,5 +541,192 @@
     "never": "أبداً",
     "needMoreStorage": "هل تحتاج مساحة تخزين أكبر؟",
     "contactSupportRaise": "تواصل مع الدعم لرفع حد تخزين الملفات."
+  },
+  "team": {
+    "title": "فريق الحساب",
+    "description": "ادعُ أشخاصاً لإدارة الفوترة والاطلاع على المواقع. أما موظفو نقطة البيع (الكاشير والفنيون) فيُضافون عبر «الموظفون» في إعدادات كل موقع.",
+    "inviteMember": "دعوة عضو",
+    "searchPlaceholder": "ابحث في الأعضاء...",
+    "pendingInvitations": "الدعوات المعلقة",
+    "pendingCount": "{count, plural, zero {لا توجد دعوات بانتظار الرد} one {دعوة واحدة بانتظار الرد} two {دعوتان بانتظار الرد} few {{countText} دعوات بانتظار الرد} many {{countText} دعوة بانتظار الرد} other {{countText} دعوة بانتظار الرد}}",
+    "expiresOn": "تنتهي في {date}",
+    "resend": "إعادة الإرسال",
+    "membersTitle": "أعضاء الفريق",
+    "memberCount": "{count, plural, zero {لا يوجد أعضاء} one {عضو واحد} two {عضوان} few {{countText} أعضاء} many {{countText} عضواً} other {{countText} عضو}}",
+    "emptyTitle": "لم يتم العثور على أعضاء في الفريق",
+    "emptyDescription": "ادعُ أول عضو في فريقك للبدء",
+    "ownerBadge": "المالك",
+    "moreSites": "{count, plural, zero {لا مواقع إضافية} one {+{countText} موقع إضافي} two {+{countText} موقعان إضافيان} few {+{countText} مواقع إضافية} many {+{countText} موقعاً إضافياً} other {+{countText} موقع إضافي}}",
+    "inviteTitle": "دعوة عضو إلى الفريق",
+    "inviteNote": "سيتم إرسال رسالة بريد إلكتروني مع الدعوة. يمكنه قبول الدعوة والانضمام إلى فريقك مع صلاحية إدارة الفوترة والاطلاع على المواقع.",
+    "sending": "جارٍ الإرسال...",
+    "sendInvite": "إرسال الدعوة",
+    "moreOptions": "خيارات أخرى"
+  },
+  "activity": {
+    "title": "سجل النشاط",
+    "subtitle": "تابع جميع أنشطة الحساب والتغييرات",
+    "filtersLabel": "عوامل تصفية النشاط",
+    "filters": {
+      "all": "كل النشاط",
+      "logins": "تسجيلات الدخول",
+      "sites": "المواقع",
+      "payments": "المدفوعات",
+      "wallet": "المحفظة",
+      "security": "الأمان",
+      "settings": "الإعدادات"
+    },
+    "recentTitle": "النشاط الأخير",
+    "eventCount": "{count, plural, zero {لا توجد أحداث} one {حدث واحد} two {حدثان} few {{countText} أحداث} many {{countText} حدثاً} other {{countText} حدث}}",
+    "emptyTitle": "لم يتم العثور على نشاط",
+    "emptyFilteredHint": "جرّب عاملاً تصفية مختلفاً لرؤية مزيد من النشاط",
+    "emptyHint": "سيظهر النشاط هنا أثناء استخدامك للمنصة",
+    "pageOf": "الصفحة {page} من {totalPages}"
+  },
+  "settings": {
+    "title": "الإعدادات",
+    "subtitle": "أدر إعدادات حسابك وتفضيلاتك",
+    "tabsLabel": "تبويبات الإعدادات",
+    "tabs": {
+      "profile": "الملف الشخصي",
+      "security": "الأمان",
+      "sessions": "الجلسات",
+      "notifications": "الإشعارات",
+      "preferences": "التفضيلات"
+    },
+    "savePreferences": "حفظ التفضيلات",
+    "profile": {
+      "subtitle": "حدّث بياناتك الشخصية",
+      "updated": "تم تحديث الملف الشخصي"
+    },
+    "notifications": {
+      "title": "تفضيلات الإشعارات",
+      "subtitle": "أدر طريقة استلامك للإشعارات",
+      "saved": "تم حفظ تفضيلات الإشعارات",
+      "saveFailed": "تعذّر حفظ تفضيلات الإشعارات",
+      "items": {
+        "email": {
+          "label": "إشعارات البريد الإلكتروني",
+          "description": "استلم التحديثات المهمة عبر البريد الإلكتروني"
+        },
+        "billing": {
+          "label": "تنبيهات الفوترة",
+          "description": "احصل على إشعار عند الفوترة أو الفواتير"
+        },
+        "security": {
+          "label": "تنبيهات الأمان",
+          "description": "إشعارات أمان مهمة"
+        },
+        "marketing": {
+          "label": "رسائل التسويق",
+          "description": "تحديثات المنتج والعروض"
+        }
+      }
+    },
+    "security": {
+      "title": "إعدادات الأمان",
+      "subtitle": "حدّث كلمة المرور",
+      "passwordsDoNotMatch": "كلمتا المرور غير متطابقتين",
+      "updated": "تم تحديث كلمة المرور بنجاح",
+      "minimumHint": "8 أحرف كحد أدنى"
+    },
+    "sessions": {
+      "title": "الجلسات النشطة",
+      "subtitle": "أدر جلسات تسجيل الدخول النشطة على أجهزتك",
+      "refresh": "تحديث الجلسات",
+      "emptyTitle": "لا توجد جلسات نشطة",
+      "emptyDescription": "ستظهر الجلسات هنا بعد تسجيل الدخول",
+      "unknownDevice": "جهاز غير معروف",
+      "current": "الحالية",
+      "active": "نشط {time}",
+      "revoke": "إلغاء",
+      "revoked": "تم إلغاء الجلسة",
+      "revokeFailed": "تعذّر إلغاء الجلسة",
+      "confirmSignOutAll": "هل تريد تسجيل الخروج من جميع الأجهزة الأخرى؟ لا يمكن التراجع عن هذا الإجراء.",
+      "allRevoked": "تم إلغاء جميع الجلسات الأخرى",
+      "revokeAllFailed": "تعذّر إلغاء الجلسات",
+      "signOutAll": "تسجيل الخروج من جميع الأجهزة الأخرى"
+    },
+    "preferences": {
+      "title": "تفضيلات العرض",
+      "subtitle": "خصّص تجربتك",
+      "theme": "المظهر",
+      "language": "اللغة",
+      "timezone": "المنطقة الزمنية",
+      "dateFormat": "تنسيق التاريخ",
+      "currency": "العملة",
+      "currencyHint": "تُستخدم هذه العملة لعرض المبالغ في حسابك. ويُعرض رصيد محفظتك دائماً بعملة الفوترة التي يفرضها المنصة.",
+      "saved": "تم حفظ التفضيلات",
+      "saveFailed": "تعذّر حفظ التفضيلات",
+      "timezones": {
+        "utc": "UTC",
+        "easternTime": "التوقيت الشرقي (الولايات المتحدة)",
+        "centralTime": "التوقيت الأوسط (الولايات المتحدة)",
+        "mountainTime": "التوقيت الجبلي (الولايات المتحدة)",
+        "pacificTime": "التوقيت الهادئ (الولايات المتحدة)",
+        "london": "لندن (بريطانيا)",
+        "paris": "باريس (فرنسا)",
+        "kuwait": "الكويت",
+        "riyadh": "الرياض (السعودية)",
+        "doha": "الدوحة (قطر)",
+        "manama": "المنامة (البحرين)",
+        "muscat": "مسقط (عُمان)",
+        "dubai": "دبي (الإمارات)",
+        "india": "الهند",
+        "singapore": "سنغافورة",
+        "tokyo": "طوكيو (اليابان)",
+        "sydney": "سيدني (أستراليا)"
+      },
+      "dateFormats": {
+        "mmddyyyyUs": "MM/DD/YYYY (الولايات المتحدة)",
+        "ddmmyyyyUkEurope": "DD/MM/YYYY (بريطانيا/أوروبا)",
+        "yyyymmddIso": "YYYY-MM-DD (ISO)",
+        "ddmmyyyy": "DD-MM-YYYY",
+        "ddmmyyyyDot": "DD.MM.YYYY (أوروبا)"
+      }
+    }
+  },
+  "profile": {
+    "title": "إعدادات الملف الشخصي",
+    "loadingSubtitle": "أدر معلوماتك الشخصية",
+    "subtitle": "أدر معلومات حسابك وأمانه",
+    "picture": {
+      "title": "الصورة الشخصية",
+      "subtitle": "ارفع صورة لتخصيص حسابك",
+      "changePhoto": "تغيير الصورة",
+      "uploadPhoto": "رفع صورة",
+      "hint": "PNG أو JPEG أو WebP. الحد الأقصى 2 ميجابايت.",
+      "uploadFailed": "تعذّر رفع الصورة",
+      "fileTooLarge": "حجم الملف كبير جداً. الحد الأقصى 2 ميجابايت",
+      "updated": "تم تحديث الصورة الشخصية",
+      "removeFailed": "تعذّرت إزالة الصورة",
+      "removed": "تمت إزالة الصورة الشخصية",
+      "invalidFileType": "نوع ملف غير صالح. المسموح: PNG و JPEG و WebP"
+    },
+    "information": {
+      "subtitle": "حدّث اسمك وبيانات الاتصال",
+      "fullNamePlaceholder": "أدخل اسمك الكامل",
+      "saved": "تم حفظ الملف الشخصي بنجاح"
+    },
+    "password": {
+      "title": "تغيير كلمة المرور",
+      "subtitle": "حدّث كلمة مرور حسابك",
+      "mismatch": "كلمتا المرور الجديدتان غير متطابقتين",
+      "currentPlaceholder": "أدخل كلمة المرور الحالية",
+      "newPlaceholder": "أدخل كلمة المرور الجديدة",
+      "confirmPlaceholder": "أعد إدخال كلمة المرور الجديدة",
+      "minimumHint": "يجب أن تتكون من 8 أحرف على الأقل",
+      "updated": "تم تغيير كلمة المرور بنجاح",
+      "updating": "جارٍ التحديث..."
+    },
+    "account": {
+      "title": "معلومات الحساب",
+      "subtitle": "بيانات حسابك",
+      "id": "معرّف الحساب",
+      "memberSince": "عضو منذ",
+      "emailVerified": "تم التحقق من البريد الإلكتروني",
+      "verified": "مُتحقق منه",
+      "pending": "قيد التحقق"
+    }
   }
 }

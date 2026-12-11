@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Users,
   Mail,
@@ -35,6 +36,8 @@ interface Invite {
 }
 
 export default function TeamPage() {
+  const t = useTranslations('account')
+  const tCommon = useTranslations('common')
   const [members, setMembers] = useState<TeamMember[]>([])
   const [invites, setInvites] = useState<Invite[]>([])
   const [loading, setLoading] = useState(true)
@@ -121,6 +124,12 @@ export default function TeamPage() {
 
   const pendingInvites = invites.filter((i) => i.status === 'pending')
 
+  /** The caption of a site role; an unknown code keeps its raw value. */
+  const roleCaption = (role: string) => {
+    const key = `common.roles.${role}` as Parameters<typeof t.has>[0]
+    return t.has(key) ? t(key) : role
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
@@ -134,29 +143,29 @@ export default function TeamPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Account Team</h1>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('team.title')}</h1>
           <p className="text-gray-500 dark:text-gray-400 mt-1">
-            Invite people to manage billing and view sites. For POS staff (cashiers, technicians), use Staff in each site&apos;s settings.
+            {t('team.description')}
           </p>
         </div>
         <button
           onClick={() => setShowInviteModal(true)}
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors font-medium"
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] xl:min-h-0 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors font-medium"
         >
           <UserPlus className="w-4 h-4" />
-          Invite Member
+          {t('team.inviteMember')}
         </button>
       </div>
 
       {/* Search */}
       <div className="relative max-w-md">
-        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
+        <Search className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
         <input
           type="text"
-          placeholder="Search members..."
+          placeholder={t('team.searchPlaceholder')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full pl-12 pr-4 py-3 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-md text-sm dark:text-white focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 focus:border-transparent placeholder:text-gray-400 dark:placeholder:text-gray-500"
+          className="w-full ps-12 pe-4 py-3 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-md text-sm dark:text-white focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 focus:border-transparent placeholder:text-gray-400 dark:placeholder:text-gray-500"
         />
       </div>
 
@@ -168,36 +177,45 @@ export default function TeamPage() {
               <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400" />
             </div>
             <div>
-              <h3 className="font-semibold text-amber-900 dark:text-amber-300">Pending Invitations</h3>
-              <p className="text-sm text-amber-700 dark:text-amber-400">{pendingInvites.length} invitation{pendingInvites.length > 1 ? 's' : ''} awaiting response</p>
+              <h3 className="font-semibold text-amber-900 dark:text-amber-300">{t('team.pendingInvitations')}</h3>
+              <p className="text-sm text-amber-700 dark:text-amber-400">
+                {t('team.pendingCount', {
+                  count: pendingInvites.length,
+                  countText: String(pendingInvites.length),
+                })}
+              </p>
             </div>
           </div>
           <div className="divide-y divide-amber-200 dark:divide-amber-700">
             {pendingInvites.map((invite) => (
               <div
                 key={invite.id}
-                className="px-6 py-4 flex items-center justify-between"
+                className="px-6 py-4 flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-4">
                   <div className="w-10 h-10 bg-amber-100 dark:bg-amber-800/50 rounded-md flex items-center justify-center">
                     <Mail className="w-5 h-5 text-amber-600 dark:text-amber-400" />
                   </div>
                   <div>
-                    <p className="font-medium text-gray-900 dark:text-white">{invite.email}</p>
+                    <p className="font-medium text-gray-900 dark:text-white">
+                      <bdi dir="ltr">{invite.email}</bdi>
+                    </p>
                     <p className="text-sm text-amber-700 dark:text-amber-400">
-                      Expires {new Date(invite.expiresAt).toLocaleDateString()}
+                      {t('team.expiresOn', {
+                        date: new Date(invite.expiresAt).toLocaleDateString(),
+                      })}
                     </p>
                   </div>
                 </div>
                 <button
                   onClick={() => handleResendInvite(invite.id)}
                   disabled={resending === invite.id}
-                  className="px-4 py-2 text-sm font-medium text-amber-700 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-800/50 rounded transition-colors disabled:opacity-50"
+                  className="inline-flex items-center justify-center px-4 py-2 min-h-[44px] xl:min-h-0 text-sm font-medium text-amber-700 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-800/50 rounded transition-colors disabled:opacity-50"
                 >
                   {resending === invite.id ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    'Resend'
+                    t('team.resend')
                   )}
                 </button>
               </div>
@@ -213,8 +231,13 @@ export default function TeamPage() {
             <Users className="w-5 h-5 text-blue-600 dark:text-blue-400" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Team Members</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{members.length} member{members.length !== 1 ? 's' : ''}</p>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('team.membersTitle')}</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {t('team.memberCount', {
+                count: members.length,
+                countText: String(members.length),
+              })}
+            </p>
           </div>
         </div>
         {filteredMembers.length === 0 ? (
@@ -222,15 +245,15 @@ export default function TeamPage() {
             <div className="w-16 h-16 bg-gray-100 dark:bg-gray-700 rounded-2xl flex items-center justify-center mx-auto mb-4">
               <Users className="w-8 h-8 text-gray-300 dark:text-gray-500" />
             </div>
-            <p className="text-gray-500 dark:text-gray-400 font-medium">No team members found</p>
+            <p className="text-gray-500 dark:text-gray-400 font-medium">{t('team.emptyTitle')}</p>
             {members.length === 0 && (
-              <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">Invite your first team member to get started</p>
+              <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">{t('team.emptyDescription')}</p>
             )}
           </div>
         ) : (
           <div className="divide-y divide-gray-100 dark:divide-gray-700">
             {filteredMembers.map((member) => (
-              <div key={member.id} className="px-6 py-4 flex items-center justify-between hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+              <div key={member.id} className="px-6 py-4 flex items-center justify-between gap-3 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                 <div className="flex items-center gap-4">
                   <div className="w-12 h-12 bg-gradient-to-br from-gray-700 to-gray-900 rounded-md flex items-center justify-center">
                     <span className="text-lg font-semibold text-white">
@@ -243,11 +266,13 @@ export default function TeamPage() {
                       {member.isOwner && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400 text-xs font-medium rounded-full">
                           <Crown className="w-3 h-3" />
-                          Owner
+                          {t('team.ownerBadge')}
                         </span>
                       )}
                     </div>
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{member.email}</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                      <bdi dir="ltr">{member.email}</bdi>
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-4">
@@ -259,19 +284,25 @@ export default function TeamPage() {
                       >
                         <Building2 className="w-3 h-3" />
                         {site.name}
-                        <span className="text-gray-400 dark:text-gray-500">({site.role})</span>
+                        <span className="text-gray-400 dark:text-gray-500">({roleCaption(site.role)})</span>
                       </span>
                     ))}
                     {member.sites.length > 2 && (
                       <span className="text-xs text-gray-500 dark:text-gray-400 px-2 py-1">
-                        +{member.sites.length - 2} more
+                        {t('team.moreSites', {
+                          count: member.sites.length - 2,
+                          countText: String(member.sites.length - 2),
+                        })}
                       </span>
                     )}
                   </div>
                   <div className="hidden lg:block text-sm text-gray-500 dark:text-gray-400">
                     {new Date(member.joinedAt).toLocaleDateString()}
                   </div>
-                  <button className="p-2 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors">
+                  <button
+                    aria-label={t('team.moreOptions')}
+                    className="p-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                  >
                     <MoreHorizontal className="w-5 h-5" />
                   </button>
                 </div>
@@ -290,11 +321,12 @@ export default function TeamPage() {
                 <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-md flex items-center justify-center">
                   <UserPlus className="w-5 h-5 text-blue-600 dark:text-blue-400" />
                 </div>
-                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Invite Team Member</h2>
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('team.inviteTitle')}</h2>
               </div>
               <button
                 onClick={() => setShowInviteModal(false)}
-                className="p-2 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                aria-label={tCommon('close')}
+                className="p-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -302,46 +334,46 @@ export default function TeamPage() {
             <div className="p-6 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Email Address
+                  {t('common.emailAddress')}
                 </label>
                 <div className="relative">
-                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
+                  <Mail className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
                   <input
                     type="email"
                     value={inviteEmail}
                     onChange={(e) => setInviteEmail(e.target.value)}
                     placeholder="colleague@example.com"
-                    className="w-full pl-12 pr-4 py-3 border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 placeholder:text-gray-400 dark:placeholder:text-gray-500"
+                    className="w-full ps-12 pe-4 py-3 border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 placeholder:text-gray-400 dark:placeholder:text-gray-500"
                   />
                 </div>
               </div>
               <div className="p-4 bg-blue-50 dark:bg-blue-900/30 rounded-md">
                 <p className="text-sm text-blue-800 dark:text-blue-300">
-                  An invitation email will be sent. They can accept and join your team with access to manage billing and view sites.
+                  {t('team.inviteNote')}
                 </p>
               </div>
             </div>
             <div className="flex justify-end gap-3 p-6 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 rounded-b-2xl">
               <button
                 onClick={() => setShowInviteModal(false)}
-                className="px-5 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-md transition-colors"
+                className="inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] xl:min-h-0 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-md transition-colors"
               >
-                Cancel
+                {tCommon('cancel')}
               </button>
               <button
                 onClick={handleInvite}
                 disabled={!inviteEmail || inviting}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white dark:text-gray-900 bg-gray-900 dark:bg-gray-100 hover:bg-gray-800 dark:hover:bg-gray-200 rounded-md disabled:opacity-50 transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] xl:min-h-0 text-sm font-medium text-white dark:text-gray-900 bg-gray-900 dark:bg-gray-100 hover:bg-gray-800 dark:hover:bg-gray-200 rounded-md disabled:opacity-50 transition-colors"
               >
                 {inviting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Sending...
+                    {t('team.sending')}
                   </>
                 ) : (
                   <>
                     <Mail className="w-4 h-4" />
-                    Send Invite
+                    {t('team.sendInvite')}
                   </>
                 )}
               </button>

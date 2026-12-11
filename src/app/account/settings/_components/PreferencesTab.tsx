@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Palette, Sun, Moon, Monitor, Globe, Calendar, Loader2, Check } from 'lucide-react'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import { toast } from '@/components/ui/toast'
@@ -10,24 +11,25 @@ import { isAppLocale } from '@/i18n/config'
 import { readLocaleCookie, writeLocaleCookie } from '@/i18n/cookie'
 import { withSavedTimezone } from './timezone-options'
 
+/** The timezones of the field; the caption of each one is translated. */
 const TIMEZONES = [
-  { value: 'UTC', label: 'UTC' },
-  { value: 'America/New_York', label: 'Eastern Time (US)' },
-  { value: 'America/Chicago', label: 'Central Time (US)' },
-  { value: 'America/Denver', label: 'Mountain Time (US)' },
-  { value: 'America/Los_Angeles', label: 'Pacific Time (US)' },
-  { value: 'Europe/London', label: 'London (UK)' },
-  { value: 'Europe/Paris', label: 'Paris (France)' },
-  { value: 'Asia/Kuwait', label: 'Kuwait' },
-  { value: 'Asia/Riyadh', label: 'Riyadh (Saudi Arabia)' },
-  { value: 'Asia/Qatar', label: 'Doha (Qatar)' },
-  { value: 'Asia/Bahrain', label: 'Manama (Bahrain)' },
-  { value: 'Asia/Muscat', label: 'Muscat (Oman)' },
-  { value: 'Asia/Dubai', label: 'Dubai (UAE)' },
-  { value: 'Asia/Kolkata', label: 'India' },
-  { value: 'Asia/Singapore', label: 'Singapore' },
-  { value: 'Asia/Tokyo', label: 'Tokyo (Japan)' },
-  { value: 'Australia/Sydney', label: 'Sydney (Australia)' },
+  { value: 'UTC', key: 'utc' },
+  { value: 'America/New_York', key: 'easternTime' },
+  { value: 'America/Chicago', key: 'centralTime' },
+  { value: 'America/Denver', key: 'mountainTime' },
+  { value: 'America/Los_Angeles', key: 'pacificTime' },
+  { value: 'Europe/London', key: 'london' },
+  { value: 'Europe/Paris', key: 'paris' },
+  { value: 'Asia/Kuwait', key: 'kuwait' },
+  { value: 'Asia/Riyadh', key: 'riyadh' },
+  { value: 'Asia/Qatar', key: 'doha' },
+  { value: 'Asia/Bahrain', key: 'manama' },
+  { value: 'Asia/Muscat', key: 'muscat' },
+  { value: 'Asia/Dubai', key: 'dubai' },
+  { value: 'Asia/Kolkata', key: 'india' },
+  { value: 'Asia/Singapore', key: 'singapore' },
+  { value: 'Asia/Tokyo', key: 'tokyo' },
+  { value: 'Australia/Sydney', key: 'sydney' },
 ]
 
 // Arabic and English only (owner decision E1, 2026-12-05). Each name is
@@ -37,12 +39,13 @@ const LANGUAGES = [
   { value: 'en', label: 'English' },
 ]
 
+/** The formats of the date field; the caption of each one is translated. */
 const DATE_FORMATS = [
-  { value: 'MM/DD/YYYY', label: 'MM/DD/YYYY (US)' },
-  { value: 'DD/MM/YYYY', label: 'DD/MM/YYYY (UK/Europe)' },
-  { value: 'YYYY-MM-DD', label: 'YYYY-MM-DD (ISO)' },
-  { value: 'DD-MM-YYYY', label: 'DD-MM-YYYY' },
-  { value: 'DD.MM.YYYY', label: 'DD.MM.YYYY (Europe)' },
+  { value: 'MM/DD/YYYY', key: 'mmddyyyyUs' },
+  { value: 'DD/MM/YYYY', key: 'ddmmyyyyUkEurope' },
+  { value: 'YYYY-MM-DD', key: 'yyyymmddIso' },
+  { value: 'DD-MM-YYYY', key: 'ddmmyyyy' },
+  { value: 'DD.MM.YYYY', key: 'ddmmyyyyDot' },
 ]
 
 const CURRENCY_OPTIONS = SUPPORTED_CURRENCIES.map((currency) => ({
@@ -57,6 +60,8 @@ interface PreferencesTabProps {
 
 export function PreferencesTab({ preferences, onPreferencesChange }: PreferencesTabProps) {
   const { theme, setTheme } = useTheme()
+  const t = useTranslations('account')
+  const tUi = useTranslations('ui')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const router = useRouter()
@@ -77,35 +82,48 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
           router.refresh()
         }
         setSaved(true)
-        toast.success('Preferences saved')
+        toast.success(t('settings.preferences.saved'))
         setTimeout(() => setSaved(false), 2000)
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to save preferences')
+        toast.error(data.error || t('settings.preferences.saveFailed'))
       }
     } catch {
-      toast.error('Failed to save preferences')
+      toast.error(t('settings.preferences.saveFailed'))
     } finally {
       setSaving(false)
     }
   }
 
   const themeOptions = [
-    { id: 'light', label: 'Light', icon: Sun },
-    { id: 'dark', label: 'Dark', icon: Moon },
-    { id: 'system', label: 'System', icon: Monitor },
+    { id: 'light', label: tUi('theme.light'), icon: Sun },
+    { id: 'dark', label: tUi('theme.dark'), icon: Moon },
+    { id: 'system', label: tUi('theme.system'), icon: Monitor },
   ] as const
 
+  const timezoneOptions = withSavedTimezone(
+    TIMEZONES.map((timezone) => ({
+      value: timezone.value,
+      label: t(`settings.preferences.timezones.${timezone.key}` as Parameters<typeof t.has>[0]),
+    })),
+    preferences.timezone,
+  )
+
+  const dateFormatOptions = DATE_FORMATS.map((format) => ({
+    value: format.value,
+    label: t(`settings.preferences.dateFormats.${format.key}` as Parameters<typeof t.has>[0]),
+  }))
+
   const selectFields = [
-    { label: 'Language', icon: Globe, value: preferences.language, key: 'language', options: LANGUAGES },
+    { label: t('settings.preferences.language'), icon: Globe, value: preferences.language, key: 'language', options: LANGUAGES },
     {
-      label: 'Timezone',
+      label: t('settings.preferences.timezone'),
       value: preferences.timezone,
       key: 'timezone',
-      options: withSavedTimezone(TIMEZONES, preferences.timezone),
+      options: timezoneOptions,
     },
-    { label: 'Date Format', icon: Calendar, value: preferences.dateFormat, key: 'dateFormat', options: DATE_FORMATS },
-    { label: 'Currency', value: preferences.currency, key: 'currency', options: CURRENCY_OPTIONS, hint: 'This currency is used to display amounts in your account. Your wallet balance is always shown in the currency the platform charges in.' },
+    { label: t('settings.preferences.dateFormat'), icon: Calendar, value: preferences.dateFormat, key: 'dateFormat', options: dateFormatOptions },
+    { label: t('settings.preferences.currency'), value: preferences.currency, key: 'currency', options: CURRENCY_OPTIONS, hint: t('settings.preferences.currencyHint') },
   ]
 
   return (
@@ -115,15 +133,17 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
           <Palette className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
         </div>
         <div>
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Display Preferences</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400">Customize your experience</p>
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('settings.preferences.title')}</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400">{t('settings.preferences.subtitle')}</p>
         </div>
       </div>
       <div className="p-6 space-y-6 max-w-lg">
         {/* Theme Selection */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Theme</label>
-          <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Theme">
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+            {t('settings.preferences.theme')}
+          </label>
+          <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label={t('settings.preferences.theme')}>
             {themeOptions.map((opt) => (
               <button
                 key={opt.id}
@@ -131,7 +151,7 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
                 role="radio"
                 aria-checked={theme === opt.id}
                 onClick={() => setTheme(opt.id)}
-                className={`flex flex-col items-center gap-2 p-4 rounded-md border-2 transition-all ${
+                className={`flex flex-col items-center justify-center gap-2 p-4 min-h-[44px] rounded-md border-2 transition-all ${
                   theme === opt.id
                     ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30'
                     : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
@@ -161,7 +181,7 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
             <select
               value={field.value}
               onChange={(e) => onPreferencesChange({ ...preferences, [field.key]: e.target.value })}
-              className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+              className="w-full px-4 py-3 min-h-[44px] border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
             >
               {field.options.map((opt) => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -176,14 +196,14 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
         <button
           onClick={handleSave}
           disabled={saving}
-          className="inline-flex items-center gap-2 px-6 py-3 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors"
+          className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] xl:min-h-0 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors"
         >
           {saving ? (
             <Loader2 className="w-4 h-4 animate-spin" />
           ) : saved ? (
             <Check className="w-4 h-4" />
           ) : null}
-          {saved ? 'Saved' : 'Save Preferences'}
+          {saved ? t('common.saved') : t('settings.savePreferences')}
         </button>
       </div>
     </div>

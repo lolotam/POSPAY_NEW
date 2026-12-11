@@ -92,7 +92,22 @@
     "cardPaymentUnavailable": "Card payment is not available right now.",
     "startingPayment": "Starting the payment",
     "payByCard": "Pay by card",
-    "openingPaymentPage": "Opening the payment page"
+    "openingPaymentPage": "Opening the payment page",
+    "saved": "Saved",
+    "emailAddress": "Email Address",
+    "fullName": "Full Name",
+    "phoneNumber": "Phone Number",
+    "emailCannotBeChanged": "Email cannot be changed",
+    "currentPassword": "Current Password",
+    "newPassword": "New Password",
+    "confirmNewPassword": "Confirm New Password",
+    "updatePassword": "Update Password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "passwordMinLength": "Password must be at least 8 characters",
+    "failedToSaveProfile": "Failed to save profile",
+    "failedToChangePassword": "Failed to change password",
+    "profileInformation": "Profile Information"
   },
   "overview": {
     "welcomeNew": "Welcome, {name}!",
@@ -526,5 +541,192 @@
     "never": "Never",
     "needMoreStorage": "Need more storage?",
     "contactSupportRaise": "Contact support to raise your file storage limit."
+  },
+  "team": {
+    "title": "Account Team",
+    "description": "Invite people to manage billing and view sites. For POS staff (cashiers, technicians), use Staff in each site's settings.",
+    "inviteMember": "Invite Member",
+    "searchPlaceholder": "Search members...",
+    "pendingInvitations": "Pending Invitations",
+    "pendingCount": "{count, plural, one {{countText} invitation awaiting response} other {{countText} invitations awaiting response}}",
+    "expiresOn": "Expires {date}",
+    "resend": "Resend",
+    "membersTitle": "Team Members",
+    "memberCount": "{count, plural, one {{countText} member} other {{countText} members}}",
+    "emptyTitle": "No team members found",
+    "emptyDescription": "Invite your first team member to get started",
+    "ownerBadge": "Owner",
+    "moreSites": "{count, plural, one {+{countText} more} other {+{countText} more}}",
+    "inviteTitle": "Invite Team Member",
+    "inviteNote": "An invitation email will be sent. They can accept and join your team with access to manage billing and view sites.",
+    "sending": "Sending...",
+    "sendInvite": "Send Invite",
+    "moreOptions": "More options"
+  },
+  "activity": {
+    "title": "Activity Log",
+    "subtitle": "Track all account activity and changes",
+    "filtersLabel": "Activity filters",
+    "filters": {
+      "all": "All Activity",
+      "logins": "Logins",
+      "sites": "Sites",
+      "payments": "Payments",
+      "wallet": "Wallet",
+      "security": "Security",
+      "settings": "Settings"
+    },
+    "recentTitle": "Recent Activity",
+    "eventCount": "{count, plural, one {{countText} event} other {{countText} events}}",
+    "emptyTitle": "No activity found",
+    "emptyFilteredHint": "Try a different filter to see more activity",
+    "emptyHint": "Activity will appear here as you use the platform",
+    "pageOf": "Page {page} of {totalPages}"
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Manage your account settings and preferences",
+    "tabsLabel": "Settings tabs",
+    "tabs": {
+      "profile": "Profile",
+      "security": "Security",
+      "sessions": "Sessions",
+      "notifications": "Notifications",
+      "preferences": "Preferences"
+    },
+    "savePreferences": "Save Preferences",
+    "profile": {
+      "subtitle": "Update your personal details",
+      "updated": "Profile updated"
+    },
+    "notifications": {
+      "title": "Notification Preferences",
+      "subtitle": "Manage how you receive notifications",
+      "saved": "Notification preferences saved",
+      "saveFailed": "Failed to save notification preferences",
+      "items": {
+        "email": {
+          "label": "Email notifications",
+          "description": "Receive important updates via email"
+        },
+        "billing": {
+          "label": "Billing alerts",
+          "description": "Get notified about billing and invoices"
+        },
+        "security": {
+          "label": "Security alerts",
+          "description": "Important security notifications"
+        },
+        "marketing": {
+          "label": "Marketing emails",
+          "description": "Product updates and promotions"
+        }
+      }
+    },
+    "security": {
+      "title": "Security Settings",
+      "subtitle": "Update your password",
+      "passwordsDoNotMatch": "Passwords do not match",
+      "updated": "Password updated successfully",
+      "minimumHint": "Minimum 8 characters"
+    },
+    "sessions": {
+      "title": "Active Sessions",
+      "subtitle": "Manage your active login sessions across devices",
+      "refresh": "Refresh sessions",
+      "emptyTitle": "No active sessions",
+      "emptyDescription": "Sessions will appear here after you log in",
+      "unknownDevice": "Unknown Device",
+      "current": "Current",
+      "active": "Active {time}",
+      "revoke": "Revoke",
+      "revoked": "Session revoked",
+      "revokeFailed": "Failed to revoke session",
+      "confirmSignOutAll": "Sign out from all other devices? This cannot be undone.",
+      "allRevoked": "All other sessions revoked",
+      "revokeAllFailed": "Failed to revoke sessions",
+      "signOutAll": "Sign out all other devices"
+    },
+    "preferences": {
+      "title": "Display Preferences",
+      "subtitle": "Customize your experience",
+      "theme": "Theme",
+      "language": "Language",
+      "timezone": "Timezone",
+      "dateFormat": "Date Format",
+      "currency": "Currency",
+      "currencyHint": "This currency is used to display amounts in your account. Your wallet balance is always shown in the currency the platform charges in.",
+      "saved": "Preferences saved",
+      "saveFailed": "Failed to save preferences",
+      "timezones": {
+        "utc": "UTC",
+        "easternTime": "Eastern Time (US)",
+        "centralTime": "Central Time (US)",
+        "mountainTime": "Mountain Time (US)",
+        "pacificTime": "Pacific Time (US)",
+        "london": "London (UK)",
+        "paris": "Paris (France)",
+        "kuwait": "Kuwait",
+        "riyadh": "Riyadh (Saudi Arabia)",
+        "doha": "Doha (Qatar)",
+        "manama": "Manama (Bahrain)",
+        "muscat": "Muscat (Oman)",
+        "dubai": "Dubai (UAE)",
+        "india": "India",
+        "singapore": "Singapore",
+        "tokyo": "Tokyo (Japan)",
+        "sydney": "Sydney (Australia)"
+      },
+      "dateFormats": {
+        "mmddyyyyUs": "MM/DD/YYYY (US)",
+        "ddmmyyyyUkEurope": "DD/MM/YYYY (UK/Europe)",
+        "yyyymmddIso": "YYYY-MM-DD (ISO)",
+        "ddmmyyyy": "DD-MM-YYYY",
+        "ddmmyyyyDot": "DD.MM.YYYY (Europe)"
+      }
+    }
+  },
+  "profile": {
+    "title": "Profile Settings",
+    "loadingSubtitle": "Manage your personal information",
+    "subtitle": "Manage your account information and security",
+    "picture": {
+      "title": "Profile Picture",
+      "subtitle": "Upload a photo to personalize your account",
+      "changePhoto": "Change Photo",
+      "uploadPhoto": "Upload Photo",
+      "hint": "PNG, JPEG, or WebP. Max 2MB.",
+      "uploadFailed": "Failed to upload avatar",
+      "fileTooLarge": "File too large. Maximum 2MB",
+      "updated": "Profile picture updated",
+      "removeFailed": "Failed to remove avatar",
+      "removed": "Profile picture removed",
+      "invalidFileType": "Invalid file type. Allowed: PNG, JPEG, WebP"
+    },
+    "information": {
+      "subtitle": "Update your name and contact details",
+      "fullNamePlaceholder": "Enter your full name",
+      "saved": "Profile saved successfully"
+    },
+    "password": {
+      "title": "Change Password",
+      "subtitle": "Update your account password",
+      "mismatch": "New passwords do not match",
+      "currentPlaceholder": "Enter current password",
+      "newPlaceholder": "Enter new password",
+      "confirmPlaceholder": "Confirm new password",
+      "minimumHint": "Must be at least 8 characters",
+      "updated": "Password changed successfully",
+      "updating": "Updating..."
+    },
+    "account": {
+      "title": "Account Information",
+      "subtitle": "Your account details",
+      "id": "Account ID",
+      "memberSince": "Member since",
+      "emailVerified": "Email verified",
+      "verified": "Verified",
+      "pending": "Pending"
+    }
   }
 }

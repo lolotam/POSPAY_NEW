@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useTranslations } from 'next-intl'
 import { User, Lock, Bell, Palette, Monitor } from 'lucide-react'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { useUnsavedChangesWarning } from '@/hooks'
@@ -13,14 +14,15 @@ import { NotificationsTab } from './_components/NotificationsTab'
 import { PreferencesTab } from './_components/PreferencesTab'
 
 const tabs = [
-  { id: 'profile', name: 'Profile', icon: User },
-  { id: 'security', name: 'Security', icon: Lock },
-  { id: 'sessions', name: 'Sessions', icon: Monitor },
-  { id: 'notifications', name: 'Notifications', icon: Bell },
-  { id: 'preferences', name: 'Preferences', icon: Palette },
+  { id: 'profile', icon: User },
+  { id: 'security', icon: Lock },
+  { id: 'sessions', icon: Monitor },
+  { id: 'notifications', icon: Bell },
+  { id: 'preferences', icon: Palette },
 ]
 
 export default function SettingsPage() {
+  const t = useTranslations('account')
   const [activeTab, setActiveTab] = useState('profile')
   const [loading, setLoading] = useState(true)
 
@@ -115,8 +117,8 @@ export default function SettingsPage() {
     return (
       <div className="space-y-8">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Settings</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">Manage your account settings and preferences</p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('settings.title')}</h1>
+          <p className="text-gray-500 dark:text-gray-400 mt-1">{t('settings.subtitle')}</p>
         </div>
         <PageSkeleton layout="form" />
       </div>
@@ -127,8 +129,8 @@ export default function SettingsPage() {
     <div className="space-y-8">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Settings</h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-1">Manage your account settings and preferences</p>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('settings.title')}</h1>
+        <p className="text-gray-500 dark:text-gray-400 mt-1">{t('settings.subtitle')}</p>
       </div>
 
       <div className="flex flex-col lg:flex-row gap-6">
@@ -136,7 +138,7 @@ export default function SettingsPage() {
         <div className="lg:w-64 flex-shrink-0">
           <nav
             className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-2 lg:p-3 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible no-scrollbar"
-            aria-label="Settings tabs"
+            aria-label={t('settings.tabsLabel')}
             role="tablist"
           >
             {tabs.map((tab) => (
@@ -146,14 +148,14 @@ export default function SettingsPage() {
                 aria-selected={activeTab === tab.id}
                 aria-controls={`panel-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex-shrink-0 flex items-center gap-2 lg:gap-3 px-3 lg:px-4 py-2 lg:py-3 rounded-md text-xs lg:text-sm font-medium transition-all lg:w-full ${
+                className={`flex-shrink-0 flex items-center gap-2 lg:gap-3 px-3 lg:px-4 py-2 lg:py-3 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 rounded-md text-xs lg:text-sm font-medium transition-all lg:w-full ${
                   activeTab === tab.id
                     ? 'bg-gray-900 dark:bg-gray-700 text-white shadow-lg'
                     : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
                 }`}
               >
                 <tab.icon className="w-4 h-4 lg:w-5 lg:h-5" />
-                {tab.name}
+                {t(`settings.tabs.${tab.id}` as Parameters<typeof t.has>[0])}
               </button>
             ))}
           </nav>
