@@ -25,7 +25,9 @@ const buttonVariants = cva(
         default: 'h-8 px-3 py-1.5 gap-1.5',
         lg: 'h-9 px-6 gap-2',
         xl: 'h-10 px-8 text-base gap-2',
-        icon: 'h-8 w-8',
+        // An icon button is a touch target on its own: below xl it keeps a 44x44 hit
+        // area, and from xl up it returns to the compact 32x32 box.
+        icon: 'h-8 w-8 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0',
         'mobile-lg': 'h-11 px-6 py-3 text-base gap-2.5',
         'mobile-sm': 'h-10 px-4 py-2.5 text-sm gap-2',
       },

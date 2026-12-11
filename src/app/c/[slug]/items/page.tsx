@@ -575,19 +575,21 @@ export default function ItemsPage() {
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
               <th scope="col" className="px-2 py-3 w-10" onClick={(e) => e.stopPropagation()}>
-                <input
-                  type="checkbox"
-                  checked={filteredItems.length > 0 && filteredItems.every(i => selectedItemIds.has(i.id))}
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      setSelectedItemIds(new Set(filteredItems.map(i => i.id)))
-                    } else {
-                      setSelectedItemIds(new Set())
-                    }
-                  }}
-                  className="rounded"
-                  aria-label={t('items.selectAllItems')}
-                />
+                <label className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0">
+                  <input
+                    type="checkbox"
+                    checked={filteredItems.length > 0 && filteredItems.every(i => selectedItemIds.has(i.id))}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedItemIds(new Set(filteredItems.map(i => i.id)))
+                      } else {
+                        setSelectedItemIds(new Set())
+                      }
+                    }}
+                    className="rounded"
+                    aria-label={t('items.selectAllItems')}
+                  />
+                </label>
               </th>
               <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnName')}</th>
               <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-soft">{t('items.columnSku')}</th>
@@ -617,18 +619,20 @@ export default function ItemsPage() {
               filteredItems.map((item) => (
                 <tr key={item.id} className={`border-t hover:bg-pp-surface-2 cursor-pointer ${selectedItemIds.has(item.id) ? 'bg-pp-info-soft' : ''}`} onClick={() => handleEdit(item)}>
                   <td className="px-2 py-3" onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={selectedItemIds.has(item.id)}
-                      onChange={(e) => {
-                        const next = new Set(selectedItemIds)
-                        if (e.target.checked) next.add(item.id)
-                        else next.delete(item.id)
-                        setSelectedItemIds(next)
-                      }}
-                      className="rounded"
-                      aria-label={t('items.selectItem', { name: item.name })}
-                    />
+                    <label className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0">
+                      <input
+                        type="checkbox"
+                        checked={selectedItemIds.has(item.id)}
+                        onChange={(e) => {
+                          const next = new Set(selectedItemIds)
+                          if (e.target.checked) next.add(item.id)
+                          else next.delete(item.id)
+                          setSelectedItemIds(next)
+                        }}
+                        className="rounded"
+                        aria-label={t('items.selectItem', { name: item.name })}
+                      />
+                    </label>
                   </td>
                   <td className="px-4 py-3">
                     <div className="font-medium">{item.name}</div>

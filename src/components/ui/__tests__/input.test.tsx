@@ -51,23 +51,35 @@ describe('Input', () => {
   })
 
   it.each(['default', 'sm', 'lg', 'mobile'] as const)(
-    'a %s text field gets 16px text and a 44px target on a phone',
+    'a %s text field gets 16px text on a phone and a 44px target below xl',
     (size) => {
       render(<Input aria-label="Phone" size={size} />)
 
-      expect(screen.getByLabelText('Phone')).toHaveClass('max-md:text-[16px]', 'max-md:min-h-[44px]')
+      expect(screen.getByLabelText('Phone')).toHaveClass(
+        'max-md:text-[16px]',
+        'max-xl:min-h-[44px]',
+        'max-xl:min-w-[44px]',
+      )
     },
   )
 
   it.each(['checkbox', 'radio', 'range', 'color', 'file'] as const)(
-    'a %s input keeps its own size on a phone',
+    'a %s input keeps its own size, with no 44px touch minimum',
     (type) => {
       render(<Input aria-label="Not text" type={type} />)
 
-      expect(screen.getByLabelText('Not text')).not.toHaveClass('max-md:text-[16px]')
-      expect(screen.getByLabelText('Not text')).not.toHaveClass('max-md:min-h-[44px]')
+      const input = screen.getByLabelText('Not text')
+      expect(input).not.toHaveClass('max-md:text-[16px]')
+      expect(input).not.toHaveClass('max-xl:min-h-[44px]')
+      expect(input).not.toHaveClass('max-xl:min-w-[44px]')
     },
   )
+
+  it('keeps the mobile size at 44px on the desktop as well', () => {
+    render(<Input aria-label="Mobile field" size="mobile" />)
+
+    expect(screen.getByLabelText('Mobile field')).toHaveClass('min-h-[44px]')
+  })
 
   it('allows caller className to override base and size utilities', () => {
     render(<Input size="default" className="h-12 px-8 custom-input" aria-label="Override" />)

@@ -477,6 +477,23 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
       expect(checkboxes[0]).toBeChecked()
     })
 
+    it('keeps the 16px box and grows its hit area to 44x44 below xl with a pseudo-element', () => {
+      const columns: ColumnDef<TestRow>[] = [{ key: 'active', label: 'Active', type: 'checkbox' }]
+
+      renderWithIntl(
+        <EditableGrid columns={columns} data={[{ id: '1', active: '' }]} onChange={jest.fn()} />,
+      )
+
+      const checkbox = screen.getByRole('checkbox', { name: 'Active' })
+      expect(checkbox).toHaveClass('size-[16px]', 'relative')
+      expect(checkbox).toHaveClass("after:content-['']", 'after:absolute', 'after:-inset-[15px]')
+      expect(checkbox).toHaveClass('xl:after:hidden')
+
+      const hitArea = checkbox.parentElement
+      expect(hitArea).not.toBeNull()
+      expect(hitArea).toHaveClass('min-h-[44px]', 'xl:min-h-0')
+    })
+
     it('native select commits option string or "" immediately and blur does not emit again', async () => {
       const user = userEvent.setup({ delay: null })
       const onDataChange = jest.fn()

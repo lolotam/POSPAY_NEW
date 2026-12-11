@@ -65,10 +65,10 @@ export function LanguageSwitch({ saveToAccount, className }: LanguageChoiceProps
       className={cn(className)}
     >
       <SegmentedControlIndicator />
-      <SegmentedControlItem value="ar" lang="ar" className="max-xl:min-h-[44px]">
+      <SegmentedControlItem value="ar" lang="ar" className="max-xl:min-h-[44px] max-xl:min-w-[44px]">
         {t('common.arabic')}
       </SegmentedControlItem>
-      <SegmentedControlItem value="en" lang="en" className="max-xl:min-h-[44px]">
+      <SegmentedControlItem value="en" lang="en" className="max-xl:min-h-[44px] max-xl:min-w-[44px]">
         {t('common.english')}
       </SegmentedControlItem>
     </SegmentedControl>

@@ -137,6 +137,22 @@ describe('AdminShell', () => {
     expect(within(breadcrumb).getByText('System')).toBeInTheDocument()
     expect(within(breadcrumb).getByText('Settings')).toBeInTheDocument()
 
+    // The crumb that links back to the admin root is an ancestor: it only shows from
+    // md up, so that is where its 44px target starts, and the compact size returns
+    // from xl. The current crumb is plain text and carries no target.
+    const adminCrumb = within(breadcrumb).getByRole('link', { name: 'Admin' })
+    expect(adminCrumb).toHaveClass(
+      'hidden',
+      'md:inline-flex',
+      'md:items-center',
+      'md:min-h-[44px]',
+      'md:min-w-[44px]',
+      'xl:inline',
+      'xl:min-h-0',
+      'xl:min-w-0',
+    )
+    expect(within(breadcrumb).getByText('Settings')).not.toHaveClass('min-h-[44px]', 'min-w-[44px]')
+
     expect(screen.getAllByTestId('session-timer')).toHaveLength(1)
 
     const sidebar = screen.getByRole('complementary')
@@ -220,5 +236,51 @@ describe('AdminShell', () => {
       (anchor) => anchor !== supportLink && anchor.getAttribute('aria-current') === 'page',
     )
     expect(otherActiveRailLinks).toHaveLength(0)
+  })
+
+  // The language switch was hidden on a phone with CSS, so a phone admin
+  // could only change the language from the drawer. It now sits in the header
+  // as well, and the drawer keeps its own copy.
+  it('shows the language switch in the header on a phone', () => {
+    createMatchMediaController({ md: false, xl: false })
+    const { container } = renderAdminShell()
+
+    const header = container.querySelector('header')
+    expect(header).not.toBeNull()
+
+    const headerSwitch = within(header as HTMLElement).getByRole('radiogroup', { name: 'Language' })
+    expect(headerSwitch).toHaveClass('inline-flex', 'shrink-0')
+    expect(headerSwitch).not.toHaveClass('hidden')
+
+    // Both languages are offered in the header.
+    expect(within(headerSwitch).getByText('العربية')).toBeInTheDocument()
+    expect(within(headerSwitch).getByText('English')).toBeInTheDocument()
+
+    // The drawer is closed, so the header holds the only copy.
+    expect(screen.getAllByRole('radiogroup', { name: 'Language' })).toHaveLength(1)
+  })
+
+  it('changes the language from the header switch and from the drawer copy', async () => {
+    const user = userEvent.setup()
+    createMatchMediaController({ md: false, xl: false })
+    const { container } = renderAdminShell()
+
+    const header = container.querySelector('header')
+    const headerSwitch = within(header as HTMLElement).getByRole('radiogroup', { name: 'Language' })
+
+    await user.click(within(headerSwitch).getByText('العربية'))
+    expect(document.documentElement.dir).toBe('rtl')
+
+    await user.click(screen.getByRole('button', { name: 'Open navigation' }))
+    const drawer = await screen.findByRole('dialog', { name: 'Admin navigation' })
+
+    const drawerSwitch = within(drawer).getByRole('radiogroup', { name: 'Language' })
+    expect(drawerSwitch).toHaveClass('w-full')
+    expect(drawerSwitch).not.toBe(headerSwitch)
+
+    // The drawer copy is its own control, so it answers on its own.
+    document.documentElement.dir = 'ltr'
+    await user.click(within(drawerSwitch).getByText('العربية'))
+    expect(document.documentElement.dir).toBe('rtl')
   })
 })

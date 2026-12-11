@@ -256,7 +256,7 @@ export default async function AdminDashboard() {
     },
   ]
 
-  const linkClass = 'text-pp-sm text-pp-accent transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:underline'
+  const linkClass = 'max-xl:inline-flex max-xl:items-center max-xl:min-h-[44px] max-xl:min-w-[44px] text-pp-sm text-pp-accent transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:underline'
 
   return (
     <div className="flex flex-col gap-[20px]">
