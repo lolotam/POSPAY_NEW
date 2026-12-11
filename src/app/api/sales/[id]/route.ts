@@ -3,7 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, itemSerialNumbers, refunds } from '@/lib/db/schema'
 import { eq, and, asc, isNull, ne, sql } from 'drizzle-orm'
-import { requirePermission } from '@/lib/auth/roles'
+import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { compareMoney, DEFAULT_CURRENCY_CODE, roundMoney, sumMoney, toDbAmount } from '@/lib/money'
@@ -74,7 +74,8 @@ export async function GET(
 
       // Station 1.9b, disposition D: a sale of a branch outside the scope of the
       // person answers like a sale that does not exist.
-      if (!sale || !visibleRow(scopeOf(session), sale)) {
+      const scope = scopeOf(session)
+      if (!sale || !visibleRow(scope, sale)) {
         return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
       }
 
@@ -114,12 +115,13 @@ export async function GET(
         db as unknown as ScopeElevationClient,
         async () => ({
           allocations: await readSalePaymentAllocations(
-            // The scope comes first (station 1.9b). This read runs with the
-            // branch scope of the transaction lifted, so the money of the
-            // sale is read from every branch on purpose: the payments that
-            // were allocated to the sale and the refunds that were already
-            // made against it may live in another branch (station 3.4,
-            // decision D4).
+            // Station 1.9c.ii (R-B2): the mode is named. This read runs
+            // with the branch scope of the transaction lifted, so the
+            // money of the sale is read from every branch on purpose: the
+            // payments that were allocated to the sale and the refunds that
+            // were already made against it may live in another branch
+            // (station 3.4, decision D4).
+            { elevated: true },
             COMPANY_SCOPE,
             db,
             session.user.tenantId,
@@ -275,53 +277,117 @@ export async function GET(
         currency,
       })
 
+      // Station 4.3: the performers of a line are answered as the person
+      // and their share. The rows of the table (the tenant, the line and the
+      // moment) stay in the database.
+      const publicItems = (sale.items ?? []).map((item) => ({
+        ...item,
+        performers: publicPerformers(item.performers),
+      }))
+
+      // Station 3.4 (decision D4): the returns that were already posted
+      // against this sale, with their lines. The screen of the return
+      // computes the amount of the return with them, exactly the way the
+      // server computes it.
+      const publicReturns = earlierReturns.map((returned) => ({
+        id: returned.id,
+        total: returned.total,
+        discountAmount: returned.discountAmount,
+        items: (returned.items || []).map((item) => ({
+          itemId: item.itemId,
+          itemName: item.itemName,
+          unitPrice: item.unitPrice,
+          quantity: item.quantity,
+          total: item.total,
+          discount: item.discount,
+          taxAmount: item.taxAmount,
+          taxBreakdown: item.taxBreakdown,
+          // Station 4.3: the id of the line and the line of the original
+          // sale it comes from. The screen of the return matches the lines
+          // on them, the way the server does.
+          id: item.id,
+          originalSaleItemId: item.originalSaleItemId,
+        })),
+      }))
+
+      // A company person reads the answer of today, unchanged.
+      if (scope.mode === 'company') {
+        return NextResponse.json({
+          ...sale,
+          items: publicItems,
+          payments: filteredPayments,
+          // Station 3.4 (decision D3): what can still be refunded on every
+          // tender of the sale.
+          refundableTenders: refundable.ok ? refundable.plan.tenders : [],
+          // Station 3.4 (decision D4): the basis of the plan of the return.
+          // The screen of the return runs the same function over it, so the
+          // money that is paid back and the part that reduces what the
+          // customer owes are the same numbers on the screen and on the
+          // server.
+          refundBasis,
+          // Station 3.4 (decision D4): the money that can still be paid back
+          // over the money tenders of the sale.
+          refundableMoneyTotal: refundable.ok ? refundable.plan.refundableMoneyTotal : '0',
+          totalPaid: String(moneyNumber(totalPaid, currency)),
+          balanceDue: String(moneyNumber(outstanding, currency)),
+          returns: publicReturns,
+        })
+      }
+
+      // Station 1.9c.ii (R-B4): a scoped person reads the money of their own
+      // branches and the real amount that is still due. The plan of the
+      // return stays elevated only for a person who may post a return: it
+      // carries the tenders of the sale, which may belong to another branch.
+      const inScopeAllocations = await readSalePaymentAllocations(
+        { elevated: false },
+        scope,
+        db,
+        session.user.tenantId,
+        id,
+        currency,
+      )
+      const { totalPaid: paidInScope } = saleOutstanding(
+        moneyText(sale.total, currency),
+        inScopeAllocations,
+        currency,
+      )
+
+      // Station 1.9c.ii (R-B7): the server says whether a part of the sale was
+      // settled with money the person does not see. The screen never works it
+      // out on its own: a return that took the receivable down is not money
+      // that was paid, so it never makes the flag true, whatever branch posted
+      // it.
+      const settledOutsideScope = compareMoney(totalPaid, paidInScope, currency) > 0
+
+      const mayPostReturn = hasPermission(
+        session.user.role,
+        'processReturns',
+        session.user.tenantId,
+        ((session.user as Record<string, unknown>)?.customRoleId as string | undefined) ?? null,
+      )
+
+      // The header of the sale is the denormalised sum of every branch, so
+      // it is not answered to a scoped person.
+      const saleWithoutHeader = { ...(sale as unknown as Record<string, unknown>) }
+      delete saleWithoutHeader.paidAmount
+
       return NextResponse.json({
-        ...sale,
-        // Station 4.3: the performers of a line are answered as the person
-        // and their share. The rows of the table (the tenant, the line and the
-        // moment) stay in the database.
-        items: (sale.items ?? []).map((item) => ({
-          ...item,
-          performers: publicPerformers(item.performers),
-        })),
+        ...saleWithoutHeader,
+        items: publicItems,
         payments: filteredPayments,
-        // Station 3.4 (decision D3): what can still be refunded on every
-        // tender of the sale.
-        refundableTenders: refundable.ok ? refundable.plan.tenders : [],
-        // Station 3.4 (decision D4): the basis of the plan of the return. The
-        // screen of the return runs the same function over it, so the money
-        // that is paid back and the part that reduces what the customer owes
-        // are the same numbers on the screen and on the server.
-        refundBasis,
-        // Station 3.4 (decision D4): the money that can still be paid back
-        // over the money tenders of the sale.
-        refundableMoneyTotal: refundable.ok ? refundable.plan.refundableMoneyTotal : '0',
-        totalPaid: String(moneyNumber(totalPaid, currency)),
+        ...(mayPostReturn
+          ? {
+              refundableTenders: refundable.ok ? refundable.plan.tenders : [],
+              refundBasis,
+              refundableMoneyTotal: refundable.ok ? refundable.plan.refundableMoneyTotal : '0',
+            }
+          : {}),
+        totalPaid: String(moneyNumber(paidInScope, currency)),
         balanceDue: String(moneyNumber(outstanding, currency)),
-        // Station 3.4 (decision D4): the returns that were already posted
-        // against this sale, with their lines. The screen of the return
-        // computes the amount of the return with them, exactly the way the
-        // server computes it.
-        returns: earlierReturns.map((returned) => ({
-          id: returned.id,
-          total: returned.total,
-          discountAmount: returned.discountAmount,
-          items: (returned.items || []).map((item) => ({
-            itemId: item.itemId,
-            itemName: item.itemName,
-            unitPrice: item.unitPrice,
-            quantity: item.quantity,
-            total: item.total,
-            discount: item.discount,
-            taxAmount: item.taxAmount,
-            taxBreakdown: item.taxBreakdown,
-            // Station 4.3: the id of the line and the line of the original
-            // sale it comes from. The screen of the return matches the lines
-            // on them, the way the server does.
-            id: item.id,
-            originalSaleItemId: item.originalSaleItemId,
-          })),
-        })),
+        ...(mayPostReturn ? { returns: publicReturns } : {}),
+        paidAmountInScope: String(moneyNumber(inScopeAllocations.directPaid, currency)),
+        settledOutsideScope,
+        scope: { mode: 'scoped', partial: true },
       })
     })
   } catch (error) {

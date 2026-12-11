@@ -856,9 +856,14 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // that is voided, which may live in another branch), plus the named
     // `pageReturns` read of the list (B12) and the reads of the manual
     // collection (the payments of the sale and the returns that were already
-    // posted against it, station 3.4, decision D4). No other path may lift
-    // the scope.
+    // posted against it, station 3.4, decision D4).
+    //
+    // Station 1.9c.ii, R-B5: the payment link of a sale is created for the
+    // money that is really still due, so the read of the money of the sale
+    // lifts the scope as well. The read writes nothing. No other path may
+    // lift the scope.
     expect(callers.sort()).toEqual([
+      'src/app/api/sales/[id]/payment-link/route.ts',
       'src/app/api/sales/[id]/payments/route.ts',
       'src/app/api/sales/[id]/route.ts',
       'src/app/api/sales/route.ts',

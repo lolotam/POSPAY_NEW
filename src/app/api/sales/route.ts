@@ -4,7 +4,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { sales, saleItems, saleItemPerformers, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posProfileUsers, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
-import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
+import { eq, and, asc, desc, sql, or, ilike, inArray, isNull, ne, notInArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { generateActivityDescription, logActivityTx } from '@/lib/utils/activity-log'
 import { requirePermission } from '@/lib/auth/roles'
@@ -12,6 +12,10 @@ import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import {
+  LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+  LEGACY_HEADER_REFERENCE,
+} from '@/lib/utils/pos-calculations'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
@@ -183,6 +187,56 @@ export async function GET(request: NextRequest) {
 
       const returnsBySaleId = await pageReturns(db, originalSaleIds)
 
+      // Station 1.9c.ii (R-B9): the header of a sale is the denormalised sum of
+      // every branch, so it is never answered to a scoped person. The list
+      // answers the money of the branches of the person instead, the same way
+      // the detail routes do. A payment row can never belong to another branch
+      // than its sale, so this is the money of the sales the page already
+      // filtered by scope and nothing else.
+      const isScoped = scope.mode !== 'company'
+      const paidInScopeBySaleId = new Map<string, string>()
+      if (isScoped && result.length > 0) {
+        const paymentConditions = [
+          eq(payments.tenantId, session.user.tenantId),
+          inArray(payments.saleId, result.map((s: { id: string }) => s.id)),
+        ]
+        const scopedPayments = branchFilter(scope, payments.branchId)
+        if (scopedPayments) paymentConditions.push(scopedPayments)
+        // The money of the header of a sale is the sum of every branch, so it
+        // is never part of the money of the branches of the person. The rows
+        // that pin that money (station 3.4, fix rounds 2 and 3) are the money
+        // of the header, so they are left out the same way the header is.
+        const notHeaderMoney = or(
+          isNull(payments.reference),
+          notInArray(payments.reference, [
+            LEGACY_HEADER_REFERENCE,
+            LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+          ]),
+        )
+        if (notHeaderMoney) paymentConditions.push(notHeaderMoney)
+
+        const paymentRows = await db
+          .select({
+            saleId: payments.saleId,
+            amount: payments.amount,
+            voidedAt: payments.voidedAt,
+          })
+          .from(payments)
+          .where(and(...paymentConditions))
+
+        const amountsBySaleId = new Map<string, string[]>()
+        for (const row of paymentRows) {
+          // A payment that was voided is not money of the sale.
+          if (row.voidedAt) continue
+          const amounts = amountsBySaleId.get(row.saleId) ?? []
+          amounts.push(moneyText(row.amount, currency))
+          amountsBySaleId.set(row.saleId, amounts)
+        }
+        for (const [saleId, amounts] of amountsBySaleId) {
+          paidInScopeBySaleId.set(saleId, sumMoney(amounts, currency))
+        }
+      }
+
       // Add return information to each sale
       const salesWithReturnInfo = result.map((sale: typeof result[0]) => {
         // For returns, get the original sale info
@@ -231,7 +285,7 @@ export async function GET(request: NextRequest) {
           }
         }
 
-        return {
+        const row = {
           ...sale,
           // Station 4.3: the performers of a line are answered as the person
           // and their share. The rows of the table (the tenant, the line and
@@ -243,6 +297,18 @@ export async function GET(request: NextRequest) {
           originalSale,
           returnStatus,
           linkedReturns,
+        }
+
+        // Station 1.9c.ii (R-B9): a scoped person reads the money of their own
+        // branches; the header of the sale is the sum of every branch, so it is
+        // not answered.
+        if (!isScoped) return row
+
+        const scopedRow: typeof row = { ...row }
+        delete (scopedRow as { paidAmount?: unknown }).paidAmount
+        return {
+          ...scopedRow,
+          paidAmountInScope: paidInScopeBySaleId.get(sale.id) ?? roundMoney('0', currency),
         }
       })
 
@@ -279,7 +345,11 @@ export async function GET(request: NextRequest) {
           pageSize,
           total: totalCount,
           totalPages: Math.ceil(totalCount / pageSize),
-        }
+        },
+        // Station 1.9c.ii (R-B9): the answer says that the money of the rows
+        // is the money of the branches of the person and not the money of the
+        // company.
+        ...(isScoped ? { scope: { mode: 'scoped', partial: true } } : {}),
       })
     })
   } catch (error) {
@@ -2126,10 +2196,11 @@ export async function POST(request: NextRequest) {
                 // A sale that is settled owes nothing, and the rest of the
                 // return then goes to the store credit of the customer.
                 const allocations = await readSalePaymentAllocations(
-                  // The scope comes first (station 1.9b). This read runs
-                  // with the branch scope of the transaction lifted, so
-                  // the money of the original sale is read from every
+                  // Station 1.9c.ii (R-B2): the mode is named. This read
+                  // runs with the branch scope of the transaction lifted,
+                  // so the money of the original sale is read from every
                   // branch on purpose (station 3.4, decision D4).
+                  { elevated: true },
                   COMPANY_SCOPE,
                   tx,
                   session.user.tenantId,

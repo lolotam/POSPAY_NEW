@@ -93,6 +93,9 @@ export async function GET(request: NextRequest) {
           // allocated to it, the journal entries that were reconciled with it
           // and the receivable that the returns already took down. A sale
           // whose returns already settled it is not outstanding any more.
+          // The screen is company-only (`requireCompanyScreen` above), so
+          // the one batch read above is the elevated read of every branch:
+          // the money of a sale is read from the whole company, as before.
           const allocations = allocationsBySale.get(sale.id)
           if (!allocations) continue
           const { totalPaid, outstanding } = saleOutstanding(

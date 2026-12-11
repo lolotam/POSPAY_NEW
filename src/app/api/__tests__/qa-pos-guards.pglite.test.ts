@@ -670,6 +670,8 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
     // the sale. The first collection materialises them as a payment row, so
     // the 10.000 are read from the payment rows and never from the header.
     const allocations = await readSalePaymentAllocations(
+      // Station 1.9c.ii (R-B2): the mode is named: the money of every branch.
+      { elevated: true },
       COMPANY_SCOPE,
       db,
       TENANT_ID,
@@ -735,6 +737,8 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
 
     // The invoice is settled with 4.000, not with 6.000.
     const allocations = await readSalePaymentAllocations(
+      // Station 1.9c.ii (R-B2): the mode is named: the money of every branch.
+      { elevated: true },
       COMPANY_SCOPE,
       db,
       TENANT_ID,

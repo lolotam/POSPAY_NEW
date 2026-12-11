@@ -51,7 +51,11 @@ interface Sale {
   discountAmount: string
   taxAmount: string
   total: string
-  paidAmount: string
+  // Station 1.9c.ii (R-B9): the header of the sale is the sum of every
+  // branch, so a scoped person never receives it; the money of their own
+  // branches takes its place.
+  paidAmount?: string
+  paidAmountInScope?: string
   paymentMethod: string
   status: string
   createdAt: string
@@ -85,6 +89,16 @@ interface Sale {
  */
 function hasActiveReturn(sale: Sale): boolean {
   return sale.returnStatus === 'partial' || sale.returnStatus === 'full'
+}
+
+// Station 1.9c.ii (R-B9): what a row shows as paid. A company person reads the
+// header of the sale; a scoped person reads the money of their own branches.
+function paidOf(sale: Sale): number {
+  return parseFloat(sale.paidAmountInScope ?? sale.paidAmount ?? '0') || 0
+}
+
+function isScopedSale(sale: Sale): boolean {
+  return sale.paidAmountInScope !== undefined
 }
 
 export default function SalesPage() {
@@ -134,7 +148,10 @@ export default function SalesPage() {
     payments: Payment[]
     totalPaid: string
     balanceDue: string
-  }>({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0' })
+    // Station 1.9c.ii (R-B9): the figure of the modal is the money of the
+    // branches of the person and not the money of the company.
+    scopePartial: boolean
+  }>({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })
   const [paymentData, setPaymentData] = useState({
     amount: '',
     method: 'cash' as 'cash' | 'card' | 'bank_transfer',
@@ -186,6 +203,7 @@ export default function SalesPage() {
           payments: data.payments,
           totalPaid: data.totalPaid,
           balanceDue: data.balanceDue,
+          scopePartial: data?.scope?.partial === true,
         })
         setPaymentData({
           amount: data.balanceDue,
@@ -243,7 +261,7 @@ export default function SalesPage() {
       if (res.ok) {
         // Refresh sales list
         await fetchSales()
-        setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0' })
+        setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })
         setPaymentData({ amount: '', method: 'cash', reference: '', creditAmount: '', overpaymentAction: 'return' })
       } else {
         const error = await res.json()
@@ -436,7 +454,7 @@ export default function SalesPage() {
                         </div>
                         {!sale.isReturn && sale.status === 'pending' && (
                           <div className="text-sm text-pp-warning font-medium">
-                            {t('salesList.due')} {currencyCode} {displayMoney((parseFloat(sale.total) - parseFloat(sale.paidAmount)), currencyCode)}
+                            {t('salesList.due')} {currencyCode} {displayMoney((parseFloat(sale.total) - paidOf(sale)), currencyCode)}
                           </div>
                         )}
                         {sale.isReturn && (
@@ -564,13 +582,13 @@ export default function SalesPage() {
                           <td className="text-end">{displayMoney(parseFloat(sale.total), currencyCode)}</td>
                         </tr>
                         <tr className="text-pp-success">
-                          <td colSpan={3} className="text-end">{t('salesList.paidLabel')}</td>
-                          <td className="text-end">{displayMoney(parseFloat(sale.paidAmount), currencyCode)}</td>
+                          <td colSpan={3} className="text-end">{isScopedSale(sale) ? t('salesList.paidInYourBranches') : t('salesList.paidLabel')}</td>
+                          <td className="text-end">{displayMoney(paidOf(sale), currencyCode)}</td>
                         </tr>
                         {sale.status === 'pending' && (
                           <tr className="text-pp-warning font-medium">
                             <td colSpan={3} className="text-end">{t('salesList.balanceDueLabel')}</td>
-                            <td className="text-end">{displayMoney((parseFloat(sale.total) - parseFloat(sale.paidAmount)), currencyCode)}</td>
+                            <td className="text-end">{displayMoney((parseFloat(sale.total) - paidOf(sale)), currencyCode)}</td>
                           </tr>
                         )}
                       </tfoot>
@@ -613,7 +631,7 @@ export default function SalesPage() {
               <div className="flex justify-between items-center p-4 border-b sticky top-0 bg-pp-surface">
                 <h2 className="text-lg font-semibold">{t('salesList.addPaymentTitle')}</h2>
                 <button
-                  onClick={() => setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0' })}
+                  onClick={() => setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })}
                   disabled={processing}
                   className="p-1 hover:bg-pp-surface-2 rounded disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -636,7 +654,7 @@ export default function SalesPage() {
                     <span className="font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.sale.total), currencyCode)}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span>{t('salesList.paidLabel')}</span>
+                    <span>{paymentModal.scopePartial ? t('salesList.paidInYourBranches') : t('salesList.paidLabel')}</span>
                     <span className="text-pp-success font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.totalPaid), currencyCode)}</span>
                   </div>
                   <div className="flex justify-between text-lg font-bold mt-2 pt-2 border-t">
@@ -915,7 +933,7 @@ export default function SalesPage() {
               </div>
               <div className="flex gap-2 p-4 border-t bg-pp-surface-2 sticky bottom-0">
                 <button
-                  onClick={() => setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0' })}
+                  onClick={() => setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })}
                   disabled={processing}
                   className="flex-1 px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >

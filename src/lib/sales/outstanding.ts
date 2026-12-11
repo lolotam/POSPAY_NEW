@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, ne, or, sql, type Column, type SQL } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, ne, notInArray, or, sql, type Column, type SQL } from 'drizzle-orm'
 import {
   journalEntries,
   journalEntryItems,
@@ -11,7 +11,11 @@ import {
 import { addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { isMoneyTenderMethod } from '@/lib/sales/tenders'
-import { branchFilter, type BranchScope } from '@/lib/branches/scope'
+import { branchFilter, COMPANY_SCOPE, type BranchScope } from '@/lib/branches/scope'
+import {
+  LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+  LEGACY_HEADER_REFERENCE,
+} from '@/lib/utils/pos-calculations'
 
 /**
  * What a sale has been paid, and what is still due.
@@ -90,6 +94,22 @@ export interface SalePaymentReadOptions {
    */
   asOfDate?: string | null
 }
+
+/**
+ * How the payments of a sale are read (station 1.9c.ii, R-B2).
+ *
+ * The caller names the mode; there is no default, so no read of the money of a
+ * sale is narrowed or widened by accident:
+ *
+ * - `{ elevated: true }`: the payments of the sale are read from every branch.
+ *   The write paths use it: the cap of an overpayment and the status of the
+ *   sale are computed on the real money. The caller lifts the branch scope of
+ *   its own transaction before the read; the `scope` argument is not used for
+ *   the payments in this mode.
+ * - `{ elevated: false }`: the payments of the sale are filtered by the scope
+ *   of the person. The read paths that answer a scoped person use it.
+ */
+export type SalePaymentReadMode = { elevated: true } | { elevated: false }
 
 /**
  * The wall clock of a moment, in the way the database holds it.
@@ -337,8 +357,16 @@ interface SalePaymentSource {
  * payments by the branch they carry. The payment entries and the journal
  * entries carry no branch at all (they are the accounting of the company), so
  * there is nothing to filter on them.
+ *
+ * Station 1.9c.ii, R-B2: the mode is named by the caller. The header of the
+ * sale (`sales.paidAmount`) is the denormalised sum of every branch, so it is
+ * only read when the payments are read from every branch: a narrowed read
+ * never takes the money of another branch from the header. The rows that pin
+ * the money of the header (station 3.4, fix rounds 2 and 3) are that same
+ * money, so a narrowed read leaves them out as well.
  */
 export async function readSalePaymentAllocations(
+  mode: SalePaymentReadMode,
   scope: BranchScope,
   db: DbLike,
   tenantId: string,
@@ -349,12 +377,32 @@ export async function readSalePaymentAllocations(
   const asOfDate = options?.asOfDate ?? null
   const asOfEnd = asOfDate ? startOfNextDay(asOfDate) : null
 
+  // Station 1.9c.ii (R-B2): the mode decides where the payments are read
+  // from. The elevated mode reads them from every branch, whatever scope
+  // the caller hands; the in-scope mode filters them by the branch of the
+  // person.
+  const paymentsScope: BranchScope = mode.elevated ? COMPANY_SCOPE : scope
+
   const paymentConditions: SQL[] = [
     eq(payments.saleId, saleId),
     eq(payments.tenantId, tenantId),
   ]
-  const scopedPayments = branchFilter(scope, payments.branchId)
+  const scopedPayments = branchFilter(paymentsScope, payments.branchId)
   if (scopedPayments) paymentConditions.push(scopedPayments)
+  // The money of the header of the sale is the sum of every branch, so an
+  // in-scope read never takes it. The write path pins that money as a row of
+  // its own in the branch of the invoice (station 3.4, fix rounds 2 and 3):
+  // the in-scope read leaves those rows out the way it leaves the header out,
+  // so a scoped person reads the money of their own branches only, before and
+  // after the first collection of an old sale.
+  const notHeaderMoney = or(
+    isNull(payments.reference),
+    notInArray(payments.reference, [
+      LEGACY_HEADER_REFERENCE,
+      LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+    ]),
+  )
+  if (!mode.elevated && notHeaderMoney) paymentConditions.push(notHeaderMoney)
 
   // Every row of the sale is read, of every day: the header of the sale
   // carries the money of all of them, and the part of the header that
@@ -447,17 +495,25 @@ export async function readSalePaymentAllocations(
 
   // The header of the sale, with its moments read as the wall clock the
   // database holds (fix round 4, P1-B).
-  const [headerRow] = await db
-    .select({
-      paidAmount: sales.paidAmount,
-      status: sales.status,
-      voidedAt: wallClockColumn(sales.voidedAt),
-      createdAt: wallClockColumn(sales.createdAt),
-    })
-    .from(sales)
-    // The id of a sale is its primary key: the query answers at most one
-    // row.
-    .where(eq(sales.id, saleId))
+  //
+  // Station 1.9c.ii (R-B2): the header is the denormalised sum of every
+  // branch, so an in-scope read never takes the money of another branch
+  // from it. The header is read in the elevated mode only; the in-scope
+  // read carries no header at all, so the one computation below derives
+  // nothing from it.
+  const [headerRow] = mode.elevated
+    ? await db
+        .select({
+          paidAmount: sales.paidAmount,
+          status: sales.status,
+          voidedAt: wallClockColumn(sales.voidedAt),
+          createdAt: wallClockColumn(sales.createdAt),
+        })
+        .from(sales)
+        // The id of a sale is its primary key: the query answers at most one
+        // row.
+        .where(eq(sales.id, saleId))
+    : []
 
   return computeSalePaymentAllocations(
     {

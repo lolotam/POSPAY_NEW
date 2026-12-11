@@ -43,7 +43,8 @@ export async function GET(
     // Station 1.9b, disposition P: the payments are the children of the
     // invoice, so the parent is checked first and a hidden parent answers like
     // a missing one.
-    if (!visibleRow(scopeOf(session), purchase)) {
+    const scope = scopeOf(session)
+    if (!visibleRow(scope, purchase)) {
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
     }
 
@@ -109,20 +110,37 @@ export async function GET(
         )
       )
 
+    // Station 1.9c.ii (R-B6): the payments of an invoice are children of
+    // that invoice, so a scoped person reads them unchanged. The total of a
+    // voucher is dropped: a voucher is a company accounting row that may
+    // cover invoices of other branches.
+    const isScoped = scope.mode === 'scoped'
+
     return {
       data: {
         payments,
-        paymentEntries: peRefs.map(pe => ({
-          id: pe.id,
-          paymentEntryId: pe.paymentEntryId,
-          entryNumber: pe.entryNumber,
-          paymentType: pe.paymentType,
-          postingDate: pe.postingDate,
-          status: pe.status,
-          allocatedAmount: pe.allocatedAmount,
-          paidAmount: pe.paidAmount,
-          createdAt: pe.createdAt,
-        })),
+        paymentEntries: peRefs.map(pe => (isScoped
+          ? {
+              id: pe.id,
+              paymentEntryId: pe.paymentEntryId,
+              entryNumber: pe.entryNumber,
+              paymentType: pe.paymentType,
+              postingDate: pe.postingDate,
+              status: pe.status,
+              allocatedAmount: pe.allocatedAmount,
+              createdAt: pe.createdAt,
+            }
+          : {
+              id: pe.id,
+              paymentEntryId: pe.paymentEntryId,
+              entryNumber: pe.entryNumber,
+              paymentType: pe.paymentType,
+              postingDate: pe.postingDate,
+              status: pe.status,
+              allocatedAmount: pe.allocatedAmount,
+              paidAmount: pe.paidAmount,
+              createdAt: pe.createdAt,
+            })),
         journalEntryAllocations: jeRefs.map(je => ({
           id: je.id,
           sourceJeItemId: je.sourceJeItemId,
@@ -131,6 +149,7 @@ export async function GET(
           allocatedAmount: je.allocatedAmount,
           createdAt: je.createdAt,
         })),
+        ...(isScoped ? { scope: { mode: 'scoped', partial: true } } : {}),
       },
     }
   })

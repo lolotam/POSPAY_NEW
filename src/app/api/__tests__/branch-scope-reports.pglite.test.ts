@@ -266,7 +266,15 @@ describe('Station 1.9b.i (F, B4, B5, B7): scoped reports and workspace routes (P
       })
 
       // Branch A sale: 100 + 10 tax = 110; Branch B sale: 200 + 20 tax = 220
-      const nowTs = new Date()
+      //
+      // The rows of the fixture sit at the start of the day of the report in
+      // UTC, not at the moment the test runs. The reports read a day as
+      // `createdAt >= new Date(fromDate)` and
+      // `createdAt <= new Date(toDate + 'T23:59:59')`, so a row written at
+      // the moment of the test falls outside the period whenever the clock of
+      // the machine is past the end of that day in its own timezone (the
+      // second bound is local time, the first one is UTC).
+      const nowTs = new Date(reportDate)
       await tx.insert(schema.sales).values([
         {
           id: SALE_A, tenantId: TENANT_ID, invoiceNo: 'INV-R-A1', branchId: BRANCH_A, warehouseId: WH_A,

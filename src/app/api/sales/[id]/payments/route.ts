@@ -62,7 +62,8 @@ export async function GET(
 
       // Station 1.9b, disposition P: the payments are the children of the sale, so
       // the parent is checked first and a hidden parent answers like a missing one.
-      if (!sale || !visibleRow(scopeOf(session), sale)) {
+      const scope = scopeOf(session)
+      if (!sale || !visibleRow(scope, sale)) {
         return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
       }
 
@@ -134,11 +135,12 @@ export async function GET(
         db as unknown as ScopeElevationClient,
         async () =>
           readSalePaymentAllocations(
-            // The scope comes first (station 1.9b). This read runs with the
-            // branch scope of the transaction lifted, so the money of the
-            // sale is read from every branch on purpose: a payment of the
-            // sale and a return that was posted against it may live in
-            // another branch (station 3.4, decision D4).
+            // Station 1.9c.ii (R-B2): the mode is named. This read runs
+            // with the branch scope of the transaction lifted, so the money
+            // of the sale is read from every branch on purpose: a payment
+            // of the sale and a return that was posted against it may live
+            // in another branch (station 3.4, decision D4).
+            { elevated: true },
             COMPANY_SCOPE,
             db,
             session.user.tenantId,
@@ -153,13 +155,89 @@ export async function GET(
       )
       const balanceDue = outstanding
 
+      // A company person reads the answer of today, unchanged.
+      if (scope.mode === 'company') {
+        return NextResponse.json({
+          sale: {
+            id: sale.id,
+            invoiceNo: sale.invoiceNo,
+            total: sale.total,
+            paidAmount: sale.paidAmount,
+            status: sale.status,
+          },
+          payments: salePayments.map(p => {
+            const receivedByUser = Array.isArray(p.receivedByUser) ? p.receivedByUser[0] : p.receivedByUser
+            return {
+              id: p.id,
+              // The amount of a receipt is written at the decimals of the
+              // currency, so the answer carries the same text the money module
+              // works with (QA-049). A company person reads the answer of
+              // today, unchanged.
+              amount: moneyText(p.amount, currency),
+              method: p.method,
+              reference: p.reference,
+              receivedBy: receivedByUser?.fullName || null,
+              createdAt: p.createdAt,
+            }
+          }),
+          paymentEntries: peRefs.map(pe => ({
+            id: pe.id,
+            paymentEntryId: pe.paymentEntryId,
+            entryNumber: pe.entryNumber,
+            paymentType: pe.paymentType,
+            postingDate: pe.postingDate,
+            status: pe.status,
+            allocatedAmount: pe.allocatedAmount,
+            paidAmount: pe.paidAmount,
+            createdAt: pe.createdAt,
+          })),
+          journalEntryAllocations: jeRefs.map(je => ({
+            id: je.id,
+            sourceJeItemId: je.sourceJeItemId,
+            entryNumber: je.entryNumber,
+            postingDate: je.postingDate,
+            allocatedAmount: je.allocatedAmount,
+            createdAt: je.createdAt,
+          })),
+          totalPaid: String(moneyNumber(totalPaid, currency)),
+          balanceDue: String(moneyNumber(balanceDue, currency)),
+        })
+      }
+
+      // Station 1.9c.ii (R-B1): a scoped person reads the money of their own
+      // branches and nothing that decomposes the amount that is still due by
+      // branch, tender or voucher. The elevated read above is kept for the
+      // balance only: what the customer still owes is a property of the sale,
+      // so a scoped cashier can never collect it twice.
+      const inScopeAllocations = await readSalePaymentAllocations(
+        { elevated: false },
+        scope,
+        db,
+        session.user.tenantId,
+        saleId,
+        currency,
+      )
+      const { totalPaid: paidInScope } = saleOutstanding(
+        moneyText(sale.total, currency),
+        inScopeAllocations,
+        currency,
+      )
+
+      // Station 1.9c.ii (R-B7): the server says whether a part of the sale was
+      // settled with money the person does not see. A return that took the
+      // receivable down is not money that was paid, so it never makes the flag
+      // true, whatever branch posted it.
+      const settledOutsideScope = compareMoney(totalPaid, paidInScope, currency) > 0
+
       return NextResponse.json({
         sale: {
           id: sale.id,
           invoiceNo: sale.invoiceNo,
           total: sale.total,
-          paidAmount: sale.paidAmount,
           status: sale.status,
+          // The header of the sale is the sum of every branch, so it is not
+          // answered; the sum of the rows the person may see takes its place.
+          paidAmountInScope: String(moneyNumber(inScopeAllocations.directPaid, currency)),
         },
         payments: salePayments.map(p => {
           const receivedByUser = Array.isArray(p.receivedByUser) ? p.receivedByUser[0] : p.receivedByUser
@@ -175,6 +253,8 @@ export async function GET(
             createdAt: p.createdAt,
           }
         }),
+        // The allocation to this sale stays; the total of the voucher does
+        // not, because a voucher may cover invoices of other branches.
         paymentEntries: peRefs.map(pe => ({
           id: pe.id,
           paymentEntryId: pe.paymentEntryId,
@@ -183,7 +263,6 @@ export async function GET(
           postingDate: pe.postingDate,
           status: pe.status,
           allocatedAmount: pe.allocatedAmount,
-          paidAmount: pe.paidAmount,
           createdAt: pe.createdAt,
         })),
         journalEntryAllocations: jeRefs.map(je => ({
@@ -194,8 +273,10 @@ export async function GET(
           allocatedAmount: je.allocatedAmount,
           createdAt: je.createdAt,
         })),
-        totalPaid: String(moneyNumber(totalPaid, currency)),
+        totalPaid: String(moneyNumber(paidInScope, currency)),
         balanceDue: String(moneyNumber(balanceDue, currency)),
+        settledOutsideScope,
+        scope: { mode: 'scoped', partial: true },
       })
     })
   } catch (error) {
@@ -372,10 +453,11 @@ export async function POST(
               tx as unknown as ScopeElevationClient,
               async () =>
                 readSalePaymentAllocations(
-                  // The scope comes first (station 1.9b): the read runs
-                  // with the branch scope of the transaction lifted, so
-                  // the money of the sale is read from every branch on
-                  // purpose (station 3.4, decision D4).
+                  // Station 1.9c.ii (R-B2, R-B3): the mode is named. The
+                  // read runs with the branch scope of the transaction
+                  // lifted, so the money of the sale is read from every
+                  // branch on purpose (station 3.4, decision D4).
+                  { elevated: true },
                   COMPANY_SCOPE,
                   tx,
                   session.user.tenantId,
@@ -757,6 +839,38 @@ export async function POST(
                 referenceNumber: sale.invoiceNo,
                 costCenterId: sale.costCenterId,
               })
+            }
+
+            // Station 1.9c.ii (R-B9): the money that was written, the cap of
+            // the collection, the status of the sale and the rows of the ledger
+            // are computed on the real money of the sale and stay as they are.
+            // The answer of a scoped person never carries the aggregate of
+            // that money: it carries the money of their own branches, the same
+            // way the reads of the sale do.
+            const personScope = scopeOf(session)
+            if (personScope.mode !== 'company') {
+              const inScopeAllocations = await readSalePaymentAllocations(
+                { elevated: false },
+                personScope,
+                tx,
+                session.user.tenantId,
+                saleId,
+                currency,
+              )
+              const { totalPaid: paidInScope } = saleOutstanding(
+                saleTotal,
+                inScopeAllocations,
+                currency,
+              )
+
+              return {
+                totalPaid: moneyNumber(paidInScope, currency),
+                paidAmountInScope: moneyNumber(inScopeAllocations.directPaid, currency),
+                balanceDue: moneyNumber(newOutstanding, currency),
+                status: newStatus,
+                customerId: sale.customerId,
+                scope: { mode: 'scoped', partial: true },
+              }
             }
 
             return {

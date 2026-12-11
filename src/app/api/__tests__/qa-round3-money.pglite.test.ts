@@ -559,6 +559,8 @@ describe('The money of a sale and the receivables of the company (fix round 3, P
     // Before the collection: the 4.000 of the receipt and the 3.000 that
     // the header carries and no row carries, so the customer owes 3.000.
     const before = await readSalePaymentAllocations(
+      // Station 1.9c.ii (R-B2): the mode is named: the money of every branch.
+      { elevated: true },
       COMPANY_SCOPE,
       db,
       TENANT_ID,
@@ -591,6 +593,8 @@ describe('The money of a sale and the receivables of the company (fix round 3, P
     // The customer does not pay the same money twice: the collection of
     // 3.000 settles the invoice.
     const after = await readSalePaymentAllocations(
+      // Station 1.9c.ii (R-B2): the mode is named: the money of every branch.
+      { elevated: true },
       COMPANY_SCOPE,
       db,
       TENANT_ID,
