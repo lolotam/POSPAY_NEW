@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { commissionServiceOverrides } from '@/lib/db/schema'
-import { and, eq, gt, sql } from 'drizzle-orm'
+import { deleteFutureServiceOverride } from '@/lib/commissions/posting-rules'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -39,35 +38,20 @@ export async function DELETE(
     return await withTenant(session, async (db) => {
       requireCompanyScreen(scopeOf(session))
 
-      // The date is compared by the database, with the same current date the
-      // trigger of the table uses.
-      const deleted = await db
-        .delete(commissionServiceOverrides)
-        .where(
-          and(
-            eq(commissionServiceOverrides.tenantId, session.user.tenantId),
-            eq(commissionServiceOverrides.id, id),
-            gt(commissionServiceOverrides.effectiveFrom, sql`CURRENT_DATE`),
-          ),
-        )
-        .returning({ id: commissionServiceOverrides.id })
+      // The guard is the post-lock one of station 4.5: the exclusive rule lock,
+      // the row lock, one sample of the clock, then the decision of the database
+      // function the trigger of the table reads too. A delete that waited for its
+      // locks across midnight sees the date of the instant it was granted.
+      const outcome = await deleteFutureServiceOverride(db, {
+        tenantId: session.user.tenantId,
+        overrideId: id,
+      })
 
-      if (deleted.length > 0) {
+      if (outcome === 'deleted') {
         return NextResponse.json({ success: true })
       }
 
-      const existing = await db
-        .select({ id: commissionServiceOverrides.id })
-        .from(commissionServiceOverrides)
-        .where(
-          and(
-            eq(commissionServiceOverrides.tenantId, session.user.tenantId),
-            eq(commissionServiceOverrides.id, id),
-          ),
-        )
-        .limit(1)
-
-      if (existing.length === 0) {
+      if (outcome === 'not_found') {
         return commissionErrorResponse(
           'COMMISSION_OVERRIDE_NOT_FOUND',
           'The commission override does not exist',

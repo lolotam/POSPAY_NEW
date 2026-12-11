@@ -445,3 +445,157 @@ END $$;
 -- privileged functions of 0138), so no tenant session can call the function
 -- by itself.
 REVOKE EXECUTE ON FUNCTION public.pospay_salon_commission_entries_immutable() FROM PUBLIC, app_user;
+--> statement-breakpoint
+-- The post-lock guard of a rule mutation (section 1.2, items 6 and 7).
+--
+-- A rule that is in effect is history: a period that was computed with it must
+-- not change under the reader. 0153 compared the effective date of the row
+-- with CURRENT_DATE, the date of the START of the transaction, so a mutation
+-- that waited for its locks across midnight edited a rule that was already in
+-- effect. The decision now reads the instant of the operation, sampled after
+-- the locks, and the same decision answers the route and the trigger.
+--
+-- The rehearsal role exists for the tests of this repository only. It is
+-- granted to nobody: a superuser is a member of every role, so the rehearsal
+-- clock can be moved by the migration owner and by no tenant session. A
+-- session that is not a member and tries to move the clock is refused, which
+-- keeps a caller-supplied guard timestamp impossible.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pospay_guard_clock_rehearsal') THEN
+    CREATE ROLE pospay_guard_clock_rehearsal NOLOGIN;
+  END IF;
+END $$;
+--> statement-breakpoint
+-- The instant of the guard: the database clock, sampled in the statement that
+-- runs after the locks are held.
+--
+-- The function runs as the caller (SECURITY INVOKER) on purpose: the rehearsal
+-- clock is honoured only for a session that is a member of the rehearsal role,
+-- and the membership has to be read from the real current user.
+CREATE OR REPLACE FUNCTION public.pospay_salon_rule_guard_instant()
+RETURNS timestamptz
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $func$
+DECLARE
+  rehearsal text;
+BEGIN
+  rehearsal := current_setting('pospay.salon_guard_clock', true);
+  IF rehearsal IS NULL OR rehearsal = '' THEN
+    RETURN clock_timestamp();
+  END IF;
+
+  IF NOT pg_has_role(current_user, 'pospay_guard_clock_rehearsal', 'MEMBER') THEN
+    RAISE EXCEPTION 'A session cannot move the clock of the rule guard'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN rehearsal::timestamptz;
+END;
+$func$;
+--> statement-breakpoint
+-- Whether a rule is in effect at an instant: its effective date is on or
+-- before the local date of the instant in ANY salon branch of the company, the
+-- branch zone falling back to the zone of the company; a company without a
+-- salon branch uses the date of the company.
+--
+-- The function is SECURITY DEFINER because the decision has to see every salon
+-- branch of the company, whatever the branch scope of the caller is. Its owner
+-- is the role that applies this file, which must bypass RLS.
+CREATE OR REPLACE FUNCTION public.pospay_salon_rule_in_effect(
+  rule_tenant_id uuid,
+  rule_effective_from date,
+  guard_instant timestamptz
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $func$
+  SELECT COALESCE(
+    (SELECT bool_or(rule_effective_from
+              <= (guard_instant AT TIME ZONE COALESCE(NULLIF(b.timezone, ''), t.timezone))::date)
+       FROM public.branches b
+       JOIN public.activities a
+         ON a.tenant_id = b.tenant_id AND a.id = b.activity_id
+       CROSS JOIN (SELECT timezone FROM public.tenants WHERE id = rule_tenant_id) t
+      WHERE b.tenant_id = rule_tenant_id AND a.business_type = 'salon'),
+    rule_effective_from
+      <= (guard_instant AT TIME ZONE (SELECT timezone FROM public.tenants WHERE id = rule_tenant_id))::date
+  );
+$func$;
+--> statement-breakpoint
+-- Whether a posted earning was priced with a rule. A posted reference protects
+-- its rule through later calendar changes: the ledger names the version and the
+-- override that priced an earn, and neither may be edited afterwards.
+--
+-- SECURITY DEFINER for the same reason as the decision above: the reference has
+-- to be visible whatever the branch scope of the caller is.
+CREATE OR REPLACE FUNCTION public.pospay_salon_rule_posted(
+  rule_tenant_id uuid,
+  rule_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $func$
+  SELECT EXISTS (
+    SELECT 1 FROM public.salon_commission_entries e
+     WHERE e.tenant_id = rule_tenant_id
+       AND (e.version_id = rule_id OR e.override_id = rule_id)
+  );
+$func$;
+--> statement-breakpoint
+-- The guard of 0153, reading the post-lock instant instead of CURRENT_DATE.
+--
+-- The trigger stays UPDATE only: the controlled tenant erasure removes the
+-- rules of a company together, and a DELETE guard would break it. The refusal
+-- keeps the code and the message of 0153 so the API and the screens read the
+-- same answer as before.
+CREATE OR REPLACE FUNCTION public.pospay_commission_rules_immutable()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $func$
+DECLARE
+  guard_instant timestamptz;
+BEGIN
+  guard_instant := public.pospay_salon_rule_guard_instant();
+
+  IF public.pospay_salon_rule_in_effect(OLD.tenant_id, OLD.effective_from, guard_instant) THEN
+    RAISE EXCEPTION 'A commission rule that is in effect cannot be edited (effective_from %)', OLD.effective_from
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF public.pospay_salon_rule_posted(OLD.tenant_id, OLD.id) THEN
+    RAISE EXCEPTION 'A commission rule a posted earning was priced with cannot be edited (id %)', OLD.id
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$func$;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.pospay_commission_rules_immutable() FROM PUBLIC, app_user;
+--> statement-breakpoint
+-- The two decisions are read by the trigger (as the caller) and by the guarded
+-- delete of the route, so the tenant role needs to execute them; they only read
+-- the zones of the branches and the references of the ledger.
+REVOKE EXECUTE ON FUNCTION public.pospay_salon_rule_guard_instant() FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.pospay_salon_rule_guard_instant() TO app_user;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.pospay_salon_rule_in_effect(uuid, date, timestamptz) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.pospay_salon_rule_in_effect(uuid, date, timestamptz) TO app_user;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.pospay_salon_rule_posted(uuid, uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.pospay_salon_rule_posted(uuid, uuid) TO app_user;
+
