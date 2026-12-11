@@ -156,7 +156,10 @@ describe('plan-body conversions and builder', () => {
           { from: '500.5', calcKind: 'PCT', value: '12.5' },
           { from: '1000', calcKind: 'FIXED', value: '25.25' },
         ],
-        keptBase: { enabled: true, calc: { kind: 'PCT', bps: 200 } },
+        keptBase: {
+          kind: 'TIERED',
+          component: { enabled: true, calc: { kind: 'PCT', bps: 200 } },
+        },
       }
       const body = buildPlanBody(draft)
 
@@ -179,7 +182,10 @@ describe('plan-body conversions and builder', () => {
       const restored = draftFromBody(body)
       expect(restored.kind).toBe('TIERED')
       expect(restored.accumulator).toBe('AMOUNT')
-      expect(restored.keptBase).toEqual({ enabled: true, calc: { kind: 'PCT', bps: 200 } })
+      expect(restored.keptBase).toEqual({
+        kind: 'TIERED',
+        component: { enabled: true, calc: { kind: 'PCT', bps: 200 } },
+      })
       expect(restored.bands).toEqual([
         { from: '0.000', calcKind: 'PCT', value: '5' },
         { from: '500.500', calcKind: 'PCT', value: '12.5' },
@@ -210,6 +216,89 @@ describe('plan-body conversions and builder', () => {
         ],
       })
       assertNoDisallowedEngineFeatures(body)
+    })
+  })
+
+  describe('a change of the kind of the rule drops the kept base', () => {
+    const perItemBody: WirePlanBody = {
+      base: { enabled: true, calc: { kind: 'PCT', bps: 1000 } },
+      tiers: { enabled: false },
+      package_sale: { enabled: false },
+    }
+
+    const compositeBody: WirePlanBody = {
+      base: { enabled: true, calc: { kind: 'PCT', bps: 1000 } },
+      tiers: {
+        enabled: true,
+        mode: 'MARGINAL',
+        accumulator: 'AMOUNT',
+        steps: [
+          { from: { kind: 'AMOUNT', value: '500.000' }, calc: { kind: 'PCT', bps: 2000 } },
+        ],
+      },
+      package_sale: { enabled: false },
+    }
+
+    it('drops the base of a PER_ITEM_PCT rule when the rule becomes REVENUE_PCT', () => {
+      const draft = draftFromBody(perItemBody)
+      expect(draft.kind).toBe('PER_ITEM_PCT')
+      expect(draft.percent).toBe('10')
+      expect(draft.keptBase).toBeUndefined()
+
+      const changed: PlanBodyDraft = { ...draft, kind: 'REVENUE_PCT', percent: '20' }
+      const body = buildPlanBody(changed)
+
+      // The base of the old rule is not submitted with the new one: the plan
+      // pays 20% and not 30%.
+      expect(body.base).toEqual({ enabled: false })
+      expect(body.tiers).toEqual({
+        enabled: true,
+        mode: 'WHOLE',
+        accumulator: 'AMOUNT',
+        steps: [{ from: { kind: 'AMOUNT', value: '0.000' }, calc: { kind: 'PCT', bps: 2000 } }],
+      })
+    })
+
+    it('drops the base of a PER_ITEM_PCT rule when the rule becomes TIERED', () => {
+      const draft = draftFromBody(perItemBody)
+
+      const changed: PlanBodyDraft = {
+        ...draft,
+        kind: 'TIERED',
+        bands: [{ from: '0', calcKind: 'PCT', value: '5' }],
+      }
+      const body = buildPlanBody(changed)
+
+      expect(body.base).toEqual({ enabled: false })
+      expect(body.tiers.enabled).toBe(true)
+      expect(body.tiers.mode).toBe('MARGINAL')
+      expect(body.tiers.steps).toEqual([
+        { from: { kind: 'AMOUNT', value: '0.000' }, calc: { kind: 'PCT', bps: 500 } },
+      ])
+    })
+
+    it('keeps the base of a composite plan whose kind did not change', () => {
+      const draft = draftFromBody(compositeBody)
+      expect(draft.kind).toBe('TIERED')
+      expect(draft.keptBase).toEqual({
+        kind: 'TIERED',
+        component: { enabled: true, calc: { kind: 'PCT', bps: 1000 } },
+      })
+
+      const body = buildPlanBody(draft)
+
+      expect(body.base).toEqual({ enabled: true, calc: { kind: 'PCT', bps: 1000 } })
+      expect(body.tiers.enabled).toBe(true)
+    })
+
+    it('drops the base of a composite plan when its kind changes', () => {
+      const draft = draftFromBody(compositeBody)
+
+      const changed: PlanBodyDraft = { ...draft, kind: 'REVENUE_PCT', percent: '20' }
+      const body = buildPlanBody(changed)
+
+      expect(body.base).toEqual({ enabled: false })
+      expect(body.tiers.mode).toBe('WHOLE')
     })
   })
 

@@ -137,7 +137,7 @@ describe('CommissionServiceOverridesPage', () => {
         deleteCalls.push(url)
         return { ok: true, status: 200, json: async () => ({}) } as Response
       }
-      if (url === '/api/users') {
+      if (url === '/api/commission-plans/staff-options') {
         return { ok: true, status: 200, json: async () => [] } as Response
       }
       if (url.startsWith('/api/items?')) {
@@ -188,12 +188,12 @@ describe('CommissionServiceOverridesPage', () => {
           }),
         } as Response
       }
-      if (url === '/api/users') {
+      if (url === '/api/commission-plans/staff-options') {
         return {
           ok: true,
           status: 200,
           json: async () => [
-            { id: 'staff-1', fullName: 'Amina Ali', role: 'technician', isActive: true },
+            { id: 'staff-1', fullName: 'Amina Ali', isActive: true },
           ],
         } as Response
       }
@@ -269,12 +269,12 @@ describe('CommissionServiceOverridesPage', () => {
           }),
         } as Response
       }
-      if (url === '/api/users') {
+      if (url === '/api/commission-plans/staff-options') {
         return {
           ok: true,
           status: 200,
           json: async () => [
-            { id: 'staff-1', fullName: 'Amina Ali', role: 'technician', isActive: true },
+            { id: 'staff-1', fullName: 'Amina Ali', isActive: true },
           ],
         } as Response
       }
@@ -347,12 +347,12 @@ describe('CommissionServiceOverridesPage', () => {
           }),
         } as Response
       }
-      if (url === '/api/users') {
+      if (url === '/api/commission-plans/staff-options') {
         return {
           ok: true,
           status: 200,
           json: async () => [
-            { id: 'staff-1', fullName: 'Amina Ali', role: 'technician', isActive: true },
+            { id: 'staff-1', fullName: 'Amina Ali', isActive: true },
           ],
         } as Response
       }
@@ -439,13 +439,13 @@ describe('CommissionServiceOverridesPage', () => {
 
     global.fetch = jest.fn((input: RequestInfo | URL) => {
       const url = String(input)
-      if (url === '/api/users') {
+      if (url === '/api/commission-plans/staff-options') {
         return Promise.resolve({
           ok: true,
           status: 200,
           json: async () => [
-            { id: 'staff-a', fullName: 'Amina Ali', role: 'technician', isActive: true },
-            { id: 'staff-b', fullName: 'Noor Hassan', role: 'technician', isActive: true },
+            { id: 'staff-a', fullName: 'Amina Ali', isActive: true },
+            { id: 'staff-b', fullName: 'Noor Hassan', isActive: true },
           ],
         } as Response)
       }

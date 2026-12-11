@@ -65,6 +65,20 @@ export interface BandDraft {
   value: string
 }
 
+/**
+ * A base rule kept as it was.
+ *
+ * The kind of the rule the base belongs to travels with it: a base rule never
+ * survives a change of the kind of the rule, so the base of a percentage is
+ * not added to the tiered rule the person asked for.
+ */
+export interface KeptBase {
+  /** The kind of the rule the base rule belongs to. */
+  kind: CommissionRuleKind
+  /** The base rule as it was stored. */
+  component: WireComponent
+}
+
 /** The whole plan, as the person typed it. */
 export interface PlanBodyDraft {
   kind: CommissionRuleKind
@@ -80,7 +94,7 @@ export interface PlanBodyDraft {
    * A base rule kept as it was, for a stored body that carries a base rule and
    * bands together: the builder keeps it, so an edit never drops it.
    */
-  keptBase?: WireComponent
+  keptBase?: KeptBase
 }
 
 const PERCENT_SHAPE = /^\d+(\.\d+)?$/
@@ -172,9 +186,6 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
   const wire = (body ?? {}) as Partial<WirePlanBody>
   const base = wire.base ?? { enabled: false }
   const tiers = wire.tiers ?? { enabled: false }
-  const keptBase: WireComponent | undefined = base.enabled
-    ? { enabled: true, calc: base.calc }
-    : undefined
 
   if (tiers.enabled) {
     const steps = tiers.steps ?? []
@@ -186,7 +197,7 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
         amount: '0',
         accumulator: 'AMOUNT',
         bands: [],
-        keptBase,
+        keptBase: keptBaseOf(base, 'REVENUE_PCT'),
       }
     }
     return {
@@ -205,7 +216,7 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
             ? (step.calc.amount ?? '0')
             : bpsToPercent(step.calc?.bps ?? 0),
       })),
-      keptBase,
+      keptBase: keptBaseOf(base, 'TIERED'),
     }
   }
 
@@ -216,7 +227,6 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
       amount: base.calc.amount ?? '0',
       accumulator: 'AMOUNT',
       bands: [],
-      keptBase,
     }
   }
 
@@ -226,8 +236,24 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
     amount: '0',
     accumulator: 'AMOUNT',
     bands: [],
-    keptBase,
   }
+}
+
+/**
+ * The base rule of a stored body that carries a base rule and bands together.
+ *
+ * A body with a base rule alone is not a composite body: the base rule is the
+ * rule itself, and the editor writes it from the percentage or the amount the
+ * person typed. A composite body keeps its base rule as it was, and the kind
+ * of the rule it belongs to travels with it.
+ *
+ * @param base The base rule of the stored body
+ * @param kind The kind of the rule the base rule belongs to
+ * @returns The kept base rule, or nothing when the body carries none
+ */
+function keptBaseOf(base: WireComponent, kind: CommissionRuleKind): KeptBase | undefined {
+  if (!base.enabled) return undefined
+  return { kind, component: { enabled: true, calc: base.calc } }
 }
 
 /** The bands of the draft, in the shape of the API. */
@@ -245,6 +271,22 @@ function buildBands(draft: PlanBodyDraft): WireStep[] {
 }
 
 /**
+ * The base rule of the body for the draft.
+ *
+ * The kept base rule belongs to the kind of the rule it was read for: a change
+ * of the kind of the rule drops it, so the base of one rule is never added to
+ * another rule.
+ *
+ * @param draft The draft of the editor
+ * @returns The base rule of the body
+ */
+function keptBaseFor(draft: PlanBodyDraft): WireComponent {
+  const kept = draft.keptBase
+  if (!kept || kept.kind !== draft.kind) return { enabled: false }
+  return kept.component
+}
+
+/**
  * The body of the API for a draft.
  *
  * @param draft The draft of the editor
@@ -256,7 +298,7 @@ export function buildPlanBody(draft: PlanBodyDraft): WirePlanBody {
   switch (draft.kind) {
     case 'REVENUE_PCT':
       return {
-        base: draft.keptBase ?? { enabled: false },
+        base: keptBaseFor(draft),
         tiers: {
           enabled: true,
           mode: 'WHOLE',
@@ -281,7 +323,7 @@ export function buildPlanBody(draft: PlanBodyDraft): WirePlanBody {
       }
     case 'TIERED':
       return {
-        base: draft.keptBase ?? { enabled: false },
+        base: keptBaseFor(draft),
         tiers: {
           enabled: true,
           mode: 'MARGINAL',
@@ -338,12 +380,22 @@ export function planDraftEquals(left: PlanBodyDraft, right: PlanBodyDraft): bool
 }
 
 /**
+ * Are the two kept base rules the same base rule? The kind of the rule they
+ * belong to is part of the answer: the base of one rule is not the base of
+ * another rule.
+ */
+function keptBaseEquals(left?: KeptBase, right?: KeptBase): boolean {
+  if (!left || !right) return left === right
+  if (left.kind !== right.kind) return false
+  return componentEquals(left.component, right.component)
+}
+
+/**
  * Are the two base rules the same rule? A base rule that is kept is compared
  * by its calculation, and a missing calculation is not the same as a
  * calculation that is there.
  */
-function keptBaseEquals(left?: WireComponent, right?: WireComponent): boolean {
-  if (!left || !right) return left === right
+function componentEquals(left: WireComponent, right: WireComponent): boolean {
   if (left.enabled !== right.enabled) return false
   if (!left.calc || !right.calc) return left.calc === right.calc
   if (left.calc.kind !== right.calc.kind) return false

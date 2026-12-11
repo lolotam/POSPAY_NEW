@@ -10,7 +10,7 @@
 export interface StaffOption {
   id: string
   fullName: string
-  role: string
+  /** The lookup answers the active staff of the company only. */
   isActive: boolean
 }
 
@@ -38,13 +38,19 @@ function rowsOf(body: unknown): unknown[] {
 }
 
 /**
- * The staff of the company, the active ones and the ones that are not.
+ * The staff of the company, the active ones.
+ *
+ * The answer comes from the lookup of the commission plans, which asks for the
+ * permission of the commissions (manageCommissions) and not for the permission
+ * of the administration: a person who writes the commissions (sales_manager) is
+ * not an administrator of the staff, so the staff directory refused them and
+ * the picker stayed empty.
  *
  * @returns The staff, or the status of the refusal
  */
 export async function loadStaff(): Promise<LookupResult<StaffOption>> {
   try {
-    const res = await fetch('/api/users')
+    const res = await fetch('/api/commission-plans/staff-options')
     if (!res.ok) return { ok: false, status: res.status, rows: [] }
     const body = await res.json()
     const rows = rowsOf(body)
@@ -53,7 +59,6 @@ export async function loadStaff(): Promise<LookupResult<StaffOption>> {
         return {
           id: String(user.id ?? ''),
           fullName: String(user.fullName ?? ''),
-          role: String(user.role ?? ''),
           isActive: user.isActive !== false,
         }
       })

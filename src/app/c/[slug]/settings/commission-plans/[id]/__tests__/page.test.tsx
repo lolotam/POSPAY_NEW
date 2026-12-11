@@ -134,14 +134,14 @@ describe('CommissionPlanDetailPage', () => {
           }),
         } as Response
       }
-      if (url === '/api/users') {
+      if (url === '/api/commission-plans/staff-options') {
         return {
           ok: true,
           status: 200,
           json: async () => [
-            { id: 'staff-1', fullName: 'Amina Ali', role: 'technician', isActive: true },
-            { id: 'staff-2', fullName: 'Noor Hassan', role: 'technician', isActive: true },
-            { id: 'staff-3', fullName: 'Sara Omar', role: 'technician', isActive: true },
+            { id: 'staff-1', fullName: 'Amina Ali', isActive: true },
+            { id: 'staff-2', fullName: 'Noor Hassan', isActive: true },
+            { id: 'staff-3', fullName: 'Sara Omar', isActive: true },
           ],
         } as Response
       }

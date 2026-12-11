@@ -80,6 +80,7 @@ import {
   GET as listPlans,
   POST as createPlan,
 } from '@/app/api/commission-plans/route'
+import { GET as listStaffOptions } from '@/app/api/commission-plans/staff-options/route'
 import {
   GET as getPlan,
   PUT as updatePlan,
@@ -109,6 +110,7 @@ const USER_A_CASHIER = 'aaaa2222-2222-4222-8222-111111114402'
 const USER_A_STAFF_1 = 'aaaa3333-3333-4333-8333-111111114403'
 const USER_A_STAFF_2 = 'aaaa4444-4444-4444-8444-111111114404'
 const USER_A_INACTIVE = 'aaaa5555-5555-4555-8555-111111114405'
+const USER_A_SALES_MANAGER = 'aaaa6666-6666-4666-8666-111111114406'
 const USER_B_OWNER = 'bbbb1111-1111-4111-8111-222222224401'
 const UNKNOWN_USER_ID = '99999999-9999-4999-8999-999999994499'
 const DUMMY_UUID = '88888888-8888-4888-8888-888888884488'
@@ -119,7 +121,7 @@ const PRODUCT_A_ID = 'cccc2222-2222-4222-8222-111111114402'
 function actAs(
   userId: string,
   tenantId: string,
-  role: 'owner' | 'manager' | 'cashier' = 'owner',
+  role: 'owner' | 'manager' | 'cashier' | 'sales_manager' = 'owner',
 ) {
   mockAuthWithCompany.mockImplementation(async () => ({
     user: {
@@ -293,6 +295,16 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
           role: 'cashier',
           accessMode: 'company',
           isActive: false,
+        },
+        {
+          id: USER_A_SALES_MANAGER,
+          tenantId: TENANT_A,
+          email: 'salesmanager@a44.test',
+          passwordHash: 'h',
+          fullName: 'Sales Manager A',
+          role: 'sales_manager',
+          accessMode: 'company',
+          isActive: true,
         },
         {
           id: USER_B_OWNER,
@@ -1783,5 +1795,41 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     expect(applyBBody.created[0].userId).toBe(USER_A_STAFF_1)
     expect(applyBBody.created[0].version).toBe(3)
     expect(applyBBody.skipped).toEqual([])
+  })
+
+  it('answers the staff options of the company to a sales manager', async () => {
+    // The person who writes the commissions is not an administrator of the
+    // staff: the picker of the commission screens asks for manageCommissions
+    // only, so it is not refused with a 403 and it is not empty.
+    actAs(USER_A_SALES_MANAGER, TENANT_A, 'sales_manager')
+
+    const res = await listStaffOptions()
+    expect(res.status).toBe(200)
+
+    const rows = (await res.json()) as Array<{ id: string; fullName: string }>
+    expect(rows.map((row) => row.id).sort()).toEqual(
+      [USER_A_CASHIER, USER_A_OWNER, USER_A_SALES_MANAGER, USER_A_STAFF_1, USER_A_STAFF_2].sort(),
+    )
+    // The answer carries the name of the person and nothing else.
+    expect(Object.keys(rows[0]).sort()).toEqual(['fullName', 'id'])
+    // A deactivated person is not offered.
+    expect(rows.map((row) => row.id)).not.toContain(USER_A_INACTIVE)
+  })
+
+  it('keeps the staff of another company out of the answer', async () => {
+    actAs(USER_B_OWNER, TENANT_B, 'owner')
+
+    const res = await listStaffOptions()
+    expect(res.status).toBe(200)
+
+    const rows = (await res.json()) as Array<{ id: string; fullName: string }>
+    expect(rows.map((row) => row.id)).toEqual([USER_B_OWNER])
+  })
+
+  it('refuses a role without manageCommissions with 403', async () => {
+    actAs(USER_A_CASHIER, TENANT_A, 'cashier')
+
+    const res = await listStaffOptions()
+    expect(res.status).toBe(403)
   })
 })

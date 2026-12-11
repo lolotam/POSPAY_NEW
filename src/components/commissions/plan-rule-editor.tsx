@@ -105,7 +105,14 @@ export function PlanRuleEditor({ draft, errors, onChange }: PlanRuleEditorProps)
           value={draft.kind}
           onValueChange={(value) => {
             if (!value) return
-            onChange({ ...draft, kind: value as CommissionRuleKind })
+            const kind = value as CommissionRuleKind
+            onChange({
+              ...draft,
+              kind,
+              // A change of the kind of the rule drops the base rule that was
+              // kept: the base of one rule is never added to another rule.
+              keptBase: kind === draft.kind ? draft.keptBase : undefined,
+            })
           }}
         >
           <SelectTrigger className={hierarchyStyles.selectTrigger}>
