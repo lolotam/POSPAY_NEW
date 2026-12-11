@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 /**
- * Migration 0157 makes the phone number of an account optional.
+ * Migration 0156 makes the phone number of an account optional.
  *
  * A Google account has no phone number, so the column may no longer be NOT NULL
  * and its unique constraint becomes a partial unique index: two accounts may
@@ -26,7 +26,7 @@ const { PGlite } = (
   }
 )._load(require.resolve('@electric-sql/pglite'), null, false)
 
-const MIGRATION_TAG = '0157_accounts_phone_optional'
+const MIGRATION_TAG = '0156_accounts_phone_optional'
 
 let pglite: PGliteType
 
@@ -38,7 +38,7 @@ function statementsOf(tag: string): string[] {
     .filter((s) => s.length > 0)
 }
 
-describe('migration 0157: the phone number of an account is optional (PGlite)', () => {
+describe('migration 0156: the phone number of an account is optional (PGlite)', () => {
   beforeAll(async () => {
     pglite = new PGlite()
 
@@ -60,7 +60,7 @@ describe('migration 0157: the phone number of an account is optional (PGlite)', 
       VALUES ('google@example.com', 'hash', 'Google Owner', '');
     `)
 
-    // Run 0157 as ONE transaction like drizzle-kit does.
+    // Run 0156 as ONE transaction like drizzle-kit does.
     await pglite.transaction(async (tx) => {
       for (const piece of statementsOf(MIGRATION_TAG)) {
         await tx.exec(piece)
