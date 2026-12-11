@@ -46,6 +46,12 @@ function extractRlsCoverageFromJournaledMigrations(sqlDir: string): {
   const rlsEnabled = new Set<string>()
   const hasPolicy = new Set<string>()
 
+  // Station 4.5 keeps its migration unnumbered: the draft of the spec lives in
+  // docs/pospay/specs/ and is applied by hand on top of the journaled
+  // migrations, so the RLS statements it carries count as coverage too.
+  const draftPath = path.join(REPO_ROOT, 'docs', 'pospay', 'specs', 'salon-4-5-migration.draft.sql')
+  const extraFiles = fs.existsSync(draftPath) ? [draftPath] : []
+
   const migrationFiles = fs
     .readdirSync(sqlDir)
     .filter((f) => /^\d{4}_.*\.sql$/.test(f))
@@ -59,8 +65,13 @@ function extractRlsCoverageFromJournaledMigrations(sqlDir: string): {
   const arrayLiteralRegex = /ARRAY\s*\[([\s\S]*?)\]/gi
   const quotedIdentRegex = /'([a-zA-Z0-9_]+)'/g
 
-  for (const file of migrationFiles) {
-    const sql = fs.readFileSync(path.join(sqlDir, file), 'utf8')
+  const filesToScan = [
+    ...migrationFiles.map((file) => path.join(sqlDir, file)),
+    ...extraFiles,
+  ]
+
+  for (const filePath of filesToScan) {
+    const sql = fs.readFileSync(filePath, 'utf8')
 
     let m: RegExpExecArray | null
     while ((m = enableRlsRegex.exec(sql)) !== null) {

@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, check, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, smallint, check, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { relations, sql, type SQL } from 'drizzle-orm'
 // The body of a commission plan is the shape the engine validates
 // (src/lib/commissions/engine/plan-wire.ts). The import is type only: the
@@ -2624,6 +2624,9 @@ export const sales = pgTable('sales', {
     sql`(${table.originalBranchId} IS NULL) = (${table.returnAgainst} IS NULL)`
   ),
   index('idx_sales_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
+  // Station 4.5: the target of the foreign key of the ledger that names the
+  // invoice a return was made against.
+  uniqueIndex('sc_return_sale_origin_uq').on(table.tenantId, table.id, table.returnAgainst),
 ])
 
 export const saleItems = pgTable('sale_items', {
@@ -2661,6 +2664,13 @@ export const saleItems = pgTable('sale_items', {
     foreignColumns: [table.tenantId, table.id],
   }),
   index('idx_sale_items_tenant_original').on(table.tenantId, table.originalSaleItemId),
+  // Station 4.5: the targets of the composite foreign keys of the ledger. The
+  // key of station 4.3 covers (tenant_id, id); the ledger also names the
+  // document of a line, the catalog item of a line and the origin of a return
+  // line.
+  uniqueIndex('sc_line_document_uq').on(table.tenantId, table.saleId, table.id),
+  uniqueIndex('sc_return_line_origin_uq').on(table.tenantId, table.id, table.originalSaleItemId),
+  uniqueIndex('sc_line_item_uq').on(table.tenantId, table.id, table.itemId),
 ])
 
 // The performers of a sale line (station 4.3).
@@ -3464,6 +3474,9 @@ export const commissionPlanVersions = pgTable('commission_plan_versions', {
   // The sequence of the versions of one staff member never repeats.
   unique('commission_plan_versions_tenant_id_user_id_version_key')
     .on(table.tenantId, table.userId, table.version),
+  // Station 4.5: the target of the foreign key of the ledger that names the
+  // version and the staff member it was selected for.
+  uniqueIndex('sc_version_staff_uq').on(table.tenantId, table.userId, table.id),
   // The plan and the version belong to the same company.
   foreignKey({
     name: 'commission_plan_versions_plan_fk',
@@ -3618,6 +3631,10 @@ export const commissionServiceOverrides = pgTable('commission_service_overrides'
   // same date would leave the reader guessing which one is the current rule.
   unique('commission_service_overrides_user_service_date_key')
     .on(table.tenantId, table.userId, table.serviceId, table.effectiveFrom),
+  // Station 4.5: the target of the foreign key of the ledger that names the
+  // override, the staff member and the service it prices.
+  uniqueIndex('sc_override_staff_item_uq')
+    .on(table.tenantId, table.userId, table.serviceId, table.id),
   // The staff member is deactivated, never deleted, so the reference refuses
   // the delete.
   foreignKey({
@@ -3655,6 +3672,405 @@ export const commissionServiceOverrides = pgTable('commission_service_overrides'
     'commission_service_overrides_effective_from_check',
     sql`${table.effectiveFrom} >= DATE '2000-01-01'`,
   ),
+])
+
+// The activation record of the automatic commission of the salon (station 4.5).
+//
+// One row per company: the pool calendar of the shared month is fixed once, at
+// the activation fence, and never changes. A company that has no record cannot
+// post an invoice; the record is written by the trusted cutover and
+// provisioning operations only, and ordinary checkout only reads it.
+export const salonCommissionActivations = pgTable('salon_commission_activations', {
+  tenantId: uuid('tenant_id').primaryKey(),
+  // The epoch of the writer: 1 is the live side of the fence.
+  epoch: smallint('epoch').notNull(),
+  activatedAt: timestamp('activated_at', { withTimezone: true }).notNull(),
+  // The version of the writer that activated the company.
+  writerVersion: text('writer_version').notNull(),
+  // The IANA zone that labels the shared tier month of the company.
+  poolZone: text('pool_zone').notNull(),
+}, (table) => [
+  foreignKey({
+    name: 'salon_commission_activations_tenant_id_tenants_id_fk',
+    columns: [table.tenantId],
+    foreignColumns: [tenants.id],
+  }),
+  check('salon_commission_activations_epoch_check', sql`${table.epoch} = 1`),
+  check(
+    'salon_commission_activations_writer_version_check',
+    sql`length(${table.writerVersion}) > 0`,
+  ),
+  check('salon_commission_activations_pool_zone_check', sql`length(${table.poolZone}) > 0`),
+])
+
+// The accumulator of one pooled month of the automatic commission (station 4.5).
+//
+// One row per person, currency and month of the pool calendar: the qualifying
+// amount and the number of sessions the person reached in that month. It
+// starts at zero and is only ever advanced by the entries of the ledger.
+export const salonCommissionPeriods = pgTable('salon_commission_periods', {
+  tenantId: uuid('tenant_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  // The first day of the month of the pool calendar.
+  tierMonth: date('tier_month').notNull(),
+  qualifyingAmount: decimal('qualifying_amount', { precision: 30, scale: 3 }).notNull().default('0'),
+  sessions: bigint('sessions', { mode: 'number' }).notNull().default(0),
+  // The sequence of the last entry that advanced the period.
+  lastSeq: bigint('last_seq', { mode: 'number' }).notNull().default(0),
+}, (table) => [
+  primaryKey({
+    name: 'salon_commission_periods_pkey',
+    columns: [table.tenantId, table.userId, table.currency, table.tierMonth],
+  }),
+  foreignKey({
+    name: 'salon_commission_periods_tenant_id_tenants_id_fk',
+    columns: [table.tenantId],
+    foreignColumns: [tenants.id],
+  }),
+  // The person is deactivated, never deleted, so the reference refuses the
+  // delete; the company delete path removes the periods first.
+  foreignKey({
+    name: 'salon_commission_periods_user_fk',
+    columns: [table.tenantId, table.userId],
+    foreignColumns: [users.tenantId, users.id],
+  }),
+  check('salon_commission_periods_currency_check', sql`${table.currency} ~ '^[A-Z]{3}$'`),
+  check(
+    'salon_commission_periods_tier_month_check',
+    sql`extract(day FROM ${table.tierMonth}) = 1`,
+  ),
+  check(
+    'salon_commission_periods_qualifying_amount_check',
+    sql`${table.qualifyingAmount} >= 0 AND ${table.qualifyingAmount} < 'Infinity'::numeric`,
+  ),
+  check('salon_commission_periods_sessions_check', sql`${table.sessions} >= 0`),
+  check('salon_commission_periods_last_seq_check', sql`${table.lastSeq} >= 0`),
+])
+
+// The immutable ledger of the automatic commission of the salon (station 4.5).
+//
+// One row per performer and per event. An earn names the line it comes from,
+// the month it advances (progress_month) and the month it is reported in
+// (statement_month). A reversal names its parent earn, and the key of the
+// parent binds the performer, the source line, the currency, the pool month,
+// the share and both zones to it: a clawback can never be attributed to
+// another person, another month or another calendar.
+//
+// An entry is appended, never edited: a correction is a linked return and a
+// new sale. Only the controlled tenant erasure removes rows.
+export const salonCommissionEntries = pgTable('salon_commission_entries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  // earn: the work of a line. return: a quantity that came back. void: the
+  // complete reversal of an earn.
+  kind: text('kind').notNull(),
+  userId: uuid('user_id').notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  // The month of the pool calendar of the parent earn (the original earn for
+  // a reversal).
+  sourceTierMonth: date('source_tier_month').notNull(),
+  // The month of the accumulator this entry moves (FP1).
+  progressMonth: date('progress_month').notNull(),
+  // The month the money is reported in (FS1).
+  statementMonth: date('statement_month').notNull(),
+  // The position of the entry inside its period.
+  seq: bigint('seq', { mode: 'number' }).notNull(),
+
+  // The document and the line of the event: the sale for an earn, the return
+  // for a return, the original sale for a void.
+  eventSaleId: uuid('event_sale_id').notNull(),
+  eventLineId: uuid('event_line_id').notNull(),
+  // The branch the event was posted in.
+  branchId: uuid('branch_id').notNull(),
+  // The document and the line the work was earned on.
+  sourceSaleId: uuid('source_sale_id').notNull(),
+  sourceLineId: uuid('source_line_id').notNull(),
+  // The branch of the original sale.
+  earningBranchId: uuid('earning_branch_id').notNull(),
+  itemId: uuid('item_id').notNull(),
+  parentId: uuid('parent_id'),
+  // The kind of the parent: always an earn, so a reversal can only point at
+  // an earn.
+  parentKind: text('parent_kind').notNull().generatedAlwaysAs((): SQL => sql`'earn'::text`),
+  // The document and the line of a return; NULL on an earn and on a void.
+  returnSaleId: uuid('return_sale_id').generatedAlwaysAs(
+    (): SQL => sql`CASE WHEN kind = 'return' THEN event_sale_id END`
+  ),
+  returnLineId: uuid('return_line_id').generatedAlwaysAs(
+    (): SQL => sql`CASE WHEN kind = 'return' THEN event_line_id END`
+  ),
+
+  postedAt: timestamp('posted_at', { withTimezone: true }).notNull(),
+  // The zone of the earning branch (with the tenant fallback) that produced
+  // the business date.
+  postingZone: text('posting_zone').notNull(),
+  // The fixed pool zone of the activation record.
+  poolZone: text('pool_zone').notNull(),
+  businessDate: date('business_date').notNull(),
+  // The order of the line inside the checkout; it breaks the ties of the
+  // allocation of the invoice discount.
+  lineOrdinal: integer('line_ordinal').notNull(),
+  // The share of the performer on the line, in basis points.
+  shareBps: integer('share_bps').notNull(),
+  quantityDelta: decimal('quantity_delta', { precision: 12, scale: 3 }).notNull(),
+  baseDelta: decimal('base_delta', { precision: 14, scale: 3 }).notNull(),
+  sessionDelta: smallint('session_delta').notNull(),
+  commissionAmount: decimal('commission_amount', { precision: 14, scale: 3 }).notNull(),
+
+  // The rule that priced an earn, and the evidence of its basis. A reversal
+  // inherits them through its parent.
+  ruleKind: text('rule_kind'),
+  versionId: uuid('version_id'),
+  overrideId: uuid('override_id'),
+  preTaxLineNet: decimal('pre_tax_line_net', { precision: 14, scale: 3 }),
+  allocatedDiscount: decimal('allocated_discount', { precision: 14, scale: 3 }),
+  pricingSnapshot: jsonb('pricing_snapshot'),
+}, (table) => [
+  foreignKey({
+    name: 'salon_commission_entries_tenant_id_tenants_id_fk',
+    columns: [table.tenantId],
+    foreignColumns: [tenants.id],
+  }),
+  // The accumulator the entry moves; it is created before the entry.
+  foreignKey({
+    name: 'sc_entry_period_fk',
+    columns: [table.tenantId, table.userId, table.currency, table.progressMonth],
+    foreignColumns: [
+      salonCommissionPeriods.tenantId,
+      salonCommissionPeriods.userId,
+      salonCommissionPeriods.currency,
+      salonCommissionPeriods.tierMonth,
+    ],
+  }),
+  // The event sits on the branch it was posted in.
+  foreignKey({
+    name: 'sc_entry_event_sale_fk',
+    columns: [table.tenantId, table.branchId, table.eventSaleId],
+    foreignColumns: [sales.tenantId, sales.branchId, sales.id],
+  }),
+  // The original sale sits on the branch the work was earned in.
+  foreignKey({
+    name: 'sc_entry_source_sale_fk',
+    columns: [table.tenantId, table.earningBranchId, table.sourceSaleId],
+    foreignColumns: [sales.tenantId, sales.branchId, sales.id],
+  }),
+  foreignKey({
+    name: 'sc_entry_event_line_fk',
+    columns: [table.tenantId, table.eventSaleId, table.eventLineId],
+    foreignColumns: [saleItems.tenantId, saleItems.saleId, saleItems.id],
+  }),
+  foreignKey({
+    name: 'sc_entry_source_line_fk',
+    columns: [table.tenantId, table.sourceSaleId, table.sourceLineId],
+    foreignColumns: [saleItems.tenantId, saleItems.saleId, saleItems.id],
+  }),
+  // The catalog item of the line the work was earned on.
+  foreignKey({
+    name: 'sc_entry_source_item_fk',
+    columns: [table.tenantId, table.sourceLineId, table.itemId],
+    foreignColumns: [saleItems.tenantId, saleItems.id, saleItems.itemId],
+  }),
+  // The performer of the line: an entry can only exist for a person who
+  // really served the line.
+  foreignKey({
+    name: 'sc_entry_performer_fk',
+    columns: [table.tenantId, table.sourceLineId, table.userId],
+    foreignColumns: [saleItemPerformers.tenantId, saleItemPerformers.saleItemId, saleItemPerformers.userId],
+  }),
+  // A return line names the line of the original sale it comes from.
+  foreignKey({
+    name: 'sc_entry_return_sale_fk',
+    columns: [table.tenantId, table.returnSaleId, table.sourceSaleId],
+    foreignColumns: [sales.tenantId, sales.id, sales.returnAgainst],
+  }),
+  foreignKey({
+    name: 'sc_entry_return_line_fk',
+    columns: [table.tenantId, table.returnLineId, table.sourceLineId],
+    foreignColumns: [saleItems.tenantId, saleItems.id, saleItems.originalSaleItemId],
+  }),
+  // The version that proved the eligibility of the person.
+  foreignKey({
+    name: 'sc_entry_version_fk',
+    columns: [table.tenantId, table.userId, table.versionId],
+    foreignColumns: [commissionPlanVersions.tenantId, commissionPlanVersions.userId, commissionPlanVersions.id],
+  }),
+  // The override that priced the line, for the person and the service.
+  foreignKey({
+    name: 'sc_entry_override_fk',
+    columns: [table.tenantId, table.userId, table.itemId, table.overrideId],
+    foreignColumns: [
+      commissionServiceOverrides.tenantId,
+      commissionServiceOverrides.userId,
+      commissionServiceOverrides.serviceId,
+      commissionServiceOverrides.id,
+    ],
+  }),
+  // The sequence of a period never repeats.
+  unique('sc_entry_seq_key').on(
+    table.tenantId,
+    table.userId,
+    table.currency,
+    table.progressMonth,
+    table.seq,
+  ),
+  // The key a reversal points at: the parent is an earn of the same person,
+  // of the same source line, in the same currency, with the same pool month,
+  // the same share and the same two zones.
+  unique('sc_entry_parent_key').on(
+    table.tenantId,
+    table.id,
+    table.kind,
+    table.userId,
+    table.sourceLineId,
+    table.currency,
+    table.sourceTierMonth,
+    table.shareBps,
+    table.postingZone,
+    table.poolZone,
+  ),
+  foreignKey({
+    name: 'sc_entry_parent_fk',
+    columns: [
+      table.tenantId,
+      table.parentId,
+      table.parentKind,
+      table.userId,
+      table.sourceLineId,
+      table.currency,
+      table.sourceTierMonth,
+      table.shareBps,
+      table.postingZone,
+      table.poolZone,
+    ],
+    foreignColumns: [
+      table.tenantId,
+      table.id,
+      table.kind,
+      table.userId,
+      table.sourceLineId,
+      table.currency,
+      table.sourceTierMonth,
+      table.shareBps,
+      table.postingZone,
+      table.poolZone,
+    ],
+  }),
+  check('sc_entry_kind_check', sql`${table.kind} IN ('earn','return','void')`),
+  check(
+    'sc_entry_source_month_check',
+    sql`extract(day FROM ${table.sourceTierMonth}) = 1`,
+  ),
+  check(
+    'sc_entry_progress_month_day_check',
+    sql`extract(day FROM ${table.progressMonth}) = 1`,
+  ),
+  check(
+    'sc_entry_statement_month_check',
+    sql`extract(day FROM ${table.statementMonth}) = 1`,
+  ),
+  check('sc_entry_seq_check', sql`${table.seq} > 0`),
+  check('sc_entry_posting_zone_check', sql`length(${table.postingZone}) > 0`),
+  check('sc_entry_pool_zone_check', sql`length(${table.poolZone}) > 0`),
+  check('sc_entry_line_ordinal_check', sql`${table.lineOrdinal} >= 0`),
+  check('sc_entry_share_bps_check', sql`${table.shareBps} BETWEEN 1 AND 10000`),
+  check('sc_entry_session_delta_check', sql`${table.sessionDelta} BETWEEN -1 AND 1`),
+  // The business date is the posting instant in the zone of the earning branch.
+  check(
+    'sc_entry_business_date_check',
+    sql`${table.businessDate} = (${table.postedAt} AT TIME ZONE ${table.postingZone})::date`,
+  ),
+  // FS1: the money is reported in the month of the business date of the event.
+  check(
+    'sc_entry_statement_month_value_check',
+    sql`${table.statementMonth} = date_trunc('month', ${table.businessDate}::timestamp)::date`,
+  ),
+  // FP1: the progress month is the pool month of the parent.
+  check('sc_entry_progress_month_check', sql`${table.progressMonth} = ${table.sourceTierMonth}`),
+  check(
+    'sc_entry_finite_check',
+    sql`${table.quantityDelta} < 'Infinity'::numeric
+      AND ${table.baseDelta} < 'Infinity'::numeric
+      AND ${table.commissionAmount} < 'Infinity'::numeric`,
+  ),
+  check(
+    'sc_entry_shape_check',
+    sql`(
+      ${table.kind} = 'earn' AND ${table.parentId} IS NULL
+      AND ${table.eventSaleId} = ${table.sourceSaleId}
+      AND ${table.eventLineId} = ${table.sourceLineId}
+      AND ${table.branchId} = ${table.earningBranchId}
+      AND ${table.sourceTierMonth} =
+          date_trunc('month', ${table.postedAt} AT TIME ZONE ${table.poolZone})::date
+      AND ${table.quantityDelta} > 0 AND ${table.baseDelta} >= 0
+      AND ${table.commissionAmount} >= 0 AND ${table.sessionDelta} = 1)
+    OR
+    (${table.kind} IN ('return','void') AND ${table.parentId} IS NOT NULL
+      AND ${table.quantityDelta} < 0 AND ${table.baseDelta} <= 0
+      AND ${table.commissionAmount} <= 0 AND ${table.sessionDelta} IN (-1,0))`,
+  ),
+  check(
+    'sc_entry_void_check',
+    sql`${table.kind} <> 'void' OR
+      (${table.eventSaleId} = ${table.sourceSaleId}
+       AND ${table.eventLineId} = ${table.sourceLineId}
+       AND ${table.branchId} = ${table.earningBranchId}
+       AND ${table.sessionDelta} = -1)`,
+  ),
+  // An earn carries its rule, its basis and its pricing evidence; a reversal
+  // carries none of them and inherits them through its parent.
+  check(
+    'sc_entry_pricing_check',
+    sql`(
+      ${table.kind} = 'earn'
+      AND ${table.ruleKind} IS NOT NULL
+      AND ${table.ruleKind} IN ('FOLLOW_PLAN','ZERO','PCT','FIXED')
+      AND (${table.ruleKind} <> 'FOLLOW_PLAN' OR ${table.versionId} IS NOT NULL)
+      AND (${table.ruleKind} = 'FOLLOW_PLAN' OR ${table.overrideId} IS NOT NULL)
+      AND ${table.preTaxLineNet} IS NOT NULL AND ${table.preTaxLineNet} >= 0
+      AND ${table.preTaxLineNet} < 'Infinity'::numeric
+      AND ${table.allocatedDiscount} IS NOT NULL
+      AND ${table.allocatedDiscount} BETWEEN 0 AND ${table.preTaxLineNet}
+      AND ${table.baseDelta} <= ${table.preTaxLineNet} - ${table.allocatedDiscount}
+      AND ${table.pricingSnapshot} IS NOT NULL
+      AND jsonb_typeof(${table.pricingSnapshot}) = 'object')
+    OR
+    (${table.kind} <> 'earn' AND ${table.ruleKind} IS NULL AND ${table.versionId} IS NULL
+      AND ${table.overrideId} IS NULL AND ${table.preTaxLineNet} IS NULL
+      AND ${table.allocatedDiscount} IS NULL AND ${table.pricingSnapshot} IS NULL)`,
+  ),
+  // One earn per source line and per person: a replay of the same sale finds
+  // the row and writes nothing.
+  uniqueIndex('sc_earn_once')
+    .on(table.tenantId, table.sourceLineId, table.userId)
+    .where(sql`${table.kind} = 'earn'`),
+  // One reversal per return line and per parent earn.
+  uniqueIndex('sc_return_once')
+    .on(table.tenantId, table.eventLineId, table.parentId)
+    .where(sql`${table.kind} = 'return'`),
+  // One void per parent earn.
+  uniqueIndex('sc_void_once')
+    .on(table.tenantId, table.parentId)
+    .where(sql`${table.kind} = 'void'`),
+  // The history of a parent: the bounded read of the reversals of the
+  // verified earns of one locked sale.
+  index('sc_by_parent')
+    .on(table.tenantId, table.parentId)
+    .where(sql`${table.parentId} IS NOT NULL`),
+  index('sc_by_source').on(table.tenantId, table.sourceSaleId),
+  index('sc_by_event').on(table.tenantId, table.eventSaleId),
+  // The read of station 4.6: the signed commission of a person, per currency
+  // and per statement month, in posting order.
+  index('sc_statement').on(
+    table.tenantId,
+    table.userId,
+    table.currency,
+    table.statementMonth,
+    table.postedAt,
+    table.id,
+  ),
+  index('sc_event_branch').on(table.tenantId, table.branchId, table.businessDate),
+  index('sc_earning_branch').on(table.tenantId, table.earningBranchId, table.businessDate),
 ])
 
 // ==================== HR & PAYROLL ====================

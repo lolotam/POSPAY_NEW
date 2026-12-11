@@ -12,6 +12,7 @@ import {
   activityLogs, estimateTemplates,
   commissions, commissionRates, commissionPayouts,
   commissionServiceOverrides, commissionPlanVersions, commissionPlans,
+  salonCommissionEntries, salonCommissionPeriods, salonCommissionActivations,
   loyaltyTransactions, loyaltyTiers, giftCardTransactions, giftCards,
   layawayPayments, layawayItems, layaways,
   reservations, kitchenOrderItems, kitchenOrders, restaurantOrderItems, restaurantOrders,
@@ -94,6 +95,38 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     await tx.delete(commissions).where(eq(commissions.tenantId, tenantId))
     await tx.delete(commissionRates).where(eq(commissionRates.tenantId, tenantId))
     await tx.delete(commissionPayouts).where(eq(commissionPayouts.tenantId, tenantId))
+
+    // The automatic commission of the salon (station 4.5): the entries name
+    // the periods, the versions, the overrides, the performers and the sales
+    // of the company, so they go first; the periods name the people and the
+    // activation record names the company. They are deleted in that order,
+    // and before the rules, the services, the sales and the staff members
+    // they point at.
+    //
+    // TEMPORARY: the three tables are created by the draft of the station
+    // (docs/pospay/specs/salon-4-5-migration.draft.sql), which is not numbered
+    // yet. A database that has not run it has no such table, and there is
+    // nothing of the company to delete there. The guard goes away when the PM
+    // assigns the number, exactly like the guard of station 4.4 did.
+    const salonCommissionTables = await tx.execute(sql`
+      SELECT count(*)::int AS "count"
+      FROM information_schema.tables
+      WHERE table_schema = 'public'
+        AND table_name IN (
+          'salon_commission_entries',
+          'salon_commission_periods',
+          'salon_commission_activations'
+        )
+    `)
+    const salonCommissionRows = (salonCommissionTables as unknown as {
+      rows?: Array<{ count?: unknown }>
+    }).rows
+    const salonCommissionTableCount = Number(salonCommissionRows?.[0]?.count ?? 0)
+    if (salonCommissionTableCount === 3) {
+      await tx.delete(salonCommissionEntries).where(eq(salonCommissionEntries.tenantId, tenantId))
+      await tx.delete(salonCommissionPeriods).where(eq(salonCommissionPeriods.tenantId, tenantId))
+      await tx.delete(salonCommissionActivations).where(eq(salonCommissionActivations.tenantId, tenantId))
+    }
 
     // The commission rules of the salon (station 4.4): the overrides name
     // the services and the staff members, the versions name the plans and

@@ -37,6 +37,33 @@ export async function createMigratedPglite(): Promise<PGliteType> {
   return pglite
 }
 
+/**
+ * Applies the unnumbered draft of station 4.5
+ * (docs/pospay/specs/salon-4-5-migration.draft.sql) statement by statement, on
+ * top of the journaled migrations.
+ *
+ * The draft is not in the journal: the PM assigns its number at PR time, after
+ * the deployment window of section 2.1 of the plan is accepted.
+ */
+export async function applySalon45Draft(pglite: PGliteType): Promise<void> {
+  const draftPath = path.join(
+    process.cwd(),
+    'docs',
+    'pospay',
+    'specs',
+    'salon-4-5-migration.draft.sql',
+  )
+  const statements = fs
+    .readFileSync(draftPath, 'utf8')
+    .split('--> statement-breakpoint')
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+  for (const statement of statements) {
+    await pglite.exec(statement)
+  }
+}
+
 type PgQueryConfig = { text: string; values?: unknown[]; rowMode?: 'array' }
 
 /** A pg-Pool look-alike over one PGlite session; `onConnect` runs before each checkout. */
