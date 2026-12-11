@@ -913,22 +913,27 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // answers EVERY row of the visible page, a company person included, and
     // it is restricted to the ids of the sales of the page.
     //
-    // The count is four in the merged code: the named read of the list
+    // The count is five in the merged code: the named read of the list
     // (B12), the read of the origin of the return (station 1.9, K7), the
-    // read of the plan of the return (station 3.4, D4) and the all-rows read
-    // of the money of the sales (station 1.9c.ii, payments lead). The
-    // callers of the elevation are the files of the list above.
-    expect(calls).toBe(4)
-    // The fourth lift is pinned by its call site: it wraps exactly the
-    // all-rows money read of the list, and only the balance it yields is kept.
+    // read of the plan of the return (station 3.4, D4), the all-rows read
+    // of the money of the sales (station 1.9c.ii, payments lead) and the
+    // posted return headers that station 4.5 reads separately, after the
+    // origin and the destination are authorized, under the lock of the
+    // original invoice. The callers of the elevation are the files of the
+    // list above.
+    expect(calls).toBe(5)
+    // The all-rows money lift is pinned by its call site: it wraps exactly
+    // the all-rows money read of the list, and only the balance it yields
+    // is kept.
     expect(content).toMatch(
       /const allocationsBySaleId = await withScopeElevated\([\s\S]{0,300}?readSalePaymentAllocationsBatch\([\s\S]{0,200}?COMPANY_SCOPE,/,
     )
     expect(content.split('allocationsBySaleId').length - 1).toBe(2)
     expect(content).toMatch(/balanceDueBySaleId\.set\(\s*sale\.id,\s*saleOutstanding\([\s\S]{0,120}?allocations, currency\)\.outstanding,/)
-    // Posted return headers are read separately after origin and destination
-    // authorization, using a fresh snapshot under the original invoice lock.
-    expect(calls).toBe(4)
+    // Station 4.5: the posted return headers are read separately, after the
+    // origin and the destination are authorized, using a fresh snapshot under
+    // the original invoice lock.
+    expect(content).toContain('const existingReturns = await withScopeElevated(tx, () => tx')
     expect(content).toContain('if (isReturn && returnAgainst) {')
     expect(content).toContain('async function pageReturns(')
   })

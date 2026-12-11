@@ -34,7 +34,7 @@ import { branchFilter, COMPANY_SCOPE, isRowInScope, requireBranchAccess, scopeOf
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { BranchScopeError } from '@/lib/branches/errors'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
-import { paymentInsert, refundInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { paymentInsert, refundInsert, salesInsert, stockMovementInsert, type SalesInsert } from '@/lib/branches/inserts'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, computeTenderChannels, planTenders, saleRefundRows, splitRefundByTender, validateRefundSplit, type RefundableTender, type ReturnRefundPlan, type TenderPlan } from '@/lib/sales/tenders'
 import {
   readSalePaymentAllocations,
@@ -2361,7 +2361,6 @@ export async function POST(request: NextRequest) {
               // all run with the scope of the transaction lifted: the scope
               // is restored right after the read, also when the read fails.
               const { originalRows, refundBasis } = await withScopeElevated(tx, async () => {
-              const { refundRows, refundBasis } = await withScopeElevated(tx, async () => {
                 // The payment rows of the original sale, read under its lock:
                 // the money tables hide the rows of another branch.
                 const originalPaymentRows = await tx.select({
@@ -2854,7 +2853,7 @@ export async function POST(request: NextRequest) {
             const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
 
             // Create sale
-            const saleResult = await tx.insert(sales).values({
+            const saleResult = await tx.insert(sales).values(salesInsert({
               tenantId: session.user.tenantId,
               createdBy: userId,
               customerId: customerId || null,
@@ -2907,8 +2906,15 @@ export async function POST(request: NextRequest) {
               salonPostingEpoch: salonActivation === null ? 0 : 1,
               salonPostingWriter: salonActivation === null ? null : 'pos',
               salonCommissionOwner: salonOwner,
-              createdAt: returnInstant ? sql`${returnInstant}::timestamptz AT TIME ZONE 'UTC'` : undefined,
-            }).returning()
+              // Station 4.5: the instant of the operation, written as the UTC wall
+              // clock of a timestamp without time zone. `salesInsert` types
+              // `createdAt` as a Date (the branch-stamp ratchet of station 1.8),
+              // while the value written here is a SQL expression, so it is cast to
+              // that type: the runtime value is the expression itself.
+              createdAt: (returnInstant
+                ? sql`${returnInstant}::timestamptz AT TIME ZONE 'UTC'`
+                : undefined) as unknown as SalesInsert['createdAt'],
+            })).returning()
             const newSale = (saleResult as typeof sales.$inferSelect[])[0]
 
             // K4 / F5: the hold this sale consumes is deleted here, after the invoice
