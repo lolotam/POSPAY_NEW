@@ -29,6 +29,7 @@ jest.mock('@/hooks/useWebSocket', () => ({
   useDataChange: jest.fn(),
 }))
 
+import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
 import ChatPage from '@/app/c/[slug]/chat/page'
 import { ChatHub } from '@/components/chat/ChatHub'
 import { useChatStore, type ChatConversation, type ChatMessage } from '@/lib/stores/chat-store'
@@ -208,6 +209,7 @@ describe('ChatPage and ChatHub', () => {
       Object.defineProperty(performance, 'getEntriesByType', { configurable: true, writable: true, value: () => [] })
     }
     jest.clearAllMocks()
+    __resetSharedReadsForTests()
     currentPathname = '/c/acme/chat'
     useChatStore.setState({
       conversations: [],

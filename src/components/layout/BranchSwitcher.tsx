@@ -13,6 +13,8 @@ import {
 } from '@ui-sdk/react/select'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { ALL_BRANCHES_VALUE, useSelectedBranch } from '@/hooks/useSelectedBranch'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
+import { sharedRead } from '@/lib/client/shared-read'
 import { cn } from '@/lib/utils'
 
 interface BranchOption {
@@ -42,40 +44,57 @@ function branchLabel(locale: string, branch: BranchOption): string {
  * On a phone the trigger is the icon of the branch and the list; the name of
  * the branch is in the list of the options, so the bar of the header never
  * grows wider than the screen.
+ *
+ * The list of the branches is read only for the people who may read it: the
+ * server asks for the reports permission or the register permission, and the
+ * effective permissions of the person say which one they hold. The read
+ * waits for them, because the role of the session alone does not tell: a
+ * custom role may hold a permission the role does not, and a revoked one
+ * takes it away.
  */
 export function BranchSwitcher({ className }: { className?: string }) {
   const company = useCompanyOptional()
   const locale = useLocale()
   const t = useTranslations('nav')
   const tenantId = company?.tenantId
+  const userId = company?.userId
   const { value, setBranchId } = useSelectedBranch(tenantId)
   const [branches, setBranches] = useState<BranchOption[]>([])
   const [loaded, setLoaded] = useState(false)
+  const { permissions } = useEffectivePermissions()
+
+  // The effective permissions carry the grants and the revocations of the
+  // company: the switcher is read by the people who read the reports or who
+  // work on the register.
+  const permissionsLoaded = permissions !== null
+  const canReadBranches = permissions
+    ? permissions.managePOS === true || permissions.viewReports === true
+    : false
 
   useEffect(() => {
     if (!tenantId) return
+    // The effective permissions are not read yet: the person may be one who
+    // may read the branches, so the request waits for them.
+    if (!permissionsLoaded) return
+    if (!canReadBranches) return
+
     let cancelled = false
 
-    async function loadBranches() {
-      try {
-        const res = await fetch('/api/branches/options')
-        if (!res.ok) return
-        const data = await res.json()
-        if (!cancelled && Array.isArray(data)) {
-          setBranches(data as BranchOption[])
-          setLoaded(true)
-        }
-      } catch {
-        // A failed request leaves the switcher hidden.
-      }
-    }
-
-    void loadBranches()
+    void (async () => {
+      const result = await sharedRead<BranchOption[]>(
+        { userId, tenantId },
+        '/api/branches/options',
+      )
+      if (cancelled) return
+      if (!result.ok || !Array.isArray(result.data)) return
+      setBranches(result.data)
+      setLoaded(true)
+    })()
 
     return () => {
       cancelled = true
     }
-  }, [tenantId])
+  }, [tenantId, userId, permissionsLoaded, canReadBranches])
 
   const items = useMemo(
     () => [

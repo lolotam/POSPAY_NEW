@@ -8,6 +8,8 @@ import {
   SCOPE_DISCONNECTED_EVENT,
   SCOPE_RECONNECTED_EVENT,
 } from '@/lib/websocket/client'
+import { bumpSharedReadContext } from '@/lib/client/shared-read'
+import { cancelAllRealtimeRefreshes } from '@/lib/client/realtime-refresh'
 
 /**
  * The branch scope of the caller, as the client learns it (station 1.9c, part
@@ -134,6 +136,21 @@ function resolveIdentityKey(
   return `${userId ?? ''}::${tenant}`
 }
 
+/**
+ * The scope of the session, as it was read the last time.
+ *
+ * A scope that changes (it is narrowed, or the branches change) means that
+ * nothing read under the old scope may be served any more.
+ */
+let lastKnownScope: MyScope | null = null
+
+/** The scope as a key, to tell two scopes apart. */
+function scopeKeyOf(scope: MyScope | null): string {
+  if (!scope) return ''
+  if (scope.mode === 'company') return 'company'
+  return ['scoped', ...scope.branchIds].join(':')
+}
+
 async function requestScope(): Promise<MyScope | null> {
   try {
     const response = await fetch('/api/my/scope', { cache: 'no-store' })
@@ -192,6 +209,13 @@ function readScope(
     const next = await requestScope()
     const current = entries.get(identityKey)
     if (!current || current.generation !== generation) return null
+    // The scope changed: nothing read under the old scope may be served,
+    // and a refresh that waits for its window is dropped.
+    if (next && lastKnownScope && scopeKeyOf(next) !== scopeKeyOf(lastKnownScope)) {
+      bumpSharedReadContext()
+      cancelAllRealtimeRefreshes()
+    }
+    if (next) lastKnownScope = next
     current.scope = next
     current.resolved = true
     current.revalidating = false
@@ -270,6 +294,7 @@ export function __resetMyScopeCacheForTests(): void {
   consumers.clear()
   latestConsumer = null
   generationCounter = 0
+  lastKnownScope = null
 }
 
 function ensureWindowListeners(): void {

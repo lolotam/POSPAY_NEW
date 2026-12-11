@@ -104,6 +104,7 @@ jest.mock('@/components/layout/StorageBanner', () => ({
   StorageBanner: () => null,
 }))
 
+import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
 import { AlertBell } from '@/components/layout/AlertBell'
 import { CompanySwitcher } from '@/components/layout/CompanySwitcher'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
@@ -113,6 +114,7 @@ import { usePanelAlign } from '@/lib/ui/use-panel-align'
 
 beforeEach(() => {
   jest.clearAllMocks()
+  __resetSharedReadsForTests()
   document.documentElement.dir = ''
   global.fetch = jest.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input.toString()

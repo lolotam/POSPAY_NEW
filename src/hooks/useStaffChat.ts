@@ -1,57 +1,75 @@
 'use client'
 
 import { useCallback, useEffect, useRef } from 'react'
-import { useChatStore, ChatMessage } from '@/lib/stores/chat-store'
+import { useChatStore, ChatMessage, ChatConversation } from '@/lib/stores/chat-store'
 import { useWebSocket, useDataChange } from './useWebSocket'
 import { useSession } from 'next-auth/react'
+import {
+  cancelRealtimeRefresh,
+  scheduleRealtimeRefresh,
+  type RealtimeRefreshListener,
+} from '@/lib/client/realtime-refresh'
+import { invalidateSharedRead, sharedRead } from '@/lib/client/shared-read'
+import type { RealtimeRefreshContext } from './useRealtimeData'
 import type { DataChangeEvent } from '@/lib/websocket/events'
+
+/** The key the conversations of the person are gathered under. */
+const CONVERSATIONS_KEY = 'staff-chat:conversations'
+
+/** The key the messages of one conversation are gathered under. */
+function messagesKey(conversationId: string): string {
+  return ['staff-chat', 'messages', conversationId].join(':')
+}
 
 export function useStaffChat() {
   const store = useChatStore()
   const { status } = useWebSocket()
   const { data: session } = useSession()
   const currentUserId = session?.user?.id || ''
+  const tenantId = session?.user?.tenantId ?? null
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const failCountRef = useRef(0)
   const storeRef = useRef(store)
-  storeRef.current = store
+  useEffect(() => {
+    storeRef.current = store
+  })
 
-  // Fetch conversations list
-  const fetchConversations = useCallback(async () => {
-    try {
-      const res = await fetch('/api/chat/conversations')
-      if (res.ok) {
-        const data = await res.json()
-        store.setConversations(data.data || [])
-      }
-    } catch {
-      // silent fail
-    }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Fetch conversations list. Every read but the one of the mount wants the
+  // list as it is now: a conversation may have been created since.
+  const fetchConversations = useCallback(async (context?: RealtimeRefreshContext) => {
+    const result = await sharedRead<{ data?: ChatConversation[] }>(
+      { userId: currentUserId, tenantId },
+      '/api/chat/conversations',
+      { fresh: context?.fresh ?? true, since: context?.since },
+    )
+    if (!result.ok || !result.data) return
+    storeRef.current.setConversations(result.data.data || [])
+  }, [currentUserId, tenantId])
 
   // Fetch messages for active conversation
-  const fetchMessages = useCallback(async (conversationId: string, before?: string) => {
-    try {
-      store.setMessagesLoading(true)
-      const params = new URLSearchParams({ limit: '50' })
-      if (before) params.set('before', before)
-      const res = await fetch(`/api/chat/conversations/${conversationId}/messages?${params}`)
-      if (res.ok) {
-        const data = await res.json()
-        if (before) {
-          store.prependMessages(data.messages || [])
-        } else {
-          store.setMessages(data.messages || [])
-        }
-        return data
+  const fetchMessages = useCallback(async (
+    conversationId: string,
+    before?: string,
+    context?: RealtimeRefreshContext,
+  ) => {
+    storeRef.current.setMessagesLoading(true)
+    const params = new URLSearchParams({ limit: '50' })
+    if (before) params.set('before', before)
+    const result = await sharedRead<{ messages?: ChatMessage[]; hasMore: boolean }>(
+      { userId: currentUserId, tenantId },
+      `/api/chat/conversations/${conversationId}/messages?${params}`,
+      { fresh: context?.fresh ?? true, since: context?.since },
+    )
+    if (result.ok && result.data) {
+      if (before) {
+        storeRef.current.prependMessages(result.data.messages || [])
+      } else {
+        storeRef.current.setMessages(result.data.messages || [])
       }
-    } catch {
-      // silent fail
-    } finally {
-      store.setMessagesLoading(false)
     }
-    return null
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    storeRef.current.setMessagesLoading(false)
+    return result.ok ? result.data : null
+  }, [currentUserId, tenantId])
 
   // Send a message
   const sendMessage = useCallback(async (conversationId: string, content: string): Promise<ChatMessage | null> => {
@@ -63,8 +81,8 @@ export function useStaffChat() {
       })
       if (res.ok) {
         const msg = await res.json()
-        store.addMessage(msg)
-        store.updateConversationPreview(
+        storeRef.current.addMessage(msg)
+        storeRef.current.updateConversationPreview(
           conversationId,
           content.slice(0, 100),
           msg.senderName,
@@ -76,17 +94,17 @@ export function useStaffChat() {
       // silent fail
     }
     return null
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   // Mark conversation as read
   const markAsRead = useCallback(async (conversationId: string) => {
-    store.markConversationRead(conversationId)
+    storeRef.current.markConversationRead(conversationId)
     try {
       await fetch(`/api/chat/conversations/${conversationId}/read`, { method: 'POST' })
     } catch {
       // silent fail
     }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   // Fetch unread count with backoff on failure
   const fetchUnreadCount = useCallback(async () => {
@@ -94,7 +112,7 @@ export function useStaffChat() {
       const res = await fetch('/api/chat/unread')
       if (res.ok) {
         const data = await res.json()
-        store.setTotalUnreadCount(data.unreadCount || 0)
+        storeRef.current.setTotalUnreadCount(data.unreadCount || 0)
         failCountRef.current = 0
       } else {
         failCountRef.current++
@@ -102,7 +120,7 @@ export function useStaffChat() {
     } catch {
       failCountRef.current++
     }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   // Create conversation
   const createConversation = useCallback(async (
@@ -120,7 +138,9 @@ export function useStaffChat() {
       })
       if (res.ok) {
         const data = await res.json()
-        await fetchConversations()
+        // The list changed: the answer that was read before may not be served.
+        invalidateSharedRead('/api/chat/conversations')
+        await fetchConversations({ source: 'manual', fresh: true, since: Date.now() })
         return data
       }
     } catch {
@@ -128,6 +148,26 @@ export function useStaffChat() {
     }
     return null
   }, [fetchConversations])
+
+  // The listeners of the coalescer: one for the conversations, one for the
+  // messages of every conversation.
+  const conversationsListener = useCallback<RealtimeRefreshListener>(({ fresh, since }) => {
+    void fetchConversations({ source: 'event', fresh, since })
+  }, [fetchConversations])
+
+  const messageListenersRef = useRef(new Map<string, RealtimeRefreshListener>())
+
+  const messageListener = useCallback((conversationId: string): RealtimeRefreshListener => {
+    const listeners = messageListenersRef.current
+    let listener = listeners.get(conversationId)
+    if (!listener) {
+      listener = ({ fresh, since }) => {
+        void fetchMessages(conversationId, undefined, { source: 'event', fresh, since })
+      }
+      listeners.set(conversationId, listener)
+    }
+    return listener
+  }, [fetchMessages])
 
   // Listen for real-time chat events via WebSocket
   const handleChatEvent = useCallback((event: DataChangeEvent) => {
@@ -138,9 +178,14 @@ export function useStaffChat() {
     if (data?.senderId === currentUserId) return
 
     if (event.action === 'created' && data?.conversationId) {
-      // New message received - refresh messages if viewing this conversation
+      // New message received - refresh messages if viewing this conversation.
+      // The messages of one conversation are read once for a burst of events.
       if (s.activeConversationId === data.conversationId) {
-        fetchMessages(data.conversationId)
+        scheduleRealtimeRefresh(
+          messagesKey(data.conversationId),
+          messageListener(data.conversationId),
+          Date.now(),
+        )
       }
 
       // Update conversation preview and unread count
@@ -153,22 +198,35 @@ export function useStaffChat() {
         )
       }
 
-      // Increment unread if not viewing this conversation
+      // Increment unread if not viewing this conversation. Every message
+      // counts, even when the reads are gathered.
       if (s.activeConversationId !== data.conversationId || !s.widgetOpen) {
         s.incrementUnread(data.conversationId)
       }
 
       // If it's a new conversation we don't have, refresh the list
       if (data.type === 'new-conversation') {
-        fetchConversations()
+        scheduleRealtimeRefresh(CONVERSATIONS_KEY, conversationsListener, Date.now())
       }
     } else if (event.action === 'updated') {
       // Conversation updated (participants changed, etc.)
-      fetchConversations()
+      scheduleRealtimeRefresh(CONVERSATIONS_KEY, conversationsListener, Date.now())
     }
-  }, [currentUserId, fetchMessages, fetchConversations])
+  }, [conversationsListener, currentUserId, messageListener])
 
   useDataChange('staff-chat', handleChatEvent, [handleChatEvent])
+
+  // A surface that is gone does not read anything any more.
+  useEffect(() => {
+    const messageListeners = messageListenersRef.current
+    return () => {
+      cancelRealtimeRefresh(CONVERSATIONS_KEY, conversationsListener)
+      for (const [conversationId, listener] of messageListeners) {
+        cancelRealtimeRefresh(messagesKey(conversationId), listener)
+      }
+      messageListeners.clear()
+    }
+  }, [conversationsListener])
 
   // Poll unread count with exponential backoff on failure
   useEffect(() => {
@@ -204,9 +262,10 @@ export function useStaffChat() {
     }
   }, [fetchUnreadCount])
 
-  // Initial fetch of conversations
+  // Initial fetch of conversations. The mount may be served from the short
+  // cache: the list was read a moment ago.
   useEffect(() => {
-    fetchConversations()
+    fetchConversations({ source: 'mount', fresh: false })
   }, [fetchConversations])
 
   return {

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useCallback, useMemo, use } from 'react'
-import { useRealtimeDataMultiple } from '@/hooks'
+import { useRealtimeDataMultiple, type RealtimeRefreshContext } from '@/hooks'
 import { useTranslations } from 'next-intl'
 import Link from 'next/link'
 import {
@@ -718,8 +718,8 @@ export default function UsagePage({
   const [breakdown, setBreakdown] = useState<BreakdownData | null>(null)
   const [breakdownLoading, setBreakdownLoading] = useState(true)
 
-  const fetchUsage = useCallback(async (showRefresh = false) => {
-    if (showRefresh) setRefreshing(true)
+  const fetchUsage = useCallback(async (context?: RealtimeRefreshContext) => {
+    if (context?.source === 'manual') setRefreshing(true)
     try {
       const res = await fetch(`/api/account/usage/${tenantId}`)
       if (res.ok) {
@@ -769,7 +769,7 @@ export default function UsagePage({
   useRealtimeDataMultiple([fetchUsage, fetchBreakdown], { entityType: 'account-usage' })
 
   const handleRefresh = useCallback(() => {
-    fetchUsage(true)
+    fetchUsage({ source: 'manual', fresh: true, since: Date.now() })
     fetchBreakdown()
   }, [fetchUsage, fetchBreakdown])
 
