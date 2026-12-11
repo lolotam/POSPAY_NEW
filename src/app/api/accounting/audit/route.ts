@@ -4,12 +4,72 @@ import { requirePermission } from '@/lib/auth/roles'
 import { sql } from 'drizzle-orm'
 import { subMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { moneyNumber } from '@/lib/utils/money-values'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { BranchRowNotFoundError, BranchScopeError } from '@/lib/branches/errors'
+import { ERROR_CONTRACT_HEADER, isErrorContractEnabled } from '@/lib/errors/contract'
+import { errorResponse } from '@/lib/errors/response'
+import type {
+  AccountBalanceConsistencyParams,
+  AuditCheckId,
+  AuditCheckParams,
+  AuditOutcome,
+  BalanceDriftRow,
+  BuiltInAccountId,
+  CostCenterCoverageParams,
+  DebitCreditBalanceParams,
+  OrphanedGlEntriesParams,
+  SystemAccountConfigurationParams,
+  UnpostedEntriesParams,
+} from '@/lib/accounting/audit-contract'
 
-export async function GET() {
+/**
+ * One check of the audit, in the shape the route builds it.
+ *
+ * The legacy fields are the body every client of the old contract reads, and
+ * they are built from the same values as before. The id, the outcome and the
+ * typed parameters are the new representation: they name the check, name what
+ * happened and carry the values the screen renders, so the screen never reads
+ * an English sentence to know what the result was.
+ */
+interface AuditCheckDraft {
+  id: AuditCheckId
+  name: string
+  status: 'pass' | 'warn' | 'fail'
+  message: string
+  details?: unknown
+  outcome: AuditOutcome
+  params?: AuditCheckParams
+}
+
+/** The body of a check, in the legacy representation. */
+function legacyCheckOf(draft: AuditCheckDraft): Record<string, unknown> {
+  const legacy: Record<string, unknown> = {
+    name: draft.name,
+    status: draft.status,
+    message: draft.message,
+  }
+  if (draft.details !== undefined) legacy.details = draft.details
+  return legacy
+}
+
+/** The body of a check, in the new representation. */
+function contractedCheckOf(draft: AuditCheckDraft): Record<string, unknown> {
+  const contracted: Record<string, unknown> = {
+    ...legacyCheckOf(draft),
+    id: draft.id,
+    outcome: draft.outcome,
+  }
+  if (draft.params !== undefined) contracted.params = draft.params
+  return contracted
+}
+
+export async function GET(request: Request) {
+  // The header asks for the representation only; the access, the scope and the
+  // disclosure are the same in both modes.
+  const contracted = isErrorContractEnabled(request)
+
   try {
     const result = await withAuthTenant(async (session, db) => {
       // Station 1.9b, disposition C (B7): the accounting audit has no
@@ -17,17 +77,20 @@ export async function GET() {
       requireCompanyScreen(scopeOf(session))
 
       const permError = requirePermission(session, 'viewAccounting')
-      if (permError) return permError
+      if (permError) {
+        // The refusal keeps its legacy body; the new representation names it.
+        return {
+          kind: 'refusal' as const,
+          body: { error: 'Insufficient permissions' },
+          status: 403,
+          issue: { code: 'FORBIDDEN' as const },
+        }
+      }
 
       const tenantId = session.user.tenantId
       // The currency of the tenant decides the decimals of every amount.
       const currency = await getTenantCurrency(db, tenantId)
-      const checks: {
-        name: string
-        status: 'pass' | 'warn' | 'fail'
-        message: string
-        details?: unknown
-      }[] = []
+      const checks: AuditCheckDraft[] = []
 
       // 1. Debit/Credit Balance Check - total debits must equal total credits
       try {
@@ -51,18 +114,33 @@ export async function GET() {
         const totalCredit = moneyNumber(String(balanceCheck?.total_credit || '0'), currency)
         const balanced = Number(imbalanceText) === 0
 
+        const params: DebitCreditBalanceParams = {
+          totalDebit: moneyText(String(balanceCheck?.total_debit || '0'), currency),
+          totalCredit: moneyText(String(balanceCheck?.total_credit || '0'), currency),
+          imbalance: moneyText(imbalanceText, currency),
+        }
+
         checks.push({
+          id: 'debitCreditBalance',
           name: 'Debit/Credit Balance',
           status: balanced ? 'pass' : 'fail',
           message: balanced
             ? `Balanced. Total debits: ${totalDebit.toLocaleString()}, Total credits: ${totalCredit.toLocaleString()}`
             : `IMBALANCED by ${imbalance.toLocaleString()}. Total debits: ${totalDebit.toLocaleString()}, Total credits: ${totalCredit.toLocaleString()}`,
           details: { totalDebit, totalCredit, imbalance },
+          outcome: balanced ? 'balanced' : 'imbalanced',
+          params,
         })
       } catch (error) {
         // Station 1.9b, B14: a scope refusal is never swallowed by a check.
         if (error instanceof BranchScopeError || error instanceof BranchRowNotFoundError) throw error
-        checks.push({ name: 'Debit/Credit Balance', status: 'fail', message: 'Failed to check' })
+        checks.push({
+          id: 'debitCreditBalance',
+          name: 'Debit/Credit Balance',
+          status: 'fail',
+          message: 'Failed to check',
+          outcome: 'checkFailed',
+        })
       }
 
       // 2. Account Balance Consistency - compare running balance with GL sum
@@ -85,24 +163,48 @@ export async function GET() {
         `)
 
         const rows = inconsistencies.rows || []
+        const shownRows = rows.slice(0, 10)
+        const driftRows: BalanceDriftRow[] = shownRows.map((r: Record<string, unknown>) => ({
+          accountNumber: String(r.account_number ?? ''),
+          name: String(r.name ?? ''),
+          runningBalance: moneyText(r.running_balance as string | number, currency),
+          calculatedBalance: moneyText(r.calculated_balance as string | number, currency),
+          drift: moneyText(r.drift as string | number, currency),
+        }))
+        const params: AccountBalanceConsistencyParams = {
+          driftCount: rows.length,
+          driftRows,
+        }
+
         checks.push({
+          id: 'accountBalanceConsistency',
           name: 'Account Balance Consistency',
           status: rows.length === 0 ? 'pass' : 'warn',
           message: rows.length === 0
             ? 'All account balances match GL entry sums'
             : `${rows.length} account(s) have balance drift`,
-          details: rows.length > 0 ? rows.slice(0, 10).map((r: Record<string, unknown>) => ({
-            accountNumber: r.account_number,
-            name: r.name,
-            runningBalance: r.running_balance,
-            calculatedBalance: r.calculated_balance,
-            drift: r.drift,
-          })) : undefined,
+          details: rows.length > 0
+            ? shownRows.map((r: Record<string, unknown>) => ({
+              accountNumber: r.account_number,
+              name: r.name,
+              runningBalance: r.running_balance,
+              calculatedBalance: r.calculated_balance,
+              drift: r.drift,
+            }))
+            : undefined,
+          outcome: rows.length === 0 ? 'balancesMatch' : 'balanceDrift',
+          params,
         })
       } catch (error) {
         // Station 1.9b, B14: a scope refusal is never swallowed by a check.
         if (error instanceof BranchScopeError || error instanceof BranchRowNotFoundError) throw error
-        checks.push({ name: 'Account Balance Consistency', status: 'fail', message: 'Failed to check' })
+        checks.push({
+          id: 'accountBalanceConsistency',
+          name: 'Account Balance Consistency',
+          status: 'fail',
+          message: 'Failed to check',
+          outcome: 'checkFailed',
+        })
       }
 
       // 3. Unposted Sales - completed sales without GL entries
@@ -121,17 +223,28 @@ export async function GET() {
         const unpostedSales = (unpostedSalesRes as { rows?: Record<string, unknown>[] }).rows?.[0]
 
         const count = Number(unpostedSales?.count || 0)
+        const params: UnpostedEntriesParams = { count }
+
         checks.push({
+          id: 'unpostedSales',
           name: 'Unposted Sales',
           status: count === 0 ? 'pass' : 'warn',
           message: count === 0
             ? 'All completed sales have GL entries'
             : `${count} completed sale(s) without GL entries`,
+          outcome: count === 0 ? 'allPosted' : 'missingEntries',
+          params,
         })
       } catch (error) {
         // Station 1.9b, B14: a scope refusal is never swallowed by a check.
         if (error instanceof BranchScopeError || error instanceof BranchRowNotFoundError) throw error
-        checks.push({ name: 'Unposted Sales', status: 'fail', message: 'Failed to check' })
+        checks.push({
+          id: 'unpostedSales',
+          name: 'Unposted Sales',
+          status: 'fail',
+          message: 'Failed to check',
+          outcome: 'checkFailed',
+        })
       }
 
       // 4. Unposted Purchases - submitted purchases without GL entries
@@ -150,17 +263,28 @@ export async function GET() {
         const unpostedPurchases = (unpostedPurchasesRes as { rows?: Record<string, unknown>[] }).rows?.[0]
 
         const count = Number(unpostedPurchases?.count || 0)
+        const params: UnpostedEntriesParams = { count }
+
         checks.push({
+          id: 'unpostedPurchases',
           name: 'Unposted Purchases',
           status: count === 0 ? 'pass' : 'warn',
           message: count === 0
             ? 'All submitted purchases have GL entries'
             : `${count} submitted purchase(s) without GL entries`,
+          outcome: count === 0 ? 'allPosted' : 'missingEntries',
+          params,
         })
       } catch (error) {
         // Station 1.9b, B14: a scope refusal is never swallowed by a check.
         if (error instanceof BranchScopeError || error instanceof BranchRowNotFoundError) throw error
-        checks.push({ name: 'Unposted Purchases', status: 'fail', message: 'Failed to check' })
+        checks.push({
+          id: 'unpostedPurchases',
+          name: 'Unposted Purchases',
+          status: 'fail',
+          message: 'Failed to check',
+          outcome: 'checkFailed',
+        })
       }
 
       // 5. Missing System Accounts - check all required default accounts
@@ -188,24 +312,33 @@ export async function GET() {
 
         if (!settings) {
           checks.push({
+            id: 'systemAccountConfiguration',
             name: 'System Account Configuration',
             status: 'fail',
             message: 'No accounting settings found. Run setup wizard.',
+            outcome: 'noSettings',
           })
         } else {
-          const required = [
-            { key: 'default_cash_account_id', label: 'Cash' },
-            { key: 'default_bank_account_id', label: 'Bank' },
-            { key: 'default_receivable_account_id', label: 'Receivable' },
-            { key: 'default_payable_account_id', label: 'Payable' },
-            { key: 'default_income_account_id', label: 'Income' },
-            { key: 'default_cogs_account_id', label: 'COGS' },
-            { key: 'default_stock_account_id', label: 'Stock' },
-            { key: 'default_tax_account_id', label: 'Tax' },
+          const required: Array<{ key: string; label: string; id: BuiltInAccountId }> = [
+            { key: 'default_cash_account_id', label: 'Cash', id: 'cash' },
+            { key: 'default_bank_account_id', label: 'Bank', id: 'bank' },
+            { key: 'default_receivable_account_id', label: 'Receivable', id: 'receivable' },
+            { key: 'default_payable_account_id', label: 'Payable', id: 'payable' },
+            { key: 'default_income_account_id', label: 'Income', id: 'income' },
+            { key: 'default_cogs_account_id', label: 'COGS', id: 'cogs' },
+            { key: 'default_stock_account_id', label: 'Stock', id: 'stock' },
+            { key: 'default_tax_account_id', label: 'Tax', id: 'tax' },
           ]
           const missing = required.filter(r => !(settings as Record<string, unknown>)[r.key])
 
+          const params: SystemAccountConfigurationParams = {
+            missingAccountIds: missing.map(m => m.id),
+            autoPostSales: (settings as Record<string, unknown>).auto_post_sales === true,
+            autoPostPurchases: (settings as Record<string, unknown>).auto_post_purchases === true,
+          }
+
           checks.push({
+            id: 'systemAccountConfiguration',
             name: 'System Account Configuration',
             status: missing.length === 0 ? 'pass' : 'fail',
             message: missing.length === 0
@@ -216,12 +349,20 @@ export async function GET() {
               autoPostPurchases: (settings as Record<string, unknown>).auto_post_purchases,
               missing: missing.map(m => m.label),
             },
+            outcome: missing.length === 0 ? 'configured' : 'missingAccounts',
+            params,
           })
         }
       } catch (error) {
         // Station 1.9b, B14: a scope refusal is never swallowed by a check.
         if (error instanceof BranchScopeError || error instanceof BranchRowNotFoundError) throw error
-        checks.push({ name: 'System Account Configuration', status: 'fail', message: 'Failed to check' })
+        checks.push({
+          id: 'systemAccountConfiguration',
+          name: 'System Account Configuration',
+          status: 'fail',
+          message: 'Failed to check',
+          outcome: 'checkFailed',
+        })
       }
 
       // 6. Cost Center Coverage
@@ -239,15 +380,26 @@ export async function GET() {
         const withCC = Number(salesCoverage?.with_cost_center || 0)
         const pct = total > 0 ? Math.round((withCC / total) * 100) : 100
 
+        const params: CostCenterCoverageParams = { percent: pct, assigned: withCC, total }
+
         checks.push({
+          id: 'costCenterCoverageSales',
           name: 'Cost Center Coverage (Sales)',
           status: pct >= 80 ? 'pass' : pct >= 50 ? 'warn' : 'fail',
           message: `${pct}% of completed sales have cost centers assigned (${withCC}/${total})`,
+          outcome: 'coverage',
+          params,
         })
       } catch (error) {
         // Station 1.9b, B14: a scope refusal is never swallowed by a check.
         if (error instanceof BranchScopeError || error instanceof BranchRowNotFoundError) throw error
-        checks.push({ name: 'Cost Center Coverage (Sales)', status: 'fail', message: 'Failed to check' })
+        checks.push({
+          id: 'costCenterCoverageSales',
+          name: 'Cost Center Coverage (Sales)',
+          status: 'fail',
+          message: 'Failed to check',
+          outcome: 'checkFailed',
+        })
       }
 
       // 7. Orphaned GL Entries
@@ -271,18 +423,35 @@ export async function GET() {
         const orphanRows = orphanedResults.rows || []
         const totalOrphaned = orphanRows.reduce((sum: number, r: Record<string, unknown>) => sum + Number(r.count || 0), 0)
 
+        const params: OrphanedGlEntriesParams = {
+          total: totalOrphaned,
+          entries: orphanRows.map((r: Record<string, unknown>) => ({
+            voucherType: String(r.voucher_type ?? ''),
+            count: Number(r.count || 0),
+          })),
+        }
+
         checks.push({
+          id: 'orphanedGlEntries',
           name: 'Orphaned GL Entries',
           status: totalOrphaned === 0 ? 'pass' : 'warn',
           message: totalOrphaned === 0
             ? 'No orphaned GL entries found'
             : `${totalOrphaned} GL entries reference deleted documents`,
           details: totalOrphaned > 0 ? orphanRows : undefined,
+          outcome: totalOrphaned === 0 ? 'noOrphans' : 'orphansFound',
+          params,
         })
       } catch (error) {
         // Station 1.9b, B14: a scope refusal is never swallowed by a check.
         if (error instanceof BranchScopeError || error instanceof BranchRowNotFoundError) throw error
-        checks.push({ name: 'Orphaned GL Entries', status: 'fail', message: 'Failed to check' })
+        checks.push({
+          id: 'orphanedGlEntries',
+          name: 'Orphaned GL Entries',
+          status: 'fail',
+          message: 'Failed to check',
+          outcome: 'checkFailed',
+        })
       }
 
       // Summary
@@ -291,23 +460,40 @@ export async function GET() {
       const failCount = checks.filter(c => c.status === 'fail').length
 
       return {
-        checks,
-        summary: {
-          total: checks.length,
-          pass: passCount,
-          warn: warnCount,
-          fail: failCount,
-          overallStatus: failCount > 0 ? 'fail' : warnCount > 0 ? 'warn' : 'pass',
+        kind: 'payload' as const,
+        payload: {
+          checks: contracted ? checks.map(contractedCheckOf) : checks.map(legacyCheckOf),
+          summary: {
+            total: checks.length,
+            pass: passCount,
+            warn: warnCount,
+            fail: failCount,
+            overallStatus: failCount > 0 ? 'fail' : warnCount > 0 ? 'warn' : 'pass',
+          },
+          auditedAt: new Date().toISOString(),
         },
-        auditedAt: new Date().toISOString(),
       }
     })
 
     if (!result) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } },
+      )
     }
 
-    return NextResponse.json(result)
+    if (result.kind === 'refusal') {
+      return errorResponse(request, result.body, {
+        status: result.status,
+        issue: result.issue,
+      })
+    }
+
+    // The two representations are kept apart for any cache that holds them.
+    return NextResponse.json(result.payload, {
+      headers: contracted ? { Vary: ERROR_CONTRACT_HEADER } : undefined,
+    })
   } catch (error) {
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
     const refusal = hierarchyErrorResponse(error)
