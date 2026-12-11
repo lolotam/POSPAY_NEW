@@ -181,7 +181,7 @@ describe('The invoice of a sale (RTL)', () => {
 
     await waitFor(() => expect(amountNextTo('Paid')).toBe('12.000'))
     expect(amountNextTo('Paid')).toBe('12.000')
-    expect(amountNextTo('Tendered')).toBe('15.000')
+    expect(amountNextTo('Cash tendered')).toBe('15.000')
     expect(amountNextTo('Change')).toBe('3.000')
   })
 
@@ -270,7 +270,7 @@ describe('The invoice of a sale (RTL)', () => {
     expect(voidButton).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText('مرتجع نشط')).toBeInTheDocument()
     expect(amountNextTo('مدفوع')).toBe('12.000')
-    expect(amountNextTo('المبلغ المتسلم')).toBe('15.000')
+    expect(amountNextTo('النقد المستلم')).toBe('15.000')
     expect(amountNextTo('الباقي')).toBe('3.000')
   })
 
