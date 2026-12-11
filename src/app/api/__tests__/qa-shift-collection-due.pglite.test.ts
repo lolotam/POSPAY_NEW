@@ -13,7 +13,7 @@
 
 import crypto from 'node:crypto'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { eq } from 'drizzle-orm'
+import { eq, ne } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
@@ -754,6 +754,119 @@ describe('The collection of an invoice uses the money that is really due (PGlite
     expect(await listBalanceDue(saleId)).toBe('7.000')
   })
 
+  it('answers the list with the debt a cash refund left and with the debt a return took down', async () => {
+    const refundedId = '99999999-9999-4999-8999-999999999921'
+    const appliedId = '99999999-9999-4999-8999-999999999922'
+    await seedInvoice({
+      id: refundedId,
+      total: '10.000',
+      headerPaid: '3.000',
+      payments: [{ method: 'cash', amount: '3.000' }],
+      returnTotal: '2.000',
+      returnRefund: { method: 'cash', amount: '2.000' },
+    })
+    await seedInvoice({
+      id: appliedId,
+      total: '10.000',
+      headerPaid: '3.000',
+      payments: [{ method: 'cash', amount: '3.000' }],
+      returnTotal: '2.000',
+    })
+
+    // The return was paid back in cash: the money went back to the customer,
+    // so it never took the debt of the invoice down.
+    expect(await listBalanceDue(refundedId)).toBe('7.000')
+
+    // The same return applied to the debt took it down.
+    expect(await listBalanceDue(appliedId)).toBe('5.000')
+  })
+
+  it('nets a cash refund out and takes the return that was applied to the debt down, on the same invoice', async () => {
+    const saleId = '99999999-9999-4999-8999-999999999923'
+    const cashReturnId = 'a9999999-9999-4999-8999-999999999923'
+    const appliedReturnId = 'b9999999-9999-4999-8999-999999999923'
+    await seedInvoice({
+      id: saleId,
+      total: '10.000',
+      headerPaid: '3.000',
+      payments: [{ method: 'cash', amount: '3.000' }],
+    })
+
+    // A return of 1.000 that was paid back in CASH: the money went back to
+    // the customer, so the debt of the invoice never went down. The write
+    // path of a money refund leaves the negative payment row on the return
+    // itself and the audit row of the refund; neither is money of the invoice.
+    await db.insert(schema.sales).values({
+      id: cashReturnId,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      invoiceNo: 'INV-R-CASH',
+      subtotal: '1.000',
+      total: '1.000',
+      paidAmount: '0.000',
+      paymentMethod: 'cash',
+      status: 'completed',
+      isReturn: true,
+      originalBranchId: BRANCH_ID,
+      returnAgainst: saleId,
+      customerId: CUSTOMER_ID,
+      createdBy: USER_ID,
+    })
+    await db.insert(schema.payments).values({
+      tenantId: TENANT_ID,
+      saleId: cashReturnId,
+      branchId: BRANCH_ID,
+      method: 'cash',
+      amount: '-1.000',
+      appliedAmount: null,
+      receivedBy: USER_ID,
+      sortOrder: 0,
+    })
+    await db.insert(schema.refunds).values({
+      tenantId: TENANT_ID,
+      saleId: cashReturnId,
+      originalSaleId: saleId,
+      branchId: BRANCH_ID,
+      amount: '1.000',
+      method: 'cash',
+      processedBy: USER_ID,
+      reason: 'the customer brought the goods back',
+    })
+
+    // A return of 2.000 that was applied to the debt of the same invoice: no
+    // money went back to the customer, so the receivable went down.
+    await db.insert(schema.sales).values({
+      id: appliedReturnId,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      invoiceNo: 'INV-R-APPLIED',
+      subtotal: '2.000',
+      total: '2.000',
+      paidAmount: '0.000',
+      paymentMethod: 'cash',
+      status: 'completed',
+      isReturn: true,
+      originalBranchId: BRANCH_ID,
+      returnAgainst: saleId,
+      customerId: CUSTOMER_ID,
+      createdBy: USER_ID,
+    })
+
+    // 10.000 - 3.000 - 2.000: the cash refund of the first return is not a
+    // payment of the invoice and does not take its debt down, and the
+    // negative payment row it left on the return is never counted twice.
+    const list = await listBalanceDue(saleId)
+    const detail = await detailBalanceDue(saleId)
+    const payments = await paymentsBalanceDue(saleId)
+
+    expect(list).toBe('5.000')
+    expect(detail.balanceDue).toBe('5.000')
+    expect(detail.receivableOutstanding).toBe('5.000')
+    expect(payments).toBe('5.000')
+    // The three answers are the same money.
+    expect([list, detail.balanceDue, payments]).toEqual(['5.000', '5.000', '5.000'])
+  })
+
   it('keeps a voided return out of the debt of the invoice', async () => {
     const saleId = '99999999-9999-4999-8999-999999999906'
     await seedInvoice({
@@ -974,13 +1087,32 @@ describe('The collection of an invoice uses the money that is really due (PGlite
     },
   )
 
-  it('restricts all four allocation queries to the sales on the visible page', async () => {
+  it('restricts every balance read to the sales on the visible page', async () => {
     const firstId = '99999999-9999-4999-8999-999999999917'
     const nextId = '99999999-9999-4999-8999-999999999918'
-    await seedInvoice({ id: firstId, total: '10.000', payments: [{ method: 'cash', amount: '3.000' }] })
-    await seedInvoice({ id: nextId, total: '10.000', payments: [{ method: 'cash', amount: '8.000' }] })
+    // The refunds are read for the returns of the page, so the page carries a
+    // return of its own (and the next page one too): the read of the refunds
+    // is a balance read like the three allocation queries.
+    const firstReturnId = 'a9999999-9999-4999-8999-999999999917'
+    const nextReturnId = 'a9999999-9999-4999-8999-999999999918'
+    await seedInvoice({
+      id: firstId,
+      total: '10.000',
+      payments: [{ method: 'cash', amount: '3.000' }],
+      returnTotal: '2.000',
+      returnRefund: { method: 'cash', amount: '2.000' },
+    })
+    await seedInvoice({
+      id: nextId,
+      total: '10.000',
+      payments: [{ method: 'cash', amount: '8.000' }],
+      returnTotal: '2.000',
+      returnRefund: { method: 'cash', amount: '2.000' },
+    })
+    // A return is a sale of its own: every sale but the invoice of the page
+    // is pushed to another page, so the page carries one sale and one return.
     await db.update(schema.sales).set({ createdAt: new Date('2026-12-01T00:00:00Z') })
-      .where(eq(schema.sales.id, nextId))
+      .where(ne(schema.sales.id, firstId))
 
     const queries = jest.spyOn(pglite, 'query')
     try {
@@ -989,7 +1121,7 @@ describe('The collection of an invoice uses the money that is really due (PGlite
       expect((await listed.json()).data).toMatchObject([{ id: firstId, balanceDue: '7.000' }])
 
       const allocationQueries = queries.mock.calls.filter(([statement]) => (
-        / from "payments" where | from "payment_entry_references" inner join | from "sales" left join "refunds"/i.test(statement)
+        / from "payments" where | from "payment_entry_references" inner join | from "refunds" where /i.test(statement)
       ))
       expect(allocationQueries).toHaveLength(4)
       for (const [statement, params] of allocationQueries) {
@@ -999,8 +1131,18 @@ describe('The collection of an invoice uses the money that is really due (PGlite
         // sale of another page never reach the query.
         expect(statement).toMatch(/"(sale_id|reference_id|return_against)" = ANY\(\$\d+::uuid\[\]\)/i)
         const ids = (params ?? []).find((param) => Array.isArray(param)) as string[]
-        expect(ids).toContain(firstId)
-        expect(ids).not.toContain(nextId)
+        // The read of the refunds is restricted to the returns of the sales
+        // of the page; the three allocation queries to the sales themselves.
+        const readsRefunds = / from "refunds" where /i.test(statement)
+        if (readsRefunds) {
+          expect(ids).toContain(firstReturnId)
+          expect(ids).not.toContain(nextReturnId)
+          // The returns of another page never reach the query either.
+          expect(ids).not.toContain(nextId)
+        } else {
+          expect(ids).toContain(firstId)
+          expect(ids).not.toContain(nextId)
+        }
       }
     } finally {
       queries.mockRestore()
@@ -1019,7 +1161,7 @@ describe('The collection of an invoice uses the money that is really due (PGlite
 
     // The money that is due is nothing: the text of the answer is the zero
     // of the money module.
-    expect(await listBalanceDue(saleId)).toBe('0')
+    expect(await listBalanceDue(saleId)).toBe('0.000')
 
     // Nothing is asked of a customer that owes nothing.
     const link = await createPaymentLink(

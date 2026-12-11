@@ -199,10 +199,14 @@ export async function GET(request: NextRequest) {
         db,
         session.user.tenantId,
         originalSaleIds,
-        // Station 1.9c.ii (review round 3): the refunds are the money of the
-        // answer of a scoped person. The answer of a company person is the
-        // answer of PR A, so it reads no refund at all.
-        { withRefundMoney: isScoped },
+        // Station 1.9c.ii (review round 3): the refunds are read in a query of
+        // their own, never inside the query of the returns of the page, so the
+        // order the returns come back in is the order of PR A.
+        //
+        // Station QA (shift prefill): that money is the money of the balance
+        // of every sale of the page, a company person included. The `all=true`
+        // array of a company person carries no balance, so it reads no refund.
+        { withRefundMoney: isScoped || !all },
       )
 
       const paidInScopeBySaleId = new Map<string, string>()
@@ -272,13 +276,26 @@ export async function GET(request: NextRequest) {
         // branches of the person is a figure of its own (paidAmountInScope,
         // read above with the scope of the person), and it never feeds the
         // balance.
-        //
-        // The answer of a company person is the answer of PR A: the list
-        // carries no balance for it, and the query of the returns of the page
-        // stays the only read of the returns of the page (review round 3,
-        // BLOCK): a company person never reads a refund row here. The read
-        // therefore stays inside this block, which a company person never
-        // enters.
+      }
+
+      // Station QA (shift prefill): the amount that is still due is answered
+      // for EVERY sale of the page, a company person included. The collection
+      // works from the list, so a row without a balance asks the screen to
+      // work it out from the total and from the money it can see. The read is
+      // restricted to the ids of the sales of the page and reads the money of
+      // the sale itself from every branch, whatever the scope of the person is.
+      //
+      // The query of the returns of the page is the query of PR A and it is
+      // the only read of the returns of the page (review round 3, BLOCK): the
+      // refunds were read in a query of their own, restricted to the ids of
+      // those returns, and their rows only feed the balance below. The
+      // returns of the page are handed over, so the reading of the money never
+      // joins the refunds itself.
+      //
+      // The `all=true` array of a company person keeps the answer of PR A:
+      // that legacy shape carries no balance from the server, so the read is
+      // not run for it at all.
+      if (result.length > 0 && (isScoped || !all)) {
         // Scope lift (ratchet 3 -> 4, payments lead): balanceDue must count legacy pin rows and other-branch payments; only the balance number leaves this block.
         const allocationsBySaleId = await withScopeElevated(
           db as unknown as ScopeElevationClient,
@@ -291,6 +308,10 @@ export async function GET(request: NextRequest) {
               session.user.tenantId,
               result,
               currency,
+              // The returns of the page were read with the branch scope
+              // lifted above, and the refunds of those returns were read in a
+              // query of their own, so they are handed over instead of being
+              // read a second time with a join on the refunds.
               { returns: pageReturnRows },
             ),
         )
@@ -366,10 +387,20 @@ export async function GET(request: NextRequest) {
           linkedReturns,
         }
 
+        // Station QA (shift prefill): the amount that is still due is the
+        // exact decimal text at the decimals of the currency, whatever the
+        // scope of the person is (a number would drop the fils of a dinar).
+        const balanceDue = roundMoney(balanceDueBySaleId.get(sale.id) ?? '0', currency)
+
         // Station 1.9c.ii (R-B9): a scoped person reads the money of their own
         // branches; the header of the sale is the sum of every branch, so it is
         // not answered.
-        if (!isScoped) return row
+        if (!isScoped) {
+          // The `all=true` array of a company person is the answer of PR A: it
+          // carries no balance from the server.
+          if (all) return row
+          return { ...row, balanceDue }
+        }
 
         const scopedRow: typeof row = { ...row }
         delete (scopedRow as { paidAmount?: unknown }).paidAmount
@@ -378,7 +409,7 @@ export async function GET(request: NextRequest) {
           paidAmountInScope: paidInScopeBySaleId.get(sale.id) ?? roundMoney('0', currency),
           // Station 1.9c.ii (review round 2): the real amount that is still
           // due, computed by the server.
-          balanceDue: balanceDueBySaleId.get(sale.id) ?? roundMoney('0', currency),
+          balanceDue,
         }
       })
 
@@ -444,10 +475,13 @@ export async function GET(request: NextRequest) {
  * as a row.
  *
  * Station 1.9c.ii (review round 3): the query of the returns is the query of
- * PR A, unchanged. The refunds are read in a second query, for the answer of
- * a scoped person only: a `LEFT JOIN refunds` inside the query of the returns
- * changes the order the rows come back in, and the answer of a company person
- * has to list the returns in the order PR A answered them.
+ * PR A, unchanged. The refunds are read in a second query, of the refunds
+ * table alone: a `LEFT JOIN refunds` inside the query of the returns changes
+ * the order the rows come back in, and the answer has to list the returns in
+ * the order PR A answered them. That second query filters on
+ * `refunds.tenant_id` (never on RLS alone) and binds the ids of the returns
+ * of the sales of the page as one `uuid[]` parameter; its rows feed the
+ * balance of the page and nothing else.
  *
  * This is the second allowed caller of the elevation; the ratchet pins it by
  * name.
@@ -517,6 +551,13 @@ async function pageReturns(
         return { rows: returnRows, refundRows: [] }
       }
 
+      // The tenant is filtered by the query itself and never by RLS alone
+      // (WSR-012), and the ids of the returns of the page travel as ONE
+      // `uuid[]` parameter (`= ANY($n::uuid[])`), the way
+      // `readSalePaymentAllocationsBatch` binds the ids of the sales of a
+      // batch: a statement binds at most 65,535 parameters, so the number of
+      // parameters never grows with the number of returns of the page
+      // (station 1.9c.ii, review round 3, P1).
       const refundsOfReturns = await db
         .select({
           saleId: refunds.saleId,
@@ -526,7 +567,7 @@ async function pageReturns(
         .from(refunds)
         .where(and(
           eq(refunds.tenantId, tenantId),
-          inArray(refunds.saleId, returnIds),
+          sql`${refunds.saleId} = ANY(${sql.param([...returnIds])}::uuid[])`,
         ))
 
       return { rows: returnRows, refundRows: refundsOfReturns }

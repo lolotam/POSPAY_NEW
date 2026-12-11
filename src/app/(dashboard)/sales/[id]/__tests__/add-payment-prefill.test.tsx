@@ -221,6 +221,6 @@ describe('the receipt of a payment on the screen of a sale', () => {
     // 20.000 is what the server says is still due. The screen must not ask for
     // the 50.000 it can work out from the total of the sale and the rows it
     // reads: the return that took the receivable down is not a payment.
-    expect(params.get('amount')).toBe('20')
+    expect(params.get('amount')).toBe('20.000')
   })
 })

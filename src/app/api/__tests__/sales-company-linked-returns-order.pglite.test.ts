@@ -31,6 +31,9 @@ let testPool: ReturnType<typeof pgliteAsPool> & {
 /** Every statement the route ran on the database. */
 const statements: string[] = []
 
+/** Every statement the route ran on the database, with the parameters it bound. */
+const captured: Array<{ text: string; params: unknown[] }> = []
+
 function getTestPool() {
   if (!testPool) throw new Error('PGlite testPool is not initialized yet')
   return testPool
@@ -81,6 +84,30 @@ const RETURNS = [
   { id: 'b1000000-0000-4000-8000-000000000002', invoiceNo: 'RTN-2', branchId: BRANCH_A, refunds: 1 },
 ]
 
+/**
+ * The amount and the reason of every refund of the fixture: no other row of
+ * the fixture carries them, so a refund row that leaks into the answer of a
+ * company person can be seen.
+ */
+const REFUND_AMOUNT = '4.321'
+const REFUND_REASON = 'refund-row-of-the-page'
+
+/** The refunds of the returns, in the order they are written. */
+const REFUNDS = (() => {
+  const rows: Array<{ id: string; returnId: string; branchId: string; invoiceNo: string }> = []
+  for (const item of RETURNS) {
+    for (let index = 0; index < item.refunds; index++) {
+      rows.push({
+        id: `c1000000-0000-4000-8000-${String(rows.length + 1).padStart(12, '0')}`,
+        returnId: item.id,
+        branchId: item.branchId,
+        invoiceNo: item.invoiceNo,
+      })
+    }
+  }
+  return rows
+})()
+
 function actAs(userId: string, role: 'owner' | 'manager' = 'owner') {
   mockAuthWithCompany.mockImplementation(async () => ({
     user: {
@@ -128,6 +155,28 @@ async function prALinkedReturnsOrder(): Promise<string[]> {
   })
 }
 
+/** Every property of a JSON answer, with the path it sits at. */
+function jsonEntries(
+  node: unknown,
+  path = '$',
+  out: Array<{ path: string; key: string | null; value: unknown }> = [],
+): Array<{ path: string; key: string | null; value: unknown }> {
+  if (Array.isArray(node)) {
+    node.forEach((child, index) => {
+      out.push({ path: `${path}[${index}]`, key: null, value: child })
+      jsonEntries(child, `${path}[${index}]`, out)
+    })
+    return out
+  }
+  if (node && typeof node === 'object') {
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      out.push({ path: `${path}.${key}`, key, value })
+      jsonEntries(value, `${path}.${key}`, out)
+    }
+  }
+  return out
+}
+
 describe('Station 1.9c.ii (review round 3, BLOCK): the linked returns of a company answer (PGlite)', () => {
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
@@ -138,7 +187,10 @@ describe('Station 1.9c.ii (review round 3, BLOCK): the linked returns of a compa
     // of the pool ran it.
     const runQuery = pglite.query.bind(pglite)
     pglite.query = ((text: string, params?: unknown[], options?: unknown) => {
-      if (typeof text === 'string') statements.push(text)
+      if (typeof text === 'string') {
+        statements.push(text)
+        captured.push({ text, params: params ?? [] })
+      }
       return runQuery(text, params as never, options as never)
     }) as unknown as typeof pglite.query
 
@@ -223,18 +275,17 @@ describe('Station 1.9c.ii (review round 3, BLOCK): the linked returns of a compa
 
       // The refunds of the returns, written after every return: the query
       // that joins them reads the rows of two tables.
-      for (const item of RETURNS) {
-        for (let index = 0; index < item.refunds; index++) {
-          await tx.insert(schema.refunds).values({
-            tenantId: TENANT_ID,
-            saleId: item.id,
-            branchId: item.branchId,
-            originalSaleId: SALE_A,
-            amount: '5.000',
-            method: 'cash',
-            reason: `Return ${item.invoiceNo}`,
-          })
-        }
+      for (const refund of REFUNDS) {
+        await tx.insert(schema.refunds).values({
+          id: refund.id,
+          tenantId: TENANT_ID,
+          saleId: refund.returnId,
+          branchId: refund.branchId,
+          originalSaleId: SALE_A,
+          amount: REFUND_AMOUNT,
+          method: 'cash',
+          reason: REFUND_REASON,
+        })
       }
     })
   }, 240_000)
@@ -248,6 +299,7 @@ describe('Station 1.9c.ii (review round 3, BLOCK): the linked returns of a compa
   beforeEach(() => {
     process.env.DATABASE_APP_ROLE = 'app_user'
     statements.length = 0
+    captured.length = 0
     actAs(OWNER_ID, 'owner')
   })
 
@@ -270,12 +322,98 @@ describe('Station 1.9c.ii (review round 3, BLOCK): the linked returns of a compa
     expect(saleRow?.linkedReturns.map((row) => row.id)).toEqual(expected)
   })
 
-  it('never reads the refunds for the answer of a company person', async () => {
+  it('reads the refunds of the page in a query of their own, and keeps the order of PR A', async () => {
+    const expected = await prALinkedReturnsOrder()
+
+    statements.length = 0
+    const res = await listSales(new NextRequest('http://localhost/api/sales'))
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as {
+      data: Array<{
+        id: string
+        linkedReturns: Array<{ id: string; invoiceNo: string; total: string }>
+      }>
+    }
+
+    // (a) Every statement that reads the returns of the page is the statement
+    // of PR A: none of them joins the refunds. A `LEFT JOIN refunds` inside
+    // the read of the returns moves the order of the rows, and the refunds
+    // are read by a query of their own instead.
+    const returnReads = statements.filter(
+      (text) => /from "sales"/i.test(text) && text.includes('"return_against"'),
+    )
+    expect(returnReads.length).toBeGreaterThan(0)
+    for (const text of returnReads) {
+      expect(text).not.toMatch(/join\s+"refunds"/i)
+    }
+
+    // (b) The returns are answered in the order PR A answered them.
+    const saleRow = body.data.find((sale) => sale.id === SALE_A)
+    expect(saleRow).toBeDefined()
+    expect(saleRow?.linkedReturns.map((row) => row.id)).toEqual(expected)
+
+    // (c) The body of a company person carries no refund at all: no row of
+    // the refunds table, no id of a refund and no amount of a refund anywhere
+    // in the JSON, whatever the depth. The refunds are read for the balance
+    // of the page only, so the balance is the one figure they may reach.
+    const entries = jsonEntries(body)
+
+    // The walk really reached the rows of the page, so the checks below are
+    // not run over an empty answer.
+    expect(entries.some((entry) => entry.path.endsWith('.balanceDue'))).toBe(true)
+
+    const refundKeys = entries.filter(
+      (entry) => entry.key !== null && /refund/i.test(entry.key),
+    )
+    expect(refundKeys.map((entry) => entry.path)).toEqual([])
+
+    const texts = entries.filter(
+      (entry): entry is { path: string; key: string | null; value: string } =>
+        typeof entry.value === 'string',
+    )
+    // No row of the refunds table leaves the server.
+    expect(
+      texts.filter((entry) => entry.value.includes(REFUND_REASON)).map((entry) => entry.path),
+    ).toEqual([])
+    // No id of a refund leaves the server.
+    expect(
+      texts
+        .filter((entry) => REFUNDS.some((refund) => entry.value.includes(refund.id)))
+        .map((entry) => entry.path),
+    ).toEqual([])
+    // No amount of a refund leaves the server: `balanceDue` is the only field
+    // a refund may change.
+    expect(
+      entries
+        .filter((entry) =>
+          !entry.path.endsWith('.balanceDue') &&
+          (typeof entry.value === 'string' || typeof entry.value === 'number') &&
+          String(entry.value) === REFUND_AMOUNT,
+        )
+        .map((entry) => entry.path),
+    ).toEqual([])
+  })
+
+  it('reads the refunds of the page with the tenant of the person and one uuid[] of the ids of the returns', async () => {
     const res = await listSales(new NextRequest('http://localhost/api/sales'))
     expect(res.status).toBe(200)
 
-    // The query of PR A is the only read of the returns: the refunds are the
-    // money of the scoped answer.
-    expect(statements.filter((text) => text.includes('"refunds"'))).toEqual([])
+    const refundReads = captured.filter(({ text }) => /from "refunds"/i.test(text))
+    expect(refundReads).toHaveLength(1)
+    const [{ text, params }] = refundReads
+
+    // The tenant is filtered by the query itself and never by RLS alone
+    // (WSR-012).
+    expect(text).toMatch(/"refunds"\."tenant_id" = \$\d+/)
+    expect(params).toContain(TENANT_ID)
+
+    // The ids of the returns of the page travel as ONE `uuid[]` parameter,
+    // the way `readSalePaymentAllocationsBatch` binds the ids of the sales of
+    // a batch: a statement binds at most 65,535 parameters, so the number of
+    // parameters never grows with the number of returns of the page.
+    expect(text).toMatch(/"refunds"\."sale_id" = ANY\(\$\d+::uuid\[\]\)/i)
+    expect(text).not.toMatch(/"refunds"\."sale_id" in \(/i)
+    const ids = params.find((param) => Array.isArray(param)) as string[]
+    expect([...ids].sort()).toEqual(RETURNS.map((item) => item.id).sort())
   })
 })
