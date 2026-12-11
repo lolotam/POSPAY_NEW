@@ -63,6 +63,8 @@ class WebSocketClient {
   private sseRefreshAttempts = 0
   /** True once a connection was lost and its scope has not been read again. */
   private scopeLost = false
+  /** Asks for the scope again when the browser reports the network is back. */
+  private networkReturnHandler: (() => void) | null = null
 
   // Event handlers
   private messageHandlers: Set<MessageHandler> = new Set()
@@ -233,42 +235,40 @@ class WebSocketClient {
     }
 
     this.eventSource.onerror = () => {
+      // The stream stops delivering in every state: EventSource reconnects on
+      // its own (CONNECTING) and only gives up when it reaches CLOSED. A scope
+      // cached before the loss may be stale in both, so it is dropped at once —
+      // an answer read while the stream was up must not stay on screen while
+      // the stream is down. The next onopen reads it again.
+      this.notifyScopeDisconnected()
+
       // EventSource auto-reconnects, but if it keeps failing, give up
-      if (this.eventSource?.readyState === EventSource.CLOSED) {
-        // The stream is gone: a scope cached before the loss may be stale.
-        this.notifyScopeDisconnected()
+      if (this.eventSource?.readyState !== EventSource.CLOSED) return
 
-        // The server closes a stream it must drop (expired token, failed scope
-        // refresh). EventSource retries the same URL with the same token, so ask for
-        // a new one before falling back to polling (station 1.9b.ii, B20).
-        if (this.options.tokenRefresher && this.sseRefreshAttempts < 3) {
-          this.sseRefreshAttempts++
-          this.disconnectSSE()
-          void this.options.tokenRefresher()
-            .then((token) => {
-              if (!token) {
-                this.transport = 'polling'
-                this.setStatus('disconnected')
-                this.notifyScopeReconnected()
-                return
-              }
-              this.options.token = token
-              this.connectSSE()
-            })
-            .catch(() => {
-              this.transport = 'polling'
-              this.setStatus('disconnected')
-              this.notifyScopeReconnected()
-            })
-          return
-        }
-
-        console.log('[Realtime] SSE connection failed — using polling fallback')
+      // The server closes a stream it must drop (expired token, failed scope
+      // refresh). EventSource retries the same URL with the same token, so ask for
+      // a new one before falling back to polling (station 1.9b.ii, B20).
+      if (this.options.tokenRefresher && this.sseRefreshAttempts < 3) {
+        this.sseRefreshAttempts++
         this.disconnectSSE()
-        this.transport = 'polling'
-        this.setStatus('disconnected')
-        this.notifyScopeReconnected()
+        void this.options.tokenRefresher()
+          .then((token) => {
+            if (!token) {
+              this.fallBackToPolling()
+              return
+            }
+            this.options.token = token
+            this.connectSSE()
+          })
+          .catch(() => {
+            this.fallBackToPolling()
+          })
+        return
       }
+
+      console.log('[Realtime] SSE connection failed — using polling fallback')
+      this.disconnectSSE()
+      this.fallBackToPolling()
     }
   }
 
@@ -310,6 +310,11 @@ class WebSocketClient {
     this.disconnectSSE()
     this.transport = 'polling'
     this.setStatus('disconnected')
+    // The session ends here: nothing may be read again on its own after it.
+    if (this.networkReturnHandler && typeof window !== 'undefined') {
+      window.removeEventListener('online', this.networkReturnHandler)
+      this.networkReturnHandler = null
+    }
     // The client ends its session here: nothing cached may outlive it. A later
     // connect() is a first connection, not a reconnection.
     this.scopeLost = false
@@ -523,6 +528,32 @@ class WebSocketClient {
     this.dispatchScopeEvent(SCOPE_RECONNECTED_EVENT)
   }
 
+  /**
+   * Nothing will reconnect over the socket: polling takes over and the scope is
+   * read again over plain HTTP, so a protected page is never left empty.
+   */
+  private fallBackToPolling(): void {
+    this.transport = 'polling'
+    this.setStatus('disconnected')
+    this.notifyScopeReconnected()
+  }
+
+  /**
+   * The scope read that follows a lost connection can fail while the network is
+   * still down — a token refresh that returned nothing is usually exactly that.
+   * When the browser reports the network is back, the scope is asked for again.
+   */
+  private askForScopeWhenNetworkReturns(): void {
+    if (typeof window === 'undefined' || this.networkReturnHandler) return
+    const handler = () => {
+      this.networkReturnHandler = null
+      window.removeEventListener('online', handler)
+      this.dispatchScopeEvent(SCOPE_RECONNECTED_EVENT)
+    }
+    this.networkReturnHandler = handler
+    window.addEventListener('online', handler)
+  }
+
   private setStatus(status: ConnectionStatus): void {
     if (this.status !== status) {
       this.status = status
@@ -555,8 +586,13 @@ class WebSocketClient {
           if (newToken) {
             this.options.token = newToken
           } else {
-            // No token available (e.g. logged out) — stop reconnecting
-            this.setStatus('disconnected')
+            // No token (the refresh failed, or the person signed out): nothing
+            // will reconnect over the socket. Polling takes over and the scope
+            // is read again over plain HTTP, like every other way out of a lost
+            // connection. The network may still be down: the scope is asked for
+            // again when it returns.
+            this.fallBackToPolling()
+            this.askForScopeWhenNetworkReturns()
             return
           }
         } catch {

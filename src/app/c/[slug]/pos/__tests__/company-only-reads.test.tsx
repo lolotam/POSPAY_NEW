@@ -1,4 +1,5 @@
 import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
   CompanyContextProvider,
@@ -62,9 +63,74 @@ jest.mock('@/components/pos', () => ({
   ShiftOpenModal: () => null,
   ShiftCloseModal: () => null,
   DiscountModal: () => null,
-  ProductGrid: () => <div data-testid="product-grid" />,
-  CartPanel: () => <div data-testid="cart-panel" />,
-  POSPaymentModal: () => null,
+  ProductGrid: ({ onAddToCart }: { onAddToCart: (item: unknown) => void }) => (
+    <div data-testid="product-grid">
+      <button
+        type="button"
+        data-testid="add-item"
+        onClick={() =>
+          onAddToCart({
+            id: 'item-1',
+            name: 'Espresso Beans',
+            sku: null,
+            barcode: null,
+            sellingPrice: '10.000',
+            currentStock: '100.000',
+            reservedStock: '0',
+            availableStock: '100.000',
+            trackStock: true,
+            alternatePartNumbers: null,
+            categoryId: null,
+          })
+        }
+      >
+        add-item
+      </button>
+    </div>
+  ),
+  // The payment action of the cart, and the flag that tells it to stay closed.
+  // The button itself stays clickable, so a click reaches the page even when
+  // the page says the payment must not start.
+  CartPanel: ({
+    onOpenPayment,
+    paymentDisabled,
+  }: {
+    onOpenPayment: () => void
+    paymentDisabled?: boolean
+  }) => (
+    <div data-testid="cart-panel">
+      <button
+        type="button"
+        data-testid="open-payment"
+        data-payment-disabled={String(Boolean(paymentDisabled))}
+        onClick={() => {
+          void onOpenPayment()
+        }}
+      >
+        open-payment
+      </button>
+    </div>
+  ),
+  // The payment screen, and a way to send the sale that does not go through
+  // the payment action: the sale must not be sent before the reads resolved.
+  POSPaymentModal: ({
+    isOpen,
+    onCompleteSale,
+  }: {
+    isOpen: boolean
+    onCompleteSale: () => void
+  }) => (
+    <div data-testid="payment-modal">
+      {isOpen ? (
+        <button type="button" data-testid="complete-sale" onClick={() => { void onCompleteSale() }}>
+          complete-sale
+        </button>
+      ) : null}
+      <button type="button" data-testid="force-complete" onClick={() => { void onCompleteSale() }}>
+        force-complete
+      </button>
+    </div>
+  ),
   HeldSalesModal: () => null,
   ReturnLookupModal: () => null,
   VehicleMismatchDialog: () => null,
@@ -101,13 +167,24 @@ function ok(body: unknown): Response {
 describe('POSPage company-only reads', () => {
   const originalFetch = global.fetch
   let urls: string[] = []
+  let posts: string[] = []
 
-  function mockFetch(scope: unknown): void {
-    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  function mockFetch(
+    scope: unknown,
+    options: { hold?: Promise<void>; failAccounting?: boolean } = {},
+  ): void {
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString()
       urls.push(url)
+      if ((init?.method || 'GET').toUpperCase() === 'POST') posts.push(url)
       if (url.startsWith('/api/my/scope')) return ok(scope)
       if (url.startsWith('/api/pos-opening-entries')) return ok({ shift: SHIFT })
+      if (url.startsWith('/api/accounting')) {
+        // The read is still on its way.
+        if (options.hold) await options.hold
+        // The read fails: the network is down.
+        if (options.failAccounting) throw new Error('accounting read failed')
+      }
       return ok({ data: [] })
     }) as unknown as typeof fetch
   }
@@ -115,6 +192,7 @@ describe('POSPage company-only reads', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     urls = []
+    posts = []
     __resetMyScopeCacheForTests()
   })
 
@@ -153,6 +231,75 @@ describe('POSPage company-only reads', () => {
       expect(urls).toContain('/api/accounting/tax-templates?all=true')
       expect(urls).toContain('/api/accounting/settings')
       expect(urls).toContain('/api/accounting/cost-centers?all=true')
+    })
+  })
+
+  describe('the payment waits for the accounting reads of a company person', () => {
+    it('keeps the payment closed, and sends no sale, until the reads have resolved', async () => {
+      let release!: () => void
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      mockFetch({ mode: 'company' }, { hold: held })
+      const user = userEvent.setup({ delay: null })
+
+      renderPage()
+
+      await waitFor(() => expect(urls).toContain('/api/accounting/tax-templates?all=true'))
+      await user.click(await screen.findByTestId('add-item'))
+
+      // The reads are still on their way: the payment action stays closed.
+      expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'true')
+
+      // A click cannot open the payment...
+      await user.click(screen.getByTestId('open-payment'))
+      expect(screen.queryByTestId('complete-sale')).toBeNull()
+
+      // ...and the sale is not sent, even through a path that skips the action.
+      await user.click(screen.getByTestId('force-complete'))
+      await waitFor(() => expect(screen.getByTestId('open-payment')).toBeInTheDocument())
+      expect(posts).toEqual([])
+
+      // The reads come back: the payment may start.
+      release()
+      await waitFor(() =>
+        expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false'),
+      )
+
+      await user.click(screen.getByTestId('open-payment'))
+      expect(await screen.findByTestId('complete-sale')).toBeInTheDocument()
+    })
+
+    it('opens the payment when the accounting reads fail', async () => {
+      mockFetch({ mode: 'company' }, { failAccounting: true })
+      const user = userEvent.setup({ delay: null })
+
+      renderPage()
+
+      await user.click(await screen.findByTestId('add-item'))
+      await waitFor(() => expect(urls).toContain('/api/accounting/tax-templates?all=true'))
+
+      // A refused read is a resolved read: the cashier is not locked out.
+      await waitFor(() =>
+        expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false'),
+      )
+
+      await user.click(screen.getByTestId('open-payment'))
+      expect(await screen.findByTestId('complete-sale')).toBeInTheDocument()
+    })
+
+    it('keeps the payment available for a scoped person, who starts no accounting read', async () => {
+      mockFetch({ mode: 'scoped', branchIds: ['branch-1'] })
+      const user = userEvent.setup({ delay: null })
+
+      renderPage()
+
+      await user.click(await screen.findByTestId('add-item'))
+      expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false')
+
+      await user.click(screen.getByTestId('open-payment'))
+      expect(await screen.findByTestId('complete-sale')).toBeInTheDocument()
+      expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
     })
   })
 })

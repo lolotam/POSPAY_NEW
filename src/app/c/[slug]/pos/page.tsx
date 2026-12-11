@@ -358,6 +358,11 @@ export default function POSPage() {
   const [lastSaleId, setLastSaleId] = useState<string | null>(null)
 
   // Tax template state
+  // Station 1.9c, part C: true once the accounting reads (the tax templates
+  // and the accounting settings) have resolved, answered or refused. A sale
+  // started before they do would be priced with zero tax, and the server
+  // refuses it with a tax mismatch.
+  const [accountingReadsSettled, setAccountingReadsSettled] = useState(false)
   const [taxTemplatesMap, setTaxTemplatesMap] = useState<Map<string, ResolvedTaxTemplate>>(new Map())
   const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
 
@@ -677,6 +682,9 @@ export default function POSPage() {
       }
     } catch {
       // Tax templates are optional
+    } finally {
+      // The read is over, answered or not: the payment may start.
+      setAccountingReadsSettled(true)
     }
   }, [])
 
@@ -717,6 +725,11 @@ export default function POSPage() {
   // part C).
   const { scope } = useMyScope()
   const isCompanyScope = scope?.mode === 'company'
+  // The payment stays closed until the accounting reads of a company-level
+  // cashier have resolved, so a sale is never sent with a total that was
+  // computed before the tax templates were known. A branch-limited person
+  // never starts those reads, and the server decides for them.
+  const paymentBlocked = isCompanyScope && !accountingReadsSettled
 
   const fetchCostCenters = useCallback(async () => {
     try {
@@ -732,6 +745,7 @@ export default function POSPage() {
 
   useEffect(() => {
     if (!isCompanyScope) return
+    setAccountingReadsSettled(false)
     void fetchTaxTemplates()
     void fetchCostCenters()
   }, [isCompanyScope, fetchTaxTemplates, fetchCostCenters])
@@ -2381,6 +2395,10 @@ export default function POSPage() {
   }
 
   async function openPaymentModal() {
+    // Station 1.9c, part C: the payment waits for the accounting reads, so a
+    // sale is never priced with a tax the server does not agree with.
+    if (paymentBlocked) return
+
     // Station 4.3: the sale is only sent when the shares of every line add up
     // to 100%. A line with a wrong share is refused by the server, so the
     // cashier is told before the payment starts.
@@ -2420,6 +2438,11 @@ export default function POSPage() {
 
   async function completeSale() {
     if (cart.length === 0 || processing) return
+
+    // Station 1.9c, part C: the screen may have been left open while the
+    // accounting reads started again. A sale is never sent before they
+    // resolved.
+    if (paymentBlocked) return
 
     // Validate cost center
     if (hasCostCenters && !posProfile?.costCenterId) {
@@ -2908,6 +2931,7 @@ export default function POSPage() {
             holdingInProgress={holdingInProgress}
             onHoldSale={holdSale}
             onOpenPayment={openPaymentModal}
+            paymentDisabled={paymentBlocked}
             allowDiscount={allowDiscount}
             onShowDiscount={() => setShowDiscountModal(true)}
             loyaltyProgram={loyaltyProgram}

@@ -280,6 +280,66 @@ function companyOnlyRequestsIn(node: ts.Node): string[] {
   return found
 }
 
+/** The functions a file declares at its top level, by name. */
+function topLevelFunctions(file: ts.SourceFile): Map<string, ts.FunctionLikeDeclaration> {
+  const found = new Map<string, ts.FunctionLikeDeclaration>()
+  for (const statement of file.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name) {
+      found.set(statement.name.text, statement)
+      continue
+    }
+    if (!ts.isVariableStatement(statement)) continue
+    for (const declarator of statement.declarationList.declarations) {
+      const initializer = declarator.initializer
+      if (
+        ts.isIdentifier(declarator.name) &&
+        initializer &&
+        (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
+      ) {
+        found.set(declarator.name.text, initializer)
+      }
+    }
+  }
+  return found
+}
+
+/** The names of the functions a node calls. */
+function calledNames(node: ts.Node): string[] {
+  const names: string[] = []
+  const visit = (current: ts.Node): void => {
+    if (ts.isCallExpression(current) && ts.isIdentifier(current.expression)) {
+      names.push(current.expression.text)
+    }
+    current.forEachChild(visit)
+  }
+  visit(node)
+  return names
+}
+
+/**
+ * The company-only requests a component starts, following the calls it makes
+ * to the functions of its own file: a request moved into a helper the
+ * component calls runs outside the guarded JSX just the same.
+ */
+function companyOnlyRequestsStartedBy(
+  component: ts.FunctionLikeDeclaration,
+  helpers: Map<string, ts.FunctionLikeDeclaration>,
+): string[] {
+  const found = companyOnlyRequestsIn(component)
+  const queue = calledNames(component)
+  const seen = new Set<string>()
+  while (queue.length > 0) {
+    const name = queue.pop()!
+    if (seen.has(name)) continue
+    seen.add(name)
+    const helper = helpers.get(name)
+    if (!helper) continue
+    found.push(...companyOnlyRequestsIn(helper))
+    queue.push(...calledNames(helper))
+  }
+  return found
+}
+
 /** The route files of the manifest that carry at least one C handler. */
 function companyOnlyRouteFiles(): string[] {
   const files = new Set<string>()
@@ -401,7 +461,9 @@ function returnedExpressions(component: ts.FunctionLikeDeclaration): ts.Expressi
  *
  * The component that renders the guard makes no company-only request of its
  * own: a request it starts in an effect runs outside the guarded JSX, so it
- * would be made for a branch-limited person too.
+ * would be made for a branch-limited person too. The functions of the same
+ * file it calls are read with it, so moving a request into a helper the
+ * component calls does not put it behind the guard.
  */
 function pageRendersScopeGuard(source: string, fileName = 'page.tsx'): boolean {
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
@@ -423,7 +485,7 @@ function pageRendersScopeGuard(source: string, fileName = 'page.tsx'): boolean {
 
   const component = defaultExportComponent(file)
   if (!component) return false
-  if (companyOnlyRequestsIn(component).length > 0) return false
+  if (companyOnlyRequestsStartedBy(component, topLevelFunctions(file)).length > 0) return false
 
   let guarded = 0
   for (const returned of returnedExpressions(component)) {
@@ -695,6 +757,67 @@ export default Page`,
         `${IMPORT}export default function Page() {
   useEffect(() => {
     void fetch('/api/tenant')
+  }, [])
+  return (
+    <CompanyScopeGuard>
+      <div>ledger</div>
+    </CompanyScopeGuard>
+  )
+}`,
+      ),
+    ).toBe(true)
+  })
+
+  it('rejects a company-only request the outer component starts through a helper of the same file', () => {
+    expect(
+      pageRendersScopeGuard(
+        `${IMPORT}function loadAccounts() {
+  return fetch('/api/accounting/accounts?all=true')
+}
+export default function Page() {
+  useEffect(() => {
+    void loadAccounts()
+  }, [])
+  return (
+    <CompanyScopeGuard>
+      <div>ledger</div>
+    </CompanyScopeGuard>
+  )
+}`,
+      ),
+    ).toBe(false)
+  })
+
+  it('rejects a company-only request a helper reaches through another helper of the same file', () => {
+    expect(
+      pageRendersScopeGuard(
+        `${IMPORT}const readLedger = () => fetch('/api/accounting/accounts?all=true')
+function loadLedger() {
+  return readLedger()
+}
+export default function Page() {
+  useEffect(() => {
+    void loadLedger()
+  }, [])
+  return (
+    <CompanyScopeGuard>
+      <div>ledger</div>
+    </CompanyScopeGuard>
+  )
+}`,
+      ),
+    ).toBe(false)
+  })
+
+  it('accepts a helper of the same file that reads a route the person may use', () => {
+    expect(
+      pageRendersScopeGuard(
+        `${IMPORT}function loadTenant() {
+  return fetch('/api/tenant')
+}
+export default function Page() {
+  useEffect(() => {
+    void loadTenant()
   }, [])
   return (
     <CompanyScopeGuard>
