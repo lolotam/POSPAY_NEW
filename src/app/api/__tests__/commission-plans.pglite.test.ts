@@ -1,5 +1,7 @@
 /** @jest-environment node */
 
+import fs from 'node:fs'
+import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { eq, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
@@ -159,6 +161,33 @@ function validPlanBody(bps = 1500) {
   }
 }
 
+/** The body the API stores for a body of 4.4: the scope is written explicitly. */
+function scopedPlanBody(bps = 1500, lines: 'services' | 'products' | 'both' = 'services') {
+  return { ...validPlanBody(bps), commissionableLines: lines }
+}
+
+// Station 4.5 keeps its migration unnumbered: the draft of the spec is applied
+// by hand on top of the journaled migrations, statement by statement, exactly
+// like the 4.4 draft was applied before it was numbered.
+async function applyDraft45Migration(db: PGliteType) {
+  const draftPath = path.join(
+    process.cwd(),
+    'docs',
+    'pospay',
+    'specs',
+    'salon-4-5-migration.draft.sql',
+  )
+  const statements = fs
+    .readFileSync(draftPath, 'utf8')
+    .split('--> statement-breakpoint')
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+  for (const statement of statements) {
+    await db.exec(statement)
+  }
+}
+
 async function seedCleanState() {
   queryIntercept = null
   serializePool = false
@@ -185,6 +214,7 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     // The tables of the station are created by migration 0153, which the
     // journaled migrations of the replay apply like any other migration.
     pglite = await createMigratedPglite()
+    await applyDraft45Migration(pglite)
 
     const basePool = pgliteAsPool(pglite)
     const wrapClient = (
@@ -445,7 +475,7 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     expect(created.name).toBe('Stylist Standard')
     expect(created.isActive).toBe(true)
     expect(created.createdBy).toBe(USER_A_OWNER)
-    expect(created.plan).toEqual(validPlanBody(1500))
+    expect(created.plan).toEqual(scopedPlanBody(1500))
 
     const detailRes = await getPlan(
       makeRequest(`http://localhost/api/commission-plans/${created.id}`, 'GET'),
@@ -614,7 +644,7 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     expect(updated.draft).toBe(true)
     expect(updated.versionsAffected).toBe(0)
     expect(updated.versionCount).toBe(1)
-    expect(updated.plan).toEqual(validPlanBody(2500))
+    expect(updated.plan).toEqual(scopedPlanBody(2500))
 
     const getVerRes = await getPlanVersion(
       makeRequest(`http://localhost/api/commission-plan-versions/${version.id}`, 'GET'),
@@ -622,7 +652,7 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     )
     expect(getVerRes.status).toBe(200)
     const storedVersion = (await getVerRes.json()) as { plan: ReturnType<typeof validPlanBody> }
-    expect(storedVersion.plan).toEqual(validPlanBody(1000))
+    expect(storedVersion.plan).toEqual(scopedPlanBody(1000))
   })
 
   it('refuses DELETE on a plan that has versions with 409', async () => {
@@ -828,7 +858,7 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     )
     expect(appliedVerRes.status).toBe(200)
     expect(((await appliedVerRes.json()) as { plan: ReturnType<typeof validPlanBody> }).plan).toEqual(
-      validPlanBody(2000),
+      scopedPlanBody(2000),
     )
 
     // Single transaction check: fail the 2nd insert in the next apply-all and verify the 1st rolls back.
@@ -1696,7 +1726,7 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
 
     expect(res.status).toBe(201)
     const created = (await res.json()) as { id: string; plan: typeof planBody }
-    expect(created.plan).toEqual(planBody)
+    expect(created.plan).toEqual({ ...planBody, commissionableLines: 'services' })
   })
 
   it('11. staffCount and apply-all owner use newest-created version even when an older-created version has a later effective_from', async () => {
@@ -1831,5 +1861,317 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
 
     const res = await listStaffOptions()
     expect(res.status).toBe(403)
+  })
+
+  it('12. the three scopes of decision A round-trip through create, read and a frozen version', async () => {
+    for (const [index, lines] of (['services', 'products', 'both'] as const).entries()) {
+      const res = await createPlan(
+        makeRequest('http://localhost/api/commission-plans', 'POST', {
+          name: `Scope Plan ${index}`,
+          plan: scopedPlanBody(1500, lines),
+        }),
+      )
+      expect(res.status).toBe(201)
+      const created = (await res.json()) as { id: string; plan: Record<string, unknown> }
+      expect(created.plan.commissionableLines).toBe(lines)
+
+      const detailRes = await getPlan(
+        makeRequest(`http://localhost/api/commission-plans/${created.id}`, 'GET'),
+        { params: Promise.resolve({ id: created.id }) },
+      )
+      expect(detailRes.status).toBe(200)
+      const detail = (await detailRes.json()) as { plan: Record<string, unknown> }
+      expect(detail.plan.commissionableLines).toBe(lines)
+
+      const verRes = await createPlanVersion(
+        makeRequest(`http://localhost/api/commission-plans/${created.id}/versions`, 'POST', {
+          userId: USER_A_STAFF_1,
+          effectiveFrom: `2026-12-0${index + 1}`,
+          wholePeriod: false,
+        }),
+        { params: Promise.resolve({ id: created.id }) },
+      )
+      expect(verRes.status).toBe(201)
+      const version = (await verRes.json()) as { id: string }
+
+      const frozenRes = await getPlanVersion(
+        makeRequest(`http://localhost/api/commission-plan-versions/${version.id}`, 'GET'),
+        { params: Promise.resolve({ id: version.id }) },
+      )
+      expect(frozenRes.status).toBe(200)
+      const frozen = (await frozenRes.json()) as { plan: Record<string, unknown> }
+      expect(frozen.plan.commissionableLines).toBe(lines)
+    }
+  })
+
+  it('13. an absent scope is written explicitly as services on the head and on the frozen version', async () => {
+    const res = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Absent Scope Plan',
+        plan: validPlanBody(1200),
+      }),
+    )
+    expect(res.status).toBe(201)
+    const created = (await res.json()) as { id: string; plan: Record<string, unknown> }
+    expect(created.plan).toEqual(scopedPlanBody(1200))
+
+    const verRes = await createPlanVersion(
+      makeRequest(`http://localhost/api/commission-plans/${created.id}/versions`, 'POST', {
+        userId: USER_A_STAFF_1,
+        effectiveFrom: '2026-12-01',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(verRes.status).toBe(201)
+    const version = (await verRes.json()) as { id: string }
+
+    const frozenRes = await getPlanVersion(
+      makeRequest(`http://localhost/api/commission-plan-versions/${version.id}`, 'GET'),
+      { params: Promise.resolve({ id: version.id }) },
+    )
+    const frozen = (await frozenRes.json()) as { plan: Record<string, unknown> }
+    expect(frozen.plan).toEqual(scopedPlanBody(1200))
+  })
+
+  it('14. refuses an explicit null and an unknown scope with 400 on create and on update', async () => {
+    const refused = [null, 'gift_cards', 'Services', 1, true]
+    for (const [index, bad] of refused.entries()) {
+      const res = await createPlan(
+        makeRequest('http://localhost/api/commission-plans', 'POST', {
+          name: `Bad Scope Plan ${index}`,
+          plan: { ...validPlanBody(1000), commissionableLines: bad },
+        }),
+      )
+      expect(res.status).toBe(400)
+    }
+
+    // Nothing of a refused body reaches a column.
+    await withoutTenant(async (tx) => {
+      expect(await tx.select().from(schema.commissionPlans)).toHaveLength(0)
+    })
+
+    const okRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Scope Guard Plan',
+        plan: scopedPlanBody(1000, 'products'),
+      }),
+    )
+    expect(okRes.status).toBe(201)
+    const created = (await okRes.json()) as { id: string }
+
+    for (const bad of refused) {
+      const putRes = await updatePlan(
+        makeRequest(`http://localhost/api/commission-plans/${created.id}`, 'PUT', {
+          plan: { ...validPlanBody(2000), commissionableLines: bad },
+        }),
+        { params: Promise.resolve({ id: created.id }) },
+      )
+      expect(putRes.status).toBe(400)
+    }
+
+    // The head still carries the scope it was created with.
+    const detailRes = await getPlan(
+      makeRequest(`http://localhost/api/commission-plans/${created.id}`, 'GET'),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    const detail = (await detailRes.json()) as { plan: Record<string, unknown> }
+    expect(detail.plan).toEqual(scopedPlanBody(1000, 'products'))
+  })
+
+  it('15. an edit of the scope stays a draft: the frozen version keeps its own scope', async () => {
+    const planRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Scope Draft Plan',
+        plan: scopedPlanBody(1000, 'services'),
+      }),
+    )
+    const plan = (await planRes.json()) as { id: string }
+
+    const verRes = await createPlanVersion(
+      makeRequest(`http://localhost/api/commission-plans/${plan.id}/versions`, 'POST', {
+        userId: USER_A_STAFF_1,
+        effectiveFrom: '2026-12-01',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: plan.id }) },
+    )
+    expect(verRes.status).toBe(201)
+    const version = (await verRes.json()) as { id: string }
+
+    const putRes = await updatePlan(
+      makeRequest(`http://localhost/api/commission-plans/${plan.id}`, 'PUT', {
+        plan: scopedPlanBody(1000, 'both'),
+      }),
+      { params: Promise.resolve({ id: plan.id }) },
+    )
+    expect(putRes.status).toBe(200)
+    const updated = (await putRes.json()) as { draft: boolean; plan: Record<string, unknown> }
+    expect(updated.draft).toBe(true)
+    expect(updated.plan.commissionableLines).toBe('both')
+
+    // The version that is already frozen keeps the scope it was assigned with.
+    const frozenRes = await getPlanVersion(
+      makeRequest(`http://localhost/api/commission-plan-versions/${version.id}`, 'GET'),
+      { params: Promise.resolve({ id: version.id }) },
+    )
+    const frozen = (await frozenRes.json()) as { plan: Record<string, unknown> }
+    expect(frozen.plan).toEqual(scopedPlanBody(1000, 'services'))
+
+    // The bulk action freezes the new scope of the head.
+    const applyRes = await applyAllPlanVersions(
+      makeRequest(`http://localhost/api/commission-plans/${plan.id}/versions/apply-all`, 'POST', {
+        effectiveFrom: '2026-12-20',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: plan.id }) },
+    )
+    expect(applyRes.status).toBe(200)
+    const applyBody = (await applyRes.json()) as {
+      created: Array<{ userId: string; versionId: string }>
+    }
+    expect(applyBody.created).toHaveLength(1)
+
+    const appliedRes = await getPlanVersion(
+      makeRequest(
+        `http://localhost/api/commission-plan-versions/${applyBody.created[0].versionId}`,
+        'GET',
+      ),
+      { params: Promise.resolve({ id: applyBody.created[0].versionId }) },
+    )
+    const applied = (await appliedRes.json()) as { plan: Record<string, unknown> }
+    expect(applied.plan).toEqual(scopedPlanBody(1000, 'both'))
+  })
+
+  it('16. a head of 4.4 without the scope freezes services on the individual and the bulk assignment', async () => {
+    const legacyId = await withoutTenant(async (tx) => {
+      const [row] = await tx
+        .insert(schema.commissionPlans)
+        .values({
+          tenantId: TENANT_A,
+          name: 'Legacy Head Plan',
+          // The body exactly as station 4.4 wrote it: no scope at all.
+          plan: {
+            base: { enabled: true, calc: { kind: 'PCT' as const, bps: 1500 } },
+            tiers: { enabled: false },
+            package_sale: { enabled: false },
+          },
+          createdBy: USER_A_OWNER,
+        })
+        .returning()
+      return row.id
+    })
+
+    const verRes = await createPlanVersion(
+      makeRequest(`http://localhost/api/commission-plans/${legacyId}/versions`, 'POST', {
+        userId: USER_A_STAFF_1,
+        effectiveFrom: '2026-12-01',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: legacyId }) },
+    )
+    expect(verRes.status).toBe(201)
+    const version = (await verRes.json()) as { id: string }
+
+    const frozenRes = await getPlanVersion(
+      makeRequest(`http://localhost/api/commission-plan-versions/${version.id}`, 'GET'),
+      { params: Promise.resolve({ id: version.id }) },
+    )
+    const frozen = (await frozenRes.json()) as { plan: Record<string, unknown> }
+    expect(frozen.plan).toEqual(scopedPlanBody(1500))
+
+    const applyRes = await applyAllPlanVersions(
+      makeRequest(`http://localhost/api/commission-plans/${legacyId}/versions/apply-all`, 'POST', {
+        effectiveFrom: '2026-12-20',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: legacyId }) },
+    )
+    expect(applyRes.status).toBe(200)
+    const applyBody = (await applyRes.json()) as {
+      created: Array<{ userId: string; versionId: string }>
+    }
+    expect(applyBody.created).toHaveLength(1)
+
+    const appliedRes = await getPlanVersion(
+      makeRequest(
+        `http://localhost/api/commission-plan-versions/${applyBody.created[0].versionId}`,
+        'GET',
+      ),
+      { params: Promise.resolve({ id: applyBody.created[0].versionId }) },
+    )
+    const applied = (await appliedRes.json()) as { plan: Record<string, unknown> }
+    expect(applied.plan).toEqual(scopedPlanBody(1500))
+
+    // The historical JSON of the head is left as it was written.
+    const head = await withoutTenant(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(schema.commissionPlans)
+        .where(eq(schema.commissionPlans.id, legacyId))
+      return row
+    })
+    expect(head.plan).toEqual(validPlanBody(1500))
+  })
+
+  it('17. DB CHECKs refuse an invalid or null scope on both tables and accept an absent one', async () => {
+    const refused = [null, 'gift_cards', 'Services', 1, true]
+    for (const [index, bad] of refused.entries()) {
+      await expect(
+        pglite.query(
+          `INSERT INTO "commission_plans" ("tenant_id", "name", "plan", "created_by")
+           VALUES ($1, $2, $3::jsonb, $4)`,
+          [
+            TENANT_A,
+            `Bad Scope Column Plan ${index}`,
+            JSON.stringify({ ...validPlanBody(1000), commissionableLines: bad }),
+            USER_A_OWNER,
+          ],
+        ),
+      ).rejects.toThrow(/sc_plan_lines_ck|check constraint/i)
+    }
+
+    // A head of 4.4 carries no scope at all and stays valid.
+    const legacy = await pglite.query(
+      `INSERT INTO "commission_plans" ("tenant_id", "name", "plan", "created_by")
+       VALUES ($1, $2, $3::jsonb, $4) RETURNING "id"`,
+      [TENANT_A, 'Absent Scope Column Plan', JSON.stringify(validPlanBody(1000)), USER_A_OWNER],
+    )
+    const legacyId = (legacy.rows[0] as { id: string }).id
+
+    for (const [index, bad] of refused.entries()) {
+      await expect(
+        pglite.query(
+          `INSERT INTO "commission_plan_versions"
+             ("tenant_id", "plan_id", "user_id", "version", "effective_from", "whole_period", "plan", "created_by")
+           VALUES ($1, $2, $3, $4, '2026-12-01', false, $5::jsonb, $6)`,
+          [
+            TENANT_A,
+            legacyId,
+            USER_A_STAFF_1,
+            index + 1,
+            JSON.stringify({ ...validPlanBody(1000), commissionableLines: bad }),
+            USER_A_OWNER,
+          ],
+        ),
+      ).rejects.toThrow(/sc_version_lines_ck|check constraint/i)
+    }
+
+    // An explicit scope is valid on a version too.
+    await expect(
+      pglite.query(
+        `INSERT INTO "commission_plan_versions"
+           ("tenant_id", "plan_id", "user_id", "version", "effective_from", "whole_period", "plan", "created_by")
+         VALUES ($1, $2, $3, $4, '2026-12-01', false, $5::jsonb, $6)`,
+        [
+          TENANT_A,
+          legacyId,
+          USER_A_STAFF_1,
+          refused.length + 1,
+          JSON.stringify(scopedPlanBody(1000, 'both')),
+          USER_A_OWNER,
+        ],
+      ),
+    ).resolves.toBeDefined()
   })
 })

@@ -13,7 +13,7 @@ import {
 } from '@/lib/validation/schemas/commissions'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { commissionErrorResponse } from '@/lib/commissions/rules'
+import { commissionErrorResponse, freezePlanScope, planInvalidResponse } from '@/lib/commissions/rules'
 import { isUniqueViolation } from '@/lib/branches/errors'
 import { isActiveTenantStaff } from '@/lib/commissions/staff'
 import { lockStaffRows } from '@/lib/commissions/versions'
@@ -190,6 +190,7 @@ export async function POST(
         | { created?: { id: string; version: number } }
         | { conflict: true }
         | { gone: true }
+        | { invalidScope: string }
       try {
         result = await db.transaction(async (tx) => {
           // The row of the plan is locked first. The delete of the plan waits
@@ -207,6 +208,13 @@ export async function POST(
             )
             .for('update')
           if (lockedPlan.length === 0) return { gone: true as const }
+
+          // The copy the version freezes carries the scope of the lines
+          // explicitly (station 4.5, decision A): a head of 4.4 has none and
+          // means services, and a head that carries a value which is not a
+          // scope is refused instead of being frozen.
+          const frozen = freezePlanScope(lockedPlan[0].plan)
+          if (!frozen.ok) return { invalidScope: frozen.reason }
 
           // The row of the staff member is locked before the date is checked
           // and before the number is read: two writers of the same staff
@@ -257,7 +265,7 @@ export async function POST(
               wholePeriod,
               // The body of the plan at the moment of the assignment: the
               // version keeps its own copy and never reads the head again.
-              plan: lockedPlan[0].plan,
+              plan: frozen.plan,
               createdBy: currentUserId,
             })
             .returning()
@@ -283,6 +291,10 @@ export async function POST(
           'The commission plan does not exist',
           404,
         )
+      }
+
+      if ('invalidScope' in result) {
+        return planInvalidResponse(result.invalidScope)
       }
 
       if ('conflict' in result) {

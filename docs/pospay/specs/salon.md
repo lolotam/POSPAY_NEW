@@ -110,6 +110,34 @@ Every route reads its body with `validateBody()`, runs its tenant work inside `w
 ### 4.5 Automatic commission (≈1400 lines) — money, needs 1.10
 Computed inside the sale transaction from 4.3 served-by and 4.4 rules; split between several staff on one line; a return writes negative commission rows linked to the original. Fixed 3-decimal half-up rounding per line.
 
+**Decisions and eligibility (recorded 2026-12-11, from `salon-4-5-plan.md` §1.1).** The ordered implementation plan of the station is `docs/pospay/specs/salon-4-5-plan.md`; the eleven decisions below are binding.
+
+| Decision | Implementation contract |
+|---|---|
+| **A. The manager chooses commissionable lines per plan** | `commissionableLines` on the salon plan body, with the values `services`, `products` and `both`. The value is frozen in each assignment version. A product advances an employee's tiers only when that employee's selected version includes products. The schema, the validators, the builder, the translations and the assignment paths are in scope; product-specific overrides need a separate approval. |
+| **B. Earning-branch calendar** | The business date and the rule cutoff are derived in the earning branch's IANA timezone, with the tenant timezone as the fallback. The zone and the date used are persisted. |
+| **C. Company-wide salon pool** | Each employee's qualifying work is pooled across all salon branches of the tenant, separately by currency and month. Changing branch or plan preserves the progress. |
+| **D. `NO_PLAN` rejects checkout** | When an assigned line needs a plan and no eligible version exists, the answer is HTTP 409 with the reason `NO_PLAN` and the submitted line and performer identifiers, and the entire operation rolls back. There is no later settlement workflow. |
+| **E1. Loyalty redemption** | Only the accepted stored invoice discount is allocated. A separately recorded redeemed loyalty value reduces neither the commission base nor the employee earnings. |
+| **FS1. Statement month for a clawback** | The monetary clawback is attributed to the month of the reversal event, in the timezone snapshotted by the original earning branch. A December refund of November work is December statement input, and the link to the November earn is preserved. |
+| **FP1. Tier progress on reversal** | The qualifying amount of the original pool month is reduced by the cumulative prorated base reversal. The session of the performer-line is removed exactly once, at full quantity exhaustion, and the later lines of that pool see the reduced balance. |
+| **G1. First live month** | The station starts prospectively at zero at the activation fence. A mid-month activation produces a partial first earning month, and epoch-0 sales supply neither opening balances nor reversible 4.5 earnings. |
+| **H1. Inclusive-tax invoice discount** | Included tax is extracted before and after the conserved gross discount allocation at receipt currency precision; the differences in net bases give `Dnet`, which is allocated over the positive pre-discount net weights under Q1. |
+| **I1. Live assignment cutoff** | Station 4.5 requires `effective_from <= earning_branch_business_date` for every assignment version, `wholePeriod` versions included, and ranks only eligible versions. The generic 4.4 selector keeps its existing semantics. |
+| **BC1. Calendar for the pooled month** | The tenant pool timezone is fixed at activation and labels the shared `tier_month` from the posting instant. The earning branch independently supplies the business date and the rule cutoff from that same instant. |
+
+**What earns.** An earning originates from a posted, non-return POS sale line with a positive sold quantity in a salon activity: the sale's actual `branch_id`, its activity under the same tenant and the catalog item's `kind` are resolved. The tenant's default `business_type`, the cashier's role and the presence of performers cannot establish eligibility. Gift-card issuance is a liability. Credit and partially paid invoices earn on posting. Collection, held carts, reprints and payment-only voids create no earning event.
+
+**Eligibility per performer.**
+
+1. The 4.3 roster is validated, including branch eligibility, unique users, at most ten performers, positive shares and a total of 10,000 basis points. An unassigned line receives its share of the invoice discount and earns nothing.
+2. The employee's eligible frozen assignment is selected, and for a service the applicable override. A version that excludes the kind of the item excludes that employee's share from commission and tiers; a pricing override cannot expand the manager's merchandise scope.
+3. For an included service, `ZERO`, `PCT` or `FIXED` replaces the plan price, while an explicit `FOLLOW_PLAN` or the absence of an override uses the selected plan. The 4.4 standalone service override is preserved when no eligible assignment exists and the override supplies `ZERO`, `PCT` or `FIXED`. An assigned ordinary product with no eligible version raises `NO_PLAN`, and a selected `services` version establishes that the product is excluded.
+4. The line is split among **all original performers** before individual eligibility is applied; each included employee keeps their original share, and one earn is stored for every included performer, zero commission included.
+5. One included product or service line contributes one session per included performer: three units on one line count once, two distinct lines count twice, a 25% share counts once, and excluded, unassigned and gift-card lines count zero. A qualifying `ZERO` line counts once.
+
+**The scope of the lines (`commissionableLines`, decision A).** An **absent** scope field on an old head or on a frozen version means `services`, and the historical JSON is preserved. New and edited heads store an explicit value; individual and bulk assignments freeze the normalized value. An explicit `null` and an unknown value are refused. The choice is retained when the rule type changes, when a head is reopened and when it is applied to staff. The service-override API keeps refusing a product with `COMMISSION_SERVICE_INVALID`.
+
 ### 4.6 Commission statement (≈1200 lines) — money
 Per-staff statement with states DRAFT → APPROVED → PAID (reusing `commission_payouts`), approver and payer recorded, CSV export.
 

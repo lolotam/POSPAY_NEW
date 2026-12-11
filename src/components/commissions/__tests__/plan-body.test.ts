@@ -92,6 +92,7 @@ describe('plan-body conversions and builder', () => {
         base: { enabled: true, calc: { kind: 'PCT', bps: 1250 } },
         tiers: { enabled: false },
         package_sale: { enabled: false },
+        commissionableLines: 'services',
       })
       assertNoDisallowedEngineFeatures(body)
 
@@ -117,6 +118,7 @@ describe('plan-body conversions and builder', () => {
           steps: [{ from: { kind: 'AMOUNT', value: '0.000' }, calc: { kind: 'PCT', bps: 825 } }],
         },
         package_sale: { enabled: false },
+        commissionableLines: 'services',
       })
       assertNoDisallowedEngineFeatures(body)
 
@@ -137,6 +139,7 @@ describe('plan-body conversions and builder', () => {
         base: { enabled: true, calc: { kind: 'FIXED', amount: '3.500' } },
         tiers: { enabled: false },
         package_sale: { enabled: false },
+        commissionableLines: 'services',
       })
       assertNoDisallowedEngineFeatures(body)
 
@@ -151,6 +154,7 @@ describe('plan-body conversions and builder', () => {
         percent: '0',
         amount: '0',
         accumulator: 'AMOUNT',
+        commissionableLines: 'services',
         bands: [
           { from: '0', calcKind: 'PCT', value: '5' },
           { from: '500.5', calcKind: 'PCT', value: '12.5' },
@@ -176,6 +180,7 @@ describe('plan-body conversions and builder', () => {
           ],
         },
         package_sale: { enabled: false },
+        commissionableLines: 'services',
       })
       assertNoDisallowedEngineFeatures(body)
 
@@ -199,6 +204,7 @@ describe('plan-body conversions and builder', () => {
         percent: '0',
         amount: '0',
         accumulator: 'SESSIONS',
+        commissionableLines: 'services',
         bands: [
           { from: '1', calcKind: 'PCT', value: '10' },
           { from: '10', calcKind: 'FIXED', value: '2.5' },

@@ -10,7 +10,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { applyCommissionPlanVersionSchema } from '@/lib/validation/schemas/commissions'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { commissionErrorResponse } from '@/lib/commissions/rules'
+import { commissionErrorResponse, freezePlanScope, planInvalidResponse } from '@/lib/commissions/rules'
 import { isActiveTenantStaff } from '@/lib/commissions/staff'
 import {
   loadLatestVersionOwners,
@@ -84,7 +84,18 @@ export async function POST(
 
       const tenantId = session.user.tenantId
 
-      const result = await db.transaction(async (tx) => {
+      // The three answers of the action, named so the route can tell them
+      // apart: the plan was deleted under the action, the head carries a scope
+      // that is not one of the three scopes, or the action ran.
+      type ApplyAllResult =
+        | { gone: true }
+        | { invalidScope: string }
+        | {
+            created: Array<{ userId: string; versionId: string; version: number }>
+            skipped: Array<{ userId: string; reason: string }>
+          }
+
+      const result = await db.transaction(async (tx): Promise<ApplyAllResult> => {
         // The row of the plan is locked first. The delete of the plan and
         // the assignment of a version wait for this lock, so the action
         // never writes a version into a plan that is being deleted.
@@ -99,6 +110,13 @@ export async function POST(
           )
           .for('update')
         if (lockedPlan.length === 0) return { gone: true as const }
+
+        // The copy every new version freezes carries the scope of the lines
+        // explicitly (station 4.5, decision A): a head of 4.4 has none and
+        // means services, and a head that carries a value which is not a scope
+        // is refused instead of being applied to the staff.
+        const frozen = freezePlanScope(lockedPlan[0].plan)
+        if (!frozen.ok) return { invalidScope: frozen.reason }
 
         // Every staff member of the company that carries a version: the rows
         // of the staff members are locked, by id, before the plan of any one
@@ -192,7 +210,7 @@ export async function POST(
               effectiveFrom,
               wholePeriod,
               // The body of the plan at the moment of the action.
-              plan: lockedPlan[0].plan,
+              plan: frozen.plan,
               createdBy: currentUserId,
             })
             .returning()
@@ -210,6 +228,10 @@ export async function POST(
           'The commission plan does not exist',
           404,
         )
+      }
+
+      if ('invalidScope' in result) {
+        return planInvalidResponse(result.invalidScope)
       }
 
       return NextResponse.json(result)

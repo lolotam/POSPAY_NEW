@@ -137,7 +137,12 @@ export async function POST(request: NextRequest) {
       // Station 1.9b: a company screen is refused before the body is read.
       requireCompanyScreen(scopeOf(session))
 
-      const parsed = await validateBody(request, createCommissionPlanSchema)
+      // The body is read with keepNulls: an explicit null scope of the plan
+      // (station 4.5, decision A) has to reach the schema and be refused, and
+      // not be stripped into an absent field that means services.
+      const parsed = await validateBody(request, createCommissionPlanSchema, {
+        keepNulls: true,
+      })
       if (!parsed.success) return parsed.response
       const { name, description, plan, isActive } = parsed.data
 

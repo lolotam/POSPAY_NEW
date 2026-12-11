@@ -56,6 +56,12 @@
         "fixed": "A fixed amount for every service",
         "tiered": "Bands of the period"
       },
+      "commissionableLines": "The lines the plan pays on",
+      "commissionableLinesOptions": {
+        "services": "Services only",
+        "products": "Products only",
+        "both": "Services and products"
+      },
       "percent": "Percent",
       "amount": "Amount",
       "accumulator": "The bands are counted by",
@@ -253,6 +259,7 @@
       "MIXED_THRESHOLDS": "The bands must all be bounded by the same measure",
       "STEPS_NOT_ASCENDING": "The bands must be in ascending order",
       "NO_STEPS": "A banded rule needs at least one band",
+      "INVALID_COMMISSIONABLE_LINES": "The lines the plan pays on must be services, products or both",
       "SALARY_MULTIPLE_UNSUPPORTED": "The salary multiplier is not available yet",
       "PACKAGE_SALE_DISABLED": "The sale of a package is not available yet"
     }

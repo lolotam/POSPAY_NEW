@@ -56,6 +56,12 @@
         "fixed": "مبلغ ثابت لكل خدمة",
         "tiered": "شرائح الفترة"
       },
+      "commissionableLines": "البنود التي تُحتسب عليها العمولة",
+      "commissionableLinesOptions": {
+        "services": "الخدمات فقط",
+        "products": "المنتجات فقط",
+        "both": "الخدمات والمنتجات"
+      },
       "percent": "النسبة المئوية",
       "amount": "المبلغ",
       "accumulator": "تُحتسب الشرائح حسب",
@@ -253,6 +259,7 @@
       "MIXED_THRESHOLDS": "يجب أن تكون حدود كل الشرائح بالمقياس نفسه",
       "STEPS_NOT_ASCENDING": "يجب أن تكون الشرائح بترتيب تصاعدي",
       "NO_STEPS": "القاعدة الشريطية تحتاج شريحة واحدة على الأقل",
+      "INVALID_COMMISSIONABLE_LINES": "البنود التي تُحتسب عليها العمولة يجب أن تكون الخدمات أو المنتجات أو كليهما",
       "SALARY_MULTIPLE_UNSUPPORTED": "مضاعف الراتب غير متاح بعد",
       "PACKAGE_SALE_DISABLED": "بيع الباقات غير متاح بعد"
     }

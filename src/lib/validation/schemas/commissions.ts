@@ -265,6 +265,11 @@ export const commissionPlanBodySchema = z.object({
   base: planComponentSchema,
   tiers: planTiersSchema,
   package_sale: planComponentSchema,
+  // The lines the plan pays a commission on (station 4.5, decision A). A body
+  // of station 4.4 carries none and means services; an explicit null and an
+  // unknown value are not scopes, so the schema refuses them and the engine
+  // refuses them again with its named code.
+  commissionableLines: z.enum(['services', 'products', 'both']).optional(),
 })
 
 // GET /api/commission-plans
@@ -277,7 +282,10 @@ export const createCommissionPlanSchema = z.object({
   name: z.string().trim().min(1, 'Required').max(255),
   description: z.string().trim().max(2000).nullish(),
   plan: commissionPlanBodySchema,
-  isActive: z.boolean().optional(),
+  // The route reads the body with keepNulls, so that an explicit null scope of
+  // the plan is refused instead of being stripped; isActive keeps the answer it
+  // gave when a null was stripped (the route falls back to true).
+  isActive: z.boolean().nullish(),
 })
 
 // PUT /api/commission-plans/[id]

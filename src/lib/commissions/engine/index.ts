@@ -74,8 +74,13 @@ export type {
 } from './plan-types';
 export { validateCommissionPlan } from './plan-validation';
 export { selectCommissionPlanVersion } from './plan-version';
-export { validateWireCommissionPlan } from './plan-wire';
-export type { CommissionPlanWire } from './plan-wire';
+export {
+  COMMISSIONABLE_LINES_VALUES,
+  isCommissionableLines,
+  resolveCommissionableLines,
+  validateWireCommissionPlan,
+} from './plan-wire';
+export type { CommissionableLines, CommissionPlanWire } from './plan-wire';
 export {
   parseSalaryMultiple,
   resolveCommissionPlan,

@@ -6,7 +6,7 @@
 // stage P4) are checked here, before the engine is asked.
 
 import { NextResponse } from 'next/server'
-import { validateWireCommissionPlan } from '@/lib/commissions/engine'
+import { resolveCommissionableLines, validateWireCommissionPlan } from '@/lib/commissions/engine'
 import type { CommissionPlanWire } from '@/lib/commissions/engine'
 
 /** The stable code of a plan body the rules refuse. */
@@ -70,11 +70,21 @@ function wholeTiersAreSingleBand(plan: CommissionPlanWire): boolean {
  * rest: the combinations of the components, the kinds of the thresholds, the
  * ascending steps and the bounds of the percentages.
  *
+ * The scope of the lines (station 4.5, decision A) is decided here as well:
+ * a body that carries a value which is not one of the three scopes is refused,
+ * and a body that carries none is stored with services written explicitly, so
+ * a head written from now on never asks the reader to guess.
+ *
  * @param body The body of the plan, already parsed by the schema of the route
  * @returns The body to store, or the named reason of the refusal
  */
 export function validatePlanBody(body: unknown): PlanBodyResult {
   const plan = body as CommissionPlanWire
+
+  const commissionableLines = resolveCommissionableLines(plan)
+  if (commissionableLines === null) {
+    return { ok: false, reason: 'INVALID_COMMISSIONABLE_LINES' }
+  }
 
   if (thresholdKinds(plan).includes('SALARY_MULTIPLE')) {
     return { ok: false, reason: 'SALARY_MULTIPLE_UNSUPPORTED' }
@@ -100,7 +110,31 @@ export function validatePlanBody(body: unknown): PlanBodyResult {
     return { ok: false, reason: 'INVALID_PLAN' }
   }
 
-  return { ok: true, plan }
+  return { ok: true, plan: { ...plan, commissionableLines } }
+}
+
+/**
+ * The body of a plan with its scope written explicitly, for the copy a version
+ * freezes (station 4.5, decision A).
+ *
+ * The head of a plan written by station 4.4 carries no scope at all, and the
+ * version that freezes it carries one: an absent field means services, but the
+ * frozen copy is written explicitly so the posting of 4.5 never has to guess.
+ * A head that carries a value which is not one of the three scopes is refused
+ * instead of being frozen as services.
+ *
+ * @param body The body of the head, as the column holds it
+ * @returns The body to freeze, or the named reason of the refusal
+ */
+export function freezePlanScope(body: unknown): PlanBodyResult {
+  const plan = body as CommissionPlanWire
+
+  const commissionableLines = resolveCommissionableLines(plan)
+  if (commissionableLines === null) {
+    return { ok: false, reason: 'INVALID_COMMISSIONABLE_LINES' }
+  }
+
+  return { ok: true, plan: { ...plan, commissionableLines } }
 }
 
 /**

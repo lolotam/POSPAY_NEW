@@ -18,6 +18,7 @@ import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import type {
   BandCalcKind,
   BandDraft,
+  CommissionableLines,
   CommissionRuleKind,
   PlanBodyDraft,
   PlanDraftErrors,
@@ -53,6 +54,15 @@ export function PlanRuleEditor({ draft, errors, onChange }: PlanRuleEditorProps)
     () => [
       { value: 'AMOUNT', label: t('plans.fields.accumulatorOptions.amount') },
       { value: 'SESSIONS', label: t('plans.fields.accumulatorOptions.sessions') },
+    ],
+    [t],
+  )
+
+  const linesItems = useMemo(
+    () => [
+      { value: 'services', label: t('plans.fields.commissionableLinesOptions.services') },
+      { value: 'products', label: t('plans.fields.commissionableLinesOptions.products') },
+      { value: 'both', label: t('plans.fields.commissionableLinesOptions.both') },
     ],
     [t],
   )
@@ -121,6 +131,43 @@ export function PlanRuleEditor({ draft, errors, onChange }: PlanRuleEditorProps)
           </SelectTrigger>
           <SelectContent className={hierarchyStyles.selectContent}>
             {ruleItems.map((item) => (
+              <SelectItem
+                key={item.value}
+                value={item.value}
+                label={item.label}
+                className={hierarchyStyles.selectItem}
+              >
+                <span className="flex-1 truncate">{item.label}</span>
+                <SelectItemIndicator className="text-pp-accent">
+                  <Check className="size-4" aria-hidden="true" />
+                </SelectItemIndicator>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+
+      {/* The lines the plan pays a commission on (station 4.5, decision A):
+          the choice belongs to the plan, so it survives a change of the kind
+          of the rule and it is sent with every body the builder writes. */}
+      <Field name="commissionableLines" className={hierarchyStyles.field}>
+        <FieldLabel className={hierarchyStyles.fieldLabel}>
+          {t('plans.fields.commissionableLines')}
+        </FieldLabel>
+        <Select
+          items={linesItems}
+          value={draft.commissionableLines}
+          onValueChange={(value) => {
+            if (!value) return
+            onChange({ ...draft, commissionableLines: value as CommissionableLines })
+          }}
+        >
+          <SelectTrigger className={hierarchyStyles.selectTrigger}>
+            <SelectValue placeholder={t('plans.fields.commissionableLines')} />
+            <ChevronDown className="size-4 shrink-0 text-pp-fg-muted" aria-hidden="true" />
+          </SelectTrigger>
+          <SelectContent className={hierarchyStyles.selectContent}>
+            {linesItems.map((item) => (
               <SelectItem
                 key={item.value}
                 value={item.value}
