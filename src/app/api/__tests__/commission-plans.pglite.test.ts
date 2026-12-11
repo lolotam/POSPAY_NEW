@@ -180,7 +180,7 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
   beforeAll(async () => {
-    // The tables of the station are created by migration 0154, which the
+    // The tables of the station are created by migration 0153, which the
     // journaled migrations of the replay apply like any other migration.
     pglite = await createMigratedPglite()
 

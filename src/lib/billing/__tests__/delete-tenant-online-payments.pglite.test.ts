@@ -342,7 +342,7 @@ describe('the deletion of a company that took money online (PGlite)', () => {
   })
 
   it('removes 4.4 commission plans, versions, and overrides for the deleted tenant without touching other tenants', async () => {
-    // The tables of the station are created by migration 0154, which the
+    // The tables of the station are created by migration 0153, which the
     // journaled migrations of the replay above apply like any other
     // migration.
     const targetTenantId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'

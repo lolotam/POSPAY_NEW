@@ -1,6 +1,6 @@
 -- Station 4.4 (docs/pospay/specs/salon.md, section 4.4): the commission rules of the staff.
 --
--- The migration is numbered 0154 and lives in drizzle/, so the journaled
+-- The migration is numbered 0153 and lives in drizzle/, so the journaled
 -- migrations apply it like any other migration. It is written in the shape
 -- of drizzle/0152_salon_sale_item_performers.sql.
 --

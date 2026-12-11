@@ -3391,7 +3391,7 @@ export const commissionPlans = pgTable('commission_plans', {
 //
 // A version that is in effect is never edited: a change is a new version with
 // a later date. The database refuses the update of a version whose date has
-// arrived (see drizzle/0154_salon_commission_plans.sql).
+// arrived (see drizzle/0153_salon_commission_plans.sql).
 
 export const commissionPlanVersions = pgTable('commission_plan_versions', {
   id: uuid('id').primaryKey().defaultRandom(),

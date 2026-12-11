@@ -101,7 +101,7 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     // in that order, and before the services and the staff members they
     // point at.
     //
-    // The three tables are always there: migration 0154 creates them, so a
+    // The three tables are always there: migration 0153 creates them, so a
     // database that has the schema of the product has them too.
     await tx.delete(commissionServiceOverrides).where(eq(commissionServiceOverrides.tenantId, tenantId))
     await tx.delete(commissionPlanVersions).where(eq(commissionPlanVersions.tenantId, tenantId))
