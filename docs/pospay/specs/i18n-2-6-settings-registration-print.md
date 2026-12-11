@@ -44,7 +44,7 @@ Paths and line references below were checked at `e1bece6f`, except where marked 
 
 Option 1 is the recommendation in each card.
 
-**Recorded 2026-12-11:** the owner did not answer the cards within 10 minutes. Under the standing "owner away: pick recommended" rule, option 1 is taken for D1–D4. D1 option 1 means no migration. The owner can still change any of these before implementation starts.
+**Owner-confirmed 2026-12-11:** the owner confirmed option 1 for D1–D4. D1 option 1 means no migration.
 
 | Decision | Option 1 — recommended | Option 2 | Delivery effect |
 |---|---|---|---|
@@ -52,6 +52,13 @@ Option 1 is the recommendation in each card.
 | **D2. Where should API errors be translated?** | Return stable codes and safe parameters. Translate at the display boundary. For existing raw-text consumers that must remain untouched, localize the human-readable field on the first-party response path using the same catalogue and explicit locale contract. | Localize all first-party human-readable API responses on the server. Keep stable codes for programmatic handling and separate machine-client compatibility. | Option 1 supports active-locale changes, field-specific UI and the existing branch/connector pattern. It requires an inventory pairing each producer with its real consumer. |
 | **D3. Which locale should reach a recipient?** | Use the verified recipient’s supported saved preference. For self-service signup or recovery without a saved preference, use the validated locale of that same recipient’s flow. For a third-party invite or background send with no known preference, use the product default `ar`. | Provide an explicit per-send locale selection for authorized manual sends and invitations. Use option 1 when no override is supplied. | Option 1 needs no customer or tenant language column. Option 2 adds a control, request validation and preview/send consistency tests. Neither option infers language from country, phone prefix or the administrator’s cookie. |
 | **D4. Which language should a print action use?** | Snapshot the current screen locale when preview/print starts and carry it to the generated document. | Add a per-document Arabic/English selector to preview, initially set to the screen locale. | Option 1 covers direct print, quick print and preview without an extra step. Option 2 also requires explicit behavior for reprint and direct-print callers. |
+
+## Carried over from the 2.5 browser QA
+
+These shared-shell defects were found during the 2.5 browser QA and are in 2.6 scope:
+
+- The dismiss (close) buttons in `src/components/layout/StorageBanner.tsx`, `TrialBanner.tsx` and `SystemAnnouncement.tsx` are 21px. They must give a 44px touch target on phone and tablet (`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0`) and have a translated `aria-label`.
+- `formatRelativeTime` in `src/lib/utils/date-format.ts` hard-codes `Intl.RelativeTimeFormat('en')`. Callers must get the active locale, either by passing it in or by moving them to next-intl `useFormatter().relativeTime(date, now)`. Pass an explicit `now` to avoid next-intl's ENVIRONMENT_FALLBACK error.
 
 ## Namespaces, parts and write ownership
 
