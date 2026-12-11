@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
 import Link from 'next/link'
@@ -31,7 +32,7 @@ interface AccountingCard {
   color: string
 }
 
-export default function AccountingPage() {
+function AccountingPageInner() {
   const t = useTranslations('accounting')
   const { tenantSlug } = useCompany()
   const router = useRouter()
@@ -216,5 +217,13 @@ export default function AccountingPage() {
         ))}
       </div>
     </div>
+  )
+}
+
+export default function AccountingPage() {
+  return (
+    <CompanyScopeGuard>
+      <AccountingPageInner />
+    </CompanyScopeGuard>
   )
 }

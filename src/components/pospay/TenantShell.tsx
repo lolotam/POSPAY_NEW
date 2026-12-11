@@ -51,10 +51,13 @@ import {
   MODULE_TABS,
   getModuleFromPathname,
   getModuleSidebar,
+  getModuleTabHref,
   isDetailPage,
   isModuleTabVisible,
+  type ModuleTab,
 } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
+import { useMyScope } from '@/hooks/useMyScope'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import { useChatStore } from '@/lib/stores/chat-store'
@@ -129,6 +132,19 @@ export function TenantShell({
   // One module-access lookup feeds every navigation surface.
   const { isModuleEnabled } = useModuleAccess()
 
+  // The branch scope of the person: a branch-limited person is not offered
+  // the company-only screens (station 1.9c, part C, R-C3).
+  const { scope } = useMyScope({
+    userId: session?.user?.id,
+    tenantId: session?.user?.tenantId,
+    tenantSlug: session?.user?.tenantSlug ?? companySlug,
+  })
+
+  // The AI alerts are a company-only read: the bell is mounted only for a
+  // person known to be at company level, so nobody starts a request the server
+  // refuses (station 1.9c, part C, R-C3).
+  const isCompanyScope = scope?.mode === 'company'
+
   const isMdUp = useBreakpoint('md', 'up')
   const isXlUp = useBreakpoint('xl', 'up')
   const isTablet = isMdUp && !isXlUp
@@ -181,13 +197,15 @@ export function TenantShell({
     selling: t.sellingModule,
   }
 
-  // The visible modules, in the order the rail and the drawer show them.
-  const visibleTabs = MODULE_TABS.filter((tab) =>
-    isModuleTabVisible(tab, businessType, userRole, isModuleEnabled),
-  ).map((tab) => ({
-    ...tab,
-    label: navLabel(moduleTabLabelOverrides[tab.key] ?? tab.label),
-  }))
+  // The visible modules, in the order the rail and the drawer show them. A tab
+  // whose landing screen is company-only leads to its first allowed item, and
+  // is dropped when it has none (station 1.9c, part C, R-C3).
+  const visibleTabs = MODULE_TABS.map((tab): (ModuleTab & { label: string }) | null => {
+    if (!isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope)) return null
+    const href = getModuleTabHref(tab, businessType, userRole, isModuleEnabled, scope)
+    if (href === null) return null
+    return { ...tab, href, label: navLabel(moduleTabLabelOverrides[tab.key] ?? tab.label) }
+  }).filter((tab): tab is ModuleTab & { label: string } => tab !== null)
 
   const currentModule = getModuleFromPathname(pathname, businessType)
 
@@ -197,7 +215,7 @@ export function TenantShell({
 
   const rawSections =
     showsModuleSidebar && currentModule
-      ? getModuleSidebar(currentModule, businessType, userRole, isModuleEnabled)
+      ? getModuleSidebar(currentModule, businessType, userRole, isModuleEnabled, scope)
       : []
 
   const navSections: NavSection[] = rawSections.map((section) => ({
@@ -565,15 +583,17 @@ export function TenantShell({
 
   const railFooter = (
     <>
-      <AlertBell
-        label={tNav('aiAlerts')}
-        variant="shell"
-        panelSide="up"
-        className="size-[44px] p-0 xl:size-[36px]"
-        open={openPanels['rail-alert']}
-        onOpenChange={handlePanelOpenChange('rail-alert')}
-        onOpenChangeComplete={handlePanelSettled('rail-alert')}
-      />
+      {isCompanyScope ? (
+        <AlertBell
+          label={tNav('aiAlerts')}
+          variant="shell"
+          panelSide="up"
+          className="size-[44px] p-0 xl:size-[36px]"
+          open={openPanels['rail-alert']}
+          onOpenChange={handlePanelOpenChange('rail-alert')}
+          onOpenChangeComplete={handlePanelSettled('rail-alert')}
+        />
+      ) : null}
 
       <Menu
         open={openPanels.help}
@@ -915,22 +935,26 @@ export function TenantShell({
       </div>
 
       <div className="border-t border-pp-border px-[8px] py-[8px]">
-        <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
-          {tNav('alerts')}
-        </p>
-        {/* The real bell keeps the count, the list and its actions on a phone. */}
-        <div className="flex min-h-[44px] items-center gap-[8px] px-[8px]">
-          <AlertBell
-        label={tNav('aiAlerts')}
-            variant="shell"
-            panelSide="up"
-            panelClassName="w-[280px]"
-            open={openPanels['drawer-alert']}
-            onOpenChange={handlePanelOpenChange('drawer-alert')}
-            onOpenChangeComplete={handlePanelSettled('drawer-alert')}
-          />
-          <span className="text-pp-sm text-pp-fg-soft">{tNav('aiAlerts')}</span>
-        </div>
+        {isCompanyScope ? (
+          <>
+            <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+              {tNav('alerts')}
+            </p>
+            {/* The real bell keeps the count, the list and its actions on a phone. */}
+            <div className="flex min-h-[44px] items-center gap-[8px] px-[8px]">
+              <AlertBell
+                label={tNav('aiAlerts')}
+                variant="shell"
+                panelSide="up"
+                panelClassName="w-[280px]"
+                open={openPanels['drawer-alert']}
+                onOpenChange={handlePanelOpenChange('drawer-alert')}
+                onOpenChangeComplete={handlePanelSettled('drawer-alert')}
+              />
+              <span className="text-pp-sm text-pp-fg-soft">{tNav('aiAlerts')}</span>
+            </div>
+          </>
+        ) : null}
 
         <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
           {tNav('help')}

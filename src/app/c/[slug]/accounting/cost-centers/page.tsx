@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
@@ -146,7 +147,7 @@ function CostCenterTreeNode({
   )
 }
 
-export default function CostCentersPage() {
+function CostCentersPageInner() {
   const t = useTranslations('accounting')
   const [costCenters, setCostCenters] = useState<CostCenter[]>([])
   const [flatCostCenters, setFlatCostCenters] = useState<CostCenter[]>([])
@@ -464,5 +465,13 @@ export default function CostCentersPage() {
         processing={deleting}
       />
     </ListPageLayout>
+  )
+}
+
+export default function CostCentersPage() {
+  return (
+    <CompanyScopeGuard>
+      <CostCentersPageInner />
+    </CompanyScopeGuard>
   )
 }

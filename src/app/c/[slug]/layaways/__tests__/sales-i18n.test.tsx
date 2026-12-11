@@ -12,6 +12,11 @@ jest.mock('next/server', () => ({
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn() }),
   useParams: () => ({ slug: 'test-shop' }),
+  usePathname: () => '/c/test-shop/layaways',
+}))
+
+jest.mock('@/hooks/useMyScope', () => ({
+  useMyScope: () => ({ scope: { mode: 'company' }, loading: false }),
 }))
 
 jest.mock('next-auth/react', () => ({

@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
@@ -46,7 +47,7 @@ const inputClass =
 const selectClass =
   'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
-export default function ModesOfPaymentPage() {
+function ModesOfPaymentPageInner() {
   const t = useTranslations('accounting')
   const [showModal, setShowModal] = useState(false)
   const [editingMode, setEditingMode] = useState<ModeOfPayment | null>(null)
@@ -382,5 +383,13 @@ export default function ModesOfPaymentPage() {
         processing={deleting}
       />
     </ListPageLayout>
+  )
+}
+
+export default function ModesOfPaymentPage() {
+  return (
+    <CompanyScopeGuard>
+      <ModesOfPaymentPageInner />
+    </CompanyScopeGuard>
   )
 }

@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -69,7 +70,7 @@ const ROOT_TYPE_KEYS: Record<string, string> = {
   equity: 'rootTypes.equity',
 }
 
-export default function GeneralLedgerPage() {
+function GeneralLedgerPageInner() {
   const t = useTranslations('reports.generalLedger')
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
@@ -231,5 +232,13 @@ export default function GeneralLedgerPage() {
         </div>
       )}
     </ReportPageLayout>
+  )
+}
+
+export default function GeneralLedgerPage() {
+  return (
+    <CompanyScopeGuard>
+      <GeneralLedgerPageInner />
+    </CompanyScopeGuard>
   )
 }

@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, use } from 'react'
 import { useTranslations } from 'next-intl'
@@ -53,7 +54,7 @@ const statusColors: Record<string, string> = {
   submitted: 'bg-pp-success-soft text-pp-success',
 }
 
-export default function PayrollRunDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const t = useTranslations('staff')
   const { full: months } = useStaffMonths()
   const statusLabel = useStaffStatusLabel()
@@ -297,5 +298,13 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
         />
       </div>
     </PermissionGuard>
+  )
+}
+
+export default function PayrollRunDetailPage(props: Parameters<typeof PayrollRunDetailPageInner>[0]) {
+  return (
+    <CompanyScopeGuard>
+      <PayrollRunDetailPageInner {...props} />
+    </CompanyScopeGuard>
   )
 }

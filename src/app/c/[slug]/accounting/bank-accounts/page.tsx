@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -44,7 +45,7 @@ const emptyForm = {
   isDefault: false,
 }
 
-export default function BankAccountsPage() {
+function BankAccountsPageInner() {
   const t = useTranslations('accountingDocs')
 
   // The stored status code stays untouched; only its display label is translated.
@@ -408,5 +409,13 @@ export default function BankAccountsPage() {
         </div>
       )}
     </ListPageLayout>
+  )
+}
+
+export default function BankAccountsPage() {
+  return (
+    <CompanyScopeGuard>
+      <BankAccountsPageInner />
+    </CompanyScopeGuard>
   )
 }

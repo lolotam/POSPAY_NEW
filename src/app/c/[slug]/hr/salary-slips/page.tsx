@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -37,7 +38,7 @@ function formatAmount(val: string | number, currency: string) {
   return displayMoney(val, currency)
 }
 
-export default function SalarySlipsPage() {
+function SalarySlipsPageInner() {
   const t = useTranslations('staff')
   const { short: months } = useStaffMonths()
   const statusLabel = useStaffStatusLabel()
@@ -198,5 +199,13 @@ export default function SalarySlipsPage() {
         </div>
       </div>
     </PermissionGuard>
+  )
+}
+
+export default function SalarySlipsPage() {
+  return (
+    <CompanyScopeGuard>
+      <SalarySlipsPageInner />
+    </CompanyScopeGuard>
   )
 }

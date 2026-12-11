@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -55,7 +56,7 @@ function formatAmount(amount: number, currency: string): string {
   return formatCurrency(amount, currency)
 }
 
-export default function CashFlowPage() {
+function CashFlowPageInner() {
   const t = useTranslations('reports.cashFlow')
   const tc = useTranslations('reports.common')
   const ts = useTranslations('reports.shell')
@@ -430,5 +431,13 @@ export default function CashFlowPage() {
         )}
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function CashFlowPage() {
+  return (
+    <CompanyScopeGuard>
+      <CashFlowPageInner />
+    </CompanyScopeGuard>
   )
 }

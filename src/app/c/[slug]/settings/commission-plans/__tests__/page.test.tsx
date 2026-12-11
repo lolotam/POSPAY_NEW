@@ -15,6 +15,10 @@ jest.mock('next-auth/react', () => ({
   useSession: () => mockUseSession(),
 }))
 
+jest.mock('@/hooks/useMyScope', () => ({
+  useMyScope: () => ({ scope: { mode: 'company' }, loading: false, error: null }),
+}))
+
 jest.mock('@/components/ui/toast', () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }))

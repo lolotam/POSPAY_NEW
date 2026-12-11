@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { usePaginatedData, useRealtimeData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { Button } from '@/components/ui/button'
@@ -63,7 +64,7 @@ const severityConfig = {
   low: { icon: Info, color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2', border: 'border-s-pp-border-strong' },
 }
 
-export default function SystemAuditPage() {
+function SystemAuditPageInner() {
   const { tenantSlug } = useCompany()
   const [progress, setProgress] = useState<AuditProgress | null>(null)
   const [categoryFilter, setCategoryFilter] = useState('')
@@ -510,5 +511,13 @@ export default function SystemAuditPage() {
         )}
       </div>
     </div>
+  )
+}
+
+export default function SystemAuditPage() {
+  return (
+    <CompanyScopeGuard>
+      <SystemAuditPageInner />
+    </CompanyScopeGuard>
   )
 }

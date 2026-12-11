@@ -469,6 +469,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/layaways/route.ts#POST': { d: 'C' },
   'src/app/api/loyalty-transactions/route.ts#GET': { d: 'C', reason: 'Codex final review P0 #5: the balance after a movement is the balance of the company, and the difference of two visible snapshots tells the net of the hidden movements.' },
   'src/app/api/my/commissions/route.ts#GET': { d: 'T', reason: 'A person\'s own rows: the route filters by the session user, so it never shows the rows of another person.' },
+  'src/app/api/my/scope/route.ts#GET': { d: 'T', reason: 'The scope of the caller; no branch data of another person.' },
   'src/app/api/pos-closing-entries/[id]/route.ts#GET': { d: 'D' },
   'src/app/api/pos-closing-entries/[id]/route.ts#PUT': { d: 'B' },
   'src/app/api/pos-closing-entries/route.ts#GET': { d: 'F' },

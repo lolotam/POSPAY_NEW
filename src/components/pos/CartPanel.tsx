@@ -63,6 +63,8 @@ interface CartPanelProps {
   onHoldSale: () => void
 
   onOpenPayment: () => void
+  /** True while the payment must not start yet (the accounting reads are in flight). */
+  paymentDisabled?: boolean
 
   allowDiscount: boolean
   onShowDiscount: () => void
@@ -121,6 +123,7 @@ export function CartPanel({
   holdingInProgress,
   onHoldSale,
   onOpenPayment,
+  paymentDisabled = false,
   allowDiscount,
   onShowDiscount,
   loyaltyProgram,
@@ -585,7 +588,7 @@ export function CartPanel({
           )}
           <button
             onClick={onOpenPayment}
-            disabled={cart.length === 0}
+            disabled={cart.length === 0 || paymentDisabled}
             className={`py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg hover:shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
                 ? 'bg-gradient-to-r from-pp-danger to-pp-danger col-span-2'

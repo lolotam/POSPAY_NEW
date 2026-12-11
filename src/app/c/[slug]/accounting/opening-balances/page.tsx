@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
@@ -30,7 +31,7 @@ interface BalanceRow {
   credit: string
 }
 
-export default function OpeningBalancesPage() {
+function OpeningBalancesPageInner() {
   const t = useTranslations('accounting')
   const params = useParams()
   const _slug = params.slug as string
@@ -411,5 +412,13 @@ export default function OpeningBalancesPage() {
         </div>
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function OpeningBalancesPage() {
+  return (
+    <CompanyScopeGuard>
+      <OpeningBalancesPageInner />
+    </CompanyScopeGuard>
   )
 }

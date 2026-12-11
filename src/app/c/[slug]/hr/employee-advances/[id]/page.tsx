@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, use } from 'react'
 import { useTranslations } from 'next-intl'
@@ -66,7 +67,7 @@ function fmt(val: string | number | null, currency: string) {
   return displayMoney(val, currency)
 }
 
-export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+function AdvanceDetailPageInner({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const t = useTranslations('staff')
   const statusLabel = useStaffStatusLabel()
   const { currency } = useCurrency()
@@ -410,5 +411,13 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
         />
       </div>
     </PermissionGuard>
+  )
+}
+
+export default function AdvanceDetailPage(props: Parameters<typeof AdvanceDetailPageInner>[0]) {
+  return (
+    <CompanyScopeGuard>
+      <AdvanceDetailPageInner {...props} />
+    </CompanyScopeGuard>
   )
 }

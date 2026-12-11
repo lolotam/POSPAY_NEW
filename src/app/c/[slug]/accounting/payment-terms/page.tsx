@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
@@ -63,7 +64,7 @@ const inputClass =
 const selectClass =
   'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
-export default function PaymentTermsPage() {
+function PaymentTermsPageInner() {
   const t = useTranslations('accounting')
   const [activeTab, setActiveTab] = useState<'terms' | 'templates'>('terms')
 
@@ -630,5 +631,13 @@ export default function PaymentTermsPage() {
       <ConfirmModal isOpen={!!deleteTerm} onClose={() => setDeleteTerm(null)} onConfirm={handleDeleteTerm} title={t('paymentTerms.deleteTermTitle')} message={t('paymentTerms.deleteTermMessage', { name: deleteTerm?.name ?? '' })} confirmText={t('paymentTerms.deleteConfirmText')} variant="danger" processing={deletingTerm} />
       <ConfirmModal isOpen={!!deleteTemplate} onClose={() => setDeleteTemplate(null)} onConfirm={handleDeleteTemplate} title={t('paymentTerms.deleteTemplateTitle')} message={t('paymentTerms.deleteTemplateMessage', { name: deleteTemplate?.name ?? '' })} confirmText={t('paymentTerms.deleteConfirmText')} variant="danger" processing={deletingTemplate} />
     </ListPageLayout>
+  )
+}
+
+export default function PaymentTermsPage() {
+  return (
+    <CompanyScopeGuard>
+      <PaymentTermsPageInner />
+    </CompanyScopeGuard>
   )
 }

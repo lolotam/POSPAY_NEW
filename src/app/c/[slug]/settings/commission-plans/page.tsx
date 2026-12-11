@@ -9,6 +9,7 @@ import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import { Layers, Edit2, Loader2, Plus, RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/pospay/Badge'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { CommissionAccessDenied } from '@/components/commissions/access-denied'
 import { commissionErrorKey } from '@/components/commissions/errors'
 import { draftFromBody, type WirePlanBody } from '@/components/commissions/plan-body'
@@ -71,7 +72,7 @@ function RuleSummary({ body }: { body: unknown }) {
  * The head of a plan is a draft: the versions of the plan keep their own copy
  * of the rules, so an edit never reaches a staff member on its own.
  */
-export default function CommissionPlansPage() {
+function CommissionPlansPageInner() {
   const { data: session, status: sessionStatus } = useSession()
   const { tenantSlug, role: companyRole } = useCompany()
   const t = useTranslations('commissions')
@@ -427,5 +428,20 @@ export default function CommissionPlansPage() {
         }}
       />
     </div>
+  )
+}
+
+/**
+ * The commission plans of the company (station 1.9c, part C).
+ *
+ * Every primary call of the screen is company-only, so the page is wrapped in
+ * <CompanyScopeGuard>: a branch-limited person gets <CompanyOnlyScreen /> and
+ * the page is never mounted, so no refused request is made.
+ */
+export default function CommissionPlansPage() {
+  return (
+    <CompanyScopeGuard>
+      <CommissionPlansPageInner />
+    </CompanyScopeGuard>
   )
 }

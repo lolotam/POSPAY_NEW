@@ -1,7 +1,12 @@
 'use client'
 
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { WorkspaceRenderer } from '@/components/workspace/WorkspaceRenderer'
 
 export default function StockWorkspacePage() {
-  return <WorkspaceRenderer workspaceKey="stock" />
+  return (
+    <CompanyScopeGuard>
+      <WorkspaceRenderer workspaceKey="stock" />
+    </CompanyScopeGuard>
+  )
 }

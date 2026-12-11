@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
@@ -22,7 +23,7 @@ interface UsageStats {
   }
 }
 
-export default function NotificationsPage() {
+function NotificationsPageInner() {
   const params = useParams()
   const basePath = `/c/${params.slug}`
   const [smsEnabled, setSmsEnabled] = useState(false)
@@ -303,5 +304,13 @@ export default function NotificationsPage() {
         onSent={() => fetchData()}
       />
     </div>
+  )
+}
+
+export default function NotificationsPage() {
+  return (
+    <CompanyScopeGuard>
+      <NotificationsPageInner />
+    </CompanyScopeGuard>
   )
 }

@@ -7,6 +7,11 @@ import BulkPriceUpdatePage from '@/app/c/[slug]/items/bulk-price-update/page'
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
   useParams: () => ({ slug: 'test-shop' }),
+  usePathname: () => '/c/test-shop/items/bulk-price-update',
+}))
+
+jest.mock('@/hooks/useMyScope', () => ({
+  useMyScope: () => ({ scope: { mode: 'company' }, loading: false }),
 }))
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.

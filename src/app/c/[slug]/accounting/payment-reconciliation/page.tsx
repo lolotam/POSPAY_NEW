@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useMemo, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import {
@@ -51,7 +52,7 @@ interface Allocation {
 const selectClass =
   'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
-export default function PaymentReconciliationPage() {
+function PaymentReconciliationPageInner() {
   const t = useTranslations('accountingDocs')
   const { currency } = useCurrency()
   const [partyType, setPartyType] = useState<'customer' | 'supplier'>('customer')
@@ -600,5 +601,13 @@ export default function PaymentReconciliationPage() {
         )}
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function PaymentReconciliationPage() {
+  return (
+    <CompanyScopeGuard>
+      <PaymentReconciliationPageInner />
+    </CompanyScopeGuard>
   )
 }

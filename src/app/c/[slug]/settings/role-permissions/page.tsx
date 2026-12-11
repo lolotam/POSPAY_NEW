@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useMemo, useEffect } from 'react'
 import { useSession } from 'next-auth/react'
@@ -73,7 +74,7 @@ function getHierarchyBadge(level: number): string {
   return HIERARCHY_COLORS[level] || HIERARCHY_COLORS[30]
 }
 
-export default function RolePermissionsPage() {
+function RolePermissionsPageInner() {
   const { data: session } = useSession()
   const [data, setData] = useState<OverrideData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -684,5 +685,13 @@ function CreateCustomRoleModal({
         </div>
       </div>
     </Modal>
+  )
+}
+
+export default function RolePermissionsPage() {
+  return (
+    <CompanyScopeGuard>
+      <RolePermissionsPageInner />
+    </CompanyScopeGuard>
   )
 }

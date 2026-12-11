@@ -1,5 +1,6 @@
 import { authWithCompany } from '@/lib/auth'
 import { hasPermission } from '@/lib/auth/roles'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import PaymentConnectorsClient from './PaymentConnectorsClient'
 
 /**
@@ -22,5 +23,9 @@ export default async function PaymentConnectorsSettingsPage() {
     user.role === 'owner' &&
     hasPermission(user.role, 'managePaymentConnectors', user.tenantId, user.customRoleId)
 
-  return <PaymentConnectorsClient allowed={allowed} />
+  return (
+    <CompanyScopeGuard>
+      <PaymentConnectorsClient allowed={allowed} />
+    </CompanyScopeGuard>
+  )
 }

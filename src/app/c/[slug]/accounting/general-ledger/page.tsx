@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
@@ -32,7 +33,7 @@ interface GLEntry {
   createdAt: string
 }
 
-export default function GeneralLedgerPage() {
+function GeneralLedgerPageInner() {
   const t = useTranslations('accountingDocs')
   const { currency } = useCurrency()
   const searchParams = useSearchParams()
@@ -320,5 +321,13 @@ export default function GeneralLedgerPage() {
         />
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function GeneralLedgerPage() {
+  return (
+    <CompanyScopeGuard>
+      <GeneralLedgerPageInner />
+    </CompanyScopeGuard>
   )
 }

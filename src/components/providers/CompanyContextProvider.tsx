@@ -4,6 +4,7 @@ import { createContext, useContext, ReactNode } from 'react'
 import type { TerminologyMap } from '@/lib/terminology'
 
 export interface CompanyContext {
+  userId?: string
   tenantId: string
   tenantSlug: string
   tenantName: string

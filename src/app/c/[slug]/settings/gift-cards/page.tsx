@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { CreditCard, Eye, Play, Ban, Trash2, RefreshCw, X, Loader2, DollarSign } from 'lucide-react'
@@ -86,7 +87,7 @@ function formatDateTime(dateString: string): string {
   })
 }
 
-export default function GiftCardsPage() {
+function GiftCardsPageInner() {
   const { currency } = useCurrency()
   const t = useTranslations('posCheckout')
 
@@ -940,5 +941,13 @@ export default function GiftCardsPage() {
         variant="danger"
       />
     </ListPageLayout>
+  )
+}
+
+export default function GiftCardsPage() {
+  return (
+    <CompanyScopeGuard>
+      <GiftCardsPageInner />
+    </CompanyScopeGuard>
   )
 }

@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
@@ -20,7 +21,7 @@ interface EmployeeOption {
   employeeCode: string | null
 }
 
-export default function NewAdvancePage() {
+function NewAdvancePageInner() {
   const t = useTranslations('staff')
   const { tenantSlug: slug, currency } = useCompany()
   const router = useRouter()
@@ -218,5 +219,13 @@ export default function NewAdvancePage() {
         </div>
       </div>
     </PermissionGuard>
+  )
+}
+
+export default function NewAdvancePage() {
+  return (
+    <CompanyScopeGuard>
+      <NewAdvancePageInner />
+    </CompanyScopeGuard>
   )
 }

@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -46,7 +47,7 @@ const typeLabels: Record<string, string> = {
   franchise: 'Franchise',
 }
 
-export default function DealersPage() {
+function DealersPageInner() {
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -220,5 +221,13 @@ export default function DealersPage() {
         />
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function DealersPage() {
+  return (
+    <CompanyScopeGuard>
+      <DealersPageInner />
+    </CompanyScopeGuard>
   )
 }

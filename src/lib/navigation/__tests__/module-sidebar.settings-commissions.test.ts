@@ -4,19 +4,28 @@ import {
   getModuleFromPathname,
   getModuleSidebar,
   isModuleTabVisible,
+  type NavScope,
 } from '../module-sidebar'
 
 const SETTINGS_TAB = MODULE_TABS.find((tab) => tab.key === 'settings')!
 
+/**
+ * The person of these tests is at company level (station 1.9c, part C): the
+ * commission screens are company-only, so a person whose scope is not known to
+ * be company is offered none of them and the navigation would say nothing about
+ * the permissions these tests are about.
+ */
+const COMPANY: NavScope = { mode: 'company' }
+
 function settingsHrefs(role?: string): string[] {
-  return getModuleSidebar('settings', 'salon', role).flatMap((section) =>
+  return getModuleSidebar('settings', 'salon', role, undefined, COMPANY).flatMap((section) =>
     section.items.map((item) => item.href)
   )
 }
 
 describe('the settings module for a manager of the commissions', () => {
   it('opens the Settings tab for sales_manager who holds manageCommissions without manageSettings', () => {
-    expect(isModuleTabVisible(SETTINGS_TAB, 'salon', 'sales_manager')).toBe(true)
+    expect(isModuleTabVisible(SETTINGS_TAB, 'salon', 'sales_manager', undefined, COMPANY)).toBe(true)
   })
 
   it('shows sales_manager only the 3 manageCommissions entries and no other settings entry', () => {
@@ -28,7 +37,7 @@ describe('the settings module for a manager of the commissions', () => {
   })
 
   it('shows manager the same 3 commission entries alone', () => {
-    expect(isModuleTabVisible(SETTINGS_TAB, 'salon', 'manager')).toBe(true)
+    expect(isModuleTabVisible(SETTINGS_TAB, 'salon', 'manager', undefined, COMPANY)).toBe(true)
     expect(settingsHrefs('manager')).toEqual([
       '/settings/commissions',
       '/settings/commission-plans',
@@ -37,11 +46,11 @@ describe('the settings module for a manager of the commissions', () => {
   })
 
   it('hides the Settings tab from a role that holds neither manageSettings nor manageCommissions', () => {
-    expect(isModuleTabVisible(SETTINGS_TAB, 'salon', 'cashier')).toBe(false)
+    expect(isModuleTabVisible(SETTINGS_TAB, 'salon', 'cashier', undefined, COMPANY)).toBe(false)
   })
 
   it('shows owner all settings entries including the new commission entries', () => {
-    expect(isModuleTabVisible(SETTINGS_TAB, 'salon', 'owner')).toBe(true)
+    expect(isModuleTabVisible(SETTINGS_TAB, 'salon', 'owner', undefined, COMPANY)).toBe(true)
     const hrefs = settingsHrefs('owner')
     expect(hrefs).toEqual(settingsHrefs())
     expect(hrefs).toEqual(
@@ -58,7 +67,7 @@ describe('the settings module for a manager of the commissions', () => {
   })
 
   it('keeps the full manageSettings entries visible for system_manager', () => {
-    expect(isModuleTabVisible(SETTINGS_TAB, 'salon', 'system_manager')).toBe(true)
+    expect(isModuleTabVisible(SETTINGS_TAB, 'salon', 'system_manager', undefined, COMPANY)).toBe(true)
     const hrefs = settingsHrefs('system_manager')
     expect(hrefs).toEqual(
       expect.arrayContaining([

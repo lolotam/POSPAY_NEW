@@ -14,6 +14,7 @@ import { useRealtimeData } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { toast } from '@/components/ui/toast'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 interface Dealer {
   id: string
@@ -131,7 +132,7 @@ const paymentStatusColors: Record<string, string> = {
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
-export default function DealerDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+function DealerDetailPageInner({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { id } = use(params)
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
@@ -861,5 +862,18 @@ function InfoField({
         {value ? (mono || ltr ? <bdi dir="ltr">{value}</bdi> : value) : <span className="text-pp-fg-muted">-</span>}
       </p>
     </div>
+  )
+}
+
+/**
+ * The dealer is a company-level record: a branch-limited person gets the
+ * company-only screen and the page is never mounted, so the refused request
+ * for the dealer is not even made (station 1.9c, part C, R-C4, R-C6).
+ */
+export default function DealerDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  return (
+    <CompanyScopeGuard>
+      <DealerDetailPageInner params={params} />
+    </CompanyScopeGuard>
   )
 }

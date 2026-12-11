@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -46,7 +47,7 @@ const statusLabels: Record<string, string> = {
   sold: 'Sold',
 }
 
-export default function DealerAllocationsPage() {
+function DealerAllocationsPageInner() {
   const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [dealerFilter, setDealerFilter] = useState<string>('')
@@ -251,5 +252,13 @@ export default function DealerAllocationsPage() {
         />
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function DealerAllocationsPage() {
+  return (
+    <CompanyScopeGuard>
+      <DealerAllocationsPageInner />
+    </CompanyScopeGuard>
   )
 }

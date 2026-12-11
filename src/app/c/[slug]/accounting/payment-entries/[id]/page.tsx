@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, use } from 'react'
 import { useTranslations } from 'next-intl'
@@ -84,7 +85,7 @@ const typeColors = {
   internal_transfer: 'text-pp-info bg-pp-info-soft',
 }
 
-export default function PaymentEntryDetailPage({ params }: { params: Promise<{ id: string }> }) {
+function PaymentEntryDetailPageInner({ params }: { params: Promise<{ id: string }> }) {
   const t = useTranslations('accountingDocs')
   const { id } = use(params)
   const router = useRouter()
@@ -415,5 +416,13 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
         processing={cancelling}
       />
     </div>
+  )
+}
+
+export default function PaymentEntryDetailPage(props: Parameters<typeof PaymentEntryDetailPageInner>[0]) {
+  return (
+    <CompanyScopeGuard>
+      <PaymentEntryDetailPageInner {...props} />
+    </CompanyScopeGuard>
   )
 }

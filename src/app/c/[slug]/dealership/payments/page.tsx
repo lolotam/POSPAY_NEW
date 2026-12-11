@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -63,7 +64,7 @@ const methodLabels: Record<string, string> = {
   offset: 'Offset',
 }
 
-export default function DealerPaymentsPage() {
+function DealerPaymentsPageInner() {
   const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [typeFilter, setTypeFilter] = useState<string>('')
@@ -269,5 +270,13 @@ export default function DealerPaymentsPage() {
         />
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function DealerPaymentsPage() {
+  return (
+    <CompanyScopeGuard>
+      <DealerPaymentsPageInner />
+    </CompanyScopeGuard>
   )
 }

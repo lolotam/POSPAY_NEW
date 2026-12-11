@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useRef } from 'react'
 import { moneyInputStep } from '@/lib/money'
@@ -30,7 +31,7 @@ interface PreviewRow {
   error?: string
 }
 
-export default function BulkPriceUpdatePage() {
+function BulkPriceUpdatePageInner() {
   const t = useTranslations('inventory')
   const tNav = useTranslations('nav')
   const { tenantSlug, currency } = useCompany()
@@ -273,5 +274,13 @@ export default function BulkPriceUpdatePage() {
         </div>
       )}
     </div>
+  )
+}
+
+export default function BulkPriceUpdatePage() {
+  return (
+    <CompanyScopeGuard>
+      <BulkPriceUpdatePageInner />
+    </CompanyScopeGuard>
   )
 }

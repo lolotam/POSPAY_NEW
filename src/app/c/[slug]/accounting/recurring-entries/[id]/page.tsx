@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter, useParams } from 'next/navigation'
@@ -93,7 +94,7 @@ function newEditLine(): EditLineItem {
   }
 }
 
-export default function RecurringEntryDetailPage() {
+function RecurringEntryDetailPageInner() {
   const t = useTranslations('accountingDocs')
   const { tenantSlug } = useCompany()
   const { fDate, fDateTime } = useDateFormat()
@@ -1109,5 +1110,13 @@ export default function RecurringEntryDetailPage() {
         return a
       })()} />
     </div>
+  )
+}
+
+export default function RecurringEntryDetailPage() {
+  return (
+    <CompanyScopeGuard>
+      <RecurringEntryDetailPageInner />
+    </CompanyScopeGuard>
   )
 }

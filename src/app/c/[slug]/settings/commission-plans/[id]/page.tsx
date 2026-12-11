@@ -43,6 +43,7 @@ import {
   X,
 } from 'lucide-react'
 import { Badge } from '@/components/pospay/Badge'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { CommissionAccessDenied } from '@/components/commissions/access-denied'
 import { commissionErrorKey } from '@/components/commissions/errors'
 import { loadStaff, type StaffOption } from '@/components/commissions/lookups'
@@ -108,7 +109,7 @@ function todayIso(): string {
  * bulk action that applies the head of the plan to every staff member of the
  * plan is always explicit.
  */
-export default function CommissionPlanDetailPage({
+function CommissionPlanDetailPageInner({
   params,
 }: {
   params: Promise<{ slug: string; id: string }>
@@ -908,5 +909,24 @@ export default function CommissionPlanDetailPage({
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  )
+}
+
+/**
+ * One plan of the company and its versions (station 1.9c, part C).
+ *
+ * Every primary call of the screen is company-only, so the page is wrapped in
+ * <CompanyScopeGuard>: a branch-limited person gets <CompanyOnlyScreen /> and
+ * the page is never mounted, so no refused request is made.
+ */
+export default function CommissionPlanDetailPage({
+  params,
+}: {
+  params: Promise<{ slug: string; id: string }>
+}) {
+  return (
+    <CompanyScopeGuard>
+      <CommissionPlanDetailPageInner params={params} />
+    </CompanyScopeGuard>
   )
 }

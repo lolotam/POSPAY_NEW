@@ -17,6 +17,8 @@ import { useDebounce } from '@/hooks/useDebounce'
 import { hasPermission } from '@/lib/auth/roles'
 import { broadcastAuthEvent } from '@/lib/auth/events'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { useMyScope } from '@/hooks/useMyScope'
+import { COMPANY_ONLY_SCREENS } from '@/lib/navigation/company-only'
 import { AIConsentModal } from '@/components/modals'
 import { SectionCard, Field, FieldGrid } from '@/components/ui/section-card'
 import { LogoUpload } from '@/components/ui/logo-upload'
@@ -30,6 +32,9 @@ const documentTypes: { key: DocumentType; label: string; description: string }[]
   { key: 'estimate', label: 'Estimate', description: 'Insurance/direct estimates' },
   { key: 'invoice', label: 'Invoice', description: 'Customer invoices' },
 ]
+
+/** The screens a branch-limited person may not open (generated, R-C2). */
+const COMPANY_ONLY_PATHS = new Set(COMPANY_ONLY_SCREENS)
 
 interface NavCardProps {
   href: string
@@ -60,6 +65,12 @@ export default function SettingsPage() {
   const { data: session, update } = useSession()
   const { tenantSlug } = useCompany()
   const tSettings = useTranslations('settings')
+  // The branch scope of the person: a card that leads to a company-only
+  // screen is offered only to a person known to be at company level, so
+  // nothing company-only shows while the scope is being read or when the read
+  // failed (station 1.9c, part C, R-C3).
+  const { scope } = useMyScope()
+  const isCompanyScope = scope?.mode === 'company'
   const [settingsSearch, setSettingsSearch] = useState('')
 
   // AI toggle state
@@ -275,8 +286,12 @@ export default function SettingsPage() {
       { href: `/c/${tenantSlug}/settings/print-templates`, icon: <Bookmark size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Print Templates', description: 'Configure print layouts', visible: true },
       { href: `/c/${tenantSlug}/settings/system-audit`, icon: <ShieldCheck size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'System Audit', description: 'Integrity checks and diagnostics', visible: hasPermission(role, 'manageSettings') },
     ]
-    return cards.filter(c => c.visible)
-  }, [tenantSlug, session?.user?.role, session?.user?.tenantId, session?.user?.customRoleId, isVehicleBusiness, tSettings])
+    return cards.filter((card) => {
+      if (!card.visible) return false
+      const screen = card.href.slice(`/c/${tenantSlug}`.length)
+      return isCompanyScope || !COMPANY_ONLY_PATHS.has(screen)
+    })
+  }, [tenantSlug, session?.user?.role, session?.user?.tenantId, session?.user?.customRoleId, isVehicleBusiness, tSettings, isCompanyScope])
 
   const filteredNavCards = useMemo(() => {
     if (!settingsSearch.trim()) return allNavCards

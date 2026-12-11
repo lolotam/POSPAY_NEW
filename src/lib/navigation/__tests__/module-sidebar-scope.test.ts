@@ -1,0 +1,282 @@
+/** @jest-environment node */
+
+/**
+ * Station 1.9c, part C (R-C3, section 4.5): the navigation of a person who is
+ * not known to be at company level.
+ *
+ * A sidebar item, a shortcut or a module tab whose screen is company-only is
+ * offered only to a person known to be at company level: a branch-limited
+ * person, a person whose scope is still being read and a person whose scope
+ * could not be read get none of them. A module tab whose landing screen is
+ * company-only leads to its first allowed item, or goes when it has none. A
+ * company person keeps the navigation of the pinned baseline below, so losing
+ * a link on both sides of a comparison can never pass.
+ */
+
+import {
+  MODULE_TABS,
+  getModuleSidebar,
+  getModuleTabHref,
+  isModuleTabVisible,
+  type ModuleTab,
+  type NavScope,
+} from '@/lib/navigation/module-sidebar'
+import { COMPANY_ONLY_SCREENS } from '@/lib/navigation/company-only'
+import { buildShortcutCatalog } from '@/lib/workspace/shortcut-catalog'
+
+const COMPANY: NavScope = { mode: 'company' }
+const SCOPED: NavScope = { mode: 'scoped' }
+/** The scope is still being read. */
+const LOADING: NavScope = null
+/** The scope could not be read. */
+const FAILED: NavScope = undefined
+
+const MODULE_KEYS = [...new Set(MODULE_TABS.map((tab) => tab.key))]
+
+/**
+ * The sidebar of a company person (retail, owner, every module enabled):
+ * the href of every item, section by section.
+ */
+const COMPANY_SECTIONS: Record<string, Record<string, string[]>> = {
+  dashboard: {},
+  stock: {
+    Masters: ['/items', '/categories', '/settings/warehouses'],
+    Transactions: ['/stock-transfers', '/stock-takes', '/serial-numbers'],
+    Reports: ['/stock-movements', '/items?filter=low-stock', '/stock/reorder-dashboard'],
+    'Bulk Operations': ['/items/bulk-price-update', '/stock/bulk-adjustment'],
+  },
+  selling: {
+    Masters: ['/customers', '/settings/pos-profiles', '/settings/loyalty'],
+    Transactions: ['/pos', '/pos/daily-summary', '/sales-orders', '/sales', '/layaways'],
+  },
+  barcode: {
+    Print: ['/barcode/print'],
+    Setup: ['/barcode/label-templates', '/barcode/settings'],
+  },
+  buying: {
+    Masters: ['/suppliers'],
+    Transactions: ['/purchase-requisitions', '/supplier-quotations', '/purchase-orders', '/purchases'],
+    Reports: ['/reports/aged-payables', '/reports/supplier-performance'],
+  },
+  'auto-service': {
+    Masters: ['/vehicles', '/service-types', '/settings/labor-guides', '/insurance-companies'],
+    Transactions: ['/work-orders', '/insurance-estimates', '/appointments'],
+  },
+  dealership: {
+    'Vehicle Inventory': ['/dealership/inventory', '/dealership/imports'],
+    Sales: ['/dealership/sales'],
+    'Dealer Network': ['/dealership/dealers', '/dealership/allocations', '/dealership/payments'],
+    'Leads & Test Drives': ['/dealership/test-drives'],
+    'Financing & Trade-Ins': ['/dealership/financing', '/dealership/trade-ins'],
+    'After-Sale': ['/dealership/warranties'],
+    'Service Center': ['/work-orders', '/appointments', '/service-types', '/vehicles', '/insurance-estimates'],
+    'Parts & Accessories': ['/pos', '/sales'],
+    Reports: ['/dealership/reports'],
+  },
+  restaurant: {
+    Operations: ['/restaurant/orders', '/restaurant/kitchen', '/restaurant/deliveries', '/restaurant/reservations', '/restaurant/waitstaff'],
+    'Menu Management': ['/restaurant/recipes', '/restaurant/modifiers', '/restaurant/waste-log'],
+    Masters: ['/restaurant/tables', '/restaurant/floor-plan'],
+  },
+  hr: {
+    Masters: ['/hr/employees', '/hr/salary-components', '/hr/salary-structures'],
+    Payroll: ['/hr/salary-slips', '/hr/payroll-runs'],
+    Advances: ['/hr/employee-advances'],
+  },
+  accounting: {
+    Masters: ['/accounting/chart-of-accounts', '/accounting/fiscal-years', '/accounting/cost-centers', '/accounting/tax-templates'],
+    Payments: ['/accounting/payment-entries', '/accounting/payment-reconciliation', '/accounting/payment-requests', '/accounting/dunning'],
+    Transactions: ['/accounting/journal-entries', '/accounting/recurring-entries', '/accounting/general-ledger'],
+    Banking: ['/accounting/bank-accounts'],
+    Budgets: ['/accounting/budgets'],
+    'Financial Reports': ['/accounting/reports/trial-balance', '/accounting/reports/profit-and-loss', '/accounting/reports/balance-sheet', '/accounting/reports/accounts-receivable', '/accounting/reports/accounts-payable', '/accounting/reports/cash-flow', '/accounting/reports/general-ledger', '/accounting/reports/day-book', '/accounting/reports/expense-report'],
+    'Sales Reports': ['/accounting/reports/sales-summary', '/accounting/reports/sales-by-item', '/accounting/reports/sales-by-customer', '/accounting/reports/sales-by-staff', '/accounting/reports/daily-sales', '/accounting/reports/payment-collection', '/accounting/reports/tax-report'],
+    'Inventory Reports': ['/accounting/reports/stock-balance', '/accounting/reports/stock-movement', '/accounting/reports/purchase-summary', '/accounting/reports/purchase-by-supplier', '/accounting/reports/item-profitability', '/accounting/reports/shrinkage-report', '/accounting/reports/margin-analysis'],
+    Saved: ['/accounting/reports/saved'],
+    'Period Closing': ['/accounting/period-closing', '/accounting/opening-balances'],
+    Settings: ['/accounting/modes-of-payment', '/accounting/payment-terms', '/accounting/dunning-types', '/accounting/settings'],
+  },
+  reports: {
+    'Financial Reports': ['/accounting/reports/trial-balance', '/accounting/reports/profit-and-loss', '/accounting/reports/balance-sheet', '/accounting/reports/cash-flow', '/accounting/reports/general-ledger', '/accounting/reports/day-book', '/accounting/reports/expense-report', '/accounting/reports/accounts-receivable', '/accounting/reports/accounts-payable'],
+    'Sales Reports': ['/accounting/reports/sales-summary', '/accounting/reports/sales-by-item', '/accounting/reports/sales-by-customer', '/accounting/reports/sales-by-staff', '/accounting/reports/daily-sales', '/accounting/reports/payment-collection', '/accounting/reports/tax-report'],
+    'Inventory Reports': ['/accounting/reports/stock-balance', '/accounting/reports/stock-movement', '/accounting/reports/purchase-summary', '/accounting/reports/purchase-by-supplier', '/accounting/reports/item-profitability', '/accounting/reports/shrinkage-report', '/accounting/reports/margin-analysis'],
+    Other: ['/activity-log', '/accounting/reports/saved', '/reports/aged-payables', '/reports/supplier-performance'],
+  },
+  my: {
+    'Self Service': ['/my', '/my/salary-slips', '/my/commissions', '/my/advances'],
+  },
+  settings: {
+    General: [
+      '/settings/staff',
+      '/settings/commissions',
+      '/settings/commission-plans',
+      '/settings/commission-service-overrides',
+      '/settings/notifications',
+      '/files',
+      '/settings/ai-logs',
+    ],
+    Configuration: ['/settings/activities', '/settings/branches', '/settings/warehouses', '/settings/pos-profiles', '/settings/loyalty', '/settings/gift-cards'],
+    'Print & Branding': ['/settings/letter-heads', '/settings/print-templates', '/settings/label-templates'],
+    System: ['/settings/module-access', '/settings/system-audit'],
+  },
+}
+
+/** The module tabs of the same company person, in order. */
+const COMPANY_TABS: readonly string[] = [
+  'dashboard',
+  'stock',
+  'selling',
+  'barcode',
+  'buying',
+  'hr',
+  'accounting',
+  'reports',
+  'my',
+  'settings',
+]
+
+type Sections = ReturnType<typeof getModuleSidebar>
+
+function sectionsOf(sections: Sections): Record<string, string[]> {
+  return Object.fromEntries(
+    sections.map((section) => [section.title, section.items.map((item) => item.href)]),
+  )
+}
+
+function hrefsOf(sections: Sections): string[] {
+  return sections.flatMap((section) => section.items.map((item) => item.href.split('?')[0]))
+}
+
+function tab(key: string): ModuleTab {
+  const found = MODULE_TABS.find((candidate) => candidate.key === key)
+  if (!found) throw new Error(`no module tab ${key}`)
+  return found
+}
+
+function isCompanyOnly(href: string): boolean {
+  return COMPANY_ONLY_SCREENS.includes(href.split('?')[0])
+}
+
+function visibleTabs(scope: NavScope): ModuleTab[] {
+  return MODULE_TABS.filter((candidate) =>
+    isModuleTabVisible(candidate, 'retail', 'owner', undefined, scope),
+  )
+}
+
+describe('Station 1.9c part C: a company person keeps the navigation of today', () => {
+  it('gets the pinned sections, item for item', () => {
+    expect(Object.keys(COMPANY_SECTIONS).sort()).toEqual([...MODULE_KEYS].sort())
+
+    for (const key of MODULE_KEYS) {
+      expect(sectionsOf(getModuleSidebar(key, 'retail', 'owner', undefined, COMPANY))).toEqual(
+        COMPANY_SECTIONS[key],
+      )
+    }
+  })
+
+  it('keeps every module tab, each leading to its own landing screen', () => {
+    expect(visibleTabs(COMPANY).map((candidate) => candidate.key)).toEqual(COMPANY_TABS)
+    expect(
+      MODULE_TABS.map((candidate) =>
+        getModuleTabHref(candidate, 'retail', 'owner', undefined, COMPANY),
+      ),
+    ).toEqual(MODULE_TABS.map((candidate) => candidate.href))
+  })
+})
+
+describe.each([
+  ['a branch-limited person', SCOPED],
+  ['a person whose scope is still loading', LOADING],
+  ['a person whose scope could not be read', FAILED],
+])('Station 1.9c part C: %s is offered nothing company-only', (_label, scope) => {
+  it('gets no sidebar item whose screen is company-only', () => {
+    const leaked: string[] = []
+    for (const key of MODULE_KEYS) {
+      for (const href of hrefsOf(getModuleSidebar(key, 'retail', 'owner', undefined, scope))) {
+        if (isCompanyOnly(href)) leaked.push(`${key} ${href}`)
+      }
+    }
+    expect(leaked).toEqual([])
+  })
+
+  it('gets no module tab that leads to a company-only screen', () => {
+    const leaked: string[] = []
+    for (const candidate of visibleTabs(scope)) {
+      const href = getModuleTabHref(candidate, 'retail', 'owner', undefined, scope)
+      if (href === null || isCompanyOnly(href)) leaked.push(`${candidate.key} ${href}`)
+    }
+    expect(leaked).toEqual([])
+  })
+
+  it('gets no shortcut whose screen is company-only', () => {
+    const leaked = buildShortcutCatalog('retail', 'owner', undefined, scope)
+      .flatMap((group) => group.items)
+      .map((item) => item.href)
+      .filter(isCompanyOnly)
+    expect(leaked).toEqual([])
+  })
+})
+
+describe('Station 1.9c part C: the module tabs of a person who is not at company level', () => {
+  it('a tab whose landing is company-only leads to its first allowed item', () => {
+    const accounting = tab('accounting')
+    const kept = hrefsOf(getModuleSidebar('accounting', 'retail', 'owner', undefined, SCOPED))
+
+    expect(kept[0]).toBe('/accounting/reports/sales-summary')
+    expect(getModuleTabHref(accounting, 'retail', 'owner', undefined, COMPANY)).toBe('/accounting')
+    expect(getModuleTabHref(accounting, 'retail', 'owner', undefined, SCOPED)).toBe(kept[0])
+    expect(getModuleTabHref(accounting, 'retail', 'owner', undefined, LOADING)).toBe(kept[0])
+    expect(isModuleTabVisible(accounting, 'retail', 'owner', undefined, SCOPED)).toBe(true)
+  })
+
+  it('a tab whose every item is company-only goes', () => {
+    // Every HR screen is company-only, so the tab has nothing left to offer.
+    const hr = tab('hr')
+
+    expect(isModuleTabVisible(hr, 'retail', 'owner', undefined, COMPANY)).toBe(true)
+    expect(isModuleTabVisible(hr, 'retail', 'owner', undefined, SCOPED)).toBe(false)
+    expect(isModuleTabVisible(hr, 'retail', 'owner', undefined, LOADING)).toBe(false)
+    expect(isModuleTabVisible(hr, 'retail', 'owner', undefined, FAILED)).toBe(false)
+  })
+
+  it('a tab whose landing is allowed keeps it', () => {
+    const dashboard = tab('dashboard')
+
+    for (const scope of [COMPANY, SCOPED, LOADING, FAILED]) {
+      expect(isModuleTabVisible(dashboard, 'retail', 'owner', undefined, scope)).toBe(true)
+      expect(getModuleTabHref(dashboard, 'retail', 'owner', undefined, scope)).toBe('/dashboard')
+    }
+  })
+
+  it('a tab whose landing is company-only has no href when nothing is left', () => {
+    // With every module switched off the accounting sidebar is empty, so the
+    // tab has no item to lead to.
+    const accounting = tab('accounting')
+    const noModules = () => false
+
+    expect(getModuleSidebar('accounting', 'retail', 'owner', noModules, SCOPED)).toEqual([])
+    expect(getModuleTabHref(accounting, 'retail', 'owner', noModules, SCOPED)).toBeNull()
+    expect(isModuleTabVisible(accounting, 'retail', 'owner', noModules, SCOPED)).toBe(false)
+  })
+})
+
+describe('Station 1.9c part C: the shortcut catalog', () => {
+  it('offers a company-only screen to a company person', () => {
+    const hrefs = buildShortcutCatalog('retail', 'owner', undefined, COMPANY)
+      .flatMap((group) => group.items)
+      .map((item) => item.href)
+
+    expect(hrefs).toContain('/accounting/chart-of-accounts')
+    expect(hrefs).toContain('/hr/employees')
+  })
+
+  it('keeps the screens a branch-limited person may open', () => {
+    const hrefs = buildShortcutCatalog('retail', 'owner', undefined, SCOPED)
+      .flatMap((group) => group.items)
+      .map((item) => item.href)
+
+    expect(hrefs).toContain('/items')
+    expect(hrefs).toContain('/accounting/reports/sales-summary')
+    expect(hrefs).not.toContain('/accounting/chart-of-accounts')
+  })
+})

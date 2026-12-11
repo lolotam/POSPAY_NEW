@@ -1,7 +1,7 @@
 // Builds a catalog of all available shortcut targets from the module navigation system
 // Used by the ShortcutPickerModal to let users add shortcuts from any module
 
-import { MODULE_TABS, isModuleTabVisible, getModuleSidebar } from '@/lib/navigation/module-sidebar'
+import { MODULE_TABS, isModuleTabVisible, getModuleSidebar, type NavScope } from '@/lib/navigation/module-sidebar'
 import type { WorkspaceBlock } from './types'
 
 export interface ShortcutCatalogItem {
@@ -21,12 +21,16 @@ export interface ShortcutCatalogGroup {
 
 /**
  * Build a catalog of all available pages grouped by module,
- * filtered by business type, role, and module access config.
+ * filtered by business type, role, module access config and the scope: a
+ * company-only screen is offered as a shortcut only to a person known to be
+ * at company level, so nothing company-only is offered while the scope is
+ * loading or could not be read (station 1.9c, part C, R-C3).
  */
 export function buildShortcutCatalog(
   businessType?: string,
   role?: string,
-  isModuleEnabled?: (moduleKey: string, role?: string) => boolean
+  isModuleEnabled?: (moduleKey: string, role?: string) => boolean,
+  scope?: NavScope
 ): ShortcutCatalogGroup[] {
   const groups: ShortcutCatalogGroup[] = []
 
@@ -34,9 +38,9 @@ export function buildShortcutCatalog(
     // Skip dashboard — no point shortcutting to dashboard from dashboard
     if (tab.key === 'dashboard') continue
 
-    if (!isModuleTabVisible(tab, businessType, role, isModuleEnabled)) continue
+    if (!isModuleTabVisible(tab, businessType, role, isModuleEnabled, scope)) continue
 
-    const sections = getModuleSidebar(tab.key, businessType, role, isModuleEnabled)
+    const sections = getModuleSidebar(tab.key, businessType, role, isModuleEnabled, scope)
     const items: ShortcutCatalogItem[] = []
     const seen = new Set<string>()
 

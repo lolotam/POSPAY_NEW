@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect, useMemo } from 'react'
 import {
@@ -165,7 +166,7 @@ function getTodayString(): string {
 
 // ==================== Component ====================
 
-export default function ReservationsPage() {
+function ReservationsPageInner() {
   // View state
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list')
   const [statusFilter, setStatusFilter] = useState('')
@@ -1244,5 +1245,13 @@ export default function ReservationsPage() {
         documentType="reservation"
       />
     </>
+  )
+}
+
+export default function ReservationsPage() {
+  return (
+    <CompanyScopeGuard>
+      <ReservationsPageInner />
+    </CompanyScopeGuard>
   )
 }

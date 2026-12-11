@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
 import { usePaginatedData } from '@/hooks'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -121,7 +122,7 @@ function formatAmount(value: string | number, currency: string): string {
 // PAGE COMPONENT
 // ============================================
 
-export default function EmployeesPage() {
+function EmployeesPageInner() {
   const t = useTranslations('staff')
   const { currency } = useCurrency()
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -817,5 +818,13 @@ export default function EmployeesPage() {
         </form>
       </Modal>
     </PermissionGuard>
+  )
+}
+
+export default function EmployeesPage() {
+  return (
+    <CompanyScopeGuard>
+      <EmployeesPageInner />
+    </CompanyScopeGuard>
   )
 }

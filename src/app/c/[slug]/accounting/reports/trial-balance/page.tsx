@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -36,7 +37,7 @@ function formatCurrency(amount: number, currency: string): string {
   return displayMoney(amount, currency)
 }
 
-export default function TrialBalancePage() {
+function TrialBalancePageInner() {
   const t = useTranslations('reports.trialBalance')
   const tc = useTranslations('reports.common')
   const ts = useTranslations('reports.shell')
@@ -311,5 +312,13 @@ export default function TrialBalancePage() {
         </div>
       )}
     </div>
+  )
+}
+
+export default function TrialBalancePage() {
+  return (
+    <CompanyScopeGuard>
+      <TrialBalancePageInner />
+    </CompanyScopeGuard>
   )
 }

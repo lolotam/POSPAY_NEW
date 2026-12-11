@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
@@ -34,7 +35,7 @@ interface ComparisonItem {
   }>
 }
 
-export default function QuotationComparePage() {
+function QuotationComparePageInner() {
   const t = useTranslations('purchasing')
   const { tenantSlug, currency } = useCompany()
   const searchParams = useSearchParams()
@@ -179,5 +180,13 @@ export default function QuotationComparePage() {
         </>
       )}
     </div>
+  )
+}
+
+export default function QuotationComparePage() {
+  return (
+    <CompanyScopeGuard>
+      <QuotationComparePageInner />
+    </CompanyScopeGuard>
   )
 }

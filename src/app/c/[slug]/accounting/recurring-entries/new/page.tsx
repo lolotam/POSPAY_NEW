@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
@@ -54,7 +55,7 @@ function newLineItem(): LineItem {
   }
 }
 
-export default function NewRecurringEntryPage() {
+function NewRecurringEntryPageInner() {
   const t = useTranslations('accountingDocs')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
@@ -652,5 +653,13 @@ export default function NewRecurringEntryPage() {
         </button>
       </div>
     </div>
+  )
+}
+
+export default function NewRecurringEntryPage() {
+  return (
+    <CompanyScopeGuard>
+      <NewRecurringEntryPageInner />
+    </CompanyScopeGuard>
   )
 }

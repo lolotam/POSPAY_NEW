@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { usePaginatedData } from '@/hooks'
@@ -69,7 +70,7 @@ const resolutionOptions = [
   { value: 'wont_fix', label: "Won't Fix", color: 'text-pp-fg-soft bg-pp-surface-2' },
 ]
 
-export default function AILogsPage() {
+function AILogsPageInner() {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [levelFilter, setLevelFilter] = useState<string>('')
   const [sourceTab, setSourceTab] = useState<string>('')
@@ -519,5 +520,13 @@ export default function AILogsPage() {
         />
       </div>
     </div>
+  )
+}
+
+export default function AILogsPage() {
+  return (
+    <CompanyScopeGuard>
+      <AILogsPageInner />
+    </CompanyScopeGuard>
   )
 }

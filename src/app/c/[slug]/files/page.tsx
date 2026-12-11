@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import dynamic from 'next/dynamic'
@@ -146,7 +147,7 @@ function isPreviewableFile(file: FileRecord): boolean {
   return false
 }
 
-export default function FilesPage() {
+function FilesPageInner() {
   // View state
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     if (typeof window !== 'undefined') {
@@ -1597,3 +1598,11 @@ const ListView = React.memo(function ListView({
     </div>
   )
 })
+
+export default function FilesPage() {
+  return (
+    <CompanyScopeGuard>
+      <FilesPageInner />
+    </CompanyScopeGuard>
+  )
+}

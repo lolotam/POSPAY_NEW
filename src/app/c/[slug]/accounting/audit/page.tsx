@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
 import Link from 'next/link'
@@ -50,7 +51,7 @@ const STATUS_STYLES = {
   },
 }
 
-export default function AccountingAuditPage() {
+function AccountingAuditPageInner() {
   const t = useTranslations('accounting')
   const { tenantSlug } = useCompany()
   const [result, setResult] = useState<AuditResult | null>(null)
@@ -248,5 +249,13 @@ export default function AccountingAuditPage() {
         </div>
       )}
     </div>
+  )
+}
+
+export default function AccountingAuditPage() {
+  return (
+    <CompanyScopeGuard>
+      <AccountingAuditPageInner />
+    </CompanyScopeGuard>
   )
 }

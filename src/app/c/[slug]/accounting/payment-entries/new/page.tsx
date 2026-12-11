@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -76,7 +77,7 @@ const selectClass =
 const disabledSelectClass =
   'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface-2 text-pp-fg-soft cursor-not-allowed'
 
-export default function NewPaymentEntryPage() {
+function NewPaymentEntryPageInner() {
   const t = useTranslations('accountingDocs')
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -695,5 +696,13 @@ export default function NewPaymentEntryPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function NewPaymentEntryPage() {
+  return (
+    <CompanyScopeGuard>
+      <NewPaymentEntryPageInner />
+    </CompanyScopeGuard>
   )
 }

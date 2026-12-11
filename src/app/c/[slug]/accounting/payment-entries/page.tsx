@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -45,7 +46,7 @@ const typeColors = {
   internal_transfer: 'text-pp-info bg-pp-info-soft',
 }
 
-export default function PaymentEntriesPage() {
+function PaymentEntriesPageInner() {
   const t = useTranslations('accountingDocs')
   const router = useRouter()
   const { tenantSlug } = useCompany()
@@ -264,5 +265,13 @@ export default function PaymentEntriesPage() {
         />
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function PaymentEntriesPage() {
+  return (
+    <CompanyScopeGuard>
+      <PaymentEntriesPageInner />
+    </CompanyScopeGuard>
   )
 }

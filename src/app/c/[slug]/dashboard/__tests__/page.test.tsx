@@ -29,6 +29,10 @@ jest.mock('next-auth/react', () => ({
 
 const mockUseRealtimeData = jest.fn()
 
+jest.mock('@/hooks/useMyScope', () => ({
+  useMyScope: () => ({ scope: { mode: 'company' }, loading: false, error: null }),
+}))
+
 jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeData: (...args: unknown[]) => mockUseRealtimeData(...args),
 }))

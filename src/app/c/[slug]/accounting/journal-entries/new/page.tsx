@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
@@ -39,7 +40,7 @@ interface LineItem {
   remarks: string
 }
 
-export default function NewJournalEntryPage() {
+function NewJournalEntryPageInner() {
   const t = useTranslations('accountingDocs')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
@@ -618,5 +619,13 @@ export default function NewJournalEntryPage() {
         </button>
       </div>
     </div>
+  )
+}
+
+export default function NewJournalEntryPage() {
+  return (
+    <CompanyScopeGuard>
+      <NewJournalEntryPageInner />
+    </CompanyScopeGuard>
   )
 }

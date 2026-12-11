@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -80,7 +81,7 @@ function validateDutyRateOrNull(raw: string): string | null {
   }
 }
 
-export default function NewImportPage() {
+function NewImportPageInner() {
   const router = useRouter()
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
@@ -925,5 +926,13 @@ export default function NewImportPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function NewImportPage() {
+  return (
+    <CompanyScopeGuard>
+      <NewImportPageInner />
+    </CompanyScopeGuard>
   )
 }

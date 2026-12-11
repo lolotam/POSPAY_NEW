@@ -68,6 +68,10 @@ jest.mock('@/components/ui/toast', () => ({
   toast: mockToast,
 }))
 
+jest.mock('@/hooks/useMyScope', () => ({
+  useMyScope: () => ({ scope: { mode: 'company' }, loading: false }),
+}))
+
 import NewImportPage from '@/app/c/[slug]/dealership/imports/new/page'
 
 interface Deferred<T> {
