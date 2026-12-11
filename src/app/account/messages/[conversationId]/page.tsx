@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRealtimeData } from '@/hooks'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 import {
   ArrowLeft,
   Send,
@@ -49,6 +50,8 @@ function formatTime(date: string) {
 }
 
 export default function ConversationPage() {
+  const t = useTranslations('account')
+  const tCommon = useTranslations('common')
   const params = useParams()
   const router = useRouter()
   const conversationId = params.conversationId as string
@@ -102,7 +105,7 @@ export default function ConversationPage() {
         setNewMessage('')
       }
     } catch {
-      alert('Failed to send message')
+      alert(t('messages.conversation.sendFailed'))
     } finally {
       setSending(false)
     }
@@ -122,10 +125,24 @@ export default function ConversationPage() {
         setConversation(prev => prev ? { ...prev, status: action === 'close' ? 'closed' : 'open' } : prev)
       }
     } catch {
-      alert('Failed to update conversation')
+      alert(t('messages.thread.updateFailed'))
     } finally {
       setToggling(false)
     }
+  }
+
+  // The status and the category arrive as codes; the caption is translated,
+  // and an unknown code keeps its raw value.
+  const statusLabels: Record<string, string> = {
+    open: t('messages.status.open'),
+    closed: t('messages.status.closed'),
+    archived: t('messages.status.archived'),
+  }
+  const categoryLabels: Record<string, string> = {
+    general: t('messages.conversation.categories.general'),
+    billing: t('messages.conversation.categories.billing'),
+    technical: t('messages.conversation.categories.technical'),
+    account: t('messages.conversation.categories.account'),
   }
 
   if (loading) {
@@ -139,38 +156,39 @@ export default function ConversationPage() {
   if (!conversation) return null
 
   return (
-    <div className="flex flex-col h-[calc(100vh-8rem)]">
+    <div className="flex flex-col h-[calc(100dvh-8rem)]">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 rounded-t-xl">
-        <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 rounded-t-xl">
+        <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/account/messages"
-            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+            aria-label={t('messages.thread.back')}
+            className="p-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
           >
-            <ArrowLeft className="w-5 h-5 text-gray-500" />
+            <ArrowLeft className="w-5 h-5 text-gray-500 rtl:-scale-x-100" />
           </Link>
-          <div>
-            <h2 className="font-semibold text-gray-900 dark:text-white">{conversation.subject}</h2>
+          <div className="min-w-0">
+            <h2 className="font-semibold text-gray-900 dark:text-white truncate">{conversation.subject}</h2>
             <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
               <span className={`inline-flex items-center gap-1 ${conversation.status === 'open' ? 'text-green-600' : 'text-gray-500'}`}>
                 {conversation.status === 'open' ? <Clock className="w-3 h-3" /> : <CheckCircle className="w-3 h-3" />}
-                {conversation.status}
+                {statusLabels[conversation.status] ?? conversation.status}
               </span>
-              {conversation.category && <span className="capitalize">| {conversation.category}</span>}
+              {conversation.category && <span className="capitalize">| {categoryLabels[conversation.category] ?? conversation.category}</span>}
             </div>
           </div>
         </div>
         <button
           onClick={toggleConversation}
           disabled={toggling}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors ${
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs font-medium rounded transition-colors ${
             conversation.status === 'closed'
               ? 'text-green-700 bg-green-50 hover:bg-green-100 dark:bg-green-900/20 dark:text-green-400'
               : 'text-gray-700 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300'
           }`}
         >
           {toggling ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : conversation.status === 'closed' ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-          {conversation.status === 'closed' ? 'Reopen' : 'Close'}
+          {conversation.status === 'closed' ? t('messages.thread.reopen') : tCommon('close')}
         </button>
       </div>
 
@@ -194,7 +212,7 @@ export default function ConversationPage() {
                   }
                 </div>
                 <span className="text-xs text-gray-500 dark:text-gray-400">
-                  {msg.senderName || (msg.senderType === 'admin' ? 'Support' : 'You')}
+                  {msg.senderName || (msg.senderType === 'admin' ? t('messages.thread.support') : t('messages.thread.you'))}
                 </span>
                 <span className="text-[11px] text-gray-400 dark:text-gray-500">
                   {formatTime(msg.createdAt)}
@@ -226,14 +244,15 @@ export default function ConversationPage() {
                   sendMessage(e)
                 }
               }}
-              placeholder="Type your message..."
+              placeholder={t('messages.thread.placeholder')}
               rows={1}
-              className="flex-1 px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+              className="flex-1 min-h-[44px] px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
             />
             <button
               type="submit"
               disabled={sending || !newMessage.trim()}
-              className="p-2.5 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 transition-colors"
+              aria-label={t('messages.conversation.send')}
+              className="p-2.5 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 transition-colors"
             >
               {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
             </button>
@@ -241,7 +260,7 @@ export default function ConversationPage() {
         </form>
       ) : (
         <div className="p-4 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 rounded-b-xl text-center text-sm text-gray-500 dark:text-gray-400">
-          This conversation is closed. Reopen to send a message.
+          {t('messages.thread.closedNotice')}
         </div>
       )}
     </div>

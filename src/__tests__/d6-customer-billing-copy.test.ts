@@ -33,9 +33,22 @@ function readRepoFile(relativePath: string): string {
   return fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8')
 }
 
+// The customer copy of the support page moved into the messages of the account
+// namespace, so the page is checked together with its English support copy.
+const SUPPORT_PAGE = 'src/app/account/support/page.tsx'
+const ACCOUNT_MESSAGES = 'messages/en/account.json'
+
+function readCustomerCopy(relativePath: string): string {
+  const page = readRepoFile(relativePath)
+  if (relativePath !== SUPPORT_PAGE) return page
+
+  const messages = JSON.parse(readRepoFile(ACCOUNT_MESSAGES)) as { support?: unknown }
+  return [page, JSON.stringify(messages.support ?? {})].join('\n')
+}
+
 describe('D6: the customer billing text has no upgrade, downgrade or proration', () => {
   it.each(CUSTOMER_PAGES)('%s has no upgrade, downgrade or proration wording', (relativePath) => {
-    const content = readRepoFile(relativePath)
+    const content = readCustomerCopy(relativePath)
     const offenders = content
       .split(/\r?\n/)
       .map((line, index) => ({ line: index + 1, text: line }))
@@ -46,7 +59,7 @@ describe('D6: the customer billing text has no upgrade, downgrade or proration',
   })
 
   it.each(CUSTOMER_PAGES)('%s has no price number in its text', (relativePath) => {
-    const content = readRepoFile(relativePath)
+    const content = readCustomerCopy(relativePath)
     const offenders = content
       .split(/\r?\n/)
       .map((line, index) => ({ line: index + 1, text: line }))
@@ -57,7 +70,7 @@ describe('D6: the customer billing text has no upgrade, downgrade or proration',
   })
 
   it.each(STORAGE_COPY_PAGES)('%s has no trial storage limit numbers and no upgrade wording', (relativePath) => {
-    const content = readRepoFile(relativePath)
+    const content = readCustomerCopy(relativePath)
     const offenders = content
       .split(/\r?\n/)
       .map((line, index) => ({ line: index + 1, text: line }))
@@ -85,7 +98,7 @@ describe('D6: the customer billing text has no upgrade, downgrade or proration',
   })
 
   it('the support page says extra file storage is arranged through support', () => {
-    const content = readRepoFile('src/app/account/support/page.tsx')
+    const content = readCustomerCopy(SUPPORT_PAGE)
     expect(content).toMatch(/file storage/i)
     expect(content).toMatch(/support/i)
   })
@@ -101,7 +114,7 @@ describe('D6: the customer billing text has no upgrade, downgrade or proration',
     'src/app/account/subscription/[tenantId]/page.tsx',
     'src/app/c/[slug]/locked/page.tsx',
   ])('%s formats the terabyte unit with an index inside the unit list', (relativePath) => {
-    const content = readRepoFile(relativePath)
+    const content = readCustomerCopy(relativePath)
     expect(content).toMatch(/'TB'/)
     expect(content).toMatch(/Math\.min\(/)
   })
