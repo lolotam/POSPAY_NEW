@@ -467,22 +467,6 @@ export default function SalesInvoiceDetailPage() {
     if (!isCreateMode) fetchPaymentEntries()
   }, [fetchPaymentEntries, isCreateMode])
 
-  // Build payment entry URL for navigation
-  function getPaymentEntryUrl() {
-    if (!sale) return ''
-    const params = new URLSearchParams({
-      paymentType: 'receive',
-      partyType: 'customer',
-      partyId: sale.customer?.id || sale.customerId || '',
-      partyName: sale.customerName || sale.customer?.name || '',
-      referenceType: 'sale',
-      referenceId: sale.id,
-      amount: String(Math.max(0, parseFloat(sale.total) - computedTotalPaid)),
-      returnUrl: `/c/${tenantSlug}/sales/${sale.id}`,
-    })
-    return `/c/${tenantSlug}/accounting/payment-entries/new?${params}`
-  }
-
   // Item handlers for create mode
   function handleAddRow() {
     setEditingItems([...editingItems, {
@@ -929,6 +913,29 @@ export default function SalesInvoiceDetailPage() {
   const paidElsewhere = scopedDetail
     ? sale.settledOutsideScope === true
     : scopePartial && settledOutsideScope
+
+  // Build payment entry URL for navigation.
+  // Station 1.9c.ii: the receipt opens with the balance of the server. The
+  // screen never works the amount out from the total of the sale and from what
+  // it can see of the payments: the money of the branches the person does not
+  // see paid the invoice too, and a return took the receivable down without
+  // being a payment.
+  function getPaymentEntryUrl() {
+    if (!sale) return ''
+    const amountDue = Number.isFinite(balanceDue) ? Math.max(0, balanceDue) : 0
+    const params = new URLSearchParams({
+      paymentType: 'receive',
+      partyType: 'customer',
+      partyId: sale.customer?.id || sale.customerId || '',
+      partyName: sale.customerName || sale.customer?.name || '',
+      referenceType: 'sale',
+      referenceId: sale.id,
+      amount: String(amountDue),
+      returnUrl: `/c/${tenantSlug}/sales/${sale.id}`,
+    })
+    return `/c/${tenantSlug}/accounting/payment-entries/new?${params}`
+  }
+
   const isVoid = sale.status === 'void'
   const canPay = !isVoid && !sale.isReturn && (sale.status === 'pending' || sale.status === 'partial')
   // Station 3.4 (decision D5): a sale that has an active return is not voided

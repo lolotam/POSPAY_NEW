@@ -354,6 +354,15 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const [alertModal, setAlertModal] = useState<{ open: boolean; title: string; message: string; variant: 'error' | 'success' | 'warning' | 'info' }>({ open: false, title: '', message: '', variant: 'error' })
 
   // Payment display state
+  // Station 1.9c.ii: the amount that is still due on the invoice is the one the
+  // server computed. The rows a scoped person may see are not all the money
+  // that paid the invoice: a receipt that pins the money of the header of an
+  // old sale is not answered to them, and neither is a receipt of another
+  // branch. Adding up the rows the screen can see makes the balance too big,
+  // and a receipt that opens for that balance collects the same money twice.
+  const [saleBalanceDue, setSaleBalanceDue] = useState<number | null>(null)
+  // The sum of the rows the screen can see. It is not the balance: it is only
+  // the fallback for the case where the server answered without one.
   const [salePaidAmount, setSalePaidAmount] = useState(0)
   const [salePayments, setSalePayments] = useState<{ id: string; amount: string; method: string; reference: string | null; receivedBy: string | null; createdAt: string }[]>([])
   const [paymentEntriesData, setPaymentEntriesData] = useState<{ id: string; paymentEntryId: string; entryNumber: string; postingDate: string; allocatedAmount: string; status: string }[]>([])
@@ -1000,7 +1009,12 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         const data = await res.json()
         setSalePayments(data.payments || [])
         setPaymentEntriesData(data.paymentEntries || [])
-        // Calculate total paid from legacy payments + payment entry allocations
+        // The balance is the one of the server. The rows the screen can see are
+        // never added up to find it.
+        const serverBalanceDue = Number(data.balanceDue)
+        setSaleBalanceDue(Number.isFinite(serverBalanceDue) ? Math.max(0, serverBalanceDue) : null)
+        // The sum of the rows the screen can see. It is not the balance: it is
+        // only the fallback for the case where the server answered without one.
         const legacyPaid = (data.payments || []).reduce((sum: number, p: { amount: string }) => sum + parseFloat(p.amount), 0)
         const entryPaid = (data.paymentEntries || []).reduce((sum: number, pe: { allocatedAmount: string }) => sum + parseFloat(pe.allocatedAmount), 0)
         setSalePaidAmount(legacyPaid + entryPaid)
@@ -1533,7 +1547,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   // Navigate to payment entries page for recording payment
   function navigateToPaymentEntry() {
     if (!workOrder?.saleId || !workOrder.customer?.id) return
-    const balanceDue = Math.max(0, parseFloat(workOrder.total) - salePaidAmount)
+    // The receipt opens with what the customer still owes, and the server owns
+    // that number: the money of the branches the screen cannot see paid the
+    // invoice too.
+    const balanceDue = saleBalanceDue ?? Math.max(0, parseFloat(workOrder.total) - salePaidAmount)
     const params = new URLSearchParams({
       paymentType: 'receive',
       partyType: 'customer',
