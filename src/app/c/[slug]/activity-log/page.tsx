@@ -420,7 +420,7 @@ export default function ActivityLogPage() {
                         </span>
                       )}
                       <span title={format.dateTime(new Date(log.createdAt), { dateStyle: 'medium', timeStyle: 'short' })}>
-                        {format.relativeTime(new Date(log.createdAt))}
+                        {format.relativeTime(new Date(log.createdAt), new Date())}
                       </span>
                     </div>
                   </div>
