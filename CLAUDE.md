@@ -158,3 +158,7 @@ relevant graph output in the brief (see `docs/pospay/PIPELINE.md`, "Briefs").
 `docs/pospay/` holds the working documents: `PIPELINE.md` (delivery stages and model routing),
 `PRD_GAP_ANALYSIS.md`, `CODE_STATUS_REVIEW.md` (open findings), `DEBUGGING_PLAN.md`,
 `F8B_ROUTE_AUDIT.md`, `MULTITENANT_POS_SPEC.md`. Check them before changing tenancy, money or auth code.
+
+The project constitution is `.specify/memory/constitution.md` (owner, 2026-12-12). New stations follow
+Spec Kit (`/speckit-specify` → `/speckit-clarify` or `grill-me` → `/speckit-plan` → `/speckit-tasks` →
+`/speckit-implement`); specs live in `specs/NNN-<station>/`.

@@ -23,8 +23,12 @@ go to MiniMax, Codex and Antigravity (agy).
 
 Advisor for the orchestrator: Fable 5.2, medium effort.
 
-The spec from stage 2 is saved as `docs/pospay/specs/<station>.md` and lands in the same pull
-request as the station's code.
+Owner decision, 2026-12-12: new stations follow Spec Kit and the project constitution
+(`.specify/memory/constitution.md`): `/speckit-specify`, then `/speckit-clarify` (or `grill-me` for a hard
+design question), then `/speckit-plan`, `/speckit-tasks`, `/speckit-analyze` and `/speckit-implement`. The lead
+runs the commands; stages 2 and 3 above still name who drafts the spec and plan. Specs live in
+`specs/NNN-<station>/` and land in the same pull request as the station's code. Stations specified before
+2026-12-12 keep their `docs/pospay/specs/<station>.md` file.
 
 ### Stage 6 gates
 
